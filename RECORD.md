@@ -5,10 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（63 条）
+## 一、修掉的错误（65 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **an abstract class is not offered for promotion**
+  - The private-constructor fix was one case of "the proxy cannot make this object"; javac names another: `Base is abstract; cannot be instantiated`. The walk passes `noArgCtor && instantiable`, false for an interface and for a class whose header says `abstract`, and the refusal sentence says so.
+- **abstract C# and Kotlin classes are not offered for promotion either**
+  - Same family, other two languages: `public abstract class Maths` and `abstract class Timer` both reported `instance_promotable 1` and wrote a proxy their compilers refuse.
 - **a Java class with a private constructor is not offered for promotion**
   - `private Maths() {}` was accepted, the proxy was written, and javac refused it: `Maths() has private access in Maths`. The no-arg check counted parameters and ignored visibility; package-private and protected are callable from a file beside the class, `private` is not, and the refusal now says so.
 - **C# and Kotlin private constructors block promotion too**
