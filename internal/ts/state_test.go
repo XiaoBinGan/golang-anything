@@ -620,3 +620,15 @@ func TestKotlinInterfaceDefaultMethodIsNotPromotable(t *testing.T) {
 		t.Errorf("InstancePromotable=%d, want 0 for an interface", file.InstancePromotable)
 	}
 }
+
+// `sealed class` keeps its constructor protected: kotlinc answers "cannot access 'constructor(): Timer': it is protected".
+func TestKotlinSealedClassIsNotPromotable(t *testing.T) {
+	src := []byte("sealed class Timer {\n    fun doubled(n: Int): Int = n * 2\n}\n")
+	file, err := ParseSource(src, Kotlin, "Timer.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("InstancePromotable=%d, want 0 for a sealed class", file.InstancePromotable)
+	}
+}

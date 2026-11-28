@@ -1180,7 +1180,10 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 						header := text(child)
 						// Kotlin reports an interface as a class declaration and C# as an interface one: neither can be
 						// instantiated, and `Shape()` / `new IShape()` are what the proxy would write.
+						// `sealed` keeps its constructor protected and an `enum` has none to call: kotlinc answers "cannot
+						// access constructor(): it is protected" for the first, which is how this was found.
 						instantiable := !strings.Contains(header, "abstract") && !strings.Contains(header, "interface") &&
+							!strings.Contains(header, "sealed") && !strings.Contains(header, "enum") &&
 							child.Type() != "interface_declaration"
 						if body.Type() == "declaration_list" {
 							fields, noArg := csClassShape(body, text)
