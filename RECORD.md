@@ -179,9 +179,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（63 条）
+## 三、能力（64 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **the empty plan says which extensions it reads**
+  - `analyze` on a folder with no source files answered "(nothing this tool reads)", leaving the reader to guess whether the path or the language was wrong. It names the extensions now — found by pointing it at a generated crate by mistake, which is the mistake the sentence should survive.
 - **a Python function inside a parse error is blocked per node, not per file**
   - `def bad(:` still produces a function node, so `bad` was offered with a signature the parser guessed at, and the whole-file "partial" warning was the only thing in the way. The test is `n.HasError()` on the function's own subtree, so the intact function beside it stays offerable.
 - **the parse-error block reaches Ruby, Go, Java and PHP too**
