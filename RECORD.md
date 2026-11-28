@@ -331,9 +331,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（61 条）
+## 四、让检查本身可信（62 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke covers clean, which deletes files and had no case at all**
+  - `clean --dry-run removes nothing` (a marker file and `portctl` survive), `clean removes the build products`, and a second run says "nothing to remove". The first version wrote `before=$(ls)` inside a double-quoted `bash -c`, which smoke's own shell expanded before the subshell ran — `set -u` caught it. 149 passed, 0 failed.
 - **smoke runs refresh twice and reads both answers**
   - The feature is only useful if the second run says "content unchanged", so both are asserted. Two wrong fixtures on the way: smoke's `$REPO` has no `testdata/sample`, and copying only `$REPO/port-rs` leaves the unit's source behind ("no folder above … holds src/text.ts"). 146 passed, 0 failed.
 - **smoke holds what gate says about an export that stays in the original**
