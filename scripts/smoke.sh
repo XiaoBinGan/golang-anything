@@ -194,6 +194,11 @@ try "Kotlin revert is byte-identical" bash -c "cp '$WORK/kttwo/Two.kt' '$WORK/kt
 try "C# revert is byte-identical" bash -c "cp '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'; $GO promote --unit Two.cs '$WORK/cstwo' >/dev/null; $GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null; cmp -s '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'"
 mkdir -p "$WORK/mapdry"
 printf 'export const twice = (n: number): number => n * 2\n' > "$WORK/mapdry/unit.ts"
+# refresh twice: the second run has to say nothing changed, or the command is not safe in a loop.
+rm -rf "$WORK/refreshcrate"
+cp -R "$REPO" "$WORK/refreshcrate"
+try "refresh says the content changed the first time" bash -c "$GO refresh '$WORK/refreshcrate/port-rs' 2>&1 | grep -q 'content changed'"
+try "refresh says content unchanged the second time" bash -c "$GO refresh '$WORK/refreshcrate/port-rs' 2>&1 | grep -q 'content unchanged'"
 try "map --dry-run writes nothing" bash -c "$GO map --dry-run '$WORK/mapdry' >/dev/null && [ ! -f '$WORK/mapdry/PORT-MAP.md' ]"
 try "map writes PORT-MAP.md"     bash -c "$GO map '$WORK/mapdry' >/dev/null && [ -f '$WORK/mapdry/PORT-MAP.md' ]"
 try "map"                       "$GO" map "$REPO"
