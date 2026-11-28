@@ -553,7 +553,12 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 				name := text(child.ChildByFieldName("name"))
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "class_body" {
-						walkClass(body, name, classHasInstanceFields(body, text), classHasNoArgCtor(body, text))
+						// An abstract class and an interface cannot be instantiated: `new Base()` answers "Base is abstract;
+						// cannot be instantiated", which is how this was found.
+						header := text(child)
+						instantiable := child.Type() != "interface_declaration" && !strings.Contains(header, "abstract")
+						walkClass(body, name, classHasInstanceFields(body, text),
+							classHasNoArgCtor(body, text) && instantiable)
 					}
 				}
 			case "method_declaration":

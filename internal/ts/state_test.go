@@ -561,3 +561,21 @@ func TestPrivateConstructorsBlockPromotionInCSharpAndKotlin(t *testing.T) {
 		t.Errorf("Kotlin: InstancePromotable=%d, want 0", file.InstancePromotable)
 	}
 }
+
+// An abstract class cannot be instantiated: javac answers "Base is abstract; cannot be instantiated". Its state-free
+// method is not promotable, while a concrete class beside it still is.
+func TestJavaAbstractClassIsNotPromotable(t *testing.T) {
+	abs := []byte(`public abstract class Base {
+    public int doubled(int n) { return n * 2; }
+
+    public static int twice(int n) { return n * 2; }
+}
+`)
+	file, err := ParseSource(abs, Java, "Base.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("InstancePromotable=%d, want 0 for an abstract class", file.InstancePromotable)
+	}
+}
