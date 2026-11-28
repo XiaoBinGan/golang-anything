@@ -15,7 +15,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything build    <crate>                   build the port and the stdio bridge into one binary
   golang-anything bridge   <crate>                   write the host wrappers (index.cjs, port.py)
   golang-anything bench    <crate>                   time the cases on the original and on the port
-  golang-anything map      <root>                    write PORT-MAP.md: every unit, its crate, its last diff
+  golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
   golang-anything clean    <crate>                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs
   golang-anything build --fast <crate>               also build the in-process bridge (c-shared + N-API)

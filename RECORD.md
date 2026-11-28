@@ -193,9 +193,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（64 条）
+## 三、能力（65 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`map --dry-run` prints the document and writes nothing**
+  - `map` overwrites PORT-MAP.md inside the repository, and running it where that file is tracked turns the working tree dirty — which is what happened when I ran it to see whether the command still worked. `mapdoc` splits into `Render` and `Write`, and `--dry-run` says "Nothing written".
 - **the empty plan says which extensions it reads**
   - `analyze` on a folder with no source files answered "(nothing this tool reads)", leaving the reader to guess whether the path or the language was wrong. It names the extensions now — found by pointing it at a generated crate by mistake, which is the mistake the sentence should survive.
 - **a Python function inside a parse error is blocked per node, not per file**
