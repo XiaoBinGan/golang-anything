@@ -500,7 +500,14 @@ grep -q 'closing' /tmp/negative-halfblock/revert.err ||
   { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 /tmp/negative-halfblock/revert.err)"; failures=$((failures + 1)); }
 [ -f MathsPromoted.java ] ||
   { printf 'FAIL  the half-edited proxy was deleted\n'; failures=$((failures + 1)); }
-[ "$failures" -eq "$before" ] && printf 'ok    a hand-edited proxy is left alone\n'
+# The PHP marker is `#`, not `//`, so its half-edited file goes through a different regexp and the same rule has to hold.
+printf '<?php\nclass Timer { public function double(int $n): int { return $n * 2; } }\n' > timer.php
+"$GO" promote --unit timer.php . >/dev/null 2>&1
+python3 -c "import sys;p='promoted.php';s=open(p).read();i=s.find('# <<<');open(p,'w').write(s[:i] if i>0 else s)"
+"$GO" promote --revert --unit timer.php . >/tmp/negative-halfblock/php.err 2>&1
+expect_fail "promote --revert refuses a half-edited PHP proxy too" $?
+[ -f promoted.php ] || { printf 'FAIL  the half-edited PHP proxy was deleted\n'; failures=$((failures + 1)); }
+[ "$failures" -eq "$before" ] && printf 'ok    a hand-edited proxy is left alone, Java and PHP\n'
 cd "$ROOT"
 rm -rf /tmp/negative-halfblock
 
