@@ -327,9 +327,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（56 条）
+## 四、让检查本身可信（57 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **control 37 holds the whole "cannot be instantiated" family**
+  - Five commits each fixed one spelling, all found by compiling a proxy; the rule had unit tests and no control. One fixture per member — a Kotlin generic class, `sealed`, `abstract` (with a Java generic class staying promotable), a private constructor — and the absence of any proxy afterwards. 45 ok lines for 35 controls.
 - **control 36 covers the PHP marker as well**
   - Java marks its block with `//` and PHP with `#`, and each revert reads its own regexp; the half-edited case was asserted for Java only. Both now, with the file still there afterwards. 40 ok lines for 34 controls.
 - **control 36 keeps a hand-edited proxy from being "reverted"**
