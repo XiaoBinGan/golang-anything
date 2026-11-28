@@ -5,10 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（61 条）
+## 一、修掉的错误（63 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a Java class with a private constructor is not offered for promotion**
+  - `private Maths() {}` was accepted, the proxy was written, and javac refused it: `Maths() has private access in Maths`. The no-arg check counted parameters and ignored visibility; package-private and protected are callable from a file beside the class, `private` is not, and the refusal now says so.
+- **C# and Kotlin private constructors block promotion too**
+  - The same check was missing where the other two proxy languages declare constructors: `private Maths() {}` in C# and `private constructor()` in Kotlin both reported `instance_promotable 1` and wrote a proxy that could not compile.
 - **two analyzer notes stop describing a Ruby-only tool**
   - On a Java unit `analyze` said "`promote` writes one for Ruby and PHP today" and "live in a class, where `allocate` can supply the instance" — `allocate` is Ruby's trick, and five languages have a route. The first names all five; the second says "so a shim can supply the instance", true of every route.
 - **a unit whose every export is blocked scores readiness 0, not 100**
