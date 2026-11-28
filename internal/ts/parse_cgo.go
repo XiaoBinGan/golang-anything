@@ -1175,11 +1175,14 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "class_body" || body.Type() == "declaration_list" {
 						// C# reports `declaration_list`, Kotlin `class_body`: the shape helper follows the syntax.
+						// An abstract class cannot be instantiated in either language: `new Maths()` and `Maths()` are both
+						// refused by their compilers, which is how this was found.
+						instantiable := !strings.Contains(text(child), "abstract")
 						if body.Type() == "declaration_list" {
 							fields, noArg := csClassShape(body, text)
-							walk(body, name, fields, noArg, true)
+							walk(body, name, fields, noArg && instantiable, true)
 						} else {
-							walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child, text), true)
+							walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child, text) && instantiable, true)
 						}
 					}
 				}

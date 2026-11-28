@@ -579,3 +579,31 @@ func TestJavaAbstractClassIsNotPromotable(t *testing.T) {
 		t.Errorf("InstancePromotable=%d, want 0 for an abstract class", file.InstancePromotable)
 	}
 }
+
+// Abstract in the other two proxy languages: `new Maths()` and `Maths()` are refused by their compilers, so nothing should
+// be offered.
+func TestAbstractClassesAreNotPromotableInCSharpAndKotlin(t *testing.T) {
+	cs := []byte(`public abstract class Maths
+{
+    public int Doubled(int n) { return n * 2; }
+
+    public static int Twice(int n) { return n * 2; }
+}
+`)
+	file, err := ParseSource(cs, CSharp, "Maths.cs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("C#: InstancePromotable=%d, want 0 for an abstract class", file.InstancePromotable)
+	}
+
+	kt := []byte("abstract class Timer {\n    fun doubled(n: Int): Int = n * 2\n}\n")
+	file, err = ParseSource(kt, Kotlin, "Timer.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("Kotlin: InstancePromotable=%d, want 0 for an abstract class", file.InstancePromotable)
+	}
+}
