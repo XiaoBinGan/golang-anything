@@ -313,9 +313,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（55 条）
+## 四、让检查本身可信（56 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **control 36 covers the PHP marker as well**
+  - Java marks its block with `//` and PHP with `#`, and each revert reads its own regexp; the half-edited case was asserted for Java only. Both now, with the file still there afterwards. 40 ok lines for 34 controls.
 - **control 36 keeps a hand-edited proxy from being "reverted"**
   - Delete the closing marker and `promote --revert` must refuse: removing half a block leaves a file that no longer compiles, and reporting success is the failure. The message has to say what is missing, and the control checks that the file is still there. 39 ok lines for 34 controls.
 - **smoke holds the per-node parse-error block**
