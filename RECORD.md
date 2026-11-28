@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（66 条）
+## 一、修掉的错误（67 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a Kotlin sealed class is not offered for promotion**
+  - Same family as abstract and interface, found by compiling: `cannot access 'constructor(): Timer': it is protected in 'Timer'`. `sealed` and `enum` join the non-instantiable list; the enum fixture produces no unit at all, so that half is a guard rather than a fix.
 - **a Kotlin interface's default method is not offered for promotion**
   - Kotlin reports an interface as a class declaration, so `interface Shape { fun area(): Int = 4 }` counted as a class with a state-free method and the proxy would have said `Shape()`, which no Kotlin compiler accepts. The instantiable test now covers the `interface` header and the `interface_declaration` node, beside `abstract`.
 - **an abstract class is not offered for promotion**
