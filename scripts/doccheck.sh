@@ -190,6 +190,35 @@ else
   pass "make check runs vet, and vet exists"
 fi
 
+# 10. a committed PORT-MAP.md states case counts, and they have to be the counts in the crate it describes. The sample map
+#     said 609 for months while cases.jsonl held 328 — nothing checked it, and a regenerated artifact is only useful if it
+#     is right.
+map_bad=$(python3 - <<'PYM'
+import json, os, re, sys
+root = 'testdata/sample'
+bad = []
+path = os.path.join(root, 'PORT-MAP.md')
+if os.path.exists(path):
+    for line in open(path, encoding='utf-8'):
+        m = re.match(r'^\| `([^`]+)` \|[^|]*\|[^|]*\|[^|]*\| `([^`]+)` \| (\d+) \|', line)
+        if not m:
+            continue
+        crate, stated = m.group(2), int(m.group(3))
+        cases = os.path.join(root, crate, 'cases.jsonl')
+        if not os.path.exists(cases):
+            continue
+        held = sum(1 for l in open(cases, encoding='utf-8') if l.strip())
+        if held != stated:
+            bad.append('%s says %d cases, %s holds %d' % (m.group(1), stated, crate, held))
+print('\n'.join(bad))
+PYM
+)
+if [ -z "$map_bad" ]; then
+  pass "the sample PORT-MAP states the case counts its crates hold"
+else
+  fail "PORT-MAP disagrees with cases.jsonl:$map_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
