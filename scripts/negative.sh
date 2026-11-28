@@ -486,6 +486,24 @@ sys.exit(0 if m.get('twice') == ('Timer', None) and m.get('thrice', (None, ''))[
 cd "$ROOT"
 rm -rf /tmp/negative-jvmstatic
 
+# 36. a proxy whose closing marker was deleted by hand must not be "reverted": a revert that removes half a block leaves
+#     a file that no longer compiles, and reports success.
+mkdir -p /tmp/negative-halfblock && cd /tmp/negative-halfblock
+printf 'public final class Maths {\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Maths.java
+printf 'module neghalf\n\ngo 1.24\n' > go.mod
+"$GO" promote --unit Maths.java . >/dev/null 2>&1
+python3 -c "import sys;p='MathsPromoted.java';s=open(p).read();i=s.find('// <<<');open(p,'w').write(s[:i] if i>0 else s)"
+before=$failures
+"$GO" promote --revert --unit Maths.java . >/tmp/negative-halfblock/revert.err 2>&1
+expect_fail "promote --revert refuses a proxy whose closing marker is gone" $?
+grep -q 'closing' /tmp/negative-halfblock/revert.err ||
+  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 /tmp/negative-halfblock/revert.err)"; failures=$((failures + 1)); }
+[ -f MathsPromoted.java ] ||
+  { printf 'FAIL  the half-edited proxy was deleted\n'; failures=$((failures + 1)); }
+[ "$failures" -eq "$before" ] && printf 'ok    a hand-edited proxy is left alone\n'
+cd "$ROOT"
+rm -rf /tmp/negative-halfblock
+
 # 14. perf: no rig, no numbers.
 RUST_ANYTHING=/nonexistent ./scripts/perf.sh >/dev/null 2>&1
 expect_fail "perf refuses a missing rig" $?
