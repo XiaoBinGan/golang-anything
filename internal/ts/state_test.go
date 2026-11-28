@@ -496,3 +496,39 @@ func TestKotlinCompanionJvmStaticIsAnExport(t *testing.T) {
 		}
 	}
 }
+
+// A `private` constructor is unreachable from the generated proxy, which lives in its own file: javac answers
+// "Maths() has private access in Maths". Package-private is callable and stays promotable.
+func TestJavaPrivateConstructorBlocksPromotion(t *testing.T) {
+	priv := []byte(`public final class Maths {
+    private Maths() {}
+
+    public int doubled(int n) { return n * 2; }
+
+    public static int twice(int n) { return n * 2; }
+}
+`)
+	file, err := ParseSource(priv, Java, "Maths.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("InstancePromotable=%d, want 0: the proxy cannot call a private constructor", file.InstancePromotable)
+	}
+
+	pkg := []byte(`public final class Maths {
+    Maths() {}
+
+    public int doubled(int n) { return n * 2; }
+
+    public static int twice(int n) { return n * 2; }
+}
+`)
+	file, err = ParseSource(pkg, Java, "Maths.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 1 {
+		t.Errorf("InstancePromotable=%d, want 1: a package-private constructor is callable from beside it", file.InstancePromotable)
+	}
+}

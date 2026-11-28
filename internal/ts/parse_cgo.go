@@ -553,7 +553,7 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 				name := text(child.ChildByFieldName("name"))
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "class_body" {
-						walkClass(body, name, classHasInstanceFields(body, text), classHasNoArgCtor(body))
+						walkClass(body, name, classHasInstanceFields(body, text), classHasNoArgCtor(body, text))
 					}
 				}
 			case "method_declaration":
@@ -631,7 +631,7 @@ func classHasInstanceFields(body *sitter.Node, text func(*sitter.Node) string) b
 
 // classHasNoArgCtor reports whether `new Owner()` will compile: no constructor at all (Java's implicit one), or one
 // declared without parameters. A constructor with parameters means a proxy cannot supply them.
-func classHasNoArgCtor(body *sitter.Node) bool {
+func classHasNoArgCtor(body *sitter.Node, text func(*sitter.Node) string) bool {
 	declared := false
 	for i := 0; i < int(body.NamedChildCount()); i++ {
 		child := body.NamedChild(i)
@@ -640,7 +640,18 @@ func classHasNoArgCtor(body *sitter.Node) bool {
 		}
 		declared = true
 		if params := child.ChildByFieldName("parameters"); params == nil || int(params.NamedChildCount()) == 0 {
-			return true
+			// A `private` constructor is unreachable from the generated proxy, which lives in its own file: javac
+			// answers `Maths() has private access in Maths`. Package-private and protected are callable here.
+			mods := ""
+			for j := 0; j < int(child.NamedChildCount()); j++ {
+				if c := child.NamedChild(j); c.Type() == "modifiers" {
+					mods = text(c)
+					break
+				}
+			}
+			if !strings.Contains(mods, "private") {
+				return true
+			}
 		}
 	}
 	return !declared
