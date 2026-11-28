@@ -632,3 +632,30 @@ func TestKotlinSealedClassIsNotPromotable(t *testing.T) {
 		t.Errorf("InstancePromotable=%d, want 0 for a sealed class", file.InstancePromotable)
 	}
 }
+
+// Kotlin cannot infer a generic class's type argument in `Box()`, so nothing should be offered; Java's raw type compiles,
+// so its generic classes stay promotable.
+func TestKotlinGenericClassIsNotPromotable(t *testing.T) {
+	kt := []byte("class Box<T> {\n    fun doubled(n: Int): Int = n * 2\n}\n")
+	file, err := ParseSource(kt, Kotlin, "Box.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("Kotlin: InstancePromotable=%d, want 0 for a generic class", file.InstancePromotable)
+	}
+
+	java := []byte(`public final class Bag<T> {
+    public int doubled(int n) { return n * 2; }
+
+    public static int twice(int n) { return n * 2; }
+}
+`)
+	file, err = ParseSource(java, Java, "Bag.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 1 {
+		t.Errorf("Java: InstancePromotable=%d, want 1: a raw `new Bag()` compiles", file.InstancePromotable)
+	}
+}

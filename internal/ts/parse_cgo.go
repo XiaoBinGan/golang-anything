@@ -1182,9 +1182,12 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 						// instantiated, and `Shape()` / `new IShape()` are what the proxy would write.
 						// `sealed` keeps its constructor protected and an `enum` has none to call: kotlinc answers "cannot
 						// access constructor(): it is protected" for the first, which is how this was found.
+						// Kotlin needs the type arguments spelled (`Box()` answers "cannot infer type for type parameter
+						// T"), and the port cannot invent them. Java's raw `new Bag()` compiles, so its generic classes stay.
+						generic := child.Type() == "class_declaration" && strings.Contains(header, "<")
 						instantiable := !strings.Contains(header, "abstract") && !strings.Contains(header, "interface") &&
 							!strings.Contains(header, "sealed") && !strings.Contains(header, "enum") &&
-							child.Type() != "interface_declaration"
+							!generic && child.Type() != "interface_declaration"
 						if body.Type() == "declaration_list" {
 							fields, noArg := csClassShape(body, text)
 							walk(body, name, fields, noArg && instantiable, true)
