@@ -611,12 +611,21 @@ func runBench(args []string) error {
 // runMap writes PORT-MAP.md.
 func runMap(args []string) error {
 	fs := flag.NewFlagSet("map", flag.ExitOnError)
+	dry := fs.Bool("dry-run", false, "print the document and write nothing")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("map takes one repository root")
 	}
-	text, err := mapdoc.Run(fs.Arg(0))
+	text, err := mapdoc.Render(fs.Arg(0))
 	if err != nil {
+		return err
+	}
+	if *dry {
+		fmt.Print(text)
+		fmt.Println("\nNothing written: --dry-run.")
+		return nil
+	}
+	if err := mapdoc.Write(fs.Arg(0), text); err != nil {
 		return err
 	}
 	fmt.Print(text)

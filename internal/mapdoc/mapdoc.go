@@ -29,6 +29,21 @@ type Crate struct {
 
 // Run writes PORT-MAP.md into the repository root and returns the text.
 func Run(root string) (string, error) {
+	text, err := Render(root)
+	if err != nil {
+		return "", err
+	}
+	return text, Write(root, text)
+}
+
+// Write puts a rendered document into the repository root.
+func Write(root, text string) error {
+	return os.WriteFile(filepath.Join(root, "PORT-MAP.md"), []byte(text), 0o644)
+}
+
+// Render builds the document without touching the tree, so `map --dry-run` can show what would be written. The file lives
+// inside the repository, and rewriting a tracked document by accident is how a working tree turns dirty.
+func Render(root string) (string, error) {
 	rep, err := analyze.Run(root)
 	if err != nil {
 		return "", err
@@ -81,11 +96,7 @@ func Run(root string) (string, error) {
 			fmt.Fprintf(&b, "| `%s` | %s | %d | %s |\n", u.ID, u.Status, u.Loc, why)
 		}
 	}
-	text := b.String()
-	if err := os.WriteFile(filepath.Join(root, "PORT-MAP.md"), []byte(text), 0o644); err != nil {
-		return "", err
-	}
-	return text, nil
+	return b.String(), nil
 }
 
 // cratesUnder finds the manifests this tool wrote, anywhere under the root.
