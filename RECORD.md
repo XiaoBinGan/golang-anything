@@ -193,9 +193,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（65 条）
+## 三、能力（66 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **refresh says whether the bytes changed**
+  - `refresh` printed "Regenerated 3 file(s)" whether or not the files were already right, so a second run sounded exactly like the first — the one command you want in a loop is the one that says "nothing changed". `crateStamp` hashes the crate minus `port.go` before and after; on the sample crate the second run reads "content unchanged".
 - **`map --dry-run` prints the document and writes nothing**
   - `map` overwrites PORT-MAP.md inside the repository, and running it where that file is tracked turns the working tree dirty — which is what happened when I ran it to see whether the command still worked. `mapdoc` splits into `Render` and `Write`, and `--dry-run` says "Nothing written".
 - **the empty plan says which extensions it reads**
@@ -329,9 +331,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（60 条）
+## 四、让检查本身可信（61 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke runs refresh twice and reads both answers**
+  - The feature is only useful if the second run says "content unchanged", so both are asserted. Two wrong fixtures on the way: smoke's `$REPO` has no `testdata/sample`, and copying only `$REPO/port-rs` leaves the unit's source behind ("no folder above … holds src/text.ts"). 146 passed, 0 failed.
 - **smoke holds what gate says about an export that stays in the original**
   - A blocked export is not a gate failure, and the reason has to reach the reader: nothing asserted the sentence until now. The companion fixture runs scaffold → record (0 cases) → bridge → build → gate, where gate prints "stays in the original: twice (sits in a companion object: …)". 142 passed, 0 failed.
 - **smoke checks that a revert is byte-identical, not just marker-free**
