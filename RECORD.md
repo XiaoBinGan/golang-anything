@@ -311,9 +311,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（53 条）
+## 四、让检查本身可信（54 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke holds the per-node parse-error block**
+  - The three commits that added it had unit tests and no end-to-end check that `analyze --json` reports it. On the broken Python fixture `ok` carries no reason and `bad` does, which is the whole point of blocking per node instead of per file. 136 passed, 0 failed.
 - **smoke holds the parse-error flag, in the plan and in --json**
   - A file with a syntax error still yields an export list, and the warning is the only thing between that and a wrong port. `analyze` prints "parse errors: results for this unit are partial" and `--json` carries `parse_errors: true`; both are asserted now. 135 passed, 0 failed.
 - **smoke holds what `module_function` means for analyze and promote**
