@@ -1177,7 +1177,11 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 						// C# reports `declaration_list`, Kotlin `class_body`: the shape helper follows the syntax.
 						// An abstract class cannot be instantiated in either language: `new Maths()` and `Maths()` are both
 						// refused by their compilers, which is how this was found.
-						instantiable := !strings.Contains(text(child), "abstract")
+						header := text(child)
+						// Kotlin reports an interface as a class declaration and C# as an interface one: neither can be
+						// instantiated, and `Shape()` / `new IShape()` are what the proxy would write.
+						instantiable := !strings.Contains(header, "abstract") && !strings.Contains(header, "interface") &&
+							child.Type() != "interface_declaration"
 						if body.Type() == "declaration_list" {
 							fields, noArg := csClassShape(body, text)
 							walk(body, name, fields, noArg && instantiable, true)

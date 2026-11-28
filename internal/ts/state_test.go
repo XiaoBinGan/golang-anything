@@ -607,3 +607,16 @@ func TestAbstractClassesAreNotPromotableInCSharpAndKotlin(t *testing.T) {
 		t.Errorf("Kotlin: InstancePromotable=%d, want 0 for an abstract class", file.InstancePromotable)
 	}
 }
+
+// Kotlin reports an interface as a class declaration, so a default method looked promotable and the proxy would write
+// `Shape()` — which no Kotlin compiler accepts.
+func TestKotlinInterfaceDefaultMethodIsNotPromotable(t *testing.T) {
+	src := []byte("interface Shape {\n    fun area(): Int = 4\n}\n")
+	file, err := ParseSource(src, Kotlin, "Shape.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("InstancePromotable=%d, want 0 for an interface", file.InstancePromotable)
+	}
+}
