@@ -194,6 +194,13 @@ try "Kotlin revert is byte-identical" bash -c "cp '$WORK/kttwo/Two.kt' '$WORK/kt
 try "C# revert is byte-identical" bash -c "cp '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'; $GO promote --unit Two.cs '$WORK/cstwo' >/dev/null; $GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null; cmp -s '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'"
 mkdir -p "$WORK/mapdry"
 printf 'export const twice = (n: number): number => n * 2\n' > "$WORK/mapdry/unit.ts"
+# clean deletes files, and it had no case at all. The dry run has to remove nothing; the real one removes the build
+# products; a second run has nothing left to do.
+rm -rf "$WORK/cleancrate"
+cp -R "$REPO" "$WORK/cleancrate"
+try "clean --dry-run removes nothing" bash -c "cd '$WORK/cleancrate/port-rs' && touch .smoke-keep && $GO clean --dry-run . >/dev/null && [ -e .smoke-keep ] && [ -e portctl ]"
+try "clean removes the build products" bash -c "cd '$WORK/cleancrate/port-rs' && $GO clean . >/dev/null && [ ! -e portctl ]"
+try "clean says nothing is left the second time" bash -c "cd '$WORK/cleancrate/port-rs' && $GO clean . 2>&1 | grep -q 'nothing to remove'"
 # refresh twice: the second run has to say nothing changed, or the command is not safe in a loop.
 rm -rf "$WORK/refreshcrate"
 cp -R "$REPO" "$WORK/refreshcrate"
