@@ -649,7 +649,9 @@ func article(kind string) string {
 // languageName answers what the plan read, and says so plainly when it read nothing.
 func languageName(seen map[string]bool) string {
 	if len(seen) == 0 {
-		return "nothing this tool reads"
+		// Naming what it does read turns "nothing" into something a person can act on: the wrong folder, or a language
+		// that is not on the list.
+		return "nothing this tool reads — it reads .ts .tsx .js .jsx .mjs .cjs .py .rb .php .java .kt .cs .go .ps1"
 	}
 	names := make([]string, 0, len(seen))
 	for l := range seen {
