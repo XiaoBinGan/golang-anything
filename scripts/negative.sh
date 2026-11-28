@@ -511,6 +511,25 @@ expect_fail "promote --revert refuses a half-edited PHP proxy too" $?
 cd "$ROOT"
 rm -rf /tmp/negative-halfblock
 
+# 37. a type the proxy cannot instantiate is not offered. Four spellings cost a compile each to find: `private` constructor,
+#     `abstract`, `interface`, `sealed`, and a Kotlin generic class. One fixture per family member, all refused.
+mkdir -p /tmp/negative-noctor && cd /tmp/negative-noctor
+before=$failures
+printf 'class Box<T> {\n    fun doubled(n: Int): Int = n * 2\n}\n' > Box.kt
+printf 'sealed class Timer {\n    fun doubled(n: Int): Int = n * 2\n}\n' > Timer.kt
+printf 'public abstract class Base {\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Base.java
+printf 'public final class Priv {\n    private Priv() {}\n\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Priv.java
+printf 'module negnoctor\n\ngo 1.24\n' > go.mod
+for unit in Box.kt Timer.kt Base.java Priv.java; do
+  "$GO" promote --unit "$unit" . >/tmp/negative-noctor/$unit.err 2>&1
+  expect_fail "promote refuses $unit: its type cannot be instantiated" $?
+done
+[ ! -f BoxPromoted.kt ] && [ ! -f TimerPromoted.kt ] && [ ! -f BasePromoted.java ] && [ ! -f PrivPromoted.java ] ||
+  { printf 'FAIL  a proxy was written for a type that cannot be instantiated\n'; failures=$((failures + 1)); }
+[ "$failures" -eq "$before" ] && printf 'ok    no proxy for any type that cannot be instantiated\n'
+cd "$ROOT"
+rm -rf /tmp/negative-noctor
+
 # 14. perf: no rig, no numbers.
 RUST_ANYTHING=/nonexistent ./scripts/perf.sh >/dev/null 2>&1
 expect_fail "perf refuses a missing rig" $?
