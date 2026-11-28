@@ -327,9 +327,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（57 条）
+## 四、让检查本身可信（59 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke checks that a revert is byte-identical, not just marker-free**
+  - PARITY promises `--revert` leaves the file byte for byte as it was, and the cases only checked that the block was gone. `cmp -s` against a copy taken before the promote, in Ruby, PHP and Java — and, one round later, in Kotlin and C#.
+- **the byte-identical revert holds in Kotlin and C# too**
+  - With those two, every proxy route proves the claim the same way. The first version of the Ruby case sat above the PHP and Java fixtures and failed with "no folder above …" — the cases depend on the preparation in front of them.
 - **control 37 holds the whole "cannot be instantiated" family**
   - Five commits each fixed one spelling, all found by compiling a proxy; the rule had unit tests and no control. One fixture per member — a Kotlin generic class, `sealed`, `abstract` (with a Java generic class staying promotable), a private constructor — and the absence of any proxy afterwards. 45 ok lines for 35 controls.
 - **control 36 covers the PHP marker as well**
