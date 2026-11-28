@@ -327,9 +327,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（59 条）
+## 四、让检查本身可信（60 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke holds what gate says about an export that stays in the original**
+  - A blocked export is not a gate failure, and the reason has to reach the reader: nothing asserted the sentence until now. The companion fixture runs scaffold → record (0 cases) → bridge → build → gate, where gate prints "stays in the original: twice (sits in a companion object: …)". 142 passed, 0 failed.
 - **smoke checks that a revert is byte-identical, not just marker-free**
   - PARITY promises `--revert` leaves the file byte for byte as it was, and the cases only checked that the block was gone. `cmp -s` against a copy taken before the promote, in Ruby, PHP and Java — and, one round later, in Kotlin and C#.
 - **the byte-identical revert holds in Kotlin and C# too**
