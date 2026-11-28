@@ -453,7 +453,8 @@ public static class MathsPromoted { public static int Doubled(int n) { return ne
 `dotnet build` 实测通过，并各有 `record → gate` 的 smoke 链。
 
 **什么时候不做**：方法体读 `$this`/`@ivar` 时不提供——代理拿到的是没有构造状态的新实例，录下来的答案只在
-「状态正好相同」时才对，而 `gate` 看不见这种错。`analyze` 把数报出来（`instance_methods` / `instance_free` /
+「状态正好相同」时才对，而 `gate` 看不见这种错。代理**造不出对象**的类型也不提供：`private` 构造器、`abstract`、
+`interface`、`sealed`，以及 Kotlin 的泛型类（这五种都是让编译器先骂出来才发现的，见 RECORD）。`analyze` 把数报出来（`instance_methods` / `instance_free` /
 `instance_promotable`），module 与 class 分开：module 不能实例化，所以它那一份是 0。
 
 实测（本机）：PHP `timer.php` 一个 `double(int): int` → `record` **0 → 15 例**（此前录制器按导出名调用，方法不是
