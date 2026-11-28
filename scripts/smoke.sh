@@ -185,6 +185,11 @@ printf 'module smoke-cstwo\n\ngo 1.24\n' > "$WORK/cstwo/go.mod"
 try "promote writes one C# proxy per owner" bash -c "$GO promote --unit Two.cs '$WORK/cstwo' >/dev/null && [ -f '$WORK/cstwo/APromoted.cs' ] && [ -f '$WORK/cstwo/BPromoted.cs' ]"
 try "C# revert removes every proxy of a unit" bash -c "$GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null && [ ! -f '$WORK/cstwo/APromoted.cs' ] && [ ! -f '$WORK/cstwo/BPromoted.cs' ]"
 try "C# promote --revert"        bash -c "$GO promote --revert --unit Maths.cs '$WORK/csprom' && [ ! -f '$WORK/csprom/MathsPromoted.cs' ]"
+# PARITY says `--revert` is byte-identical; the cases so far check that the block is gone, not that the file is the same
+# bytes. Three languages, one line each, against a copy taken before the promote.
+try "Ruby revert is byte-identical" bash -c "cp '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'; $GO promote --unit two.rb '$WORK/rbtwo' >/dev/null; $GO promote --revert --unit two.rb '$WORK/rbtwo' >/dev/null; cmp -s '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'"
+try "PHP revert is byte-identical" bash -c "cp '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'; $GO promote --unit two.php '$WORK/phptwo' >/dev/null; $GO promote --revert --unit two.php '$WORK/phptwo' >/dev/null; cmp -s '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'"
+try "Java revert is byte-identical" bash -c "cp '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'; $GO promote --unit Two.java '$WORK/javatwo' >/dev/null; $GO promote --revert --unit Two.java '$WORK/javatwo' >/dev/null; cmp -s '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'"
 try "map"                       "$GO" map "$REPO"
 mkdir -p "$REPO/go-ports"
 try "scaffold --unit"           "$GO" scaffold --unit "$UNIT" "$REPO/go-ports/one-go"
