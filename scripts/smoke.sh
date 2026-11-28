@@ -190,6 +190,8 @@ try "C# promote --revert"        bash -c "$GO promote --revert --unit Maths.cs '
 try "Ruby revert is byte-identical" bash -c "cp '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'; $GO promote --unit two.rb '$WORK/rbtwo' >/dev/null; $GO promote --revert --unit two.rb '$WORK/rbtwo' >/dev/null; cmp -s '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'"
 try "PHP revert is byte-identical" bash -c "cp '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'; $GO promote --unit two.php '$WORK/phptwo' >/dev/null; $GO promote --revert --unit two.php '$WORK/phptwo' >/dev/null; cmp -s '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'"
 try "Java revert is byte-identical" bash -c "cp '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'; $GO promote --unit Two.java '$WORK/javatwo' >/dev/null; $GO promote --revert --unit Two.java '$WORK/javatwo' >/dev/null; cmp -s '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'"
+try "Kotlin revert is byte-identical" bash -c "cp '$WORK/kttwo/Two.kt' '$WORK/kttwo/Two.kt.before'; $GO promote --unit Two.kt '$WORK/kttwo' >/dev/null; $GO promote --revert --unit Two.kt '$WORK/kttwo' >/dev/null; cmp -s '$WORK/kttwo/Two.kt' '$WORK/kttwo/Two.kt.before'"
+try "C# revert is byte-identical" bash -c "cp '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'; $GO promote --unit Two.cs '$WORK/cstwo' >/dev/null; $GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null; cmp -s '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'"
 try "map"                       "$GO" map "$REPO"
 mkdir -p "$REPO/go-ports"
 try "scaffold --unit"           "$GO" scaffold --unit "$UNIT" "$REPO/go-ports/one-go"
