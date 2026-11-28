@@ -1152,7 +1152,7 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 				}
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "class_body" {
-						walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child), false)
+						walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child, text), false)
 					}
 				}
 			case "class_declaration":
@@ -1174,7 +1174,7 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 							fields, noArg := csClassShape(body, text)
 							walk(body, name, fields, noArg, true)
 						} else {
-							walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child), true)
+							walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child, text), true)
 						}
 					}
 				}
@@ -1205,7 +1205,9 @@ func csClassShape(body *sitter.Node, text func(*sitter.Node) string) (hasFields,
 		case "constructor_declaration":
 			declared = true
 			params := child.ChildByFieldName("parameters")
-			noArgCtor = params != nil && int(params.NamedChildCount()) == 0
+			// `private` is unreachable from the generated proxy, which lives in its own file.
+			noArgCtor = params != nil && int(params.NamedChildCount()) == 0 &&
+				!strings.Contains(text(child), "private")
 		}
 	}
 	return hasFields, noArgCtor && (!declared || noArgCtor)
@@ -1252,7 +1254,7 @@ func csReturns(n *sitter.Node, text func(*sitter.Node) string) string {
 
 // kotlinHasNoArgCtor reports whether `Owner()` compiles: no primary constructor at all, or one that declares no
 // parameter carrying `val`/`var` (a plain parameter without those is still an argument the proxy cannot supply).
-func kotlinHasNoArgCtor(class *sitter.Node) bool {
+func kotlinHasNoArgCtor(class *sitter.Node, text func(*sitter.Node) string) bool {
 	// A secondary constructor lives inside the class body, not beside it: reading only the class's own children found
 	// none and answered "no arguments", which is how a proxy came to call `Timer()` on a class whose only constructor
 	// takes one.
@@ -1262,7 +1264,8 @@ func kotlinHasNoArgCtor(class *sitter.Node) bool {
 			body = c
 			break
 		} else if c.Type() == "primary_constructor" {
-			return int(c.NamedChildCount()) == 0
+			// `class Maths private constructor()` cannot be built from the proxy file either.
+			return int(c.NamedChildCount()) == 0 && !strings.Contains(text(c), "private")
 		}
 	}
 	if body == nil {
@@ -1283,7 +1286,7 @@ func kotlinHasNoArgCtor(class *sitter.Node) bool {
 				break
 			}
 		}
-		if params == 0 {
+		if params == 0 && !strings.Contains(text(c), "private") {
 			return true
 		}
 	}

@@ -532,3 +532,32 @@ func TestJavaPrivateConstructorBlocksPromotion(t *testing.T) {
 		t.Errorf("InstancePromotable=%d, want 1: a package-private constructor is callable from beside it", file.InstancePromotable)
 	}
 }
+
+// The same rule as Java's: a private constructor cannot be called from the generated proxy, in C# or in Kotlin.
+func TestPrivateConstructorsBlockPromotionInCSharpAndKotlin(t *testing.T) {
+	cs := []byte(`public class Maths
+{
+    private Maths() {}
+
+    public int Doubled(int n) { return n * 2; }
+
+    public static int Twice(int n) { return n * 2; }
+}
+`)
+	file, err := ParseSource(cs, CSharp, "Maths.cs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("C#: InstancePromotable=%d, want 0", file.InstancePromotable)
+	}
+
+	kt := []byte("class Timer {\n    private constructor()\n\n    fun doubled(n: Int): Int = n * 2\n}\n")
+	file, err = ParseSource(kt, Kotlin, "Timer.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.InstancePromotable != 0 {
+		t.Errorf("Kotlin: InstancePromotable=%d, want 0", file.InstancePromotable)
+	}
+}
