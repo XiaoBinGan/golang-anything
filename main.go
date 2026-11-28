@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -1492,11 +1493,18 @@ func runRefresh(args []string) error {
 		return err
 	}
 	// The port's own file is never rewritten here: it holds the work.
+	before := crateStamp(dir)
 	files, err := scaffold.Run(scaffold.Options{CrateDir: dir, Unit: unit, Crate: m.Crate, SkipPort: true})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Regenerated %d file(s) from %s; port.go was left alone.\n", len(files), m.Unit)
+	// Saying whether the bytes changed is the difference between "refresh ran" and "refresh did something": a second run
+	// in a row should answer "content unchanged", and that is what makes it safe to put in a loop.
+	changed := "content changed"
+	if crateStamp(dir) == before {
+		changed = "content unchanged"
+	}
+	fmt.Printf("Regenerated %d file(s) from %s; port.go was left alone; %s.\n", len(files), m.Unit, changed)
 	for _, f := range files {
 		fmt.Printf("  %s\n", f)
 	}
@@ -1506,6 +1514,23 @@ func runRefresh(args []string) error {
 		}
 	}
 	return nil
+}
+
+// crateStamp hashes every file under dir except port.go, so `refresh` can say whether it changed anything. The files it
+// writes are small and the crate is one unit, so a whole-folder hash costs nothing a person would notice.
+func crateStamp(dir string) string {
+	h := sha256.New()
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || filepath.Base(path) == "port.go" {
+			return nil
+		}
+		if body, err := os.ReadFile(path); err == nil {
+			h.Write([]byte(path))
+			h.Write(body)
+		}
+		return nil
+	})
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 // buildBridge rewrites the host wrappers when the crate already had them.
