@@ -106,6 +106,10 @@ print('ok   %s: %.2fx %s over %d function(s), %d ms per side minimum.' % (
     '$name', x if x >= 1 else 1 / x, 'faster' if x >= 1 else 'slower', len(d['rows']), d['min_ms']))
 " ) || bad=$((bad + 1))
 }
+# The two slow rows have a documented band (PERF.md); a reading outside it is re-measured below. Printed up front so the
+# numbers a person reads are compared against it without opening another file.
+echo "band: c 1.58-2.10, cpp 1.61-2.17 (PERF.md; outside either edge is measured again)"
+echo
 mkdir -p $W/src
 printf 'fun twice(n: Int): Int = n * 2\n' > $W/src/M.kt
 printf 'public static class M {\n  public static int Twice(int n) { return n * 2; }\n}\n' > $W/src/M.cs
