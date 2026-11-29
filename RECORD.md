@@ -333,9 +333,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（65 条）
+## 四、让检查本身可信（66 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the sweep quotes this run's two slow readings beside the band**
+  - Two attempts failed first: `out` was unbound outside `run`'s subshell, and writing `$W/$name.read` inside it broke later languages' `record` (whose error goes to /dev/null, so only `bench` said `no cases to time`). The working shape writes `bench.json` inside the subshell, beside the crate, and the summary reads it after the loop. Two sweeps: c 1.72x / cpp 1.75x, then 2.07x / 2.07x.
 - **the sweep re-measures a reading below the band too**
   - The re-run only fired above the documented ceiling. A run read c 1.61x while the band said 1.72–2.07, and I only caught it by running the sweep twice by hand — better than documented is the same measurement drift, in the other direction. Both edges now, with `BENCH_RERUN_BELOW` to exercise the branch without waiting for a lucky day.
 - **doccheck notices a dispatched command the help never names**
