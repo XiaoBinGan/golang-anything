@@ -126,9 +126,10 @@ var ReadableExtensions = []string{
 // unsupported names the extensions that mark a source file this tool cannot read. They are counted so the
 // plan can say "there are 812 Java files here and this tool reads TypeScript and Python" instead of
 // reporting an empty repository.
+// Only languages this tool does not open belong here: the parser's own answer (`ts.LangOf`) decides, and a test holds the
+// two in step. Java, Kotlin, C#, Ruby, PHP, PowerShell and C/C++ were left in this map long after they started working.
 var unsupported = map[string]bool{
-	".java": true, ".kt": true, ".kts": true, ".cs": true, ".rb": true, ".php": true, ".ps1": true,
-	".cc": true, ".cpp": true, ".cxx": true, ".c": true, ".h": true, ".hpp": true, ".go": true,
+	".h": true, ".go": true,
 	".rs": true, ".swift": true, ".scala": true, ".m": true, ".mm": true, ".ex": true, ".exs": true,
 	".lua": true, ".pl": true, ".sh": true, ".bash": true, ".zsh": true, ".sql": true,
 }

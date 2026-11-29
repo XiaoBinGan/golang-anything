@@ -22,3 +22,13 @@ func TestReadableExtensionsAreTheOnesLangOfAccepts(t *testing.T) {
 		t.Errorf("LangOf accepts .swift, so it belongs in ReadableExtensions")
 	}
 }
+
+// The other half: nothing in `unsupported` may be a language the parser accepts, or the plan would call a file unreadable
+// while the rest of the tool reads it.
+func TestUnsupportedNamesOnlyUnreadLanguages(t *testing.T) {
+	for ext := range unsupported {
+		if _, ok := ts.LangOf("file" + ext); ok {
+			t.Errorf("unsupported lists %s, but LangOf accepts it", ext)
+		}
+	}
+}
