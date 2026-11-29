@@ -186,11 +186,6 @@ func Enable(opts Options) (string, error) {
 		}
 	}
 	if kind == "kotlin" {
-		if strings.Contains(text, "object ") || strings.Contains(text, "class ") {
-			// A member of an object or class is reached through it, and a file-level wrapper would not be seen at that call site.
-			return "", fmt.Errorf("enable has no Kotlin block for %s yet: the unit declares an object or a class, and the wrapper "+
-				"would have to live inside it", opts.Unit)
-		}
 		for _, fn := range javaWrappable(opts, names) {
 			text = strings.Replace(text, "fun "+fn+"(", "fun __go_anything_original_"+fn+"(", 1)
 		}
@@ -209,6 +204,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "java" {
 		// Java has the same rule as C#: a member belongs inside the type.
+		on = insertBeforeLastBrace(text, block)
+	}
+	if kind == "kotlin" && (strings.Contains(text, "object ") || strings.Contains(text, "class ")) {
+		// A member of an object is reached through it, so the wrapper belongs inside that object's braces.
 		on = insertBeforeLastBrace(text, block)
 	}
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the
