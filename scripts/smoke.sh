@@ -234,6 +234,12 @@ try "gate (stubs fail, as they must)" bash -c "! $GO gate '$CRATE'"
 mkdir -p "$WORK/pytyped"
 printf 'def twice(n: int) -> int:\n    return n * 2\n' > "$WORK/pytyped/m.py"
 printf 'module smoke-pytyped\n\ngo 1.24\n' > "$WORK/pytyped/go.mod"
+# The typed stub is for types the port can name. `tuple` is not one, and the fallback has to be the untyped stub rather than a
+# Go signature with `tuple` in it.
+mkdir -p "$WORK/pytuple"
+printf 'def split(s: str) -> tuple:\n    return (s, s)\n' > "$WORK/pytuple/m.py"
+printf 'module smoke-pytuple\n\ngo 1.24\n' > "$WORK/pytuple/go.mod"
+try "an unknown return type keeps the untyped stub" bash -c "$GO scaffold --unit m.py '$WORK/pytuple/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func split(args \[\]any) (any, error)' '$WORK/pytuple/go-ports/p-go/port.go' && ! grep -q 'func Split(' '$WORK/pytuple/go-ports/p-go/port.go'"
 try "a Python return annotation types the stub" bash -c "$GO scaffold --unit m.py '$WORK/pytyped/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func Twice(n int) (int, error)' '$WORK/pytyped/go-ports/p-go/port.go'"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
