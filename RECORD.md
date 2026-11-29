@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（73 条）
+## 四、让检查本身可信（74 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **doccheck follows every local link in the documents**
+  - The release added three documents, each with links; a link to a file that does not exist is the same class of claim as a number nobody can reproduce. Fenced and inline code are stripped first, because a README example may legitimately contain `](...)` — that was the one false positive when the scan was hand-written. A bogus link turns it red with the file and target named.
 - **a Java and a Kotlin stub keep the parameter name and the 32-bit width**
   - Probed all three proxy languages: Java and Kotlin write `func Twice(n int32) (int32, error)`, C# writes only the generic stub on purpose (its method already carries the exported name). The case locks the invariant behind two earlier fixes — the PHP `$n` that became `arg0`, and the JVM width the bench adapter first got wrong.
 - **a shallow clone is told what is wrong, not shown 200 ghost entries**
