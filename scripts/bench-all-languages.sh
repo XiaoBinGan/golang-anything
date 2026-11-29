@@ -74,9 +74,9 @@ PYP
     # Per language, because the documented bands differ: c reads 1.72–2.07 and cpp 1.72–2.10. One shared number let a
     # c reading of 2.10 through unmeasured while it sat outside c's own band.
     case "$name" in
-        c)   rerun_above=${BENCH_RERUN_ABOVE:-2.07} ;;
-        cpp) rerun_above=${BENCH_RERUN_ABOVE:-2.10} ;;
-        *)   rerun_above=${BENCH_RERUN_ABOVE:-2.10} ;;
+        c)   rerun_above=${BENCH_RERUN_ABOVE:-2.07}; rerun_below=${BENCH_RERUN_BELOW:-1.61} ;;
+        cpp) rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-1.72} ;;
+        *)   rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-0} ;;
     esac
     read -r factor slower < <(printf '%s' "$out" | python3 -c "
 import json, sys
@@ -84,8 +84,10 @@ d = json.load(sys.stdin)
 x = d['speedup']
 print('%.4f' % (x if x >= 1 else 1 / x), 'no' if x >= 1 else 'yes')
 ")
-    if [ "$slower" = yes ] && python3 -c "import sys; sys.exit(0 if $factor > $rerun_above else 1)"; then
-        printf 'note  %s: %.2fx slower, above the %.2fx band — measuring again\n' "$name" "$factor" "$rerun_above"
+    # Both edges: a reading better than the documented floor is also a measurement worth a second look, and the floor came
+    # from real data that moved once already.
+    if [ "$slower" = yes ] && python3 -c "import sys; sys.exit(0 if $factor > $rerun_above or $factor < $rerun_below else 1)"; then
+        printf 'note  %s: %.2fx slower, outside the %.2f–%.2fx band — measuring again\n' "$name" "$factor" "$rerun_below" "$rerun_above"
         second=$($G bench --json go-ports/m-go 2>>"$W/$name.err") || { echo "FAIL $name: $(tail -1 "$W/$name.err")"; exit 1; }
         second_factor=$(printf '%s' "$second" | python3 -c "
 import json, sys
