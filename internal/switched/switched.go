@@ -207,14 +207,14 @@ func Enable(opts Options) (string, error) {
 		on = insertBeforeLastBrace(text, block)
 	}
 	if kind == "kotlin" && (strings.Contains(text, "object ") || strings.Contains(text, "class ")) {
-		// A member of an object is reached through it, so the wrapper belongs inside that object's braces. With more than one, the
-		// last brace is not necessarily the owner's: a nested object would get a wrapper at the wrong level, which compiles and does
-		// nothing — worse than refusing.
-		if strings.Count(text, "object ")+strings.Count(text, "class ") > 1 {
-			return "", fmt.Errorf("enable has no Kotlin block for %s yet: the file declares more than one object or class, and "+
-				"the wrapper has to sit in the one that owns the function", opts.Unit)
+		// The wrapper has to sit in the object that owns the function, which is the innermost brace around the declaration we just
+		// renamed. The last brace of the file is the outer object in a nested one, and a wrapper there compiles and does nothing.
+		owner := javaWrappable(opts, names)
+		if len(owner) > 0 {
+			on = insertInsideOwnerBrace(text, block, "fun __go_anything_original_"+owner[0]+"(")
+		} else {
+			on = insertBeforeLastBrace(text, block)
 		}
-		on = insertBeforeLastBrace(text, block)
 	}
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the
 	// block records which declarations it changed so `disable` can put them back.
@@ -696,6 +696,47 @@ func renderCSharp(opts Options, names []string, rel, name string) string {
 	}
 	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
 	return b.String()
+}
+
+// insertInsideOwnerBrace puts the block before the `}` that closes the innermost `{` containing anchor. A nested type would otherwise
+// receive the wrapper at the outer level: it compiles, the call site still runs the original, and nothing says so.
+func insertInsideOwnerBrace(text, block, anchor string) string {
+	i := strings.Index(text, anchor)
+	if i < 0 {
+		return insertBeforeLastBrace(text, block)
+	}
+	depth, open := 0, -1
+	for j := i; j >= 0; j-- {
+		switch text[j] {
+		case '}':
+			depth++
+		case '{':
+			if depth == 0 {
+				open = j
+			} else {
+				depth--
+			}
+		}
+		if open >= 0 {
+			break
+		}
+	}
+	if open < 0 {
+		return insertBeforeLastBrace(text, block)
+	}
+	depth = 0
+	for j := open; j < len(text); j++ {
+		switch text[j] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return text[:j] + block + text[j:]
+			}
+		}
+	}
+	return insertBeforeLastBrace(text, block)
 }
 
 // insertBeforeLastBrace puts the block inside the type it belongs to. `insert` appends at the end of the file, which is right for
