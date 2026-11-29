@@ -46,11 +46,12 @@
 | C# | 同上，且块要写在**类里面**（成员不能在文件末尾） | `Port.cs` + `portctl` |
 | Java | 同上，包装**保持原返回类型**（由 manifest 的 `returns` 生成） | `Port.java` + `portctl`（tab 协议） |
 | Kotlin | 顶层函数与 `object` 成员都覆盖；对象里要把块插在**对象的括号内** | `Port.kt` + `portctl`（tab 协议） |
+| PowerShell | **重新定义同名函数**（PS 里后者生效，所以不需要改名） | `port.ps1` + `portctl`（tab 协议） |
 
 其余语言**直接拒绝**，报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs`
 文件并报成功——那个文件只是不再能编译。
 
-**没有还剩的了**：七种语言都有块，且**顶层与容器内**两种形态都验过（PHP 的顶层函数、Java 的类、Kotlin 的 `object`）。
+**没有还剩的了**：八种语言都有块，且**顶层与容器内**两种形态都验过（PHP 的顶层函数、Java 的类、Kotlin 的 `object`）。
 除 Ruby/Python 用各自的重绑定手法外，其余四门都是 PHP 那一招（重命名原声明 + 同名转发），而**真正的门槛是线的格式**：
 
 `portctl` 说的是 JSON（`{"name": …, "args": […]}` 进、`{"ok": …}` 出）。Python/Ruby/PHP 的标准库自带 JSON，

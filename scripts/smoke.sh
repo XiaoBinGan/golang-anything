@@ -552,6 +552,38 @@ for i, line in enumerate(lines):
         bad.append(line.split()[1] if len(line.split()) > 1 else line)
 sys.exit(1 if bad else 0)
 '"
+# PowerShell redefines a function by defining it again, so the block is a plain override and no rename is needed. The compiled answer is the
+# distinguishing one: the port says 7, the original says 6.
+mkdir -p "$WORK/pstake"
+printf 'function Get-Twice {\n  param([int]$N)\n  return $N * 2\n}\n' > "$WORK/pstake/m.ps1"
+printf 'module smoke-pstake\n\ngo 1.24\n' > "$WORK/pstake/go.mod"
+cat > "$WORK/pstake/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port Get-Twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+open(p, 'w').write(s)
+PYP
+printf '7\n' > "$WORK/pstake/want.txt"
+try "a PowerShell unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/pstake'
+  $GO scaffold --unit m.ps1 go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-pstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-pstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.ps1 go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.ps1 m.ps1.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  pwsh -NoProfile -Command \". ./m.ps1; Get-Twice 3\" > got.txt
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.ps1 m.ps1.before
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

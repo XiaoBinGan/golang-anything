@@ -1,7 +1,7 @@
 # `enable`：把调用切到 Go，再按字节切回来
 
 `enable` 在单元文件里写一段**块**，把原来的函数/方法接到 Go 端口上；`disable` 按标记删掉块，文件**逐字节**回到原样。
-七种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
+八种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
 
 | 语言 | 动作 | 谁在帮忙 |
 | --- | --- | --- |
@@ -12,6 +12,7 @@
 | C# | 同上，块必须写在**类里面** | `Port.cs` + `portctl`（JSON） |
 | Java | 同上，包装**保持原返回类型**（由 manifest 的 `returns` 生成） | `Port.java` + `portctl`（tab） |
 | Kotlin | 顶层函数与 `object` 成员都覆盖；对象里要把块插在**对象的括号内** | `Port.kt` + `portctl`（tab） |
+| PowerShell | **重新定义同名函数**（后定义的生效，所以不需要改名） | `port.ps1` + `portctl`（tab） |
 
 Java/Kotlin 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出），因为这两门语言的标准库没有 JSON 解析器；其余语言走 JSON。
 

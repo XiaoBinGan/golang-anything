@@ -71,6 +71,8 @@ func takeover(unit string) (string, bool) {
 		return "java", true
 	case ".kt":
 		return "kotlin", true
+	case ".ps1":
+		return "powershell", true
 	}
 	return "", false
 }
@@ -110,7 +112,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java) and Kotlin (.kt) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt) and PowerShell (.ps1) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -141,6 +143,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "kotlin" {
 		needed = []string{"Port.kt", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "powershell" {
+		needed = []string{"port.ps1", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -301,6 +307,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderJava(opts, names, rel, name)
 	} else if kind == "kotlin" {
 		return renderKotlin(opts, names, rel, name)
+	} else if kind == "powershell" {
+		return renderPowerShell(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -587,6 +595,19 @@ func exported(name string) string {
 		r[0] -= 'a' - 'A'
 	}
 	return string(r)
+}
+
+// renderPowerShell redefines the functions after their originals. PowerShell resolves a later definition in the same scope, so no rename is
+// needed — which also makes `disable` a plain block removal.
+func renderPowerShell(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	fmt.Fprintf(&b, ". (Join-Path $PSScriptRoot %q)\n", "/"+rel+"/port.ps1")
+	for _, fn := range sortedCopy(names) {
+		fmt.Fprintf(&b, "function %s { Invoke-GoPort %q $args }\n", fn, fn)
+	}
+	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
+	return b.String()
 }
 
 // renderKotlin defines the same names again over `Port.kt`. Kotlin keeps top-level functions in the file's package, so the block
