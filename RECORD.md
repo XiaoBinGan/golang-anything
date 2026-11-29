@@ -337,9 +337,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（68 条）
+## 四、让检查本身可信（69 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the pre-push hook builds too, not just formats and checks docs**
+  - A package that no longer compiles is the same class of mistake: seconds here, a broken dev branch later. Proved separately from gofmt with a formatted line referring to an undefined symbol — `pre-push: go build ./... fails`, exit 1; a clean tree runs all three steps in 28s.
 - **a pre-push hook for the three checks that catch real mistakes**
   - A red commit reached dev because doccheck failed, `make check` failed at `contract`, and the push happened anyway: a check nobody runs before a push does not exist at the moment it matters. `scripts/hooks/pre-push` runs gofmt over tracked `.go` (testdata excluded), then doccheck, then contract — seconds, not minutes — and CONTRIBUTING says how to install it.
 - **gofmt the test file a python edit left with a trailing blank line**
