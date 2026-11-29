@@ -230,6 +230,11 @@ try "record writes a fingerprint" test -s "$CRATE/recorded-from.json"
 echo
 echo "== the port: stubs, driver, wrappers =="
 try "gate (stubs fail, as they must)" bash -c "! $GO gate '$CRATE'"
+# `-> int` was ignored, so this stub came out as `func Twice(args []any)`. The typed entry point is the point of the change.
+mkdir -p "$WORK/pytyped"
+printf 'def twice(n: int) -> int:\n    return n * 2\n' > "$WORK/pytyped/m.py"
+printf 'module smoke-pytyped\n\ngo 1.24\n' > "$WORK/pytyped/go.mod"
+try "a Python return annotation types the stub" bash -c "$GO scaffold --unit m.py '$WORK/pytyped/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func Twice(n int) (int, error)' '$WORK/pytyped/go-ports/p-go/port.go'"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
