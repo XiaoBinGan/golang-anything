@@ -40,6 +40,18 @@ v0.1.0 — 第一个可发版
                     py 4.86x、java 15.49x、c 1.03x slower、cpp 1.03x slower
 ```
 
+## 3.5 读者路径（在干净克隆上走一遍，已实测）
+
+```sh
+git clone https://github.com/XiaoBinGan/golang-anything && cd golang-anything
+go build -o golang-anything .
+./golang-anything analyze testdata/sample      # 1 units with something a bridge can carry
+./golang-anything gate    testdata/sample/port-rs  # every case matches … 328/328
+./golang-anything doctor                        # 所有检查 ok 才继续
+```
+
+这三条就是 README 首屏给出的命令。clone 只有 7.5 MB，且不需要任何未跟踪文件。
+
 ## 4. 发布后
 
 - `go install github.com/XiaoBinGan/golang-anything@v0.1.0` 装一次，`golang-anything --version` 应报 `v0.1.0`。
