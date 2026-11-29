@@ -58,6 +58,8 @@ func takeover(unit string) (string, bool) {
 		return "ruby", true
 	case ".py":
 		return "python", true
+	case ".php":
+		return "php", true
 	}
 	return "", false
 }
@@ -96,7 +98,8 @@ func Enable(opts Options) (string, error) {
 	kind, ok := takeover(opts.Unit)
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
-			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb) and Python (.py) have one",
+			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py) and PHP (.php) "+
+			"have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -111,6 +114,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "python" {
 		needed = []string{"port.py", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "php" {
+		needed = []string{"port.php", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -143,6 +150,12 @@ func Enable(opts Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if kind == "php" {
+		// PHP cannot rebind a name: the original declaration is renamed so the block can define it again.
+		for _, fn := range names {
+			text = renamePhp(text, fn)
+		}
+	}
 	block := render(opts, names, filepath.ToSlash(rel), text, filepath.Base(crateDir))
 	on := insert(text, block)
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the
@@ -171,6 +184,8 @@ func Disable(crateDir, unit, crate string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	// The PHP block lists the declarations it renamed; read the list before the block goes.
+	renamed := renamedFrom(string(raw))
 	off, ok, truncated := removeChecked(string(raw), crateName)
 	if truncated {
 		return "", false, fmt.Errorf("%s has the opening marker for %s but not the closing one: "+
@@ -178,6 +193,10 @@ func Disable(crateDir, unit, crate string) (string, bool, error) {
 	}
 	if !ok {
 		return path, false, nil
+	}
+	// Put back the names the PHP block had to rename, so the file is what it was before.
+	for _, fn := range renamed {
+		off = strings.Replace(off, "function __go_anything_original_"+fn+"(", "function "+fn+"(", 1)
 	}
 	// Put back the `const` the block had to loosen, so the file is what it was before.
 	off = tightenConsts(off, readLoosened(crateDir, path))
@@ -210,6 +229,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderRuby(opts, names, rel, name)
 	} else if kind == "python" {
 		return renderPython(opts, names, rel, name)
+	} else if kind == "php" {
+		return renderPHP(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -407,6 +428,44 @@ func clearLoosened(crateDir, unitPath string) { os.Remove(loosenedPath(crateDir,
 // Ruby lets a module or a class be reopened and a method redefined, so the block can live at the end of the
 // file and `disable` can lift it out byte for byte. A top-level `def` is a private method of Object, which is
 // reopened the same way.
+// renamedFrom reads the list `renderPHP` wrote into the block, so `disable` can undo the renames.
+func renamedFrom(text string) []string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "// golang-anything renamed: ") {
+			return strings.Fields(strings.TrimPrefix(line, "// golang-anything renamed: "))
+		}
+	}
+	return nil
+}
+
+// renderPHP shadows the module-level functions. PHP cannot rebind a name the way Python can, so the original declaration is
+// renamed first (see renamePhp) and this block defines the same name again; `disable` reads the rename list out of the block and
+// puts the names back, which is what makes it byte-identical.
+func renderPHP(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(names), " "))
+	fmt.Fprintf(&b, "require_once __DIR__ . %q;\n", "/"+rel+"/port.php")
+	for _, fn := range sortedCopy(names) {
+		fmt.Fprintf(&b, "function %s(...$args) { return GoPort::%s(...$args); }\n", fn, fn)
+	}
+	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// renamePhp renames one top-level function declaration so the block can define the same name again. The marker prefix is the
+// same one `disable` looks for; a name that does not appear is left alone.
+func renamePhp(text, fn string) string {
+	needle := "function " + fn + "("
+	return strings.Replace(text, needle, "function __go_anything_original_"+fn+"(", 1)
+}
+
+func sortedCopy(names []string) []string {
+	out := append([]string(nil), names...)
+	sort.Strings(out)
+	return out
+}
+
 // renderPython rebinds each module-level name to the port's own helper. The helper (`port.py`, written by `bridge`) already
 // owns the child process and its lock, so the block stays small and the original function is left where it is.
 func renderPython(opts Options, names []string, rel, name string) string {

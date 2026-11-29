@@ -206,7 +206,7 @@ func TestEnableRefusesAUnitWithNoTakeover(t *testing.T) {
 		t.Fatal("enable accepted a Rust unit")
 	}
 	if !strings.Contains(err.Error(), "no takeover") || !strings.Contains(err.Error(), "Ruby (.rb)") ||
-		!strings.Contains(err.Error(), "Python (.py)") {
+		!strings.Contains(err.Error(), "Python (.py)") || !strings.Contains(err.Error(), "PHP (.php)") {
 		t.Errorf("the refusal does not say what is supported: %v", err)
 	}
 	after, err := os.ReadFile(path)
@@ -221,7 +221,7 @@ func TestEnableRefusesAUnitWithNoTakeover(t *testing.T) {
 // The languages that do have a block must keep working: a guard that refuses everything also passes the
 // test above.
 func TestEveryLanguageWithABlockIsAccepted(t *testing.T) {
-	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py"} {
+	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py", "src/a.php"} {
 		if _, ok := takeover(unit); !ok {
 			t.Errorf("%s has a block but enable refuses it", unit)
 		}

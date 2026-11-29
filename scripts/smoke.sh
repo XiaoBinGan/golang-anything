@@ -291,6 +291,27 @@ try "port.php answers through the bridge" bash -c "
   php -l go-ports/p-go/port.php >/dev/null
   test \"\$(cd go-ports/p-go && php -r 'require \"port.php\"; echo GoPort::twice(3);')\" = 7
 "
+# PHP takeover: the original declaration is renamed, the block defines the same name again, and `disable` renames it back —
+# byte-identical is the part that makes the rename safe.
+mkdir -p "$WORK/phptake"
+printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > "$WORK/phptake/m.php"
+printf 'module smoke-phptake\n\ngo 1.24\n' > "$WORK/phptake/go.mod"
+try "a PHP unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/phptake'
+  $GO scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-phptake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-phptake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.php m.php.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  test \"\$(php -r 'require \"m.php\"; echo twice(3);')\" = 7
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.php m.php.before
+  test \"\$(php -r 'require \"m.php\"; echo twice(3);')\" = 6
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

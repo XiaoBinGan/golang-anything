@@ -207,9 +207,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（69 条）
+## 三、能力（70 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`enable` has a PHP block, and the rename it needs is reversible**
+  - PHP cannot rebind a function the way Python rebinds a module attribute, so the block renames the original declaration (`function twice(` → `function __go_anything_original_twice(`) and defines the name again over `port.php`. `disable` reads the rename list out of the block and puts the names back, which is what keeps it byte-identical. Proved with a distinguishing answer: 7 enabled, 6 after `disable`, `cmp` clean.
 - **`bridge` writes `port.php`, so a PHP caller can reach the port**
   - Ruby and Python already got a wrapper over the stdio bridge; PHP had only the `portctl` binary, which is why the takeover
     language list stopped at three. `port.php` is a class with one static method per export, `proc_open` + one JSON line per call,
