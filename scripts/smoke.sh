@@ -357,6 +357,41 @@ try "a C# unit takes over through its own block" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s M.cs M.cs.before
 "
+# portctl speaks two protocols from one binary: JSON (every existing wrapper) and tab (for runtimes whose standard library has no
+# JSON reader — Java, Kotlin). Both answer the same call here. The patch lives in its own file so the shell quoting stays readable.
+mkdir -p "$WORK/tabproto"
+printf 'int twice(int n) { return n * 2; }\n' > "$WORK/tabproto/m.c"
+printf 'module smoke-tabproto\n\ngo 1.24\n' > "$WORK/tabproto/go.mod"
+cat > "$WORK/tabproto/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+else:
+    s = s.replace('import (', 'import (\n\t"strconv"', 1)
+open(p, 'w').write(s)
+PYP
+printf 'ok\t7\n' > "$WORK/tabproto/want.tab"
+printf '{"ok":7}\n' > "$WORK/tabproto/want.json"
+printf 'twice\t3\n' > "$WORK/tabproto/in.tab"
+printf '{"name":"twice","args":[3]}\n' > "$WORK/tabproto/in.json"
+try "portctl speaks JSON and tab" bash -c "
+  set -e
+  cd '$WORK/tabproto'
+  $GO scaffold --unit m.c go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-tabproto/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-tabproto/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.c go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  ./go-ports/p-go/portctl --tab < in.tab > got.tab
+  ./go-ports/p-go/portctl < in.json > got.json
+  cmp -s want.tab got.tab
+  cmp -s want.json got.json
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

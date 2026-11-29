@@ -207,9 +207,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（72 条）
+## 三、能力（73 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`portctl` speaks a tab-separated protocol for runtimes without JSON**
+  - Java and Kotlin have no JSON reader in their standard library, and the wire was the reason they had no wrapper. `portctl` now takes `-tab`: `name\targ\targ` in, `ok\tvalue` or `err\tmessage` out, while the JSON path stays the default so every existing wrapper is untouched. The smoke case proves both modes answer the same call (`ok\t7` and `{"ok":7}`), and it cost four attempts — all of them quoting, none of them protocol.
 - **`enable` has a C# block, and a member has to live inside the class**
   - Same shape as PHP — rename the declaration, define the name again over `Port.cs`, let `disable` rename back — plus one thing C# adds: a member cannot sit at the end of the file, so the block goes before the last brace. Three attempts to get here: `object?` needed nullable context the unit does not have (plain `object` instead); the block was inserted twice (both `insert` and the brace-aware insert ran); and the brace-aware insert trimmed a newline, which left the file one byte different after `disable`. Now the insert carries its own newline and removal is byte-neutral. Smoke: 7 through Go, byte-identical after `disable`.
 - **`bridge` writes `Port.cs`, so a C# caller can reach the port**

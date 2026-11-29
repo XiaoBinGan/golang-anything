@@ -45,7 +45,10 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"os"
+	"strings"
 
 	port "` + opts.Crate + `"
 )
@@ -61,7 +64,13 @@ type reply struct {
 	Panic string ` + "`json:\"panic,omitempty\"`" + `
 }
 
+// tabMode is for runtimes without a JSON reader in their standard library (Java, Kotlin): one line in,
+// ` + "`name\\targ\\targ`" + `, one line out, ` + "`ok\\tvalue`" + ` or ` + "`err\\tmessage`" + `. The JSON path stays the default, so every existing
+// wrapper is unaffected.
+var tabMode = flag.Bool("tab", false, "answer the tab-separated protocol instead of JSON")
+
 func main() {
+	flag.Parse()
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -70,6 +79,24 @@ func main() {
 	for in.Scan() {
 		line := in.Bytes()
 		if len(line) == 0 {
+			continue
+		}
+		if *tabMode {
+			fields := strings.Split(string(line), "\t")
+			args := make([]any, 0, len(fields))
+			for _, f := range fields[1:] {
+				args = append(args, f)
+			}
+			r := port.Answer(fields[0], args)
+			// Answer returns the reply the JSON path encodes: a map with at most one of ok, error, panic.
+			if msg, bad := r["panic"]; bad {
+				fmt.Fprintf(out, "err\t%v\n", msg)
+			} else if msg, bad := r["error"]; bad {
+				fmt.Fprintf(out, "err\t%v\n", msg)
+			} else {
+				fmt.Fprintf(out, "ok\t%v\n", r["ok"])
+			}
+			out.Flush()
 			continue
 		}
 		var req request
