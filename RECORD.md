@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（73 条）
+## 一、修掉的错误（74 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a PHP parameter keeps its name instead of falling back to arg0**
+  - PHP spells every parameter with a `$` and the reader kept it, so `$n` was not a Go identifier and the typed stub came out as `func Twice(arg0 int)`. `phpParamName` drops the sigil at all three places PHP params are built, and the stub reads `func Twice(n int)`.
 - **Python's `-> int` reaches the plan, which ignored it**
   - `pyExports` read parameters and never `return_type`, so every Python export said `returns: ""` while the same function in TypeScript carried its type and the typed scaffold had nothing to work with. `[('twice', ''), ('split', '')]` became `[('twice', 'int'), ('split', 'tuple')]`.
 - **`map` on a crate folder says where the units are instead of "1 of 0"**
