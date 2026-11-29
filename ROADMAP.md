@@ -43,20 +43,21 @@
 | Ruby | 重开类，`class << self` 覆盖 | `port.rb` + `portctl` |
 | Python | 重绑模块属性，原名存进 `_go_anything_original_*` | `port.py` + `portctl` |
 | PHP | **重命名原声明**再定义同名包装 | `port.php` + `portctl` |
+| C# | 同上，且块要写在**类里面**（成员不能在文件末尾） | `Port.cs` + `portctl` |
 
 其余语言**直接拒绝**，报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs`
 文件并报成功——那个文件只是不再能编译。
 
-**还剩三门**：Java / Kotlin / C#。三者都要 PHP 那一招（重命名原方法 + 同名转发），但**真正的门槛不是重命名，是线的格式**：
+**还剩两门**：Java / Kotlin。三者都要 PHP 那一招（重命名原方法 + 同名转发），但**真正的门槛不是重命名，是线的格式**：
 
 `portctl` 说的是 JSON（`{"name": …, "args": […]}` 进、`{"ok": …}` 出）。Python/Ruby/PHP 的标准库自带 JSON，
 所以那三个包装只有几十行；而：
 
 - **Java 21 / Kotlin**：标准库**没有** JSON 解析器，要么引一个依赖，要么在包装里手写一个（那就是在别人的仓库里塞一个不完整的
   JSON 解析器，比不做更糟）。
-- **C#**：`System.Text.Json` 是 BCL 的一部分，**可行**——所以三门里 C# 是唯一不需要外部依赖的。
+- **C#**：`System.Text.Json` 是 BCL 的一部分，已经做完（`Port.cs` + 块，`enable → 7 → disable → 字节一致`）。
 
-结论：C# 可以按「PHP 两轮」的形状做（先 `Port.cs`，再块）；Java/Kotlin 要么接受一个依赖，要么改线格式（比如按行用
+结论：Java/Kotlin 要么接受一个依赖，要么改线格式（比如按行用
 `	` 分隔），后者是协议变更，值得单独一轮讨论。**没有做是因为这个取舍没定，不是因为写不出来。**
 
 **怎么算做完**：每种语言一条 `enable → 调用走 Go（7）→ disable → 字节一致 → 原式（6）` 的 smoke 链，
