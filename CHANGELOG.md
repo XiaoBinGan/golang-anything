@@ -30,5 +30,5 @@
 
 - `make check`：gofmt + `go vet` + 单测 + 契约 + 矩阵 + 证据 + 冒烟（项数以 `./scripts/smoke.sh` 的输出为准——每加一条用例它就会变，写死只会变成下一个漂移）。
 - `make negative`：35 条故意弄坏（45 行 ok），每条都必须红。
-- `doccheck` 13 条规则（含「文档里的本地链接必须存在」「`--help` 分发的每条命令都要被列出」）：`--help`↔PARITY↔README 三向、dispatch↔`--help`、`PORT-MAP`↔`cases.jsonl`、sweep 阈值↔`PERF.md`、负向对照 grep 的句子仍在源码里。
+- `doccheck`（规则数以它的输出为准）：`--help`↔PARITY↔README 三向、dispatch↔`--help`、`PORT-MAP`↔`cases.jsonl`、sweep 阈值↔`PERF.md`、文档里的本地链接必须存在、RECORD 与提交双向、RECORD 每节自计数、负向对照 grep 的句子仍在源码里。
 - `scripts/hooks/pre-push`：gofmt → build → doccheck → contract（`make hooks` 安装）。
