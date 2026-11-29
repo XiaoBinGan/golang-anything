@@ -17,7 +17,7 @@
 
 ```sh
 export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
-make check          # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟（122 项）
+make check          # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟（冒烟项数以脚本输出为准，现在 149 项）
 make negative       # 35 条故意弄坏（45 行 ok），每条都必须红
 ./scripts/bench-all-languages.sh    # 九种语言各自 bench，慢于文档区间的行会自动复测一次
 ```
