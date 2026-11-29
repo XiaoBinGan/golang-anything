@@ -310,6 +310,28 @@ else
   fail "commits with no RECORD entry:$unrecorded"
 fi
 
+# 16. RECORD.md counts itself in every section header, and those numbers were incremented by hand for a hundred rounds.
+count_bad=$(python3 - <<'PYC'
+import re
+out = []
+text = open('RECORD.md', encoding='utf-8').read()
+for part in re.split(r'^## ', text, flags=re.M)[1:]:
+    head = part.splitlines()[0]
+    m = re.match(r'^(\S+?)（(\d+) 条）$', head)
+    if not m:
+        continue
+    entries = len(re.findall(r'^- \*\*.+?\*\*$', '\n'.join(part.splitlines()[1:]), flags=re.M))
+    if entries != int(m.group(2)):
+        out.append('%s says %s, holds %d' % (m.group(1), m.group(2), entries))
+print('; '.join(out))
+PYC
+)
+if [ -z "$count_bad" ]; then
+  pass "every RECORD section counts its own entries correctly"
+else
+  fail "RECORD counts disagree: $count_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

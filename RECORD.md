@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（79 条）
+## 四、让检查本身可信（80 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **RECORD's section counts are checked against its entries**
+  - Each section header carries `（N 条）` and those numbers were incremented by hand for a hundred rounds; four sections, four chances to be off by one. Rule 16 recounts them from the entries below and names the section when they disagree (`一、修掉的错误 says 76, holds 75` when the count is bumped by hand).
 - **`--version` has to keep the shape the release note relies on**
   - The release note tells people to check the tag with `--version`, so the shape of that line is a promise; the old case only asked for exit 0. It now requires `golang-anything v<number>` and the `(go1…)` suffix — `golang-anything v0.0.0-20261129130311-6c33b949012e (go1.26.2)` on an untagged build, `v0.1.0` once the tag exists.
 - **doccheck notices a fix/feat/test commit with no RECORD entry**
