@@ -52,6 +52,17 @@ go build -o golang-anything .
 
 这三条就是 README 首屏给出的命令。clone 只有 7.5 MB，且不需要任何未跟踪文件。
 
+**读者路径复跑（在干净克隆上，`2aa5c50`）**：
+
+```sh
+git clone <repo> && cd golang-anything
+go build -o golang-anything .
+./golang-anything analyze testdata/sample          # 1 units with something a bridge can carry
+./golang-anything gate testdata/sample/port-rs     # every case matches … 328/328
+./golang-anything doctor                           # 9 项全 ok（node transforms types 在这台机器上也 ok）
+./golang-anything --version                        # golang-anything v0.0.0-… (go1.26.2)；打标签后是 v0.1.0
+```
+
 **整仓验证（在干净克隆上，`341f0b5`）**：
 
 ```sh
