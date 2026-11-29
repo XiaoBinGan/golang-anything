@@ -207,7 +207,13 @@ func Enable(opts Options) (string, error) {
 		on = insertBeforeLastBrace(text, block)
 	}
 	if kind == "kotlin" && (strings.Contains(text, "object ") || strings.Contains(text, "class ")) {
-		// A member of an object is reached through it, so the wrapper belongs inside that object's braces.
+		// A member of an object is reached through it, so the wrapper belongs inside that object's braces. With more than one, the
+		// last brace is not necessarily the owner's: a nested object would get a wrapper at the wrong level, which compiles and does
+		// nothing — worse than refusing.
+		if strings.Count(text, "object ")+strings.Count(text, "class ") > 1 {
+			return "", fmt.Errorf("enable has no Kotlin block for %s yet: the file declares more than one object or class, and "+
+				"the wrapper has to sit in the one that owns the function", opts.Unit)
+		}
 		on = insertBeforeLastBrace(text, block)
 	}
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the

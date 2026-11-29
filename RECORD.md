@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（75 条）
+## 一、修掉的错误（76 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a Kotlin file with more than one object is refused rather than wrapped at the wrong level**
+  - The block goes before the last brace, which is the owner's only when the file declares one object or class. A nested `object Inner` inside `object Outer` got a wrapper on `Outer`, which compiles and leaves the call site on the original — silently "enabled" and doing nothing. The count is checked now and the refusal names the reason.
 - **the bench charged every port for a conversion a finished port does not pay**
   - The timed loop called an adapter that ran `toInt(args[0])` on every call — a type switch plus a float64-to-int — which is the harness, not the port. Hoisting the conversion out of the loop (`typedPrepare`) moved C from 1.72x slower to 1.03x, cpp from 1.75x to 1.03x, kt from 17.88x to 34–38x, java from 8.32x to 15–17x. Two bugs on the way, both found by running one Kotlin crate instead of the sweep: the prepared block was built before `args` was declared, and a JVM int32 entry point was handed a Go int.
 - **a PHP parameter keeps its name instead of falling back to arg0**
