@@ -63,6 +63,16 @@
 **怎么算做完**：每种语言一条 `enable → 调用走 Go（7）→ disable → 字节一致 → 原式（6）` 的 smoke 链，
 并把扩展加进 `takeover`；在加进去之前，对照 22 必须一直是绿的。
 
+### 设计草稿：Java/Kotlin 的块需要「返回类型」，而 `Options` 里没有
+
+Java/Kotlin 不能用 `String` 包装糊过去：原方法签名是 `public static int twice(int n)`，包装必须是 `int`。所以块要按
+**每个导出的返回类型**生成 `Integer.parseInt(Port.call("twice", n))`、`Port.call(...)`（字符串）或怎样的转换。
+
+返回类型**已经存在**于 `golang-anything.json`（`exports[].returns`），但 `switched.Options` 只带名字（`Exports []string`）。
+下一步是把类型传进去（`Returns []Owned` 之类），让 `renderJava` 按类型生成；在那之前不写块，否则生成的是编译不过的代码。
+
+一个小问题：`returns` 有时是 JVM 方言（`int32`）有时是源语言写法（`int`），转换表要只看 `javaDialect` 处理过的那一列。
+
 ### 设计草稿：`enable` 的下一种语言（Python）
 
 机制（照 Ruby 那路的形状，不另发明）：`takeover()` 多认 `.py`，块写成
