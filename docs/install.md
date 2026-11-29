@@ -38,14 +38,15 @@ golang-anything doctor        # 九项：go、node、python3、clang、node 能�
 ## 给 agent 用
 
 ```sh
-golang-anything setup                 # 装进 Claude Code / Codex / Cursor / Gemini CLI / OpenCode
-golang-anything setup --agent claude  # 只装一个
+golang-anything setup                 # 已经装了的 agent 才写：claude (~/.claude.json)、cursor (~/.cursor/mcp.json)
+golang-anything setup --agent claude  # 只装一个；指定了就写，不管它装没装
 golang-anything setup --print         # 只打印配置，不写任何文件
+golang-anything setup --agent codex   # 不写文件：把打印出来的 TOML 自己贴进 ~/.codex/config.toml
 golang-anything mcp                   # 直接起 MCP 服务器（任何 MCP 客户端都能接）
 ```
 
-`setup` 写的是各家的配置文件（例如 `~/.claude.json` 的 `mcpServers` 条目），**重复运行只会有一个条目**。
-不想让它写文件时，用 `--print` 拿走 JSON 自己放。
+`setup` 写的是 `mcpServers` 条目，**重复运行只会有一个条目**。`--agent all`（默认）只碰**已经存在**的配置目录——
+给没装的工具写配置是垃圾不是安装；一个都没找到时它会把 JSON 打出来让你自己贴。
 
 ## 卸载
 
