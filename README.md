@@ -11,7 +11,7 @@
 
 ```sh
 go install github.com/XiaoBinGan/golang-anything@latest
-golang-anything setup      # 装进 Claude Code / Codex / Cursor / Gemini CLI / OpenCode
+golang-anything setup      # 写 claude / cursor 的 MCP 配置（只碰已装的）；codex 打印 TOML 自己贴，见 docs/install.md
 golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 ```
 
