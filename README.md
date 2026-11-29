@@ -41,7 +41,9 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
-**一次只动一个单元。** `analyze` 只报告（排序后的计划），`go` 迁移一个单元：桥最热的函数、录制、把端口交给 agent、build + diff + gate，全部对上才 `enable`；`disable` 按字节回滚。
+**一次只动一个单元。** `analyze` 只报告（排序后的计划）。`go` 把「挑单元 → scaffold → 录制 → 建桥 → build」一次做完，然后**只打印下一步**：
+`Next: fill in go-ports/<unit>-go/port.go, then golang-anything gate …`——它**不会**替你写端口，也不会替你把端口递给谁；写完再自己跑 `gate`，
+全对上才 `enable`；`disable` 按字节回滚。
 
 **你把关。** 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都留在这份 README 与 [RECORD.md](RECORD.md) 里。
 
