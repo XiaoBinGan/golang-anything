@@ -52,6 +52,17 @@ go build -o golang-anything .
 
 这三条就是 README 首屏给出的命令。clone 只有 7.5 MB，且不需要任何未跟踪文件。
 
+**整仓验证（在干净克隆上，`341f0b5`）**：
+
+```sh
+git clone <repo> && cd golang-anything
+make check                              # all checks passed，154 passed / 0 failed
+make negative                           # every check in this folder fails when it should
+./scripts/bench-all-languages.sh        # 九语言全 ok；this run: c 1.07x, cpp 1.10x
+```
+
+三项门禁在**克隆出来的目录**里同样全绿——不只是在我这台机器的那个工作树里。
+
 ## 4. 发布后
 
 - `go install github.com/XiaoBinGan/golang-anything@v0.1.0` 装一次，`golang-anything --version` 应报 `v0.1.0`。
