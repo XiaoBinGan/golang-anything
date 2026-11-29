@@ -339,9 +339,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（69 条）
+## 四、让检查本身可信（70 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **doccheck keeps the sweep's thresholds and PERF.md in step**
+  - The band lives twice — `BENCH_RERUN_ABOVE/BELOW` defaults in the script, numbers in PERF.md — and drifted once already (the script was widened to 1.58 while the document said 1.61). Rule 13 requires every non-zero threshold in the script to appear in PERF.md; changing 1.58 to 1.52 turns it red with the number named.
 - **the pre-push hook builds too, not just formats and checks docs**
   - A package that no longer compiles is the same class of mistake: seconds here, a broken dev branch later. Proved separately from gofmt with a formatted line referring to an undefined symbol — `pre-push: go build ./... fails`, exit 1; a clean tree runs all three steps in 28s.
 - **a pre-push hook for the three checks that catch real mistakes**
