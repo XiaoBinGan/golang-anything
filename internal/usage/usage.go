@@ -33,9 +33,9 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything package  <crate> [--shape library|cli|service]   lay out what users install + CI
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
   golang-anything app replay <repo> --command CMD    run another build against the recorded cases
-  golang-anything app wire <repo> --command CMD      send one recorded command to a function in the port
-  golang-anything app lift <repo> --command CMD      drop the fallback once every command is taken over
-  golang-anything front-door <repo> --command CMD    build the takeover binary: Go for what was recorded, the program for the rest
+  golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
+  golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
+  golang-anything front-door lift <repo>             drop the fallback once every command is taken over
   golang-anything profile  <repo> --command CMD       run a workload under the profiler and rank hot functions
   golang-anything go       <repo> --command CMD       profile, pick the hottest unit, and hand it over
   golang-anything mcp                                serve the Model Context Protocol on stdin/stdout
