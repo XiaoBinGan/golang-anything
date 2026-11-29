@@ -34,7 +34,7 @@ v0.1.0 — 第一个可发版
 流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
 
 证据（本机 macOS arm64，go1.26.2，提交 325ab3f 上同一轮跑完三项门禁）：
-  make check        all checks passed，152 passed / 0 failed
+  make check        all checks passed，154 passed / 0 failed
   make negative     exit 0，45 行 ok（35 条对照）
   sweep             九语言全 ok：kt 31.61x、cs 8.57x、ps 6918.60x、php 16.86x、rb 9.69x、
                     py 4.86x、java 15.49x、c 1.03x slower、cpp 1.03x slower
