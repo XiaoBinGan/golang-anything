@@ -219,6 +219,34 @@ else
   fail "PORT-MAP disagrees with cases.jsonl:$map_bad"
 fi
 
+# 12. every command main.go dispatches is named in --help. Rule 1 goes the other way (each --help command is documented), which
+#     is how `fast` stayed invisible for months: the help did not mention it, so there was nothing to check.
+dispatch_bad=$(python3 - <<'PYD'
+import re
+src = open('main.go', encoding='utf-8').read().splitlines()
+starts = [i for i, l in enumerate(src) if l.strip() == 'switch os.Args[1] {']
+if len(starts) < 2:
+    print('main.go has no command dispatch switch')
+    raise SystemExit
+start = starts[1]
+end = start + 1
+while end < len(src) and src[end].strip() != '}':
+    end += 1
+names = []
+for group in re.findall(r'case ((?:"[^"]+"(?:\s*,\s*)?)+):', '\n'.join(src[start:end + 1])):
+    names += re.findall(r'"([^"]+)"', group)
+usage = open('internal/usage/usage.go', encoding='utf-8').read()
+missing = [c for c in sorted(set(names)) if not c.startswith('-') and c not in {'help', 'version'}
+           and 'golang-anything ' + c not in usage]
+print(', '.join(missing))
+PYD
+)
+if [ -z "$dispatch_bad" ]; then
+  pass "every command main.go dispatches is named in --help"
+else
+  fail "dispatched but not in --help: $dispatch_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
