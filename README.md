@@ -42,8 +42,8 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 | 语言 | 状态 | 核对方式 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，328/328 例，`enable`/`disable` 字节一致 |
-| Python | Tested | 本仓 fixture + 真实单元（19 例），类型化入口 |
+| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
+| Python | Tested | 本仓 fixture；`record` 报 `19 cases for 1 functions`，类型化入口 `func Twice(n int) (int, error)` |
 | Ruby | Tested | 本仓 fixture；`promote` 重开类原地加实例入口 |
 | PHP | Tested | 本仓 fixture；`promote` 生成代理类并过 `php -l` |
 | Java | Tested | 本仓 fixture；`promote` 代理过 `javac` |
