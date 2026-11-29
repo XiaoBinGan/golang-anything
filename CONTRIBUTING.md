@@ -27,6 +27,16 @@ make hooks                                 # 等同于 git config core.hooksPath
 ```
 
 它挡「红灯还推」「编不过还推」两类错误（gofmt → go build → doccheck → contract，约 30 秒）；`make check` 全跑太慢，属于合并门禁，不适合放进 hook。
+
+**一个必要的例外**：RECORD 的条目要指向「已存在的提交」，而条目本身又在提交里，于是「这一轮新增的条目」在提交前必然指向一个还不存在的提交，钩子会红。标准做法是：
+
+```sh
+git commit --no-verify -F -      # 条目与本轮改动同一个提交，提交时它指向的提交还不存在
+./scripts/doccheck.sh            # 提交后立刻复跑：绿了才算数
+git push origin main:dev         # 走钩子
+```
+
+用 `--no-verify` 而**不**复跑 doccheck，等同于把这条规则关掉——那正是它存在的理由。
 ./scripts/bench-all-languages.sh    # 九种语言各自 bench，慢于文档区间的行会自动复测一次
 ```
 
