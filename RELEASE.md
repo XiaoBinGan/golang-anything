@@ -44,6 +44,7 @@ v0.1.0 — 第一个可发版
 
 - `go install github.com/XiaoBinGan/golang-anything@v0.1.0` 装一次，`golang-anything --version` 应报 `v0.1.0`。
 - 在干净目录跑 `golang-anything doctor`，把 MISS 的项写进 issue，不要写进 README。
+- 用浅克隆（`--depth 1`）验证过的：先 `git fetch --unshallow` 再 `make check`——`doccheck` 要把 RECORD 的每条与提交对上，历史被截断时它会直接这么说，而不是列出两百个「幽灵提交」。
 
 ## 已知边界（写进 release note，不藏）
 

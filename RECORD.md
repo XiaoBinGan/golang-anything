@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（71 条）
+## 四、让检查本身可信（72 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a shallow clone is told what is wrong, not shown 200 ghost entries**
+  - `git clone --depth 1` then `make check` listed every RECORD entry as a missing commit, because the history is one commit and each title looks like a ghost. doccheck now asks `git rev-parse --is-shallow-repository` first: full clone (398 commits) passes, shallow clone answers `run: git fetch --unshallow`. The same round proved the repository self-contained from a clean clone: build, `go test ./...` and `make check` all pass with no untracked files, in 7.5 MB.
 - **smoke holds the typed stub a Python return annotation now produces**
   - Untyped, that stub was `func Twice(args []any)`; with the annotation read, scaffold writes `func Twice(n int) (int, error)` and the same unit records 19 cases. The case greps the stub, so the capability is asserted where a user sees it.
 - **doccheck keeps the sweep's thresholds and PERF.md in step**
