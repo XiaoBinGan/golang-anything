@@ -137,7 +137,7 @@ echo
 if [ "$bad" -eq 0 ]; then
   for l in c cpp; do
     v=$(python3 -c "import json,sys; d=json.load(open('$W/$l/bench.json')); x=d['speedup']; print('%.2f' % (x if x >= 1 else 1 / x))" 2>/dev/null)
-    printf 'this run: %s %sx slower\n' "$l" "${v:-?}"
+    printf 'this run: %s %sx\n' "$l" "${v:-?}"
   done
   echo "every language that has a runtime here benches its own unit"
 else

@@ -39,9 +39,12 @@ func toInt(v any) int {
 	return 0
 }
 
-var typedCall = map[string]func([]any) error{
-	"count": func(args []any) error { _, err := port.Count(args[0].(string)); return err },
-	"ratio": func(args []any) error { _, err := port.Ratio(args[0].(float64), args[1].(float64)); return err },
+var typedPrepare = map[string]func([]any) func() error{
+	"count": func(args []any) func() error { v0 := args[0].(string)
+		return func() error { _, err := port.Count(v0); return err } },
+	"ratio": func(args []any) func() error { v0 := args[0].(float64);
+		v1 := args[1].(float64)
+		return func() error { _, err := port.Ratio(v0, v1); return err } },
 }
 
 func main() {
@@ -80,16 +83,22 @@ func main() {
 			continue
 		}
 		// The typed entry point, when the port declares one: the same function without the []any round trip.
-		typed, typedOK := typedCall[fn]
-		_ = typed
+		prepare, typedOK := typedPrepare[fn]
+		_ = prepare
 		args := byFn[fn]
+		// Built outside the timed loop: one call per case, with the arguments already converted.
+		var prepared []func() error
+		if typedOK {
+			for _, a := range args {
+				prepared = append(prepared, prepare(a))
+			}
+		}
 		unported := 0
 		for _, a := range args { // warm up; counting here keeps the timed loop free of a string check
 			if typedOK {
-				// The typed entry point delegates to the generic wrapper until someone writes it, so the
-				// scaffold's refusal arrives here too — and a stub that is no longer recognised is a stub that
-				// gets a ratio printed for it.
-				if err := typed(a); err != nil && strings.Contains(err.Error(), "not implemented: port ") {
+				// The typed entry point delegates to the generic wrapper until someone writes it, so the scaffold's
+				// refusal arrives here too — and a stub that is no longer recognised is a stub that gets a ratio.
+				if err := prepare(a)(); err != nil && strings.Contains(err.Error(), "not implemented: port ") {
 					unported++
 				}
 				continue
@@ -112,11 +121,13 @@ func main() {
 			chunkStart := time.Now()
 			for k := 0; k < chunk; k++ {
 				for i := 0; i < repeat; i++ {
-					for _, a := range args {
-						if typedOK {
-							_ = typed(a)
-							continue
+					if typedOK {
+						for _, p := range prepared {
+							_ = p()
 						}
+						continue
+					}
+					for _, a := range args {
 						_, _ = f(a)
 					}
 				}

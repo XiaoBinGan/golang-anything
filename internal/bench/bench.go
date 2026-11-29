@@ -183,16 +183,22 @@ type row struct {
 			continue
 		}
 		// The typed entry point, when the port declares one: the same function without the []any round trip.
-		typed, typedOK := typedCall[fn]
-		_ = typed
+		prepare, typedOK := typedPrepare[fn]
+		_ = prepare
 		args := byFn[fn]
+		// Built outside the timed loop: one call per case, with the arguments already converted.
+		var prepared []func() error
+		if typedOK {
+			for _, a := range args {
+				prepared = append(prepared, prepare(a))
+			}
+		}
 		unported := 0
 		for _, a := range args { // warm up; counting here keeps the timed loop free of a string check
 			if typedOK {
-				// The typed entry point delegates to the generic wrapper until someone writes it, so the
-				// scaffold's refusal arrives here too — and a stub that is no longer recognised is a stub that
-				// gets a ratio printed for it.
-				if err := typed(a); err != nil && strings.Contains(err.Error(), "not implemented: port ") {
+				// The typed entry point delegates to the generic wrapper until someone writes it, so the scaffold's
+				// refusal arrives here too — and a stub that is no longer recognised is a stub that gets a ratio.
+				if err := prepare(a)(); err != nil && strings.Contains(err.Error(), "not implemented: port ") {
 					unported++
 				}
 				continue
@@ -215,11 +221,13 @@ type row struct {
 			chunkStart := time.Now()
 			for k := 0; k < chunk; k++ {
 				for i := 0; i < repeat; i++ {
-					for _, a := range args {
-						if typedOK {
-							_ = typed(a)
-							continue
+					if typedOK {
+						for _, p := range prepared {
+							_ = p()
 						}
+						continue
+					}
+					for _, a := range args {
 						_, _ = f(a)
 					}
 				}
@@ -584,12 +592,12 @@ func typedTable(exports []struct {
 			continue
 		}
 		if call := callOnArgs(e.Name, e.Params, javaLike); call != "" {
-			entries = append(entries, fmt.Sprintf("\t%q: func(args []any) error { %s },", e.Name, call))
+			entries = append(entries, fmt.Sprintf("\t%q: func(args []any) func() error { %s },", e.Name, prepareOnArgs(e.Name, e.Params, javaLike)))
 		}
 	}
 	helper := "func toInt(v any) int {\n\tswitch x := v.(type) {\n\tcase float64:\n\t\treturn int(x)\n" +
 		"\tcase int:\n\t\treturn x\n\tcase string:\n\t\tn, _ := strconv.Atoi(x)\n\t\treturn n\n\t}\n\treturn 0\n}\n\n"
-	return helper + "var typedCall = map[string]func([]any) error{\n" + strings.Join(entries, "\n") + "\n}\n\n"
+	return helper + "var typedPrepare = map[string]func([]any) func() error{\n" + strings.Join(entries, "\n") + "\n}\n\n"
 }
 
 // typedStubWritten mirrors scaffold's decision: a typed entry point exists when the return type converts and the
@@ -634,6 +642,40 @@ func callOnArgs(name string, params []string, javaLike bool) string {
 		}
 	}
 	return fmt.Sprintf("_, err := port.%s(%s); return err", goName, strings.Join(args, ", "))
+}
+
+// prepareOnArgs converts the arguments once and returns the call: the conversion used to sit inside the timed loop, and a type
+// switch plus a float64-to-int per call is most of what a compiled language's port was being charged for. "" when a parameter
+// type has no conversion, because a wrong assertion panics inside the timing loop.
+func prepareOnArgs(name string, params []string, javaLike bool) string {
+	goName := exportedBench(name)
+	if goName == "" {
+		return "return nil, fmt.Errorf(\"no entry point for %s\", " + fmt.Sprintf("%q", name) + ")"
+	}
+	var binds, args []string
+	for i, p := range params {
+		switch strings.TrimSpace(p) {
+		case "string", "char":
+			binds = append(binds, fmt.Sprintf("v%d := args[%d].(string)", i, i))
+			args = append(args, fmt.Sprintf("v%d", i))
+		case "number", "float", "float64":
+			binds = append(binds, fmt.Sprintf("v%d := args[%d].(float64)", i, i))
+			args = append(args, fmt.Sprintf("v%d", i))
+		case "bool", "boolean":
+			binds = append(binds, fmt.Sprintf("v%d := args[%d].(bool)", i, i))
+			args = append(args, fmt.Sprintf("v%d", i))
+		default:
+			// A JVM or C# `int` is 32 bits and the typed entry point takes int32: passing the Go int is a compile error.
+			if javaLike {
+				binds = append(binds, fmt.Sprintf("v%d := int32(toInt(args[%d]))", i, i))
+			} else {
+				binds = append(binds, fmt.Sprintf("v%d := toInt(args[%d])", i, i))
+			}
+			args = append(args, fmt.Sprintf("v%d", i))
+		}
+	}
+	call := fmt.Sprintf("_, err := port.%s(%s); return err", goName, strings.Join(args, ", "))
+	return strings.Join(binds, ";\n\t\t") + "\n\t\treturn func() error { " + call + " }"
 }
 
 // exportedBench is the typed entry point's spelling: the export name with its first rune capitalised.
