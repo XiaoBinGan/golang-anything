@@ -98,6 +98,9 @@ print('%.4f' % (x if x >= 1 else 1 / x))
         printf 'note  %s: second reading %.2fx slower\n' "$name" "$second_factor"
         out=$second
     fi
+    # Saved inside the subshell, beside the crate: the summary then quotes this run's two slow readings without a variable
+    # having to escape.
+    printf '%s' "$out" > bench.json
     printf '%s' "$out" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -132,6 +135,10 @@ run cpp $W/src/m.cpp m.cpp
 
 echo
 if [ "$bad" -eq 0 ]; then
+  for l in c cpp; do
+    v=$(python3 -c "import json,sys; d=json.load(open('$W/$l/bench.json')); x=d['speedup']; print('%.2f' % (x if x >= 1 else 1 / x))" 2>/dev/null)
+    printf 'this run: %s %sx slower\n' "$l" "${v:-?}"
+  done
   echo "every language that has a runtime here benches its own unit"
 else
   echo "$bad language(s) could not bench: this is a failing gate, not a partial result"
