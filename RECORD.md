@@ -333,9 +333,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（63 条）
+## 四、让检查本身可信（64 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **doccheck notices a dispatched command the help never names**
+  - Rule 1 checks one direction; the other is how `fast` stayed invisible for months — dispatched, working, and never in the help, so nothing existed to check. Rule 12 parses the dispatch switch and requires every case in `usage.Text`: 29 commands today, and removing `fast` from the help turns it red.
 - **doccheck ties PORT-MAP's case counts to the cases.jsonl beside it**
   - The sample map said 609 for months while the crate held 328, and nothing noticed — I found it by regenerating and reading the diff. Rule 10 parses the committed map, opens each crate's `cases.jsonl` and compares; a crate whose cases file is missing is skipped rather than failed.
 - **smoke covers clean, which deletes files and had no case at all**
