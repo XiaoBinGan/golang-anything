@@ -1859,7 +1859,7 @@ func str(args map[string]any, key string) string {
 // runSetup registers the MCP server with the coding agents found on this machine.
 func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
-	agent := fs.String("agent", "all", "claude, cursor, codex, or all")
+	agent := fs.String("agent", "all", "claude, cursor, or all; codex prints TOML to paste, any other name prints the block")
 	print := fs.Bool("print", false, "only print the configuration")
 	fs.Parse(args)
 	exe, err := os.Executable()

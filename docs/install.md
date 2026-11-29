@@ -45,6 +45,9 @@ golang-anything setup --agent codex   # 不写文件：把打印出来的 TOML �
 golang-anything mcp                   # 直接起 MCP 服务器（任何 MCP 客户端都能接）
 ```
 
+`--agent` 只认 `claude` 与 `cursor` 两条写文件的路径；`codex` 打印 TOML；**其它任何名字**（`gemini`、`opencode`…）都会打印
+配置块让你自己贴，不写文件——`--help` 的说明也是这么写的。
+
 `setup` 写的是 `mcpServers` 条目，**重复运行只会有一个条目**。`--agent all`（默认）只碰**已经存在**的配置目录——
 给没装的工具写配置是垃圾不是安装；一个都没找到时它会把 JSON 打出来让你自己贴。
 
