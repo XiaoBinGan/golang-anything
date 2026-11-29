@@ -50,6 +50,18 @@
 `HasError()`」，比整文件的「partial」告警更准——完好的函数照旧可搬。六个 exporter 都已接上（Ruby/Python/Go/Java/
 Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端覆盖。
 
+## 三之二、一个已知坑：sweep 每行的读数要经 stdout，不要写文件
+
+试了两轮「把本次 c/cpp 读数也打进 sweep 结尾」都失败，两次都不是计时问题：
+
+- 第一版在 `run` 的子 shell 里 `printf … > "$W/$name.read"`，第二次读 `cpp` 起就报
+  `no cases to time: stat …/<lang>/go-ports/m-go/cases.jsonl`；
+- 第二版把写入移到 `run` 末尾同样会连累 `cs`/`ps`/`php`/`rb`，说明**在子 shell 里落盘会破坏后续语言的 `record`**
+  （`record` 的失败被 `>/dev/null 2>&1` 吞掉，只有 `bench` 的报错露出来）。
+
+下一步的正确形状：`run` 把机读行 **echo 到 stdout**，父 shell 用 `mapfile -t` 收集，子 shell 的 stdout 会回来；先只跑
+`cs` 验证，再全量。当前提交里只打印静态区间（`band: c 1.58-2.10, cpp 1.61-2.17`），不去碰计时路径。
+
 ## 四、可信度：继续加负向对照
 
 `make negative` 现在 31 条（打出 36 行 ok：对照 4 与 33 各带一条确认行，33 又有三种语言的子断言）。已销账：
