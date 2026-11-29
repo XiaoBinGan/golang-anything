@@ -15,7 +15,7 @@
 - `app record` / `app replay` / `front-door new|wire|lift`：整程序黑盒录制、回放与入口接管。
 - `package` / `report` / `map` / `refresh` / `check` / `fast` / `wasm` / `clean`。
 - `setup` / `doctor` / `mcp`：装给 agent、检查运行时、MCP 服务器。
-- 九种语言的端到端支持：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
+- 九种语言的端到端支持：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell；其中**七种**有 `enable` 块（`C/C++` 与 `PowerShell` 没有）。
 
 ### 修掉
 
