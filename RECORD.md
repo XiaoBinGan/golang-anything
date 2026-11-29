@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（72 条）
+## 四、让检查本身可信（73 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a Java and a Kotlin stub keep the parameter name and the 32-bit width**
+  - Probed all three proxy languages: Java and Kotlin write `func Twice(n int32) (int32, error)`, C# writes only the generic stub on purpose (its method already carries the exported name). The case locks the invariant behind two earlier fixes — the PHP `$n` that became `arg0`, and the JVM width the bench adapter first got wrong.
 - **a shallow clone is told what is wrong, not shown 200 ghost entries**
   - `git clone --depth 1` then `make check` listed every RECORD entry as a missing commit, because the history is one commit and each title looks like a ghost. doccheck now asks `git rev-parse --is-shallow-repository` first: full clone (398 commits) passes, shallow clone answers `run: git fetch --unshallow`. The same round proved the repository self-contained from a clean clone: build, `go test ./...` and `make check` all pass with no untracked files, in 7.5 MB.
 - **smoke holds the typed stub a Python return annotation now produces**
