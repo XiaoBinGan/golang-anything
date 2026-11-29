@@ -207,9 +207,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（71 条）
+## 三、能力（72 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`enable` has a C# block, and a member has to live inside the class**
+  - Same shape as PHP — rename the declaration, define the name again over `Port.cs`, let `disable` rename back — plus one thing C# adds: a member cannot sit at the end of the file, so the block goes before the last brace. Three attempts to get here: `object?` needed nullable context the unit does not have (plain `object` instead); the block was inserted twice (both `insert` and the brace-aware insert ran); and the brace-aware insert trimmed a newline, which left the file one byte different after `disable`. Now the insert carries its own newline and removal is byte-neutral. Smoke: 7 through Go, byte-identical after `disable`.
 - **`bridge` writes `Port.cs`, so a C# caller can reach the port**
   - Python, Ruby and PHP each got a wrapper because their standard libraries carry JSON; C# does too (`System.Text.Json`), so it is the fourth. A program compiled against it prints the port's answer (7, the port says `n*2+1`), not the original's 6. Two things it taught: `AppContext.BaseDirectory` is where a compiled program looks, so `portctl` is found beside the binary first and in the working directory second; and dropping the scaffold's `fmt` import is the caller's job when they write a body, which is why the smoke case removes it.
 - **`enable` has a PHP block, and the rename it needs is reversible**

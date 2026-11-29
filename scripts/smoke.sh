@@ -333,6 +333,30 @@ try "Port.cs answers through the bridge" bash -c "
   cd app && dotnet build --nologo -v q >/dev/null 2>&1
   test \"\$(dotnet run --no-build 2>/dev/null | tail -1)\" = 7
 "
+# C# takeover: the block has to live inside the class (a member at the end of the file does not compile), the original method is
+# renamed, and `disable` puts it back byte for byte.
+mkdir -p "$WORK/cstake"
+printf 'public static class M { public static int Twice(int n) { return n * 2; } }\n' > "$WORK/cstake/M.cs"
+printf 'module smoke-cstake\n\ngo 1.24\n' > "$WORK/cstake/go.mod"
+try "a C# unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/cstake'
+  $GO scaffold --unit M.cs go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-cstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-cstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.cs go-ports/p-go >/dev/null 2>&1
+  python3 -c \"p='go-ports/p-go/port.go';s=open(p).read();s=s.replace('import \\\"fmt\\\"\\n','',1).replace('return nil, fmt.Errorf(\\\"not implemented: port Twice\\\")','return int(args[0].(float64))*2 + 1, nil',1);open(p,'w').write(s)\"
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp M.cs M.cs.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  mkdir -p app && cp go-ports/p-go/Port.cs go-ports/p-go/portctl M.cs app/
+  printf 'public static class Program { public static void Main() { System.Console.WriteLine(M.Twice(3)); } }\n' > app/Main.cs
+  tfm=net\$(dotnet --version | cut -d. -f1).0
+  printf '<Project Sdk=\\\"Microsoft.NET.Sdk\\\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>%s</TargetFramework></PropertyGroup></Project>\n' \"\$tfm\" > app/app.csproj
+  (cd app && dotnet build --nologo -v q >/dev/null 2>&1 && test \"\$(dotnet run --no-build 2>/dev/null | tail -1)\" = 7)
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s M.cs M.cs.before
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

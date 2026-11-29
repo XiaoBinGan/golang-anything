@@ -60,6 +60,8 @@ func takeover(unit string) (string, bool) {
 		return "python", true
 	case ".php":
 		return "php", true
+	case ".cs":
+		return "csharp", true
 	}
 	return "", false
 }
@@ -98,8 +100,8 @@ func Enable(opts Options) (string, error) {
 	kind, ok := takeover(opts.Unit)
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
-			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py) and PHP (.php) "+
-			"have one",
+			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php) and "+
+			"C# (.cs) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -118,6 +120,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "php" {
 		needed = []string{"port.php", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "csharp" {
+		needed = []string{"Port.cs", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -156,8 +162,18 @@ func Enable(opts Options) (string, error) {
 			text = renamePhp(text, fn)
 		}
 	}
+	if kind == "csharp" {
+		// C# cannot rebind a static method either; the declaration is renamed and the block defines the name again.
+		for _, fn := range names {
+			text = renameCSharp(text, fn)
+		}
+	}
 	block := render(opts, names, filepath.ToSlash(rel), text, filepath.Base(crateDir))
 	on := insert(text, block)
+	if kind == "csharp" {
+		// A C# method cannot sit at the end of the file: it has to be inside the class. Inserting twice was the first attempt.
+		on = insertBeforeLastBrace(text, block)
+	}
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the
 	// block records which declarations it changed so `disable` can put them back.
 	on, changed := loosenConsts(on, names)
@@ -196,7 +212,7 @@ func Disable(crateDir, unit, crate string) (string, bool, error) {
 	}
 	// Put back the names the PHP block had to rename, so the file is what it was before.
 	for _, fn := range renamed {
-		off = strings.Replace(off, "function __go_anything_original_"+fn+"(", "function "+fn+"(", 1)
+		off = strings.Replace(off, "__go_anything_original_"+fn+"(", fn+"(", 1)
 	}
 	// Put back the `const` the block had to loosen, so the file is what it was before.
 	off = tightenConsts(off, readLoosened(crateDir, path))
@@ -231,6 +247,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderPython(opts, names, rel, name)
 	} else if kind == "php" {
 		return renderPHP(opts, names, rel, name)
+	} else if kind == "csharp" {
+		return renderCSharp(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -451,6 +469,40 @@ func renderPHP(opts Options, names []string, rel, name string) string {
 	}
 	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
 	return b.String()
+}
+
+// renderCSharp shadows the static methods the same way PHP shadows functions: the original declaration is renamed and the name is
+// defined again over `Port.cs`, which has to be part of the caller's compilation.
+func renderCSharp(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(names), " "))
+	for _, fn := range sortedCopy(names) {
+		gname := strings.ToUpper(fn[:1]) + fn[1:]
+		// `object` rather than `object?`: the unit's own file may have no `#nullable enable`, and a nullable annotation there is a
+		// warning turned error in some projects.
+		fmt.Fprintf(&b, "public static object %s(params object[] args) => GoPort.%s(args);\n", gname, gname)
+	}
+	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// insertBeforeLastBrace puts the block inside the type it belongs to. `insert` appends at the end of the file, which is right for
+// a PHP file full of top-level functions and wrong for a class: C# refuses a member outside a type.
+func insertBeforeLastBrace(text, block string) string {
+	i := strings.LastIndex(text, "}")
+	if i < 0 {
+		return insert(text, block)
+	}
+	// No trimming and no extra newline: the block carries its own trailing newline, so removing it leaves the bytes it found.
+	return text[:i] + block + text[i:]
+}
+
+// renameCSharp renames one static method declaration so the block can define the same name again.
+func renameCSharp(text, fn string) string {
+	gname := strings.ToUpper(fn[:1]) + fn[1:]
+	needle := " " + gname + "("
+	return strings.Replace(text, needle, " __go_anything_original_"+gname+"(", 1)
 }
 
 // renamePhp renames one top-level function declaration so the block can define the same name again. The marker prefix is the
