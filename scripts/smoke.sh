@@ -538,6 +538,20 @@ try "a nested Kotlin object's member takes over at its own level" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s Nest.kt Nest.kt.before
 "
+# The README promises that every MISS comes with a fix. Run doctor with a PATH that has nothing on it and hold it to that: a MISS without a
+# `fix:` line is a dead end for the reader.
+try "every doctor MISS carries a fix" bash -c "env -i HOME=\$HOME PATH=/usr/bin:/bin '$GO' doctor 2>&1 | python3 -c '
+import sys
+lines = sys.stdin.read().splitlines()
+bad = []
+for i, line in enumerate(lines):
+    if not line.startswith(\"MISS\"):
+        continue
+    follow = lines[i + 1] if i + 1 < len(lines) else \"\"
+    if not follow.strip().startswith(\"fix:\"):
+        bad.append(line.split()[1] if len(line.split()) > 1 else line)
+sys.exit(1 if bad else 0)
+'"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

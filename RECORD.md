@@ -381,9 +381,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（84 条）
+## 四、让检查本身可信（85 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **every doctor MISS carries a fix, because the README says it does**
+  - Run with an empty PATH, `doctor` answers four MISS lines and each is followed by `fix:` — that is the shape the README promises, and nothing held it. The case asserts it by reading the output line by line, so a new check that fails without advice turns the suite red.
 - **doccheck counts the takeover kinds instead of trusting the prose**
   - Three documents said six while `takeover` accepted seven; the only reason it was noticed is that README's table listed seven rows beside the prose. Rule 17 counts `return "<kind>", true` in the switch and checks every "N 种语言都有块" against it. Two refinements on the way: the window had to be anchored to the verb (an unanchored version matched a CHANGELOG sentence about nine languages), and a lookbehind excludes the quantifiers 每/某/这/那/下. Changing 七 to 六 makes it red with the file named.
 - **`setup` writes one server entry, checked against a throwaway HOME**
