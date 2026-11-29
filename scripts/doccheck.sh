@@ -294,6 +294,22 @@ else
   fail "dead local links: $dead_links"
 fi
 
+# 15. The other direction of the RECORD rule: every fix, feat and test commit has an entry. Entries used to be written from memory at
+#     the end of a round, and two were missed. Ghosts were already caught; silence was not.
+unrecorded=$(python3 - <<'PYU'
+import re, subprocess
+subjects = [s for s in subprocess.run(['git', 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines()
+            if s.startswith(('fix:', 'feat:', 'test:'))]
+titles = re.findall(r'^- \*\*(.+?)\*\*$', open('RECORD.md', encoding='utf-8').read(), flags=re.M)
+print('; '.join(s for s in subjects if not any(s.endswith(t) for t in titles)))
+PYU
+)
+if [ -z "$unrecorded" ]; then
+  pass "every fix, feat and test commit has a RECORD entry"
+else
+  fail "commits with no RECORD entry:$unrecorded"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

@@ -347,9 +347,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（75 条）
+## 四、让检查本身可信（78 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **doccheck notices a fix/feat/test commit with no RECORD entry**
+  - Ghosts were caught; silence was not. Two entries had been missed (`an unknown return type keeps the untyped stub`, `the sweep prints the band it will compare against`), both now written, and rule 15 requires every fix/feat/test commit to have an entry its subject ends with — 219 commits, 219 covered. This very commit tripped it, which is why the entry is here.
+- **an unknown return type keeps the untyped stub**
+  - `def split(s: str) -> tuple` produces the generic stub with the annotation in a comment (`// Signature: split(s: str): tuple`) rather than a Go signature containing `tuple`. The case requires both halves: the untyped stub exists and `func Split(` does not.
+- **the sweep prints the band it will compare against**
+  - `band: c 0.90-1.30, cpp 0.90-1.30 (PERF.md; outside either edge is measured again)` is printed first, so the numbers a person reads sit beside the limits they are judged by. Printing this run's own readings took two failed attempts (the write has to happen inside `run`'s subshell, beside the crate).
 - **`setup --print` has to be the JSON an agent reads, not just exit 0**
   - The case ran the command and accepted its status. `setup` writes into the reader's home, so the printing half is what a test can run, and the content is the point: `{"mcpServers":{"golang-anything":{"args":["mcp"],"command":"…/golang-anything-engine"}}}`. The case now parses it and requires the server entry.
 - **doccheck follows every local link in the documents**
