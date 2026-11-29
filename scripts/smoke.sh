@@ -254,6 +254,26 @@ printf 'object B {\n    @JvmStatic\n    fun twice(n: Int): Int = n * 2\n}\n' > "
 printf 'module smoke-jvmnamed\n\ngo 1.24\n' > "$WORK/jvmnamed/go.mod"
 try "a Java stub keeps its parameter name and width" bash -c "$GO scaffold --unit A.java '$WORK/jvmnamed/go-ports/p-java' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-java/port.go'"
 try "a Kotlin stub keeps its parameter name and width" bash -c "$GO scaffold --unit B.kt '$WORK/jvmnamed/go-ports/p-kt' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-kt/port.go'"
+# Python takeover: enable → the call really goes through Go (the port answers 7, the original 6) → disable is byte-identical.
+# The distinguishing answer is the point; "6 == 6" would pass whether the block worked or not.
+mkdir -p "$WORK/pytake"
+printf 'def twice(n: int) -> int:\n    return n * 2\n' > "$WORK/pytake/m.py"
+printf 'module smoke-pytake\n\ngo 1.24\n' > "$WORK/pytake/go.mod"
+try "a Python unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/pytake'
+  $GO scaffold --unit m.py go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-pytake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-pytake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.py go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.py m.py.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  test \"\$(python3 -c 'import m; print(m.twice(3))')\" = 7
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.py m.py.before
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

@@ -56,6 +56,8 @@ func takeover(unit string) (string, bool) {
 		return "javascript", true
 	case ".rb":
 		return "ruby", true
+	case ".py":
+		return "python", true
 	}
 	return "", false
 }
@@ -94,7 +96,7 @@ func Enable(opts Options) (string, error) {
 	kind, ok := takeover(opts.Unit)
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
-			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs) and Ruby (.rb) have one",
+			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb) and Python (.py) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -105,6 +107,10 @@ func Enable(opts Options) (string, error) {
 	how := "golang-anything build --fast"
 	if kind == "ruby" {
 		needed = []string{"port.rb", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "python" {
+		needed = []string{"port.py", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -202,6 +208,8 @@ func IsOn(crateDir, unit, crate string) (bool, error) {
 func render(opts Options, names []string, rel string, original string, name string) string {
 	if kind, _ := takeover(opts.Unit); kind == "ruby" {
 		return renderRuby(opts, names, rel, name)
+	} else if kind == "python" {
+		return renderPython(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -399,6 +407,24 @@ func clearLoosened(crateDir, unitPath string) { os.Remove(loosenedPath(crateDir,
 // Ruby lets a module or a class be reopened and a method redefined, so the block can live at the end of the
 // file and `disable` can lift it out byte for byte. A top-level `def` is a private method of Object, which is
 // reopened the same way.
+// renderPython rebinds each module-level name to the port's own helper. The helper (`port.py`, written by `bridge`) already
+// owns the child process and its lock, so the block stays small and the original function is left where it is.
+func renderPython(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	b.WriteString("# The original below is unchanged; every call now goes to the Go port over the stdio bridge.\n")
+	b.WriteString("import os as _go_anything_os, sys as _go_anything_sys\n")
+	fmt.Fprintf(&b, "_go_anything_sys.path.insert(0, _go_anything_os.path.join(_go_anything_os.path.dirname(__file__), %q))\n", rel)
+	b.WriteString("import port as _go_anything_port\n")
+	sort.Strings(names)
+	for _, fn := range names {
+		fmt.Fprintf(&b, "_go_anything_original_%s = %s\n", fn, fn)
+		fmt.Fprintf(&b, "def %s(*args, **kwargs):\n    return _go_anything_port.%s(*args)\n", fn, fn)
+	}
+	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
 func renderRuby(opts Options, names []string, rel, name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
