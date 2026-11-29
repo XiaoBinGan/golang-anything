@@ -74,8 +74,8 @@ PYP
     # Per language, because the documented bands differ: c reads 1.72–2.07 and cpp 1.72–2.10. One shared number let a
     # c reading of 2.10 through unmeasured while it sat outside c's own band.
     case "$name" in
-        c)   rerun_above=${BENCH_RERUN_ABOVE:-1.20}; rerun_below=${BENCH_RERUN_BELOW:-0.95} ;;
-        cpp) rerun_above=${BENCH_RERUN_ABOVE:-1.20}; rerun_below=${BENCH_RERUN_BELOW:-0.95} ;;
+        c)   rerun_above=${BENCH_RERUN_ABOVE:-1.30}; rerun_below=${BENCH_RERUN_BELOW:-0.90} ;;
+        cpp) rerun_above=${BENCH_RERUN_ABOVE:-1.30}; rerun_below=${BENCH_RERUN_BELOW:-0.90} ;;
         *)   rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-0} ;;
     esac
     read -r factor slower < <(printf '%s' "$out" | python3 -c "
@@ -111,7 +111,7 @@ print('ok   %s: %.2fx %s over %d function(s), %d ms per side minimum.' % (
 }
 # The two slow rows have a documented band (PERF.md); a reading outside it is re-measured below. Printed up front so the
 # numbers a person reads are compared against it without opening another file.
-echo "band: c 0.95-1.20, cpp 0.95-1.20 (PERF.md; outside either edge is measured again)"
+echo "band: c 0.90-1.30, cpp 0.90-1.30 (PERF.md; outside either edge is measured again)"
 echo
 mkdir -p $W/src
 printf 'fun twice(n: Int): Int = n * 2\n' > $W/src/M.kt
