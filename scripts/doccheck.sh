@@ -247,6 +247,24 @@ else
   fail "dispatched but not in --help: $dispatch_bad"
 fi
 
+# 13. The sweep's band lives twice — as thresholds in the script and as numbers in PERF.md — and the two drifted once already
+#     (the script was widened to 1.58 while the document still said 1.61). Every threshold the script carries has to appear in
+#     the document.
+band_bad=$(python3 - <<'PYB'
+import re
+script = open('scripts/bench-all-languages.sh', encoding='utf-8').read()
+perf = open('PERF.md', encoding='utf-8').read()
+nums = re.findall(r'BENCH_RERUN_(?:ABOVE|BELOW):-([0-9.]+)', script)
+missing = [n for n in sorted(set(nums)) if n != '0' and n not in perf]
+print(', '.join(missing))
+PYB
+)
+if [ -z "$band_bad" ]; then
+  pass "every sweep threshold appears in PERF.md"
+else
+  fail "PERF.md does not mention the sweep threshold(s): $band_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
