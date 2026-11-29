@@ -877,6 +877,12 @@ func hasPointer(n *sitter.Node) bool {
 	return n.Type() == "pointer_expression"
 }
 
+// phpParamName drops the sigil PHP puts in front of every parameter. Keeping it made the typed stub fall back to `arg0`, which
+// is where the name goes when it is not a Go identifier.
+func phpParamName(name string) string {
+	return strings.TrimPrefix(name, "$")
+}
+
 // phpExports reads the free functions of a PHP file: those are the ones a bridge can call.
 // Every PHP method lives in a class, so every state-free one is promotable: `(new Owner)->name(...)` needs no
 // constructor arguments to exist.
@@ -908,7 +914,7 @@ func phpExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, i
 									if t := p.ChildByFieldName("type"); t != nil {
 										typ = cDialect(text(t))
 									}
-									params = append(params, Param{Name: text(p.ChildByFieldName("name")), Type: typ})
+									params = append(params, Param{Name: phpParamName(text(p.ChildByFieldName("name"))), Type: typ})
 								}
 							}
 							returns := ""
@@ -943,7 +949,7 @@ func phpExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, i
 						if t := p.ChildByFieldName("type"); t != nil {
 							typ = cDialect(text(t))
 						}
-						fn.Params = append(fn.Params, Param{Name: text(p.ChildByFieldName("name")), Type: typ})
+						fn.Params = append(fn.Params, Param{Name: phpParamName(text(p.ChildByFieldName("name"))), Type: typ})
 					}
 				}
 				walkRaises(child, func(line int) { fn.ThrowLines = append(fn.ThrowLines, line) })
@@ -970,7 +976,7 @@ func phpExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, i
 						if t := p.ChildByFieldName("type"); t != nil {
 							typ = cDialect(text(t))
 						}
-						fn.Params = append(fn.Params, Param{Name: text(p.ChildByFieldName("name")), Type: typ})
+						fn.Params = append(fn.Params, Param{Name: phpParamName(text(p.ChildByFieldName("name"))), Type: typ})
 					}
 				}
 				walkRaises(child, func(line int) { fn.ThrowLines = append(fn.ThrowLines, line) })

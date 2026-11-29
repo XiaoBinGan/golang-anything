@@ -659,3 +659,22 @@ func TestKotlinGenericClassIsNotPromotable(t *testing.T) {
 		t.Errorf("Java: InstancePromotable=%d, want 1: a raw `new Bag()` compiles", file.InstancePromotable)
 	}
 }
+
+// PHP spells every parameter with a leading `$`. Keeping it made the typed stub fall back to `arg0`, so the plan and the stub now
+// carry the name the reader can use. A class method is covered through the promotable list, which builds params the same way.
+func TestPHPParamLosesItsDollar(t *testing.T) {
+	src := []byte("<?php\nfunction twice(int $n): int { return $n * 2; }\n\nclass Timer { public function doubled(int $m): int { return $m * 2; } }\n")
+	file, err := ParseSource(src, Php, "m.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Fns) != 1 {
+		t.Fatalf("got %d functions, want 1", len(file.Fns))
+	}
+	if got := file.Fns[0].Params[0].Name; got != "n" {
+		t.Errorf("free function param %q keeps a sigil the stub cannot use", got)
+	}
+	if len(file.Promotable) != 1 || file.Promotable[0].Params[0].Name != "m" {
+		t.Errorf("promotable params: %+v", file.Promotable)
+	}
+}
