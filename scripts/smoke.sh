@@ -391,6 +391,9 @@ try "portctl speaks JSON and tab" bash -c "
   ./go-ports/p-go/portctl < in.json > got.json
   cmp -s want.tab got.tab
   cmp -s want.json got.json
+  printf 'nope\\t1\\n' > in.bad
+  ./go-ports/p-go/portctl --tab < in.bad > got.bad
+  grep -q '^err\\t' got.bad
 "
 # Port.java is the wrapper for runtimes without JSON: it speaks the tab protocol. A compiled Java caller prints the port's answer (7).
 mkdir -p "$WORK/javaport"

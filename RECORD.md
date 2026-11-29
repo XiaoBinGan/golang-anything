@@ -374,9 +374,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（81 条）
+## 四、让检查本身可信（82 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the tab protocol's error line is asserted, not just its answer**
+  - The two-protocol case checked `ok\t7` and `{"ok":7}`; an unknown function has to come back as `err\t…` on the tab path too, or a wrapper reads a missing value as success. The case now greps for a leading `err\t` — `err\tnot ported: nope`.
 - **`disable` refuses a rename block whose list was deleted**
   - The four rename-based blocks (PHP, C#, Java, Kotlin) carry a `golang-anything renamed:` line; without it `disable` removes the block and never renames the original back, leaving `__go_anything_original_*` behind while reporting success. `disable` now refuses and says which line is missing, and the control asserts both halves: exit 1 and the file untouched. 47 ok lines for 36 controls.
 - **RECORD's section counts are checked against its entries**
