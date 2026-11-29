@@ -5,10 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（69 条）
+## 一、修掉的错误（71 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the plan says which languages it reads, once and truthfully**
+  - Dogfooding `analyze .` on this repository printed "it reads TypeScript, TSX, JavaScript and Python" — six languages stale — and put `.go` in that sentence while counting 100 `.go` files as unreadable. `analyze.ReadableExtensions` is now the one list, both sentences build from it, and a test requires every extension on it to resolve through `ts.LangOf`.
+- **the "does not read" map names only languages that are not read**
+  - It still listed Java, Kotlin, C#, Ruby, PHP, PowerShell and C/C++ long after they worked. `ts.LangOf` refused those files first, so the output was right and the map was a wrong second copy; a test now holds the two in step in both directions.
 - **the help named `app wire` and `app lift`, which are not commands**
   - `app` dispatches only `record` and `replay` ("app takes `record` or `replay`, not \"wire\""); the takeover subcommands live under `front-door` (`new`, `wire`, `lift`). Three lines of `--help` and PARITY rows 20–22 said otherwise, and doccheck's rule 1 was the only thing that noticed — twice.
 - **a Kotlin generic class is not offered for promotion, and Java's still is**
