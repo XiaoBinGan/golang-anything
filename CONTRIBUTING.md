@@ -19,6 +19,14 @@
 export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
 make check          # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟（冒烟项数以脚本输出为准，现在 149 项）
 make negative       # 35 条故意弄坏（45 行 ok），每条都必须红
+
+装一次推送前的闸（可选，但这条仓库自己踩过坑）：
+
+```bash
+git config core.hooksPath scripts/hooks    # 之后 push 会先跑 gofmt + doccheck + contract
+```
+
+它只挡「红灯还推」这一类错误——`make check` 全跑太慢，不适合放进 hook。
 ./scripts/bench-all-languages.sh    # 九种语言各自 bench，慢于文档区间的行会自动复测一次
 ```
 
