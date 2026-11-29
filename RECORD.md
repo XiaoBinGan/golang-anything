@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（72 条）
+## 一、修掉的错误（73 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **Python's `-> int` reaches the plan, which ignored it**
+  - `pyExports` read parameters and never `return_type`, so every Python export said `returns: ""` while the same function in TypeScript carried its type and the typed scaffold had nothing to work with. `[('twice', ''), ('split', '')]` became `[('twice', 'int'), ('split', 'tuple')]`.
 - **`map` on a crate folder says where the units are instead of "1 of 0"**
   - Run above the crate, the walk finds the crate but not the unit source, and `1 of 0 units have a Go port` reads like a broken number rather than a wrong directory. The document now says the sources are above this folder; the repository root still prints the plain summary.
 - **the plan says which languages it reads, once and truthfully**
@@ -341,9 +343,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（70 条）
+## 四、让检查本身可信（71 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **smoke holds the typed stub a Python return annotation now produces**
+  - Untyped, that stub was `func Twice(args []any)`; with the annotation read, scaffold writes `func Twice(n int) (int, error)` and the same unit records 19 cases. The case greps the stub, so the capability is asserted where a user sees it.
 - **doccheck keeps the sweep's thresholds and PERF.md in step**
   - The band lives twice — `BENCH_RERUN_ABOVE/BELOW` defaults in the script, numbers in PERF.md — and drifted once already (the script was widened to 1.58 while the document said 1.61). Rule 13 requires every non-zero threshold in the script to appear in PERF.md; changing 1.58 to 1.52 turns it red with the number named.
 - **the pre-push hook builds too, not just formats and checks docs**
