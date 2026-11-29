@@ -1166,6 +1166,11 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 						}
 					}
 				}
+				// Inside another object, the name callers use is the qualified one (`Outer.Inner.name(...)`); reporting only `Inner`
+				// made a block land on the wrong level.
+				if className != "" {
+					name = className + "." + name
+				}
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "class_body" {
 						walk(body, name, kotlinClassHasProps(child), kotlinHasNoArgCtor(child, text), false)
