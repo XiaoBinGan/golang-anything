@@ -177,7 +177,7 @@ func runAnalyze(args []string) error {
 		}
 		sort.Strings(kinds)
 		fmt.Printf("%d source file(s) in languages this tool does not read: %s\n"+
-			"  it reads TypeScript, TSX, JavaScript and Python.\n\n", total, strings.Join(kinds, ", "))
+			"  it reads %s.\n\n", total, strings.Join(kinds, ", "), strings.Join(analyze.ReadableExtensions, " "))
 	}
 	// `rep.Units` holds units with at least one export, blocked ones included: counting them as "carryable" would call a
 	// companion object's member carryable, so the sentence names both.

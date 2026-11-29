@@ -114,6 +114,15 @@ func (r *Report) Reasons() map[string]int {
 	return out
 }
 
+// ReadableExtensions is the one place that says which source files this tool opens. It was written twice before — once in
+// the empty-plan sentence and once in the "does not read" note, which went on claiming that only TypeScript, JS and Python
+// were read long after Ruby, PHP, Java, Kotlin, C# and PowerShell worked. `.go` was on the old list and is not read at all.
+var ReadableExtensions = []string{
+	".ts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts",
+	".py", ".pyi", ".rb", ".rake", ".php", ".java", ".kt", ".kts", ".cs", ".ps1", ".psm1",
+	".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh",
+}
+
 // unsupported names the extensions that mark a source file this tool cannot read. They are counted so the
 // plan can say "there are 812 Java files here and this tool reads TypeScript and Python" instead of
 // reporting an empty repository.
@@ -651,7 +660,7 @@ func languageName(seen map[string]bool) string {
 	if len(seen) == 0 {
 		// Naming what it does read turns "nothing" into something a person can act on: the wrong folder, or a language
 		// that is not on the list.
-		return "nothing this tool reads — it reads .ts .tsx .js .jsx .mjs .cjs .py .rb .php .java .kt .cs .go .ps1"
+		return "nothing this tool reads — it reads " + strings.Join(ReadableExtensions, " ")
 	}
 	names := make([]string, 0, len(seen))
 	for l := range seen {
