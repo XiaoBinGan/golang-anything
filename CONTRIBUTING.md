@@ -23,7 +23,7 @@ make negative       # 35 条故意弄坏（45 行 ok），每条都必须红
 装一次推送前的闸（可选，但这条仓库自己踩过坑）：
 
 ```bash
-git config core.hooksPath scripts/hooks    # 之后 push 会先跑 gofmt + doccheck + contract
+make hooks                                 # 等同于 git config core.hooksPath scripts/hooks
 ```
 
 它挡「红灯还推」「编不过还推」两类错误（gofmt → go build → doccheck → contract，约 30 秒）；`make check` 全跑太慢，属于合并门禁，不适合放进 hook。

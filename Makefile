@@ -6,7 +6,7 @@ GO ?= go
 BIN ?= bin
 SHELL := /bin/bash
 
-.PHONY: all build test vet check contract evidence matrix smoke perf negative clean
+.PHONY: all build test vet check contract evidence matrix smoke perf negative clean hooks
 
 all: build
 
@@ -26,6 +26,11 @@ vet:
 	@unformatted="$$(git ls-files '*.go' | grep -v '^testdata/' | xargs gofmt -l)"; \
 	 test -z "$$unformatted" || (echo "gofmt wants to change:"; echo "$$unformatted"; exit 1)
 	. ./scripts/env.sh && CGO_ENABLED=1 $(GO) vet ./...
+
+# Opt-in, never part of `check`: a hook that is installed without being asked for is the kind of surprise this repository avoids.
+hooks:
+	git config core.hooksPath scripts/hooks
+	@echo "pre-push hook installed: format, build, docs before every push"
 
 check: build vet test contract matrix evidence smoke
 	@echo
