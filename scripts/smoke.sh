@@ -274,6 +274,23 @@ try "a Python unit takes over through its own block" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.py m.py.before
 "
+# `bridge` also writes port.php for any crate; a PHP caller needs it to reach the stdio bridge. The answer 7 is the distinguishing
+# one: a wrapper that silently returned the original's 6 would pass an equality check.
+mkdir -p "$WORK/phpport"
+printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > "$WORK/phpport/m.php"
+printf 'module smoke-phpport\n\ngo 1.24\n' > "$WORK/phpport/go.mod"
+try "port.php answers through the bridge" bash -c "
+  set -e
+  cd '$WORK/phpport'
+  $GO scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-phpport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-phpport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  php -l go-ports/p-go/port.php >/dev/null
+  test \"\$(cd go-ports/p-go && php -r 'require \"port.php\"; echo GoPort::twice(3);')\" = 7
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

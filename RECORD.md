@@ -207,9 +207,15 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（68 条）
+## 三、能力（69 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`bridge` writes `port.php`, so a PHP caller can reach the port**
+  - Ruby and Python already got a wrapper over the stdio bridge; PHP had only the `portctl` binary, which is why the takeover
+    language list stopped at three. `port.php` is a class with one static method per export, `proc_open` + one JSON line per call,
+    the same wire the other wrappers speak. The case proves the answer (`GoPort::twice(3)` is 7 with a port that answers `n*2+1`,
+    not the original's 6) and `php -l` says the file parses. One bug on the way: I sent `{"fn": …}` where the driver reads
+    `{"name": …}`, and the reply was `not ported: ` with an empty name.
 - **`enable` has a Python block, so a Python unit can be switched and switched back**
   - `takeover` recognised `.ts/.js/.rb` and refused everything else; Python now has a block that rebinds the module-level name to the helper `bridge` already writes (`port.py`), keeping the original alongside. Proved by a distinguishing answer, not by equality: with the port answering `n*2+1`, `m.twice(3)` gives 7 while enabled and 6 after `disable`, and `cmp` says the file is byte-identical. The refusal message and two tests named only Ruby, so both learned the new language.
 - **`make hooks` installs the pre-push hook, and nothing installs it for you**
