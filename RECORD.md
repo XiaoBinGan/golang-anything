@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（74 条）
+## 四、让检查本身可信（75 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **`setup --print` has to be the JSON an agent reads, not just exit 0**
+  - The case ran the command and accepted its status. `setup` writes into the reader's home, so the printing half is what a test can run, and the content is the point: `{"mcpServers":{"golang-anything":{"args":["mcp"],"command":"…/golang-anything-engine"}}}`. The case now parses it and requires the server entry.
 - **doccheck follows every local link in the documents**
   - The release added three documents, each with links; a link to a file that does not exist is the same class of claim as a number nobody can reproduce. Fenced and inline code are stripped first, because a README example may legitimately contain `](...)` — that was the one false positive when the scan was hand-written. A bogus link turns it red with the file and target named.
 - **a Java and a Kotlin stub keep the parameter name and the 32-bit width**
