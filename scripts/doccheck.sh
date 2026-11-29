@@ -144,6 +144,10 @@ PYD
 )
 if [ -z "$record_ghosts" ]; then
   pass "every RECORD.md entry names a commit that exists"
+elif [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+  # A shallow clone has one commit, so every entry looks like a ghost. Saying that is the difference between "your history is
+  # truncated" and a wall of 200 names.
+  fail "RECORD.md cannot be checked in a shallow clone: run: git fetch --unshallow"
 else
   fail "RECORD.md names commits git log does not have:$record_ghosts"
 fi
