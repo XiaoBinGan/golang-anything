@@ -449,6 +449,31 @@ try "a Java unit takes over through its own block" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s M.java M.java.before
 "
+# Kotlin takeover: top-level functions are shadowed in place over Port.kt (an object or class member is refused, since a file-level
+# wrapper would not be seen there). The compiled caller prints the port's answer (7) and `disable` is byte-identical.
+mkdir -p "$WORK/kttake"
+printf 'fun twice(n: Int): Int = n * 2\n' > "$WORK/kttake/m.kt"
+printf 'module smoke-kttake\n\ngo 1.24\n' > "$WORK/kttake/go.mod"
+cp "$WORK/javaport/patch.py" "$WORK/kttake/patch.py"
+printf '7\n' > "$WORK/kttake/want.txt"
+try "a Kotlin unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/kttake'
+  $GO scaffold --unit m.kt go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-kttake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-kttake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.kt go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.kt m.kt.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  cp m.kt go-ports/p-go/Unit.kt
+  printf 'fun main() { println(twice(3)) }\n' > go-ports/p-go/Main.kt
+  (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.kt m.kt.before
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

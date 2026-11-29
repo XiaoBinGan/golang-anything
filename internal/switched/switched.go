@@ -69,6 +69,8 @@ func takeover(unit string) (string, bool) {
 		return "csharp", true
 	case ".java":
 		return "java", true
+	case ".kt":
+		return "kotlin", true
 	}
 	return "", false
 }
@@ -108,7 +110,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs) and Java (.java) have one",
+			"C# (.cs), Java (.java) and Kotlin (.kt) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -135,6 +137,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "java" {
 		needed = []string{"Port.java", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "kotlin" {
+		needed = []string{"Port.kt", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -177,6 +183,16 @@ func Enable(opts Options) (string, error) {
 		// C# cannot rebind a static method either; the declaration is renamed and the block defines the name again.
 		for _, fn := range names {
 			text = renameCSharp(text, fn)
+		}
+	}
+	if kind == "kotlin" {
+		if strings.Contains(text, "object ") || strings.Contains(text, "class ") {
+			// A member of an object or class is reached through it, and a file-level wrapper would not be seen at that call site.
+			return "", fmt.Errorf("enable has no Kotlin block for %s yet: the unit declares an object or a class, and the wrapper "+
+				"would have to live inside it", opts.Unit)
+		}
+		for _, fn := range javaWrappable(opts, names) {
+			text = strings.Replace(text, "fun "+fn+"(", "fun __go_anything_original_"+fn+"(", 1)
 		}
 	}
 	if kind == "java" {
@@ -272,6 +288,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderCSharp(opts, names, rel, name)
 	} else if kind == "java" {
 		return renderJava(opts, names, rel, name)
+	} else if kind == "kotlin" {
+		return renderKotlin(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -558,6 +576,61 @@ func exported(name string) string {
 		r[0] -= 'a' - 'A'
 	}
 	return string(r)
+}
+
+// renderKotlin defines the same names again over `Port.kt`. Kotlin keeps top-level functions in the file's package, so the block
+// simply follows them; a unit whose functions belong to an object or class is refused above rather than given a wrapper nobody sees.
+func renderKotlin(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	wrap := javaWrappable(opts, names)
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(wrap), " "))
+	for _, fn := range sortedCopy(wrap) {
+		sig, args := kotlinSignature(opts.Params[fn])
+		switch javaConvert(opts.Returns[fn]) {
+		case "parseInt":
+			if strings.Contains(opts.Returns[fn], "long") || strings.Contains(opts.Returns[fn], "int64") {
+				fmt.Fprintf(&b, "fun %s(%s): Long = Port.call(%q%s).toLong()\n", fn, sig, fn, args)
+			} else {
+				fmt.Fprintf(&b, "fun %s(%s): Int = Port.call(%q%s).toInt()\n", fn, sig, fn, args)
+			}
+		case "parseDouble":
+			fmt.Fprintf(&b, "fun %s(%s): Double = Port.call(%q%s).toDouble()\n", fn, sig, fn, args)
+		case "parseBoolean":
+			fmt.Fprintf(&b, "fun %s(%s): Boolean = Port.call(%q%s).toBoolean()\n", fn, sig, fn, args)
+		default:
+			fmt.Fprintf(&b, "fun %s(%s): String = Port.call(%q%s)\n", fn, sig, fn, args)
+		}
+	}
+	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// kotlinSignature spells a parameter list and the arguments that forward it.
+func kotlinSignature(params []string) (string, string) {
+	if len(params) == 0 {
+		return "", ""
+	}
+	var decls, args []string
+	for i, p := range params {
+		name := fmt.Sprintf("a%d", i)
+		typ := "Any?"
+		switch strings.TrimSpace(p) {
+		case "int", "int32", "integer":
+			typ = "Int"
+		case "long", "int64":
+			typ = "Long"
+		case "double", "float64", "float", "float32", "number":
+			typ = "Double"
+		case "bool", "boolean":
+			typ = "Boolean"
+		case "string", "String", "char":
+			typ = "String"
+		}
+		decls = append(decls, name+": "+typ)
+		args = append(args, ", "+name)
+	}
+	return strings.Join(decls, ", "), strings.Join(args, "")
 }
 
 // renderJava shadows the static methods with wrappers that speak the port's answer in the original's type.

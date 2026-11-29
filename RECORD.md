@@ -207,9 +207,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（75 条）
+## 三、能力（76 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`enable` has a Kotlin block for top-level functions, and refuses an object**
+  - Kotlin keeps top-level functions in the file's package, so the block simply follows them over `Port.kt`: `fun twice(a0: Int): Int = Port.call("twice", a0).toInt()`. A unit whose functions belong to an `object` or a `class` is refused rather than given a wrapper nobody at the call site can see. Proved by a compiled caller printing 7 and `cmp` after `disable`.
 - **`enable` has a Java block, and the wrapper keeps the original's signature**
   - Java's block cannot be a `String` wrapper: the callers ask for `int twice(int)`, so the manifest's `returns` and `params` are now
     passed into `switched.Options` and the block is generated from them (`Integer.parseInt(Port.call("twice", a0))`). Proved by a
