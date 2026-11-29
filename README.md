@@ -32,7 +32,8 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 **完成的定义是行为，不是你的测试。** `record` 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进
 `cases.jsonl`。`gate` 要四件事：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
-`check` 是另一条路：把用例从**真正的 wrapper**（`index.cjs` 或 `portctl`）走一遍，而不是走 `diff` 的替身；端口还是脚手架时它直接报
+`check` 是另一条路：把用例从**真正的 wrapper**（`index.cjs` 或 `portctl`）走一遍，而不是走 `diff` 的替身。端口还是脚手架时它逐例报
+`want <nil>, got not implemented: port twice`（19 例全错，实测），只有在 wrapper 连话都没说就退出时才退化成那句
 「the port is still the scaffold」。
 
 **它不做什么**：`gate` 不跑你的测试、不跑 gofmt/vet——那是这个仓库自己的 `make check`。放在这里说，是因为「完成的定义」这句话最容易被
