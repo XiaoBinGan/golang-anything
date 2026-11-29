@@ -1,7 +1,80 @@
-# golang-anything
+<h1 align="center">golang-anything</h1>
 
-把代码移植到 Go 的完整流水线：**analyze → record → scaffold → diff → gate → bridge/build**，
-一个单元一个单元地过，每一步都有可复现的证据。
+<p align="center">
+<a href="https://github.com/XiaoBinGan/golang-anything/actions"><img src="https://img.shields.io/badge/build-go%20test%20%2B%20smoke-111111" alt="build"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8" alt="go version"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111" alt="license"></a>
+<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-b34a1a" alt="parity"></a>
+</p>
+
+<p align="center">把代码一块一块移植到 Go，每一步都被原式的真实行为核对过。</p>
+
+```sh
+go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # 装进 Claude Code / Codex / Cursor / Gemini CLI / OpenCode
+golang-anything doctor     # 检查原式需要的运行时，每条都给修法
+```
+
+> [!WARNING]
+> `record` 会**真跑原式的代码**。请在副本上工作，把服务指向测试库。
+> `record` 与 `app record` 都只会写到 `<repo>/<crate>/`，`clean` 负责清掉它们。
+
+> [!TIP]
+> **给 agent 用**：把下面这句丢给编码助手即可。
+>
+> ```text
+> 用 `go install github.com/XiaoBinGan/golang-anything@latest` 装好，跑 `golang-anything setup`，
+> 然后 `golang-anything analyze .` 选一个单元，`record` → `scaffold` → 填 `port.go` → `gate`，
+> 直到 gate 通过再 `enable`。
+> ```
+
+## 一分钟看懂
+
+**完成的定义是行为，不是你的测试。** `record` 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进 `cases.jsonl`；`gate` 要求每一例都对上，**并且**语法检查、未实现桩、录到的答案被粘进端口、以及你自己的测试都过。
+
+**原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
+
+**一次只动一个单元。** `analyze` 只报告（排序后的计划），`go` 迁移一个单元：桥最热的函数、录制、把端口交给 agent、build + diff + gate，全部对上才 `enable`；`disable` 按字节回滚。
+
+**你把关。** 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都留在这份 README 与 [RECORD.md](RECORD.md) 里。
+
+## 语言
+
+| 语言 | 状态 | 核对方式 |
+| --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，328/328 例，`enable`/`disable` 字节一致 |
+| Python | Tested | 本仓 fixture + 真实单元（19 例），类型化入口 |
+| Ruby | Tested | 本仓 fixture；`promote` 重开类原地加实例入口 |
+| PHP | Tested | 本仓 fixture；`promote` 生成代理类并过 `php -l` |
+| Java | Tested | 本仓 fixture；`promote` 代理过 `javac` |
+| Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
+| C# | Tested | 本仓 fixture；`promote` 代理过 `dotnet build` |
+| C / C++ | Tested | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
+| PowerShell | Tested | 本仓 fixture（sweep 里最快的一行） |
+
+**Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。逐项证据见 [PARITY.md](PARITY.md) 与 [RECORD.md](RECORD.md)。
+
+## 命令
+
+| 命令 | 做什么 |
+| --- | --- |
+| `golang-anything analyze <repo>` | 排序后的移植计划：单元、导出、可移植度、风险 |
+| `golang-anything profile <repo> -- <workload>` | 真实负载下哪些函数热，该先移植谁 |
+| `golang-anything scaffold --unit U <crate>` | 生成 crate 骨架与 `port.go` 桩（含类型化入口） |
+| `golang-anything record --unit U <crate>` | 录制原式每一例的返回、异常、输出 |
+| `golang-anything bridge <crate>` / `build <crate>` | 写 `answer.go` / 编出 stdio 桥与进程内桥 |
+| `golang-anything diff <crate>` / `bench <crate>` / `fuzz <crate>` | 逐例比对 / 计时 / 新种子找分歧 |
+| `golang-anything gate <crate>` | 完成的定义 |
+| `golang-anything enable` / `disable <crate>` | 把调用方切到 Go，或按字节回滚 |
+| `golang-anything shadow` / `shadow-report <crate>` | 切之前先并行跑，返回原式答案并记差异 |
+| `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
+| `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
+| `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
+| `golang-anything check` / `fast` / `wasm` / `clean <crate>` | 自检 / 只建进程内桥 / wasm 产物 / 清构建产物 |
+| `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |
+
+完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](PARITY.md)。
+
 
 ```sh
 export GOROOT=$(brew --prefix go)/libexec   # 本机 goenv 与 brew 的 GOROOT 曾不一致
@@ -1440,3 +1513,7 @@ bench    → 32.76x 慢：原式 0 ns（编译器把纯函数算成了常量）�
 | `uLong`、`z_size_t`、`z_off_t` 这些 typedef 落到 `any`，于是给数字参数生成字符串，C 编不过 | 名字里含 `int/long/short/size/off/ulong` 的都当整数 |
 | `const Bytef *buf` 是**只读**缓冲区，但它仍需要配套长度参数 | 任何指针参数都记成 `buffer` 并被 `analyze` 拒绝（除非是 `const char *`） |
 | zlib 的 `local`（= static）没被当成私有 | `local` 开头也算文件内私有 |
+
+## License
+
+MIT，见 [LICENSE](LICENSE)。生成的端口与你仓库里的代码归你。

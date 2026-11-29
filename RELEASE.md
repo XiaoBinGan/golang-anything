@@ -1,0 +1,53 @@
+# 发版清单（v0.1.0）
+
+发版前在**要打标签的那个提交**上跑完，并把这些数字原样贴进 tag 说明。
+
+## 1. 门禁（本机，实测）
+
+```sh
+export GOROOT=/opt/homebrew/Cellar/go/1.26.2/libexec
+export PATH="$GOROOT/bin:$PATH"; export CGO_ENABLED=1
+
+make check                      # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟
+make negative                   # 每条故意弄坏都必须红
+./scripts/bench-all-languages.sh # 九语言各自 bench 自己的单元
+```
+
+`make check` 与 `make negative` 已在 CI 之外覆盖了「文档与工具一致」「生成物不过期」两件事；sweep 是性能口径的唯一来源。
+
+## 2. 版本与标签
+
+```sh
+git tag -a v0.1.0 -m "golang-anything v0.1.0"   # 在 dev 合入 main 之后的那个提交上
+git push origin v0.1.0
+```
+
+- 版本号由 git tag 提供（`--version` 读 build info），没有另外的版本常量文件。
+- **只给 `main` 上的提交打标签**：`dev` 上还在动的提交不打。
+
+## 3. 发布说明（照抄本次实测）
+
+```text
+v0.1.0 — 第一个可发版
+
+九种语言：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
+流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
+
+证据（本机 macOS arm64，go1.26.2）：
+  make check        all checks passed，152 passed / 0 failed
+  make negative     exit 0，45 行 ok（35 条对照）
+  sweep             九语言全 ok：kt 34.44x、cs 9.30x、ps 7736.94x、php 17.38x、rb 9.75x、
+                    py 4.95x、java 15.71x、c 1.13x slower、cpp 1.06x faster
+```
+
+## 4. 发布后
+
+- `go install github.com/XiaoBinGan/golang-anything@v0.1.0` 装一次，`golang-anything --version` 应报 `v0.1.0`。
+- 在干净目录跑 `golang-anything doctor`，把 MISS 的项写进 issue，不要写进 README。
+
+## 已知边界（写进 release note，不藏）
+
+- `record` 会真跑原式代码：请在副本上工作。
+- cgo addon 单次调用仍慢 2.5–2.8x（cgo ABI 下限）；wasm 路线是主推路径。
+- `analyze` 真实仓库快 5.0x，但小样本慢 1.7x（要起解析子进程）。
+- 十一种语言里 Swift 未支持（rust-anything 标记为 Tested）。
