@@ -659,4 +659,3 @@ func TestKotlinGenericClassIsNotPromotable(t *testing.T) {
 		t.Errorf("Java: InstancePromotable=%d, want 1: a raw `new Bag()` compiles", file.InstancePromotable)
 	}
 }
-
