@@ -42,6 +42,29 @@
 **怎么算做完**：每种语言一个 `enable → 调用 → disable → 字节一致` 的测试，并把这些扩展加进 `takeover`；
 在加进去之前，对照 22 必须一直是绿的。
 
+### 设计草稿：`enable` 的下一种语言（Python）
+
+机制（照 Ruby 那路的形状，不另发明）：`takeover()` 多认 `.py`，块写成
+
+```python
+# >>> golang-anything: <crate> is on. `golang-anything disable` removes this block.
+import json, subprocess
+_bridge = json.loads(subprocess.run([...], capture_output=True, text=True).stdout)  # 与 JS 块同一个 stdio 桥
+_original_twice = twice
+def twice(*args, **kwargs):
+    return _bridge["twice"](list(args))
+# <<< golang-anything: <crate>
+```
+
+关键是三件已被证明过的事：
+
+1. **块必须写在单元自己的语言里**（这条是 `takeover()` 存在的理由，写错语言的后果对照 22 抓过）；
+2. **`disable` 要字节一致**——块由标记行界定，删除后 `cmp` 必须与原件相同（现在有五种语言的 `cmp` 用例）；
+3. **签名不能变**：`*args, **kwargs` 包一层，调用方不用改；返回值由桥决定，`shadow` 仍是切之前的安全网。
+
+要加的用例：一条 `enable → 调用走 Go → disable → 字节一致` 的 smoke 链（照 Ruby 两条的形状），
+外加一条「块写不进 `.pyi` 之类的非单元文件」的拒绝。
+
 ## 三、性能：两处「没赢」都已查清，其中一处是测量错误
 
 | 轴 | 现状 | 计划 |
