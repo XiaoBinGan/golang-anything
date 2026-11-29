@@ -2,14 +2,28 @@
 
 ## 装
 
+**一种二进制（最省事）**：
+
 ```sh
 go install github.com/XiaoBinGan/golang-anything@v0.1.0
 ```
 
-`go install` 会把两个二进制放进 `$(go env GOPATH)/bin`：`golang-anything`（前端）与 `golang-anything-engine`（引擎）。
-前者在 `--version`、`--help` 这类请求上不加载引擎，`--help` 因此不付 27 条命令描述的代价。
+得到 `$(go env GOPATH)/bin/golang-anything`——整个工具，包含解析器。`--help` 会加载引擎，因此比下面那种慢约 1 ms。
 
-需要 **Go 1.24+**，以及 cgo（解析器是一个 C 库）：`CGO_ENABLED=1` 是默认值，交叉编译时例外。
+**三种二进制（这仓库自己的门禁用的形状）**：
+
+```sh
+git clone https://github.com/XiaoBinGan/golang-anything && cd golang-anything
+./scripts/build.sh bin     # bin/golang-anything（前端）、bin/golang-anything-engine、bin/golang-anything-cgo
+```
+
+前端在 `--version`/`--help` 时不加载引擎（`--help` 因此不付 27 条命令描述的代价）；`-cgo` 那个回答 `__parse`，
+只有勉强要读 TypeScript 的命令会启动它。
+
+> 用 `go install ./cmd/front` **不会**得到 `golang-anything`：目标目录名就是二进制名，装出来叫 `front`。想换名字用
+> `go build -o golang-anything ./cmd/front`。
+
+需要 **Go 1.24+**；单二进制那条路要 cgo（解析器是 C 库），`scripts/build.sh` 会分别按需开关。
 
 ## 验证
 
@@ -35,7 +49,8 @@ golang-anything mcp                   # 直接起 MCP 服务器（任何 MCP 客
 ## 卸载
 
 ```sh
-rm "$(go env GOPATH)/bin/golang-anything" "$(go env GOPATH)/bin/golang-anything-engine"
+rm "$(go env GOPATH)/bin/golang-anything"     # go install 那条路
+rm -rf bin                                     # 仓库内 ./scripts/build.sh 那条路
 ```
 
 再按 `setup` 写过的路径删掉 `mcpServers` 里那一条即可；`golang-anything setup --print` 打出来的就是它。
