@@ -19,8 +19,9 @@ trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
 pass=0; failed=0
 ok()   { printf 'ok    %-46s %s\n' "$1" "${2:-}"; pass=$((pass+1)); }
 bad()  { printf 'FAIL  %-46s %s\n' "$1" "${2:-}"; failed=$((failed+1)); }
-# Two helpers, one report: `try` and `tryq` differ only in how they are called (quoted command vs shell string), and the count
-# printed at the end is their sum — `grep -c '^try '` is one short of it, which cost a minute once.
+# The count at the end is the number of `ok` calls, which is one more than the number of `try` lines: a case written as an
+# explicit `if …; then ok …; else bad …` (the promote chain) reports through the same counters. `grep -c '^try '` is therefore
+# one short, which cost a minute once.
 try()  { local name="$1"; shift; if "$@" >"$WORK/last.log" 2>&1; then ok "$name"; else bad "$name" "$(tail -1 "$WORK/last.log" | cut -c1-70)"; fi; }
 tryq() { local name="$1"; shift; if "$@" >"$WORK/last.log" 2>&1; then ok "$name"; else bad "$name" "$(tail -1 "$WORK/last.log" | cut -c1-70)"; fi; }
 
