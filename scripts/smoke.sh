@@ -241,6 +241,14 @@ printf 'def split(s: str) -> tuple:\n    return (s, s)\n' > "$WORK/pytuple/m.py"
 printf 'module smoke-pytuple\n\ngo 1.24\n' > "$WORK/pytuple/go.mod"
 try "an unknown return type keeps the untyped stub" bash -c "$GO scaffold --unit m.py '$WORK/pytuple/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func split(args \[\]any) (any, error)' '$WORK/pytuple/go-ports/p-go/port.go' && ! grep -q 'func Split(' '$WORK/pytuple/go-ports/p-go/port.go'"
 try "a Python return annotation types the stub" bash -c "$GO scaffold --unit m.py '$WORK/pytyped/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func Twice(n int) (int, error)' '$WORK/pytyped/go-ports/p-go/port.go'"
+# The typed entry point keeps the original's parameter name and the JVM/C# 32-bit width. A stub with `arg0` or a Go `int` would
+# still compile in Go and fail at the call site, which is how the PHP `$n` and the Kotlin int32 cases were found.
+mkdir -p "$WORK/jvmnamed"
+printf 'public final class A { public static int twice(int n) { return n * 2; } }\n' > "$WORK/jvmnamed/A.java"
+printf 'object B {\n    @JvmStatic\n    fun twice(n: Int): Int = n * 2\n}\n' > "$WORK/jvmnamed/B.kt"
+printf 'module smoke-jvmnamed\n\ngo 1.24\n' > "$WORK/jvmnamed/go.mod"
+try "a Java stub keeps its parameter name and width" bash -c "$GO scaffold --unit A.java '$WORK/jvmnamed/go-ports/p-java' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-java/port.go'"
+try "a Kotlin stub keeps its parameter name and width" bash -c "$GO scaffold --unit B.kt '$WORK/jvmnamed/go-ports/p-kt' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-kt/port.go'"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
