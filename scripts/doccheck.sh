@@ -269,6 +269,31 @@ else
   fail "PERF.md does not mention the sweep threshold(s): $band_bad"
 fi
 
+# 14. A link to a local file that does not exist is the same class of claim as a number nobody can reproduce. Fenced code is
+#     skipped: a README example may legitimately contain `](...)`.
+dead_links=$(python3 - <<'PYL'
+import glob, os, re
+bad = []
+for path in sorted(glob.glob('*.md') + glob.glob('docs/*.md')):
+    text = open(path, encoding='utf-8').read()
+    text = re.sub(r'```.*?```', '', text, flags=re.S)
+    text = re.sub(r'`[^`\n]*`', '', text)
+    base = os.path.dirname(path)
+    for m in re.finditer(r'\]\(([^)\s]+)\)', text):
+        target = m.group(1).split('#')[0].strip()
+        if not target or target.startswith(('http://', 'https://', 'mailto:', '#')):
+            continue
+        if not os.path.exists(os.path.normpath(os.path.join(base, target))):
+            bad.append('%s -> %s' % (path, target))
+print('; '.join(bad))
+PYL
+)
+if [ -z "$dead_links" ]; then
+  pass "every local link in the documents points at a file that exists"
+else
+  fail "dead local links: $dead_links"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
