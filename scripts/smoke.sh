@@ -468,7 +468,9 @@ try "ruby: fuzz fresh inputs"     bash -c "cd '$WORK/rbt' && '$GO' fuzz --count 
 
 echo
 echo "== agents =="
-try "setup --print"             "$GO" setup --print
+# `setup` writes into the reader's home; `--print` is the half a test can run. Exit 0 is not enough: the point is that the JSON it
+# prints is the configuration an agent will read.
+try "setup --print is JSON with the server entry" bash -c "$GO setup --print | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if \"golang-anything\" in d[\"mcpServers\"] else 1)'"
 try "mcp answers tools/list"    bash -c "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}' | $GO mcp | python3 -c 'import json,sys; d=json.loads(sys.stdin.readline()); assert d[\"result\"][\"tools\"]'"
 
 echo
