@@ -199,9 +199,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（66 条）
+## 三、能力（67 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`make hooks` installs the pre-push hook, and nothing installs it for you**
+  - The install line was a `git config` a reader had to copy; a target is easier to find and to re-run. Deliberately outside `check`: a hook installed without being asked for is the kind of surprise this repository avoids.
 - **refresh says whether the bytes changed**
   - `refresh` printed "Regenerated 3 file(s)" whether or not the files were already right, so a second run sounded exactly like the first — the one command you want in a loop is the one that says "nothing changed". `crateStamp` hashes the crate minus `port.go` before and after; on the sample crate the second run reads "content unchanged".
 - **`map --dry-run` prints the document and writes nothing**
