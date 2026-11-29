@@ -374,9 +374,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（80 条）
+## 四、让检查本身可信（81 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **`disable` refuses a rename block whose list was deleted**
+  - The four rename-based blocks (PHP, C#, Java, Kotlin) carry a `golang-anything renamed:` line; without it `disable` removes the block and never renames the original back, leaving `__go_anything_original_*` behind while reporting success. `disable` now refuses and says which line is missing, and the control asserts both halves: exit 1 and the file untouched. 47 ok lines for 36 controls.
 - **RECORD's section counts are checked against its entries**
   - Each section header carries `（N 条）` and those numbers were incremented by hand for a hundred rounds; four sections, four chances to be off by one. Rule 16 recounts them from the entries below and names the section when they disagree (`一、修掉的错误 says 76, holds 75` when the count is bumped by hand).
 - **`--version` has to keep the shape the release note relies on**

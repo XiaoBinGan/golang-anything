@@ -236,8 +236,14 @@ func Disable(crateDir, unit, crate string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	// The PHP block lists the declarations it renamed; read the list before the block goes.
+	// The rename-based blocks list the declarations they renamed; read the list before the block goes. A block without that line
+	// was edited by hand, and reverting it would leave `__go_anything_original_*` behind while reporting success.
 	renamed := renamedFrom(string(raw))
+	if kind, _ := takeover(unit); (kind == "php" || kind == "csharp" || kind == "java" || kind == "kotlin") &&
+		strings.Contains(string(raw), markOpen(filepath.Base(crateDir))) && len(renamed) == 0 {
+		return "", false, fmt.Errorf("%s has the block for %s but not its `golang-anything renamed:` line: "+
+			"the block was edited by hand, so nothing was removed", path, crateName)
+	}
 	off, ok, truncated := removeChecked(string(raw), crateName)
 	if truncated {
 		return "", false, fmt.Errorf("%s has the opening marker for %s but not the closing one: "+

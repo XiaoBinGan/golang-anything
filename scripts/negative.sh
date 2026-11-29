@@ -530,6 +530,29 @@ done
 cd "$ROOT"
 rm -rf /tmp/negative-noctor
 
+# 38. A rename-based block (PHP, C#, Java, Kotlin) whose `golang-anything renamed:` line was deleted by hand must not be "reverted":
+#     without that line the original declaration is never renamed back, so the file would keep `__go_anything_original_*` and the
+#     command would report success.
+mkdir -p /tmp/negative-renameline && cd /tmp/negative-renameline
+printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > m.php
+printf 'module negrenameline\n\ngo 1.24\n' > go.mod
+"$GO" scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
+python3 -c "p='go-ports/p-go/golang-anything.json';s=open(p).read();open(p,'w').write(s.replace('example.com/p-go','negrenameline/go-ports/p-go'))"
+sed -i '' "s|example.com/p-go|negrenameline/go-ports/p-go|g" go-ports/p-go/*.go go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i "s|example.com/p-go|negrenameline/go-ports/p-go|g" go-ports/p-go/*.go go-ports/p-go/cmd/*/main.go
+"$GO" record --unit m.php go-ports/p-go >/dev/null 2>&1
+"$GO" bridge go-ports/p-go >/dev/null 2>&1
+"$GO" build go-ports/p-go >/dev/null 2>&1
+before=$failures
+"$GO" enable go-ports/p-go >/dev/null 2>&1
+python3 -c "p='m.php';s=open(p).read();open(p,'w').write(s.replace('// golang-anything renamed: twice\n',''))"
+"$GO" disable go-ports/p-go >/tmp/negative-renameline/disable.err 2>&1
+expect_fail "disable refuses a rename block whose list was deleted" $?
+grep -q 'renamed:' /tmp/negative-renameline/disable.err ||
+  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 /tmp/negative-renameline/disable.err)"; failures=$((failures + 1)); }
+[ "$failures" -eq "$before" ] && printf 'ok    a hand-edited rename block is left alone\n'
+cd "$ROOT"
+rm -rf /tmp/negative-renameline
+
 # 14. perf: no rig, no numbers.
 RUST_ANYTHING=/nonexistent ./scripts/perf.sh >/dev/null 2>&1
 expect_fail "perf refuses a missing rig" $?
