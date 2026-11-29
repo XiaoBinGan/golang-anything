@@ -5,7 +5,7 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（77 条）
+## 一、修掉的错误（78 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
@@ -13,6 +13,9 @@
   - With two objects in the file, "the last brace" is the outer one, so a nested `object Inner` got a wrapper on `Outer`: it compiles, the call site still runs the original, and `disable` reports a clean revert. The count is checked now and the refusal names the reason — the first half of this pair; the second half is the entry below.
 - **the Kotlin block targets the brace that owns the declaration**
   - The block went before the last brace, which is the owner's only when the file declares one object or class: a nested `object Inner` inside `object Outer` got a wrapper on `Outer`, which compiles, leaves the call site on the original and reports a clean revert. Two steps followed: the block now targets the brace that encloses the declaration (`insertInsideOwnerBrace`), and a file with more than one object or class is refused — because the deeper gap turned out to be that `analyze` lists no exports for a nested object at all, so there is nothing to switch on yet.
+- **the nested Kotlin blocker is the receiver, not the walk**
+  - `analyze` lists a nested object's member with `receiver: Inner`, not `Outer.Inner`, so a block generated from it would land on the wrong level. Rather than emit that, `enable` still refuses a file with more than one object or class; `docs/enable.md` says the receiver is what is missing. Found by trying to lift the refusal, not by reading the code.
+
 - **the bench charged every port for a conversion a finished port does not pay**
   - The timed loop called an adapter that ran `toInt(args[0])` on every call — a type switch plus a float64-to-int — which is the harness, not the port. Hoisting the conversion out of the loop (`typedPrepare`) moved C from 1.72x slower to 1.03x, cpp from 1.75x to 1.03x, kt from 17.88x to 34–38x, java from 8.32x to 15–17x. Two bugs on the way, both found by running one Kotlin crate instead of the sweep: the prepared block was built before `args` was declared, and a JVM int32 entry point was handed a Go int.
 - **a PHP parameter keeps its name instead of falling back to arg0**
