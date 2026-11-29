@@ -38,6 +38,11 @@ type Options struct {
 	// Owners say, for each export, which module or class defines it: a Ruby module function is reached
 	// through its owner, a top-level def through Object. Other languages ignore it.
 	Owners []Owned
+	// Returns says, for each export, what the original answers. A Java or Kotlin block has to reproduce the signature exactly, so
+	// it needs the type; every other language ignores this.
+	Returns map[string]string
+	// Params carries each export's parameter types, for the same reason: a Java wrapper has to spell the signature out.
+	Params map[string][]string
 }
 
 // Owned is one export and the module or class that defines it.
@@ -62,6 +67,8 @@ func takeover(unit string) (string, bool) {
 		return "php", true
 	case ".cs":
 		return "csharp", true
+	case ".java":
+		return "java", true
 	}
 	return "", false
 }
@@ -100,8 +107,8 @@ func Enable(opts Options) (string, error) {
 	kind, ok := takeover(opts.Unit)
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
-			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php) and "+
-			"C# (.cs) have one",
+			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
+			"C# (.cs) and Java (.java) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -124,6 +131,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "csharp" {
 		needed = []string{"Port.cs", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "java" {
+		needed = []string{"Port.java", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -168,10 +179,20 @@ func Enable(opts Options) (string, error) {
 			text = renameCSharp(text, fn)
 		}
 	}
+	if kind == "java" {
+		for _, fn := range javaWrappable(opts, names) {
+			// The export name is the method name in Java; capitalising it would look for a method that does not exist.
+			text = strings.Replace(text, " "+fn+"(", " __go_anything_original_"+fn+"(", 1)
+		}
+	}
 	block := render(opts, names, filepath.ToSlash(rel), text, filepath.Base(crateDir))
 	on := insert(text, block)
 	if kind == "csharp" {
 		// A C# method cannot sit at the end of the file: it has to be inside the class. Inserting twice was the first attempt.
+		on = insertBeforeLastBrace(text, block)
+	}
+	if kind == "java" {
+		// Java has the same rule as C#: a member belongs inside the type.
 		on = insertBeforeLastBrace(text, block)
 	}
 	// `export const f = () => …` cannot be reassigned: the binding has to become mutable first, and the
@@ -249,6 +270,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderPHP(opts, names, rel, name)
 	} else if kind == "csharp" {
 		return renderCSharp(opts, names, rel, name)
+	} else if kind == "java" {
+		return renderJava(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -469,6 +492,110 @@ func renderPHP(opts Options, names []string, rel, name string) string {
 	}
 	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
 	return b.String()
+}
+
+// javaWrappable keeps the exports a Java block can reproduce: the wrapper returns the original's type, so only types with a text
+// conversion qualify. A name that is not here is left untouched rather than given a wrapper that does not compile.
+func javaWrappable(opts Options, names []string) []string {
+	var out []string
+	for _, fn := range names {
+		if javaConvert(opts.Returns[fn]) != "" {
+			out = append(out, fn)
+		}
+	}
+	return out
+}
+
+// javaSignature spells a parameter list and the arguments that forward it. Types the port cannot name stay `Object`, which any
+// caller can pass.
+func javaSignature(params []string) (string, string) {
+	if len(params) == 0 {
+		return "", ""
+	}
+	var decls, args []string
+	for i, p := range params {
+		name := fmt.Sprintf("a%d", i)
+		typ := "Object"
+		switch strings.TrimSpace(p) {
+		case "int", "int32", "integer":
+			typ = "int"
+		case "long", "int64":
+			typ = "long"
+		case "double", "float64", "float", "float32", "number":
+			typ = "double"
+		case "bool", "boolean":
+			typ = "boolean"
+		case "string", "String", "char":
+			typ = "String"
+		}
+		decls = append(decls, typ+" "+name)
+		args = append(args, ", "+name)
+	}
+	return strings.Join(decls, ", "), strings.Join(args, "")
+}
+
+// javaConvert maps a return type to the expression that turns the port's text into it. "" means the type has no conversion.
+func javaConvert(returns string) string {
+	switch strings.TrimSpace(returns) {
+	case "int", "int32", "integer", "long", "int64":
+		return "parseInt"
+	case "string", "String", "char":
+		return "text"
+	case "double", "float64", "float", "float32", "number":
+		return "parseDouble"
+	case "bool", "boolean":
+		return "parseBoolean"
+	}
+	return ""
+}
+
+func exported(name string) string {
+	if name == "" {
+		return ""
+	}
+	r := []rune(name)
+	if r[0] >= 'a' && r[0] <= 'z' {
+		r[0] -= 'a' - 'A'
+	}
+	return string(r)
+}
+
+// renderJava shadows the static methods with wrappers that speak the port's answer in the original's type.
+func renderJava(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	wrap := javaWrappable(opts, names)
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(wrap), " "))
+	for _, fn := range sortedCopy(wrap) {
+		// The wrapper keeps the original's name: callers ask for `twice`, not `Twice`.
+		gname := fn
+		sig, args := javaSignature(opts.Params[fn])
+		switch javaConvert(opts.Returns[fn]) {
+		case "parseInt":
+			if strings.Contains(opts.Returns[fn], "long") || strings.Contains(opts.Returns[fn], "int64") {
+				fmt.Fprintf(&b, "public static long %s(%s) throws Exception { return Long.parseLong(Port.call(%q%s)); }\n", gname, sig, fn, args)
+			} else {
+				fmt.Fprintf(&b, "public static int %s(%s) throws Exception { return Integer.parseInt(Port.call(%q%s)); }\n", gname, sig, fn, args)
+			}
+		case "parseDouble":
+			fmt.Fprintf(&b, "public static double %s(%s) throws Exception { return Double.parseDouble(Port.call(%q%s)); }\n", gname, sig, fn, args)
+		case "parseBoolean":
+			fmt.Fprintf(&b, "public static boolean %s(%s) throws Exception { return Boolean.parseBoolean(Port.call(%q%s)); }\n", gname, sig, fn, args)
+		default:
+			fmt.Fprintf(&b, "public static String %s(%s) throws Exception { return Port.call(%q%s); }\n", gname, sig, fn, args)
+		}
+	}
+	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+func exportedAll(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		out = append(out, exported(n))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // renderCSharp shadows the static methods the same way PHP shadows functions: the original declaration is renamed and the name is

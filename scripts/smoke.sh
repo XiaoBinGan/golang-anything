@@ -424,6 +424,31 @@ try "Port.java answers through the tab protocol" bash -c "
   java Main > got.txt
   cmp -s ../../want.txt got.txt
 "
+# Java takeover: the wrapper keeps the original's name and its return type, so the block is generated from the manifest's `returns`.
+# A compiled caller prints the port's answer (7); `disable` is byte-identical.
+mkdir -p "$WORK/javatake"
+printf 'public final class M { public static int twice(int n) { return n * 2; } }\n' > "$WORK/javatake/M.java"
+printf 'module smoke-javatake\n\ngo 1.24\n' > "$WORK/javatake/go.mod"
+printf '7\n' > "$WORK/javatake/want.txt"
+cp "$WORK/javaport/patch.py" "$WORK/javatake/patch.py"
+try "a Java unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/javatake'
+  $GO scaffold --unit M.java go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-javatake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-javatake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.java go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp M.java M.java.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  printf 'public class Main { public static void main(String[] a) throws Exception { System.out.println(M.twice(3)); } }\n' > Main.java
+  javac -d . go-ports/p-go/Port.java M.java Main.java
+  GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/p-go/portctl java -cp . Main > got.txt
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s M.java M.java.before
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

@@ -207,9 +207,14 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（74 条）
+## 三、能力（75 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`enable` has a Java block, and the wrapper keeps the original's signature**
+  - Java's block cannot be a `String` wrapper: the callers ask for `int twice(int)`, so the manifest's `returns` and `params` are now
+    passed into `switched.Options` and the block is generated from them (`Integer.parseInt(Port.call("twice", a0))`). Proved by a
+    compiled caller printing the port's answer (7) and `cmp` after `disable`. Three wrong turns: the rename looked for `Twice(` while Java
+    keeps `twice(`, the block was appended outside the class, and the wrapper was named `Twice` so callers could not see it.
 - **`bridge` writes `Port.java`, the first wrapper on the tab protocol**
   - Java has no JSON reader in its standard library, so the wire changed instead of the wrapper growing a parser: `Port.java` starts `portctl --tab`, writes one tab-separated line per call, and turns `err\t…` into an exception. A compiled caller prints the port's answer (7). One wrong turn: the smoke case compared against `../want.txt` from inside the crate, which is `go-ports/want.txt`, not the fixture — the crate sits two levels down.
 - **`portctl` speaks a tab-separated protocol for runtimes without JSON**

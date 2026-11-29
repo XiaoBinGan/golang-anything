@@ -906,6 +906,23 @@ type export struct {
 }
 
 // Names lists the exports the bridge carries.
+// Returns and Params carry the type information a Java or Kotlin block needs to reproduce the original's signature.
+func (m manifest) Returns() map[string]string {
+	out := map[string]string{}
+	for _, e := range m.Exports {
+		out[e.Name] = e.Returns
+	}
+	return out
+}
+
+func (m manifest) Params() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range m.Exports {
+		out[e.Name] = e.Params
+	}
+	return out
+}
+
 func (m manifest) Names() []string {
 	var out []string
 	for _, e := range m.Exports {
@@ -1356,7 +1373,7 @@ func runEnable(args []string) error {
 	}
 	path, err := switched.Enable(switched.Options{
 		CrateDir: dir, Unit: m.Unit, Crate: m.Crate, Exports: m.Names(), Mode: mode, Only: names,
-		Owners: owned,
+		Owners: owned, Returns: m.Returns(), Params: m.Params(),
 	})
 	if err != nil {
 		return err
