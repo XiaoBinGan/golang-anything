@@ -502,6 +502,16 @@ try "a Kotlin object's member takes over too" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s Timer.kt Timer.kt.before
 "
+# `setup` writes into the reader's home. Run against a throwaway HOME, the write is testable: exactly one server entry, and a second
+# run adds nothing.
+mkdir -p "$WORK/fakehome"
+try "setup writes one server entry and stays idempotent" bash -c "
+  set -e
+  export HOME='$WORK/fakehome'
+  $GO setup >/dev/null 2>&1
+  $GO setup >/dev/null 2>&1
+  test \"\$(grep -c '\"golang-anything\"' \$HOME/.claude.json)\" = 1
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
