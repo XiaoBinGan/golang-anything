@@ -381,9 +381,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（83 条）
+## 四、让检查本身可信（84 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **doccheck counts the takeover kinds instead of trusting the prose**
+  - Three documents said six while `takeover` accepted seven; the only reason it was noticed is that README's table listed seven rows beside the prose. Rule 17 counts `return "<kind>", true` in the switch and checks every "N 种语言都有块" against it. Two refinements on the way: the window had to be anchored to the verb (an unanchored version matched a CHANGELOG sentence about nine languages), and a lookbehind excludes the quantifiers 每/某/这/那/下. Changing 七 to 六 makes it red with the file named.
 - **`setup` writes one server entry, checked against a throwaway HOME**
   - `setup` writes into the reader's home, which is why the case only ran `--print` before. Run with `HOME` pointed at a temp directory, the write is testable: `~/.claude.json` appears with exactly one `golang-anything` entry, and a second run adds nothing. The first attempt failed for a test reason, not a `setup` reason: `HOME=… cmd` applies to that command only, so the assertion read the real home.
 - **the tab protocol's error line is asserted, not just its answer**
