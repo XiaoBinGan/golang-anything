@@ -1,7 +1,7 @@
 <h1 align="center">golang-anything</h1>
 
 <p align="center">
-<a href="https://github.com/XiaoBinGan/golang-anything/actions"><img src="https://img.shields.io/badge/build-go%20test%20%2B%20smoke-111111" alt="build"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8" alt="go version"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111" alt="license"></a>
 <a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-b34a1a" alt="parity"></a>
