@@ -35,7 +35,7 @@ v0.1.0 — 第一个可发版
 
 证据（本机 macOS arm64，go1.26.2，提交 325ab3f 上同一轮跑完三项门禁）：
   make check        all checks passed，<冒烟项数照抄输出> passed / 0 failed
-  make negative     exit 0，45 行 ok（35 条对照）
+  make negative     exit 0，<行数照抄输出> ok（每条对照都红过）
   sweep             九语言全 ok：kt 31.61x、cs 8.57x、ps 6918.60x、php 16.86x、rb 9.69x、
                     py 4.86x、java 15.49x、c 1.03x slower、cpp 1.03x slower
 ```
