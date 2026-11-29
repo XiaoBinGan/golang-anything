@@ -347,9 +347,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（78 条）
+## 四、让检查本身可信（79 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **`--version` has to keep the shape the release note relies on**
+  - The release note tells people to check the tag with `--version`, so the shape of that line is a promise; the old case only asked for exit 0. It now requires `golang-anything v<number>` and the `(go1…)` suffix — `golang-anything v0.0.0-20261129130311-6c33b949012e (go1.26.2)` on an untagged build, `v0.1.0` once the tag exists.
 - **doccheck notices a fix/feat/test commit with no RECORD entry**
   - Ghosts were caught; silence was not. Two entries had been missed (`an unknown return type keeps the untyped stub`, `the sweep prints the band it will compare against`), both now written, and rule 15 requires every fix/feat/test commit to have an entry its subject ends with — 219 commits, 219 covered. This very commit tripped it, which is why the entry is here.
 - **an unknown return type keeps the untyped stub**

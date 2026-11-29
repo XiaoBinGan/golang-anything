@@ -27,7 +27,9 @@ tryq() { local name="$1"; shift; if "$@" >"$WORK/last.log" 2>&1; then ok "$name"
 
 echo "== the tool itself =="
 try "--help"                    "$GO" --help
-try "--version"                 "$GO" --version
+# The release note tells people to check the tag with `--version`, so the shape of that line is a promise: program name, a version
+# that starts with `v`, and the Go build it came from.
+try "--version names the program, a version and the Go build" bash -c "$GO --version | grep -qE '^golang-anything v[0-9]' && $GO --version | grep -q '(go1'"
 try "doctor"                    "$GO" doctor
 try "unknown command fails"     bash -c "! $GO nonsense"
 
