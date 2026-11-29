@@ -90,6 +90,8 @@ CGO_ENABLED=1 go build -o golang-anything .
 ./golang-anything bridge  testdata/sample/port-rs && ./golang-anything build testdata/sample/port-rs
 ```
 
+> 安装、验证（`doctor` 的九项）、给 agent 装、卸载与升级：[docs/install.md](docs/install.md)。
+
 > **这份 README 的下半部分是开发日志**：从新到旧记录每一轮做了什么、拿什么命令验的、哪一步判断错了。它不是产品文档，也不打算
 > 被读成产品文档；想按「怎么用」读，看 [docs/enable.md](docs/enable.md)（接管）、[PARITY.md](PARITY.md)（与 rust-anything 的逐项对照）、
 > [PERF.md](PERF.md)（性能口径）、[RECORD.md](RECORD.md)（修过什么、怎么发现的）。日志留在原处，是因为**它记着谁在什么条件下说错过什么**，
