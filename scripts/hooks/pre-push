@@ -12,5 +12,7 @@ if [ -n "$fmt" ]; then
     echo "$fmt" >&2
     exit 1
 fi
+# A build failure is the same class of mistake as a red check: it costs seconds here and a broken dev branch later.
+go build ./... >/dev/null || { echo "pre-push: go build ./... fails" >&2; exit 1; }
 ./scripts/doccheck.sh >/dev/null || { echo "pre-push: doccheck is red; run ./scripts/doccheck.sh" >&2; exit 1; }
 ./scripts/contract.sh >/dev/null || { echo "pre-push: contract is red; run ./scripts/contract.sh" >&2; exit 1; }
