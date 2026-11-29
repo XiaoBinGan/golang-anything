@@ -40,17 +40,19 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 ## 语言
 
-| 语言 | 状态 | 核对方式 |
-| --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
-| Python | Tested | 本仓 fixture；`record` 报 `19 cases for 1 functions`，类型化入口 `func Twice(n int) (int, error)` |
-| Ruby | Tested | 本仓 fixture；`promote` 重开类原地加实例入口 |
-| PHP | Tested | 本仓 fixture；`promote` 生成代理类并过 `php -l` |
-| Java | Tested | 本仓 fixture；`promote` 代理过 `javac` |
-| Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
-| C# | Tested | 本仓 fixture；`promote` 代理过 `dotnet build` |
-| C / C++ | Tested | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
-| PowerShell | Tested | 本仓 fixture（sweep 里最快的一行） |
+| 语言 | 状态 | 接管（`enable`） | 核对方式 |
+| --- | --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
+| Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
+| Ruby | Tested | 有（重开类） | 本仓 fixture；`promote` 重开类原地加实例入口 |
+| PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
+| Java | Tested | 有（保持原返回类型） | 本仓 fixture；`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
+| Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
+| C# | Tested | 有（类内块） | 本仓 fixture；`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
+| C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
+| PowerShell | Tested | — | 本仓 fixture（sweep 里最快的一行） |
+
+「接管」那一列是 `enable`/`disable`：六种语言的块都跑过 `enable → 调用走 Go（答 7）→ disable → `cmp` 字节一致 → 原式（答 6）`。
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。逐项证据见 [PARITY.md](PARITY.md) 与 [RECORD.md](RECORD.md)。
 
