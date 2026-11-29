@@ -340,7 +340,7 @@
 ## 四、让检查本身可信（67 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
-- **the report said green while `make check` was red**
+- **gofmt the test file a python edit left with a trailing blank line**
   - Two rounds ago a python edit left a trailing blank line in `state_test.go`; I ran `go test`, `smoke`, `contract` and `doccheck` — none of which runs gofmt — and reported the gates as green. `make check` said `gofmt wants to change: internal/ts/state_test.go` and `[vet] Error 1`. Since then a round's report quotes `make check` / `make negative` / the sweep, never the pieces in place of the whole.
 - **the sweep quotes this run's two slow readings beside the band**
   - Two attempts failed first: `out` was unbound outside `run`'s subshell, and writing `$W/$name.read` inside it broke later languages' `record` (whose error goes to /dev/null, so only `bench` said `no cases to time`). The working shape writes `bench.json` inside the subshell, beside the crate, and the summary reads it after the loop. Two sweeps: c 1.72x / cpp 1.75x, then 2.07x / 2.07x.
