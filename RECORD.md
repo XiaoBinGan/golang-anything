@@ -337,9 +337,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（67 条）
+## 四、让检查本身可信（68 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a pre-push hook for the three checks that catch real mistakes**
+  - A red commit reached dev because doccheck failed, `make check` failed at `contract`, and the push happened anyway: a check nobody runs before a push does not exist at the moment it matters. `scripts/hooks/pre-push` runs gofmt over tracked `.go` (testdata excluded), then doccheck, then contract — seconds, not minutes — and CONTRIBUTING says how to install it.
 - **gofmt the test file a python edit left with a trailing blank line**
   - Two rounds ago a python edit left a trailing blank line in `state_test.go`; I ran `go test`, `smoke`, `contract` and `doccheck` — none of which runs gofmt — and reported the gates as green. `make check` said `gofmt wants to change: internal/ts/state_test.go` and `[vet] Error 1`. Since then a round's report quotes `make check` / `make negative` / the sweep, never the pieces in place of the whole.
 - **the sweep quotes this run's two slow readings beside the band**
