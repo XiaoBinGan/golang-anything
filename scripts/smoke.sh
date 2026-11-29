@@ -392,6 +392,38 @@ try "portctl speaks JSON and tab" bash -c "
   cmp -s want.tab got.tab
   cmp -s want.json got.json
 "
+# Port.java is the wrapper for runtimes without JSON: it speaks the tab protocol. A compiled Java caller prints the port's answer (7).
+mkdir -p "$WORK/javaport"
+printf 'public final class M { public static int twice(int n) { return n * 2; } }\n' > "$WORK/javaport/M.java"
+printf 'module smoke-javaport\n\ngo 1.24\n' > "$WORK/javaport/go.mod"
+cat > "$WORK/javaport/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+else:
+    s = s.replace('import (', 'import (\n\t"strconv"', 1)
+open(p, 'w').write(s)
+PYP
+printf '7\n' > "$WORK/javaport/want.txt"
+try "Port.java answers through the tab protocol" bash -c "
+  set -e
+  cd '$WORK/javaport'
+  $GO scaffold --unit M.java go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-javaport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-javaport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.java go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cd go-ports/p-go
+  printf 'public class Main { public static void main(String[] a) throws Exception { System.out.println(Port.twice(3)); } }\n' > Main.java
+  javac Port.java Main.java
+  java Main > got.txt
+  cmp -s ../../want.txt got.txt
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a

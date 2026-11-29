@@ -207,9 +207,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（73 条）
+## 三、能力（74 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`bridge` writes `Port.java`, the first wrapper on the tab protocol**
+  - Java has no JSON reader in its standard library, so the wire changed instead of the wrapper growing a parser: `Port.java` starts `portctl --tab`, writes one tab-separated line per call, and turns `err\t…` into an exception. A compiled caller prints the port's answer (7). One wrong turn: the smoke case compared against `../want.txt` from inside the crate, which is `go-ports/want.txt`, not the fixture — the crate sits two levels down.
 - **`portctl` speaks a tab-separated protocol for runtimes without JSON**
   - Java and Kotlin have no JSON reader in their standard library, and the wire was the reason they had no wrapper. `portctl` now takes `-tab`: `name\targ\targ` in, `ok\tvalue` or `err\tmessage` out, while the JSON path stays the default so every existing wrapper is untouched. The smoke case proves both modes answer the same call (`ok\t7` and `{"ok":7}`), and it cost four attempts — all of them quoting, none of them protocol.
 - **`enable` has a C# block, and a member has to live inside the class**
