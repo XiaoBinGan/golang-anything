@@ -8,7 +8,8 @@
 go install github.com/XiaoBinGan/golang-anything@v0.1.0
 ```
 
-得到 `$(go env GOPATH)/bin/golang-anything`——整个工具，包含解析器。`--help` 会加载引擎，因此比下面那种慢约 1 ms。
+得到 `$(go env GOPATH)/bin/golang-anything`——整个工具，包含解析器。`--help` 会加载引擎：本机实测中位数
+**2.12 ms**，而下面那种前端是 **1.92 ms**（差 0.20 ms，20 次取中位数；`time -p` 的 10 ms 分辨率看不见这个差别）。
 
 **三种二进制（这仓库自己的门禁用的形状）**：
 
