@@ -34,13 +34,25 @@
 
 ## 二、功能：`enable` 覆盖更多语言
 
-**现状**：有块的语言是 TS/JS（重绑定导出）与 Ruby（`class << self` 覆盖，`enable → 调用 → disable → 字节一致`
-已验）。没有块的语言（Rust/Go/C/Python…）现在**直接拒绝**：`switched.takeover` 只认 `.ts .tsx .js .jsx .mjs .cjs`
-与 `.rb`，其余报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs` 文件并
-报成功——那个文件只是不再能编译。
-**要做什么**：Python 用模块属性覆盖、PHP 用 `class_alias`/装饰、Java/Kotlin/C# 用静态转发。
-**怎么算做完**：每种语言一个 `enable → 调用 → disable → 字节一致` 的测试，并把这些扩展加进 `takeover`；
-在加进去之前，对照 22 必须一直是绿的。
+**现状**：四种语言有块，每一种都有 `enable → 调用 → disable → 字节一致` 的 smoke 链，且证明的是**可区分的答案**
+（端口答 `n*2+1`，所以「走 Go」读 7、「原式」读 6）：
+
+| 语言 | 机制 | 谁来帮忙 |
+| --- | --- | --- |
+| TS/JS | 重绑定导出（`export const` 先放开成 `let`） | `index.cjs` + `index.node` |
+| Ruby | 重开类，`class << self` 覆盖 | `port.rb` + `portctl` |
+| Python | 重绑模块属性，原名存进 `_go_anything_original_*` | `port.py` + `portctl` |
+| PHP | **重命名原声明**再定义同名包装 | `port.php` + `portctl` |
+
+其余语言**直接拒绝**，报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs`
+文件并报成功——那个文件只是不再能编译。
+
+**还剩三门**：Java / Kotlin / C#。三者都要 PHP 那一招（重命名原方法 + 同名转发），差别在于还缺一个
+`Port.java`/`Port.kt`/`Port.cs` 的进程包装（`bridge` 目前只写 `port.py`/`port.rb`/`port.php`）。所以每一门都是两件：
+先加包装生成器（像 PHP 那一轮），再加块（像 PHP 这一轮）。没有做，是因为一轮只做一件事，而不是因为技术上走不通。
+
+**怎么算做完**：每种语言一条 `enable → 调用走 Go（7）→ disable → 字节一致 → 原式（6）` 的 smoke 链，
+并把扩展加进 `takeover`；在加进去之前，对照 22 必须一直是绿的。
 
 ### 设计草稿：`enable` 的下一种语言（Python）
 
