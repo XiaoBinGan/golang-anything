@@ -23,6 +23,15 @@
 ② `promote` 新增渲染器（标记用该语言的注释符）与 `Insert*`；③ 录制器能按 plan 的 `path` 调 `Owner.name(...)`，
 并把同类兄弟文件一起编译；④ smoke 加四步：写出代理 → 编译 → record → gate。
 
+## 一之二、写死的取舍（不是缺口，别「修」它）
+
+- **C# 不生成类型化入口**：C# 的方法本身已经是导出名（`Twice`），再写一个同名包装会撞标识符，所以只留泛型桩
+  `func Twice(args []any) (any, error)`。代价是 C# 的 bench 走泛型路径（付 `[]any` 的钱）；收益是同一个 crate 里不会出现
+  两个 `Twice`。若将来要改，得先给包装改名——那是接口变更，不是修 bug。
+- **`analyze` 不读 `.go`**：读 `.go` 会让工具把自己的产物当成待移植单元。`ReadableExtensions` 与 `unsupported` 两处
+  现在互斥，并且有测试从两个方向钉住（见 RECORD）。
+- **`record` 真跑原式**：这是它的定义，不是缺陷；要在副本上工作，`clean` 负责收尾。
+
 ## 二、功能：`enable` 覆盖更多语言
 
 **现状**：有块的语言是 TS/JS（重绑定导出）与 Ruby（`class << self` 覆盖，`enable → 调用 → disable → 字节一致`
