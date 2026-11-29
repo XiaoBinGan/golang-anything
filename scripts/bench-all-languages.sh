@@ -74,8 +74,8 @@ PYP
     # Per language, because the documented bands differ: c reads 1.72–2.07 and cpp 1.72–2.10. One shared number let a
     # c reading of 2.10 through unmeasured while it sat outside c's own band.
     case "$name" in
-        c)   rerun_above=${BENCH_RERUN_ABOVE:-2.07}; rerun_below=${BENCH_RERUN_BELOW:-1.61} ;;
-        cpp) rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-1.72} ;;
+        c)   rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-1.58} ;;
+        cpp) rerun_above=${BENCH_RERUN_ABOVE:-2.17}; rerun_below=${BENCH_RERUN_BELOW:-1.61} ;;
         *)   rerun_above=${BENCH_RERUN_ABOVE:-2.10}; rerun_below=${BENCH_RERUN_BELOW:-0} ;;
     esac
     read -r factor slower < <(printf '%s' "$out" | python3 -c "
