@@ -1691,7 +1691,7 @@ func runGo(args []string) error {
 	fs := flag.NewFlagSet("go", flag.ExitOnError)
 	command := fs.String("command", "", "the workload that shows what is hot")
 	unit := fs.String("unit", "", "port this unit instead of the hottest one")
-	crate := fs.String("crate", "", "crate folder to create; defaults to rust/<unit>")
+	crate := fs.String("crate", "", "crate folder to create; defaults to <repo>/go-ports/<unit>-go")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("go takes one repository root")

@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（78 条）
+## 一、修掉的错误（79 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the `go` flag help pointed at a folder this tool never writes**
+  - `-crate` said "defaults to rust/<unit>" — rust-anything's layout, left behind when the command was modelled on it — while the code builds `<repo>/go-ports/<unit>-go`. A reader following the help would look for a folder that does not exist.
 - **a Kotlin file with more than one object is refused rather than wrapped at the wrong level**
   - With two objects in the file, "the last brace" is the outer one, so a nested `object Inner` got a wrapper on `Outer`: it compiles, the call site still runs the original, and `disable` reports a clean revert. The count is checked now and the refusal names the reason — the first half of this pair; the second half is the entry below.
 - **the Kotlin block targets the brace that owns the declaration**
