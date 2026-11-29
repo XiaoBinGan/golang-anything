@@ -92,3 +92,19 @@ func TestAPythonExportInsideAParseErrorIsBlocked(t *testing.T) {
 		t.Errorf("bad is offered with no reason, but it sits inside a parse error")
 	}
 }
+
+// `-> int` was ignored: the plan listed every Python export with `returns: ""` while the same function in TypeScript carried its
+// type, and the scaffold could not use it.
+func TestPythonReturnAnnotationIsRead(t *testing.T) {
+	src := []byte("def twice(n: int) -> int:\n    return n * 2\n")
+	file, err := ParseSource(src, Python, "m.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Fns) != 1 {
+		t.Fatalf("got %d functions, want 1", len(file.Fns))
+	}
+	if got := file.Fns[0].Returns; got != "int" {
+		t.Errorf("Returns=%q, want int", got)
+	}
+}

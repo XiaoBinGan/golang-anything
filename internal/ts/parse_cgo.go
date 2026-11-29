@@ -378,6 +378,11 @@ func pyExports(root *sitter.Node, src []byte, text func(*sitter.Node) string) []
 				}
 			}
 		}
+		// Python annotates the return type as `-> int`, and this reader ignored it: every Python export in a plan came out with
+		// `returns: ""` while the same function in TypeScript carried its type.
+		if ret := n.ChildByFieldName("return_type"); ret != nil {
+			fn.Returns = normalizeType(text(ret))
+		}
 		// `raise X` anywhere in the body means the original has a path that throws; a `yield` makes the
 		// function a generator, which answers a generator object rather than a value.
 		body := n.ChildByFieldName("body")
