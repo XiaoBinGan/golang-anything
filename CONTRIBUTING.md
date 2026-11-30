@@ -67,3 +67,14 @@ git push origin main:dev         # 走钩子
 * **`set -u` 下的 `before=$(ls)`**：在双引号 `bash -c "…"` 里，它由**外层** shell 先展开，报 `unbound variable`；把变量赋值放到被调用的脚本文件里，或整体用单引号 heredoc。
 * **相对路径的层数**：crate 在 `go-ports/<unit>-go`，从 crate 里 `../x` 是 `go-ports/x`，不是测试目录下的 `x`；`cmp` 报「文件不存在」时先 `ls` 一下自己在哪。
 * **`cmd | python3 - <<EOF`**：heredoc 占走了 stdin，脚本读到的是空字符串——检查因此「通过」而没有检查任何东西。要把输出喂给 heredoc 里的脚本，走环境变量或临时文件。
+
+## 两个问题，两条命令
+
+不知道答案时不要写散文，先跑：
+
+```sh
+./scripts/real-crates.sh            # 哪些 crate 来自真实仓库、是什么语言、来自哪个单元（读 manifest，不靠记忆）
+./scripts/survey-real.sh <目录>      # 一批真实项目在这套工具眼里长什么样：单元、导出、拒绝移植的比例
+```
+
+这两个问题我都用手写过答案，两次都写错了。
