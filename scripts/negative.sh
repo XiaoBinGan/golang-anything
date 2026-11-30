@@ -209,6 +209,16 @@ grep -q "marked as taking over" /tmp/negative-table.txt ||
   { printf 'FAIL  the refusal does not say what changed: %s\n' "$(grep -m1 FAIL /tmp/negative-table.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-readme-table.md README.md
 
+# 8c. Rule 18 exists because the same gofmt line lived in three places; the control puts a copy back and expects doccheck to name the file.
+cp scripts/hooks/pre-push /tmp/negative-hook.sh
+printf '\nfmt=$(gofmt -l .)\n' >> scripts/hooks/pre-push
+./scripts/doccheck.sh >/tmp/negative-gofmt.txt 2>&1
+expect_fail "doccheck notices a second gofmt implementation" $?
+grep -q "gofmt is also written in" /tmp/negative-gofmt.txt ||
+  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL /tmp/negative-gofmt.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-hook.sh scripts/hooks/pre-push
+chmod +x scripts/hooks/pre-push
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
