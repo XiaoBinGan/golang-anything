@@ -12,6 +12,9 @@ testdata/**/card.svg
 testdata/*/work/
 testdata/*/rust/*/work/
 testdata/**/work/
+# `shadow` writes both next to the crate; the README's demo runs it before requiring the file, so they are generated, not fixtures.
+testdata/**/shadow.cjs
+testdata/**/resolve.mjs
 testdata/**/shadow.jsonl
 golang-anything
 scripts/floor/probe.wasm

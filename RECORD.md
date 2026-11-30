@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（90 条）
+## 一、修掉的错误（91 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **`shadow` left untracked files, and the same pair was committed in three other crates**
+  - Running `shadow` on `testdata/sample/port-rs` created `shadow.cjs` and `resolve.mjs` as `??`, while three other crates had the same pair **committed** (`markers-go`, `uleb-go`, `jadx-go`) and a fourth had them ignored — three policies for one generated file. The README's demo runs `shadow` and then requires the file, so they are generated, never fixtures: both are ignored at any depth now and the six tracked copies are untracked.
 - **`clean` deleted `cmd/gobench`, which is generated source and committed**
   - `clean` removed `work`, `portctl` and **`cmd/gobench`** — and `cmd/gobench/main.go` is generated *source* that `bench` writes and `go run` executes, committed so `contract` can compare it. Running `clean` on a crate therefore left `git status` showing a deleted tracked file. The list is `work` and `portctl` now, and its sizes print through `sizeText` like every other size (`cmd/gobench 4 KB` used to read `0.0 MB`).
 - **the committed wrappers were behind the generator, and contract never regenerated them**
