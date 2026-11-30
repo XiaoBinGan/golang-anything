@@ -23,5 +23,9 @@ jobs:
         run: go build ./...
       - name: unit tests
         run: go test ./...
+      # doccheck reads `bin/golang-anything`: it compares --help, the doctor checks and PARITY with the documents. Without this step the job fails on a repository
+      # that is fine — the binary simply was not there.
+      - name: build the binaries the document check reads
+        run: ./scripts/build.sh bin
       - name: documents match the tool
         run: ./scripts/doccheck.sh
