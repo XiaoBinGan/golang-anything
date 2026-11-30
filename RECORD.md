@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（81 条）
+## 一、修掉的错误（82 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **`map` on a crate folder printed "1 of 0" again**
+  - RECORD said the "1 of 0" conclusion was gone; it was not — the sentence explaining the wrong directory had been added underneath, and the broken fraction stayed at the top. Run on `testdata/realworld5/go-ports/jp-go`: `1 of 0 units have a Go port.` It now says `This folder holds 1 crate(s); their unit sources are above it.` and the smoke case follows the wording.
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 - **eval says which tool is missing instead of throwing from subprocess**
   - `./scripts/eval.sh` died with a Python traceback (`FileNotFoundError: /tmp/ra-39/target/release/rust-anything`) while `make perf` answered the same situation in one line. The script now checks the binary first and exits 2 with the two variables to set; a present binary still goes straight to python. EVAL.md states the prerequisites beside the reproduction line.

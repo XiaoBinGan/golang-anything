@@ -59,11 +59,13 @@ func Render(root string) (string, error) {
 	var b strings.Builder
 	name := filepath.Base(root)
 	fmt.Fprintf(&b, "# Port map: %s\n\n", name)
-	fmt.Fprintf(&b, "%d of %d units have a Go port.\n", len(byUnit), len(rep.Units))
 	if len(rep.Units) == 0 && len(byUnit) > 0 {
-		// Run on a crate folder, the walk finds the crate but not the unit source it was generated from, and "1 of 0" reads
-		// like a broken number rather than a wrong directory.
-		fmt.Fprintf(&b, "The unit sources are above this folder: run `map` on the repository root to see where these crates came from.\n")
+		// Run on a crate folder, the walk finds the crate but not the unit source it was generated from. Printing "1 of 0" and
+		// then explaining it still leaves a broken number at the top of the page; say what was found instead.
+		fmt.Fprintf(&b, "This folder holds %d crate(s); their unit sources are above it.\n", len(byUnit))
+		fmt.Fprintf(&b, "Run `map` on the repository root to see where they came from.\n")
+	} else {
+		fmt.Fprintf(&b, "%d of %d units have a Go port.\n", len(byUnit), len(rep.Units))
 	}
 	fmt.Fprintf(&b, "\n")
 	b.WriteString("| Unit | Wave | Status | Exports | Crate | Cases | Last diff | Built |\n")
