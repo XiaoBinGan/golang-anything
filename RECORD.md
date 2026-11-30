@@ -247,7 +247,7 @@
 
 功能与语言支持，每条都在提交里说明了如何验证：
 - **every command now leaves the tree clean**
-  - Ran `check`, `fuzz`, `wasm`, `fast`, `build --fast`, `package`, `report`, `refresh`, `bridge`, `shadow`, `enable`/`disable` and `map .` on `testdata/sample/port-rs`: `git status --porcelain` is empty and `git clean -nd` finds nothing. Six fixes got it here — `report`'s timestamped artefacts, `clean` deleting generated source, `shadow`'s two policies, the root `PORT-MAP.md`, and the two `.gitignore` patterns that only matched one directory depth.
+  - Ran `check`, `fuzz`, `wasm`, `fast`, `build --fast`, `package`, `report`, `refresh`, `bridge`, `shadow`, `enable`/`disable` and `map .` on `testdata/sample/port-rs`: `git status --porcelain` is empty and `git clean -nd` finds nothing. Six fixes got it here, and a smoke case now commits a copy, runs the writing commands and fails if the copy comes back dirty. The case itself had to be written inside a `testdata/` path: the ignore rules are `testdata/**/…`, so a copy outside that shape commits `work/` and fails for the copy's reason rather than the tool's.
 - **`real-crates.sh` derives the real-project list instead of a paragraph**
   - Two rounds in a row, a sentence I wrote about which languages have real-project evidence was wrong ("目前两种", then "TypeScript/Java/JavaScript" over five `.ts` files). The list is now a script: it reads each manifest under `testdata/realworld*/go-ports` and prints crate, language and unit — `./scripts/real-crates.sh` answers with five `typescript` rows today, and ROADMAP points at it rather than repeating filenames.
 - **the CI workflow calls `make vet` instead of carrying the gofmt rule**
@@ -422,9 +422,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（106 条）
+## 四、让检查本身可信（107 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a case commits a crate, runs the writing commands, and fails if it comes back dirty**
+  - The clean-tree property was a claim in RECORD, not a check. The case commits a copy of the sample crate, runs `report`, `shadow`, `map .`, `check`, `fuzz` and `clean`, and requires `git status --porcelain` to be empty. It had to be written twice: the copy must sit inside a `testdata/` path, because the ignore rules that keep `work/` out are `testdata/**/…` — anywhere else the case commits `work/` and fails on the copy's account. 169 smoke cases for 0 failures.
 - **a control puts a second performance table back into README**
   - Rule 28 keeps performance numbers in PERF.md; the control appends the old header to README, expects the refusal to name it, and restores the file. 56 ok lines for 45 controls.
 - **rule 28 keeps performance numbers in PERF.md only**

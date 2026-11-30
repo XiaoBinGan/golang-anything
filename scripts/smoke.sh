@@ -607,6 +607,23 @@ for row in rows:
         sys.exit(1)
 PYRC
 "
+# Every command that writes next to a crate has to leave the repository clean: `report` writes timestamped artefacts, `clean` deletes build products, `shadow` and `map`
+# write documents. The copy lives inside a testdata/ path on purpose — the ignore rules that keep `work/` out of the repository are written as `testdata/**/…`, so a
+# copy outside that shape would commit `work/` and the case would fail for the copy's reason rather than the tool's.
+rm -rf "$WORK/ignored"
+mkdir -p "$WORK/ignored/testdata/sample"
+cp -R "$REPO" "$WORK/ignored/testdata/sample/port-rs"
+cp .gitignore "$WORK/ignored/.gitignore"
+try "the writing commands leave a committed crate clean" bash -c "
+  set -e
+  cd '$WORK/ignored'
+  git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -qm base
+  cd testdata/sample/port-rs
+  for c in report shadow 'map .' check fuzz; do $GO \$c . >/dev/null 2>&1 || true; done
+  $GO clean . >/dev/null 2>&1 || true
+  cd '$WORK/ignored'
+  test -z \"\$(git status --porcelain)\"
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
