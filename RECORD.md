@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（83 条）
+## 一、修掉的错误（84 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **rule 10 only checked one of the five committed PORT-MAP files**
+  - It read `testdata/sample/PORT-MAP.md` and nothing else, so four documents stating case counts went unwatched. Extended to every `testdata/**/PORT-MAP.md`, it failed at once: `testdata/realworld/PORT-MAP.md says 32 cases, go-ports/shellQuote-go holds 80`. Regenerated — the row said 32/32 while the crate held 80/80.
 - **`bench` says what a hand-written port is missing**
   - `testdata/realworld5/go-ports/jp-go` is a hand-written port: it fills `Registry` and defines no typed entry point, while the generated driver calls `port.EscapeJsonPointerToken(...)`. `bench` printed Go's two `undefined:` lines and `timing the port: exit status 1`. It now adds what to do — add the wrapper, or skip `bench` on that crate — and the repository keeps the crate as the example of a port that only speaks the registry.
 - **`map` on a crate folder printed "1 of 0" again**

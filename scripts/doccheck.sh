@@ -198,11 +198,11 @@ fi
 #     said 609 for months while cases.jsonl held 328 — nothing checked it, and a regenerated artifact is only useful if it
 #     is right.
 map_bad=$(python3 - <<'PYM'
-import json, os, re, sys
-root = 'testdata/sample'
+import glob, os, re
 bad = []
-path = os.path.join(root, 'PORT-MAP.md')
-if os.path.exists(path):
+# Every committed PORT-MAP.md, not just the sample: five are tracked and the rule only looked at one of them.
+for path in sorted(glob.glob('testdata/**/PORT-MAP.md', recursive=True)):
+    root = os.path.dirname(path)
     for line in open(path, encoding='utf-8'):
         m = re.match(r'^\| `([^`]+)` \|[^|]*\|[^|]*\|[^|]*\| `([^`]+)` \| (\d+) \|', line)
         if not m:
@@ -213,7 +213,7 @@ if os.path.exists(path):
             continue
         held = sum(1 for l in open(cases, encoding='utf-8') if l.strip())
         if held != stated:
-            bad.append('%s says %d cases, %s holds %d' % (m.group(1), stated, crate, held))
+            bad.append('%s says %d cases, %s holds %d' % (path, stated, crate, held))
 print('\n'.join(bad))
 PYM
 )
