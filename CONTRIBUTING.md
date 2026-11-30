@@ -57,3 +57,4 @@ git push origin main:dev         # 走钩子
 * **`cmd | head` 之后的 `$?` 是 `head` 的**，不是 `cmd` 的。想读退出码就别接管道，或先 `cmd > log 2>&1` 再 `grep`。
 * **`set -u` 下的 `before=$(ls)`**：在双引号 `bash -c "…"` 里，它由**外层** shell 先展开，报 `unbound variable`；把变量赋值放到被调用的脚本文件里，或整体用单引号 heredoc。
 * **相对路径的层数**：crate 在 `go-ports/<unit>-go`，从 crate 里 `../x` 是 `go-ports/x`，不是测试目录下的 `x`；`cmp` 报「文件不存在」时先 `ls` 一下自己在哪。
+* **`cmd | python3 - <<EOF`**：heredoc 占走了 stdin，脚本读到的是空字符串——检查因此「通过」而没有检查任何东西。要把输出喂给 heredoc 里的脚本，走环境变量或临时文件。
