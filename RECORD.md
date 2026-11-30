@@ -218,9 +218,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（80 条）
+## 三、能力（81 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **the CI workflow calls `make vet` instead of carrying the gofmt rule**
+  - Rule 18 stops a copy from growing back under `scripts/`, and the workflow at `.github/workflows/ci.yml` had one anyway: `unformatted=$(gofmt -l …)` followed by its own `go vet ./...`, which is exactly what `make vet` does. It now runs `make vet`; yaml parses, `make vet` exits 0 locally, and the rule's scope stops at `scripts/` so a future workflow copy would still slip past it — written down rather than fixed, because widening the rule to YAML needs its own round.
 - **`make check` ran contract twice as well**
   - `evidence.sh` ran `contract.sh` itself to read the "lost their proof" line, and `check` already listed `contract` as a prerequisite: twenty seconds of every run spent rebuilding the same answer. `check` now passes `CONTRACT_ALREADY_RAN=1`, evidence skips that section, and the standalone `./scripts/evidence.sh` still runs it. The first edit left two recipes under one target (the old `GO=… ./scripts/evidence.sh` line survived), which ran it twice — caught by reading the target after the edit.
 - **the pre-push hook calls `make vet` instead of copying its gofmt line**

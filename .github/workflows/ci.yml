@@ -16,14 +16,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
-      - name: gofmt
-        run: |
-          unformatted=$(gofmt -l $(git ls-files '*.go' | grep -v '^testdata/'))
-          if [ -n "$unformatted" ]; then
-            echo "gofmt wants to change:"; echo "$unformatted"; exit 1
-          fi
-      - name: go vet
-        run: go vet ./...
+      # `make vet` is the one place the formatting rule lives (gofmt over tracked .go plus `go vet`); the workflow used to carry a copy.
+      - name: gofmt and go vet
+        run: make vet
       - name: build
         run: go build ./...
       - name: unit tests
