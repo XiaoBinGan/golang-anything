@@ -408,11 +408,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（103 条）
+## 四、让检查本身可信（104 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
 - **rule 27 keeps a workflow from running doccheck without building the binary**
   - The CI job failed because it ran `doccheck` with no `bin/golang-anything`, and nothing stopped that from being written again. The rule reads every workflow under `.github/workflows/`: if it mentions `doccheck.sh`, it must also mention `build.sh bin`. Replacing that step with `go build ./...` turns it red.
+- **rule 27 also requires the full history doccheck reads**
+  - Two CI failures taught the same rule: `doccheck` needs `bin/golang-anything` (the job did not build it) and full history (the checkout was shallow, and the RECORD↔commits rule refuses that by design). The rule now asks for both, and breaking either turns it red with the reason.
 - **a control adds a docs page that nobody links**
   - Rule 26 asks whether README links every page in `docs/`; the control writes `docs/orphan-probe.md`, expects the refusal to name it, and removes it again. 55 ok lines for 44 controls.
 - **rule 26 keeps every page under docs/ reachable from README**

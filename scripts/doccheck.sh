@@ -580,15 +580,20 @@ import glob
 bad = []
 for path in sorted(glob.glob('.github/workflows/*.yml')):
     text = open(path, encoding='utf-8').read()
-    if 'doccheck.sh' in text and 'build.sh bin' not in text:
-        bad.append(path)
+    if 'doccheck.sh' not in text:
+        continue
+    if 'build.sh bin' not in text:
+        bad.append(path + ' (no build.sh bin)')
+    # The RECORD↔commits rule needs history; `actions/checkout` defaults to a shallow clone, which the rule refuses by design.
+    if 'fetch-depth: 0' not in text and 'fetch-depth: 0' not in text.replace(' ', ''):
+        bad.append(path + ' (shallow checkout)')
 print(' '.join(bad))
 PYQ
 )
 if [ -z "$ci_bad" ]; then
-  pass "every workflow that runs doccheck builds the binary first"
+  pass "every workflow that runs doccheck builds the binary and fetches history"
 else
-  fail "these workflows run doccheck without building bin/: $ci_bad"
+  fail "a workflow runs doccheck without what it needs: $ci_bad"
 fi
 
 echo
