@@ -59,7 +59,7 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 | Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
 | C# | Tested | 有（类内块） | 本仓 fixture；`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
 | C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
-| PowerShell | Tested | — | 本仓 fixture（sweep 里最快的一行） |
+| PowerShell | Tested | 有（重新定义同名函数） | 本仓 fixture（sweep 里最快的一行）；`enable` 后 `Get-Twice 3` 答 7 |
 
 「接管」那一列是 `enable`/`disable`：八种语言的块都跑过 `enable → 调用走 Go（答 7）→ disable → `cmp` 字节一致 → 原式（答 6）`。
 每种语言的块长什么样、为什么那四种语言要先重命名、以及各自的限制，见 [docs/enable.md](docs/enable.md)。

@@ -405,6 +405,38 @@ else
   fail "a takeover table disagrees with the code: $table_bad"
 fi
 
+# 20. README's language table says which languages can take over ("有" vs "—"), and that column is the same fact as the switch in `takeover`. Rule 19
+#     checked the two mechanism tables; this one checks the table a reader sees first.
+readme_bad=$(python3 - <<'PYR'
+import re
+src = open('internal/switched/switched.go', encoding='utf-8').read()
+body = src[src.index('func takeover('):]
+kinds = len(re.findall(r'return "([a-z]+)", true', body[:body.index('\n}')]))
+lines = open('README.md', encoding='utf-8').read().splitlines()
+i = lines.index('| 语言 | 状态 | 接管（`enable`） | 核对方式 |')
+yes = 0
+rows = 0
+for line in lines[i + 2:]:
+    if not line.startswith('|'):
+        break
+    rows += 1
+    cell = line.strip('|').split('|')[2].strip()
+    if cell not in ('—', '-', ''):
+        yes += 1
+bad = []
+if rows == 0:
+    bad.append('README: the language table was not found')
+elif yes != kinds:
+    bad.append('README: %d language(s) marked as taking over, the code has %d' % (yes, kinds))
+print('; '.join(bad))
+PYR
+)
+if [ -z "$readme_bad" ]; then
+  pass "README's takeover column matches the code"
+else
+  fail "$readme_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
