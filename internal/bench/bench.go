@@ -7,8 +7,10 @@
 package bench
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -503,8 +505,16 @@ func Run(opts Options) (Result, error) {
 	run := exec.Command(toolchain.Go(), "run", "./cmd/gobench", casesPath, portOut,
 		fmt.Sprint(minMS), fmt.Sprint(repeat))
 	run.Dir = dir
-	run.Stderr = os.Stderr
+	var buildErr bytes.Buffer
+	run.Stderr = io.MultiWriter(os.Stderr, &buildErr)
 	if err := run.Run(); err != nil {
+		// The generated driver calls the port's typed entry points. A hand-written port that only fills `Registry` has none, and Go's own
+		// "undefined: port.EscapeJsonPointerToken" does not say what to do about it.
+		if strings.Contains(buildErr.String(), "undefined: port.") {
+			return Result{}, fmt.Errorf("timing the port: the generated driver calls the port's typed entry points, and this port has none "+
+				"for every export (a hand-written port that only fills `Registry` is the usual reason). Add the wrapper, or skip `bench` on "+
+				"this crate: %w", err)
+		}
 		return Result{}, fmt.Errorf("timing the port: %w", err)
 	}
 	port, err := readRows(portOut)
