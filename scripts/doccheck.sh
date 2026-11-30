@@ -596,6 +596,20 @@ else
   fail "a workflow runs doccheck without what it needs: $ci_bad"
 fi
 
+# 28. Numbers about performance live in PERF.md only. README used to keep a copy of the same table and the two drifted apart — one said "record 快 65%", the other "每例慢 3
+#    倍" — so a second comparison table in README is now a failure.
+perf_dup=$(python3 - <<'PYU'
+text = open('README.md', encoding='utf-8').read()
+needle = '| 指标 | rust-anything | golang-anything |'
+print('README has a second performance table' if needle in text else '')
+PYU
+)
+if [ -z "$perf_dup" ]; then
+  pass "performance numbers live in PERF.md only"
+else
+  fail "$perf_dup — link to PERF.md instead of copying it"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
