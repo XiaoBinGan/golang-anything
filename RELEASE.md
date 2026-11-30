@@ -53,7 +53,7 @@ go build -o golang-anything .
 ./golang-anything doctor                        # 所有检查 ok 才继续
 ```
 
-这三条就是 README 首屏给出的命令。clone 只有 7.5 MB，且不需要任何未跟踪文件。
+这三条就是 README 首屏给出的命令。clone 大约 **11 MB**（其中 `.git` 6 MB、`testdata` 4 MB），且不需要任何未跟踪文件；`go build` 出来的二进制另算。
 
 **读者路径复跑（在干净克隆上，`2aa5c50`）**：
 
