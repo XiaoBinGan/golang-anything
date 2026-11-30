@@ -142,6 +142,15 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 
 还要补的：无（第四节与「文档类」都已销账）。**剩下唯一一件**在第五节：真实项目每语言 3 个。
 
+## 四之二、`refresh` 会改到 `contract` 不看的三类文件
+
+`golang-anything refresh` 在九个 crate 上跑一遍会改动 **23 个文件**：`wire.go`、`cmd/godriver/main.go`、`golang-anything.json`（新增 `$abortSignal` 解码、
+manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff` 必须为空」只跑 `bridge` 与 `build --fast`，**这三类不在它视野里**，
+于是提交的副本落后于当前生成器而无人发现。
+
+修这一处要一次做完：刷新九个 crate 并提交 → 把 `refresh` 加进 `contract` 的循环 → 调整冒烟里「refresh 第一次说内容变了」那条用例（它依赖未刷新状态）。
+半做会让门禁红，所以本轮只记录，不动手。
+
 ## 五、真实项目：扩大到每语言 3 个
 
 `scripts/survey-real.sh` 已能跑任意目录。下一步：把 Kotlin-arrow（3,170 导出）、fmt（483）、zlib（222）
