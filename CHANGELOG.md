@@ -20,6 +20,14 @@
   **tab 协议**（`portctl -tab`），因为它们的标准库没有 JSON 解析器。
 - Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；PHP/C#/Java 的块写在类型里面，`disable` 按改名清单逐字节还原。
 
+### 工具与文档
+
+- `make gate`：三条合并门禁（`check` → `negative` → sweep）一条命令跑完，本机约 5 分钟；分开跑也仍然可以。
+- `docs/install.md`（装、验证、卸载、升级、给 agent 装）与 `docs/enable.md`（六种接管机制、为什么 C/C++ 没有、怎么核对）。
+- `scripts/real-crates.sh`：哪些 crate 来自真实仓库、什么语言、来自哪个单元——读 manifest，不靠记忆。
+- `scripts/doccheck.sh` 增加到 22 条一致性规则，含「README 的接管列 / 两张机制表 / `PARITY` 的标记都要与代码一致」
+  与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
+
 ### 修掉
 
 - `bench` 把框架开销算进比值：计时循环里每次 `toInt(args[0])`，写完的端口并不付这笔钱——C/C++ 从「慢 1.7–2.1x」变回 **1.03–1.17x（打平）**，kt/java/php 同步变快。
