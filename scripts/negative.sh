@@ -313,6 +313,15 @@ grep -q "second performance table" /tmp/negative-perf.txt ||
   { printf 'FAIL  the refusal does not say what is wrong: %s\n' "$(grep -m1 FAIL /tmp/negative-perf.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-readme-perf.md README.md
 
+# 8k. Rule 29 keeps `.gitignore` from repeating a line; the control appends one of the existing lines again.
+cp .gitignore /tmp/negative-gitignore
+printf 'bin/\n' >> .gitignore
+./scripts/doccheck.sh >/tmp/negative-ignore.txt 2>&1
+expect_fail "doccheck notices a repeated .gitignore line" $?
+grep -q ".gitignore repeats" /tmp/negative-ignore.txt ||
+  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL /tmp/negative-ignore.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-gitignore .gitignore
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
