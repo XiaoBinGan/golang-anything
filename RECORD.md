@@ -216,9 +216,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（78 条）
+## 三、能力（79 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **the pre-push hook calls `make vet` instead of copying its gofmt line**
+  - `scripts/hooks/pre-push` had its own `gofmt -l` line beside the `vet` target that already does gofmt and `go vet` — the exact "one rule, two implementations" pattern this repository keeps paying for. The hook calls `make vet` now, so a change to the formatting rule reaches both, and the hook is 23.5s instead of roughly 20s: three seconds for `go vet` on the whole module.
 - **`enable` has a PowerShell block, the one that needs no rename**
   - PowerShell resolves a later definition of a function in the same scope, so the block is just the definition again over `port.ps1` (which `bridge` now writes, on the tab protocol): no rename list, and `disable` is a plain block removal. Proved by `Get-Twice 3` answering 7 through Go and 6 after `disable`, with `cmp` clean. One implementation note: the wrapper template cannot contain a backtick — a Go raw string ends at one, and PowerShell uses it for escapes — so the tab travels as `[char]9`.
 - **a Kotlin object's member takes over too, with the block inside the object**

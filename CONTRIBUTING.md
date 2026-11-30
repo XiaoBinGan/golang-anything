@@ -26,7 +26,7 @@ make negative       # 每条故意弄坏都必须红（条数与行数以脚本�
 make hooks                                 # 等同于 git config core.hooksPath scripts/hooks
 ```
 
-它挡「红灯还推」「编不过还推」两类错误（gofmt → go build → doccheck → contract，约 30 秒）；`make check` 全跑太慢，属于合并门禁，不适合放进 hook。
+它挡「红灯还推」「编不过还推」两类错误（`make vet` → go build → doccheck → contract，约 25 秒；gofmt 与 `go vet` 只写在 Makefile 一处）；`make check` 全跑太慢，属于合并门禁，不适合放进 hook。
 
 **一个必要的例外**：RECORD 的条目要指向「已存在的提交」，而条目本身又在提交里，于是「这一轮新增的条目」在提交前必然指向一个还不存在的提交，钩子会红。标准做法是：
 
