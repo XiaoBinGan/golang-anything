@@ -243,9 +243,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（83 条）
+## 三、能力（84 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **the .gitignore says each generated file once**
+  - Six rounds of chasing dirt left ten redundant patterns: `shadow.jsonl` written four times for four path shapes, `resolve-hook.mjs` four times, `shadow.cjs` and `resolve.mjs` twice each. They collapse to `testdata/**/shadow.jsonl`, `testdata/**/shadow.cjs` and `testdata/**/resolve*.mjs` (the last covers the hook), and `git check-ignore` still answers "ignored" for a sample of five paths across four crate depths. 105 lines → 102.
 - **every command now leaves the tree clean**
   - Ran `check`, `fuzz`, `wasm`, `fast`, `build --fast`, `package`, `report`, `refresh`, `bridge`, `shadow`, `enable`/`disable` and `map .` on `testdata/sample/port-rs`: `git status --porcelain` is empty and `git clean -nd` finds nothing. Six fixes got it here, and a smoke case now commits a copy, runs the writing commands and fails if the copy comes back dirty. The case itself had to be written inside a `testdata/` path: the ignore rules are `testdata/**/…`, so a copy outside that shape commits `work/` and fails for the copy's reason rather than the tool's.
 - **`real-crates.sh` derives the real-project list instead of a paragraph**
