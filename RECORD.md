@@ -395,9 +395,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（91 条）
+## 四、让检查本身可信（92 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a control renames a command out of README's table**
+  - Rule 21 asks whether the 命令 section names every command in `--help`; the control renames `analyze` to `plumb` everywhere in that section, which is what a half-updated table looks like. Its first version replaced only the backticked form and left the word elsewhere in the same section, so doccheck stayed green — the control had to rename every mention before it proved anything. 50 ok lines for 39 controls.
 - **a control puts a second gofmt back and expects rule 18 to name the file**
   - Rule 18 exists because the same `gofmt -l` line lived in the hook, the workflow and the Makefile. The control appends one to `scripts/hooks/pre-push`, expects doccheck to fail, and checks that the refusal names the file; then restores the hook. 49 ok lines for 38 controls.
 - **a negative control for the table rules, not just the backtick one**

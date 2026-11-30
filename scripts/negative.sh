@@ -219,6 +219,25 @@ grep -q "gofmt is also written in" /tmp/negative-gofmt.txt ||
 cp /tmp/negative-hook.sh scripts/hooks/pre-push
 chmod +x scripts/hooks/pre-push
 
+# 8d. Rule 21 asks whether the 命令 section names every command in `--help`. The control renames one command inside that section only, which is what a
+#     half-updated table looks like, and expects the refusal to name it.
+cp README.md /tmp/negative-readme-cmds.md
+STATS_KEEP=1 python3 - README.md <<'PYU'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+i = s.index('## 命令')
+j = s.index('\n## ', i + 1)
+import re
+sec = re.sub(r'(?<![a-z-])analyze(?![a-z-])', 'plumb', s[i:j])
+open(p, 'w').write(s[:i] + sec + s[j:])
+PYU
+./scripts/doccheck.sh >/tmp/negative-cmdtable.txt 2>&1
+expect_fail "doccheck notices a command renamed out of README's table" $?
+grep -q "does not name: analyze" /tmp/negative-cmdtable.txt ||
+  { printf 'FAIL  the refusal does not name analyze: %s\n' "$(grep -m1 FAIL /tmp/negative-cmdtable.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-readme-cmds.md README.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
