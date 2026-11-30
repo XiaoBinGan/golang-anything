@@ -610,6 +610,24 @@ else
   fail "$perf_dup — link to PERF.md instead of copying it"
 fi
 
+# 29. No line of `.gitignore` appears twice. Six rounds of chasing a dirty tree added patterns one crisis at a time; four exact duplicates survived (the root binary twice,
+# `work/` twice, a `port.wasm` twice), and a duplicate is invisible until somebody reads the whole file.
+ignore_dups=$(python3 - <<'PYJ'
+lines = [l.rstrip() for l in open('.gitignore', encoding='utf-8') if l.strip() and not l.startswith('#')]
+seen, dups = set(), []
+for l in lines:
+    if l in seen and l not in dups:
+        dups.append(l)
+    seen.add(l)
+print('; '.join(dups))
+PYJ
+)
+if [ -z "$ignore_dups" ]; then
+  pass "no rule in .gitignore appears twice"
+else
+  fail ".gitignore repeats: $ignore_dups"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
