@@ -9,6 +9,10 @@
 
 机器状态写在表头（`load average`）。这台机器是开发机，load 常在 5–21 之间。
 
+> **这是一次测量的记录，不是活的数字。** 表里的读数取自某一轮 `./scripts/eval.sh`（load 17.51 那次）；此后 `bench` 的测量路径修过，
+> C/C++ 从「慢 1.7–2.1x」回到打平，所以**引用请用 [PERF.md](PERF.md)**，它有区间与复测规则；这里留着，是因为它是一次**配对 + bootstrap 区间**的
+> 完整记录，`diff`/`record`/`startup` 三轴的原始数值只在这里。
+
 Load average at the start: **17.51**. Paired rounds, medians with a bootstrap 95% interval.
 
 | axis | golang-anything | rust-anything | difference | verdict |
