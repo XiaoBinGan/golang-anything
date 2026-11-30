@@ -5,10 +5,12 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（79 条）
+## 一、修掉的错误（80 条）
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **eval says which tool is missing instead of throwing from subprocess**
+  - `./scripts/eval.sh` died with a Python traceback (`FileNotFoundError: /tmp/ra-39/target/release/rust-anything`) while `make perf` answered the same situation in one line. The script now checks the binary first and exits 2 with the two variables to set; a present binary still goes straight to python. EVAL.md states the prerequisites beside the reproduction line.
 - **the `go` flag help pointed at a folder this tool never writes**
   - `-crate` said "defaults to rust/<unit>" — rust-anything's layout, left behind when the command was modelled on it — while the code builds `<repo>/go-ports/<unit>-go`. A reader following the help would look for a folder that does not exist.
 - **a Kotlin file with more than one object is refused rather than wrapped at the wrong level**

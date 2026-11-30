@@ -1,6 +1,7 @@
 # 评测：golang-anything vs rust-anything
 
-一条命令复现：`./scripts/eval.sh`（`ROUNDS=40` 可加采样）。规则：
+一条命令复现：`./scripts/eval.sh`（`ROUNDS=40` 可加采样）。它需要**两个工具与两个 crate**：先 `./scripts/build.sh`，并用
+`RUST_ANYTHING` / `RUST_CRATE` 指向 rust-anything 的构建与 crate；缺了会直接说缺什么（exit 2），不会从 subprocess 里抛栈。规则：
 
 * 两侧各跑**自己的** crate，各自先过 `diff`——拿真跑和失败跑比快慢没有意义；
 * 每轮两个工具**随机顺序**各跑一次，报的是**配对差值的中位数 + bootstrap 95% 区间**；
