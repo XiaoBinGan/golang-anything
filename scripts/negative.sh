@@ -4,6 +4,10 @@
 #
 # This is slow and it breaks things on purpose, so it is not part of `make check`: it is the reason to
 # believe `make check`.
+#
+# The numbers are historical, not sorted: a control keeps the number it got when it was added, and new ones are appended (8b–8g sit next to control 8
+# because they extend it). Gaps — 16, 17, 18, 20, 28, 29 — are controls that were replaced or merged, and the documents reference numbers that exist
+# (`对照 22`, `对照 30/31`), which is why nothing is renumbered.
 set -uo pipefail
 
 # The toolchain this machine actually has: see scripts/env.sh.
