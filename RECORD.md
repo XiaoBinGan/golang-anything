@@ -404,9 +404,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（100 条）
+## 四、让检查本身可信（101 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 26 keeps every page under docs/ reachable from README**
+  - Two pages live there and both are linked twice, but nothing said a third would be. The rule fails on a page README does not mention — creating `docs/orphan-probe.md` turns it red — so a new page has to be discoverable the moment it lands.
 - **a control drops a crate from the matrix list**
   - Rule 25 compares `matrix.sh`'s list with the manifests on disk; the control removes `jp-go` and expects the refusal to name it. 54 ok lines for 43 controls.
 - **rule 25 keeps the hand-written crate list honest**

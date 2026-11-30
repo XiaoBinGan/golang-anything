@@ -558,6 +558,21 @@ else
   fail "the crate list disagrees with the tree: $matrix_bad"
 fi
 
+# 26. Every page under `docs/` is linked from README. A page nobody links to is a page nobody reads, and the table of contents is the only way a reader
+#     finds these.
+docs_orphan=$(python3 - <<'PYO'
+import glob, os
+readme = open('README.md', encoding='utf-8').read()
+orphans = [p for p in sorted(glob.glob('docs/*.md')) if os.path.basename(p) not in readme]
+print(' '.join(orphans))
+PYO
+)
+if [ -z "$docs_orphan" ]; then
+  pass "every page under docs/ is linked from README"
+else
+  fail "README does not link: $docs_orphan"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
