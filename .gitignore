@@ -10,7 +10,6 @@ testdata/*/rust/*/answers.jsonl
 testdata/**/REPORT.md
 testdata/**/card.svg
 testdata/*/work/
-testdata/*/rust/*/work/
 testdata/**/work/
 # `map .` at the repository root writes this; it is a document the tool produces on demand, not a fixture of this repository (the ones under testdata/ are).
 /PORT-MAP.md
@@ -18,7 +17,6 @@ testdata/**/work/
 testdata/**/shadow.cjs
 testdata/**/resolve*.mjs
 testdata/**/shadow.jsonl
-golang-anything
 scripts/floor/probe.wasm
 bin/
 testdata/waves/rust/*/work/
@@ -84,14 +82,12 @@ testdata/waves/*/*/libport.dylib
 testdata/realworld*/*/*/libport.dylib
 testdata/markers/go-ports/markers-go/port.wasm
 testdata/sample/port-rs/port.wasm
-testdata/sample/port-rs/port.wasm
 testdata/waves/rust/util-go/port.wasm
 testdata/waves/rust/format-go/port.wasm
 testdata/realworld/go-ports/byteToHex-go/port.wasm
 testdata/realworld/go-ports/shellQuote-go/port.wasm
 testdata/realworld3/go-ports/uleb-go/port.wasm
 testdata/realworld4/go-ports/jadx-go/port.wasm
-testdata/markers/go-ports/markers-go/port.wasm
 testdata/realworld5/go-ports/jp-go/port.wasm
 testdata/*/go-ports/*/addon.node
 testdata/sample/*/addon.node
