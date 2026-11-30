@@ -6,7 +6,7 @@ GO ?= go
 BIN ?= bin
 SHELL := /bin/bash
 
-.PHONY: all build test vet check contract evidence matrix smoke perf negative clean hooks
+.PHONY: all build test vet check contract evidence matrix smoke perf negative clean hooks gate perf-gate
 
 all: build
 
@@ -54,6 +54,13 @@ smoke:
 
 perf:
 	GO=$(BIN)/golang-anything GOLANG_ANYTHING_PARSE=$(BIN)/golang-anything-cgo ./scripts/perf.sh
+
+# The merge decision, in one command: the three gates CONTRIBUTING asks for, in the order it asks for them. Running two of the three is the mistake
+# this target exists to make impossible.
+gate: check negative perf-gate
+
+perf-gate:
+	./scripts/bench-all-languages.sh
 
 # Slow and destructive on purpose: every check is run against a known break and must fail. This is the
 # reason to believe `make check`, so it is its own target rather than part of it.
