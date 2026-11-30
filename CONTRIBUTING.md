@@ -17,9 +17,16 @@
 
 ```sh
 export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
+make gate           # 三条门禁按顺序一次跑完；这是合并决定，约 5 分钟
+```
+
+`make gate` 展开成这三条，各自也能单独跑：
+
+```sh
 make check          # gofmt + go vet + 单测 + 契约（内含矩阵）+ 证据 + 冒烟；项数以脚本输出为准
 make negative       # 每条故意弄坏都必须红（条数与行数以脚本输出为准）
-make gate             # 上面三条按顺序一次跑完（合并决定就是这一条命令）
+./scripts/bench-all-languages.sh   # 九语言 sweep，打印 band 与本次读数
+```
 
 装一次推送前的闸（可选，但这条仓库自己踩过坑）：
 
