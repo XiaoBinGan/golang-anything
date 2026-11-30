@@ -45,6 +45,8 @@ for crate in $(sed -n '/^CRATES=/,/^"}/p' "$ROOT/scripts/matrix.sh" | grep '^tes
   # reproducible byte for byte, so it cannot be compared with git diff.
   "$GO" bridge "$ROOT/$crate" >/dev/null 2>&1 || stale="$stale $crate(cannot generate)"
   "$GO" build --fast "$ROOT/$crate" >/dev/null 2>&1 || stale="$stale $crate(cannot build)"
+  # `refresh` rewrites `wire.go`, `cmd/godriver/main.go` and the manifest; they were outside this check and the committed copies fell behind the generator.
+  "$GO" refresh "$ROOT/$crate" >/dev/null 2>&1 || stale="$stale $crate(cannot refresh)"
   if ! git -C "$ROOT" diff --quiet -- "$crate"; then stale="$stale $crate"; fi
 done
 if [ -z "$stale" ]; then

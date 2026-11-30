@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/testdata/realworld/go-ports/byteToHex-go"
 )
@@ -42,6 +43,11 @@ func main() {
 	defer w.Flush()
 	enc := json.NewEncoder(w)
 	for scan.Scan() {
+		// A blank line is not a case: a recording of nothing leaves one, and failing on it turned an
+		// empty crate into "unexpected end of JSON input".
+		if len(strings.TrimSpace(scan.Text())) == 0 {
+			continue
+		}
 		var c testCase
 		if err := json.Unmarshal(scan.Bytes(), &c); err != nil {
 			fail(err)
@@ -83,6 +89,9 @@ func answerOne(c testCase) (a answer) {
 // diff compares values rather than spellings.
 func mark(v any) any {
 	switch x := v.(type) {
+	case port.Undefined:
+		// The crate's Undefined: JavaScript's undefined, which nil would read as null.
+		return map[string]any{"$undefined": true}
 	case float64:
 		switch {
 		case math.IsNaN(x):

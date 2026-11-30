@@ -3,6 +3,6 @@
   "unit": "src/domain/elfAttributeUleb.ts",
   "crate": "github.com/XiaoBinGan/golang-anything/testdata/realworld3/go-ports/uleb-go",
   "files": ["src/domain/elfAttributeUleb.ts"],
-  "exports": [{"name":"readElfAttributeUleb","params":["Uint8Array","number","number"],"returns":"{ readonly value: number; readonly next: number } | undefined","line":4,"throw_lines":[],"blocked":""}],
+  "exports": [{"name":"readElfAttributeUleb","params":["Uint8Array","number","number"],"returns":"{ readonly value: number; readonly next: number } | undefined","line":4,"throw_lines":[],"blocked":"","receiver":""}],
   "wire": "json"
 }
