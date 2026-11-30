@@ -8,7 +8,7 @@
 
 ### 新增
 
-- `analyze` / `profile`：排序后的移植计划与真实负载下的热函数。
+- `analyze` / `profile`：排序后的移植计划与真实负载下的热函数；`go` 把「挑单元 → scaffold → 录制 → 建桥 → build」一次做完，然后只打印下一步。
 - `scaffold` / `record` / `bridge` / `build` / `diff` / `bench` / `fuzz` / `gate`：从桩到「完成的定义」的整条链。
 - `enable` / `disable` / `shadow` / `shadow-report`：把调用方切到 Go，切之前先并行对照，回滚**字节一致**。
 - `promote`：给不碰状态的实例方法写入口，五条路线（Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器），`--revert` 字节一致。

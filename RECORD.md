@@ -398,9 +398,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（96 条）
+## 四、让检查本身可信（97 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 24 keeps the changelog's feature list complete, and it was one command short**
+  - The 新增 list named every command but one (`go`), and a release reader notices a missing command last and trusts the list least. Rule 24 compares the backticked names in that section with `--help`; removing `go` again makes it red (`CHANGELOG's 新增 does not name: go`).
 - **a smoke case checks the real-crate derivation, not a hard-coded list**
   - `real-crates.sh` prints one row per manifest, and the case asserts exactly that: as many rows as `testdata/realworld*/go-ports/*/golang-anything.json`, and each row's language equal to its unit's extension. Writing it cost two rounds of shell mistakes — `$ROOT` does not exist in this script, and `$WORK` is not exported into the case's subshell, so the first two versions died before asserting anything.
 - **a control opens a fence and never closes it**

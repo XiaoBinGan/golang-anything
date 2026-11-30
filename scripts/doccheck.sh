@@ -515,6 +515,23 @@ else
   fail "an unclosed code fence: $fence_bad"
 fi
 
+# 24. The changelog's 新增 list names every command. It was one short (`go`), which is exactly the kind of omission a release reader notices last and trusts
+#     least.
+cl_missing=$(HELP_TEXT="$help_text" python3 - <<'PYX'
+import os, re
+cmds = sorted(set(re.findall(r'^  golang-anything ([a-z][a-z-]*)', os.environ.get('HELP_TEXT', ''), flags=re.M)))
+text = open('CHANGELOG.md', encoding='utf-8').read()
+sec = text.split('### 新增')[1].split('###')[0] if '### 新增' in text else ''
+missing = [c for c in cmds if ('`' + c) not in sec]
+print(' '.join(missing))
+PYX
+)
+if [ -z "$cl_missing" ]; then
+  pass "the changelog's feature list names every command"
+else
+  fail "CHANGELOG's 新增 does not name: $cl_missing"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
