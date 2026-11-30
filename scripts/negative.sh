@@ -193,6 +193,22 @@ PY
 expect_fail "doccheck notices a command missing from README" $?
 cp /tmp/negative-readme.md README.md
 
+# 8b. Rules 19 and 20 watch the tables against the code, and a control that only deletes a backtick does not prove them: take the takeover mark off one
+#     language in README and expect doccheck to name that table.
+cp README.md /tmp/negative-readme-table.md
+python3 - README.md <<'PYT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('| PowerShell | Tested | 有（重新定义同名函数） |', '| PowerShell | Tested | — |', 1)
+open(p, 'w').write(s)
+PYT
+./scripts/doccheck.sh >/tmp/negative-table.txt 2>&1
+expect_fail "doccheck notices a takeover mark removed from README's table" $?
+grep -q "marked as taking over" /tmp/negative-table.txt ||
+  { printf 'FAIL  the refusal does not say what changed: %s\n' "$(grep -m1 FAIL /tmp/negative-table.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-readme-table.md README.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
