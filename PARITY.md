@@ -64,22 +64,24 @@
 Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言，在本工具引的 133 个包（`inittrace`
 合计 0.156 ms，几乎全是 stdlib）。确定性赢它需要拆「分发器 + 引擎」，代价是每条真命令 +2 ms。
 
-## 语言：目前两种，rust-anything 十一种
+## 语言：十种进表，一种「完整」，rust-anything 十一种
 
-这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。
+这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。表格按「分析 / 录制 / 比对 / 接管」四件事分开写：
+`analyze → record → gate → check` 十种语言都有，`enable` 有八种（`C`、`C++` 没有，原因见
+[docs/enable.md](docs/enable.md#为什么-cc-没有)），`fuzz`/`shadow` 只有 TypeScript/JavaScript 的驱动。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |
 | TypeScript / JavaScript | ✅ | ✅ 完整（analyze → scaffold → record → gate → check → bench → fuzz → shadow → enable） |
-| **Python** | ✅ | 🟡 analyze / scaffold / record / gate / diff / check / bench / report / map ✅；`fuzz`、`shadow` 还没有 Python 驱动（会明说原因） |
-| **Ruby** | ✅ | 🟡 同上（record 用 `ruby`，bench 用同一份用例） |
-| **Java** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.java`，`javac` 编一次） |
+| **Python** | ✅ | 🟡 analyze / scaffold / record / gate / diff / check / bench / report / map ✅；`fuzz`、`shadow` 还没有 Python 驱动（会明说原因） ；`enable` ✅ |
+| **Ruby** | ✅ | 🟡 同上（record 用 `ruby`，bench 用同一份用例） ；`enable` ✅ |
+| **Java** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.java`，`javac` 编一次） ；`enable` ✅ |
 | **C** | ✅ | 🟡 analyze / record / gate / check / bench ✅（unity build：把原文件 include 进生成的 harness） |
 | **C++** | ✅ | 🟡 同上，`clang++ -std=c++17` |
-| **PHP** | ✅ | 🟡 analyze / scaffold / record / gate / check ✅（record 用 `php`，值以 PHP 字面量生成） |
-| **Kotlin** | ✅ | 🟡 analyze / record / gate / check ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次） |
-| **C#** | ✅ | 🟡 analyze / record / gate / check ✅（`dotnet build` 一个生成的 csproj） |
-| **PowerShell** | ✅ | 🟡 analyze / record / gate / check ✅（record 用 `pwsh` 的 splatting） |
+| **PHP** | ✅ | 🟡 analyze / scaffold / record / gate / check ✅（record 用 `php`，值以 PHP 字面量生成） ；`enable` ✅ |
+| **Kotlin** | ✅ | 🟡 analyze / record / gate / check ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次） ；`enable` ✅ |
+| **C#** | ✅ | 🟡 analyze / record / gate / check ✅（`dotnet build` 一个生成的 csproj） ；`enable` ✅ |
+| **PowerShell** | ✅ | 🟡 analyze / record / gate / check ✅（record 用 `pwsh` 的 splatting） ；`enable` ✅ |
 
 ### 每种语言的实测（本机，`make smoke` 每次都会重跑）
 
