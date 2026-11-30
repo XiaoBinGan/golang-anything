@@ -398,9 +398,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（95 条）
+## 四、让检查本身可信（96 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a smoke case checks the real-crate derivation, not a hard-coded list**
+  - `real-crates.sh` prints one row per manifest, and the case asserts exactly that: as many rows as `testdata/realworld*/go-ports/*/golang-anything.json`, and each row's language equal to its unit's extension. Writing it cost two rounds of shell mistakes — `$ROOT` does not exist in this script, and `$WORK` is not exported into the case's subshell, so the first two versions died before asserting anything.
 - **a control opens a fence and never closes it**
   - Rule 23 counts fences per document; the control appends an unterminated fence to ROADMAP, expects the refusal to name it, and restores the file. 52 ok lines for 41 controls.
 - **rule 23 counts code fences, and it found CONTRIBUTING still odd**

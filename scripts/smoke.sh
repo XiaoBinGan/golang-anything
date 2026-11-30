@@ -584,6 +584,28 @@ try "a PowerShell unit takes over through its own block" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.ps1 m.ps1.before
 "
+# The real-project list is derived; the case checks the derivation, not a hard-coded count: one row per manifest, and each row's language matches the unit's
+# extension.
+try "real-crates.sh lists one row per manifest, language from the extension" bash -c "
+  set -e
+  cd \$(dirname \$(dirname \$0))  # this script lives in scripts/, so its parent is the repository root
+  out=\$(mktemp)
+  ./scripts/real-crates.sh > \$out 2>&1 || exit 1
+  python3 - \$out <<'PYRC'
+import glob, json, os, sys
+rows = [l.split() for l in open(sys.argv[1], encoding='utf-8').read().splitlines()[1:] if l.strip()]
+manifests = sorted(glob.glob('testdata/realworld*/go-ports/*/golang-anything.json'))
+if len(rows) != len(manifests):
+    sys.exit(1)
+ext_lang = {'ts': 'typescript', 'js': 'javascript', 'py': 'python', 'rb': 'ruby', 'php': 'php',
+            'java': 'java', 'kt': 'kotlin', 'cs': 'csharp', 'ps1': 'powershell', 'c': 'c', 'cpp': 'c++', 'cc': 'c++'}
+for row in rows:
+    crate, lang, unit = row[0], row[1], row[2]
+    ext = os.path.splitext(unit)[1].lstrip('.')
+    if ext_lang.get(ext) != lang:
+        sys.exit(1)
+PYRC
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
