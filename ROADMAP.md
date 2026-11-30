@@ -146,3 +146,7 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 
 `scripts/survey-real.sh` 已能跑任意目录。下一步：把 Kotlin-arrow（3,170 导出）、fmt（483）、zlib（222）
 里的**各一个真实单元**移植到 gate 绿，作为「真实代码能过」的证据，而不是只有玩具函数。
+
+**现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
+`jadx-go`、`jp-go`——五个 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。所以「真实代码能过」已经有证据，
+第五节要补的是**每个语言**都有一份，而不只是 TypeScript/Java/JS 那几门。
