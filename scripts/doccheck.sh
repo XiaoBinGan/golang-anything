@@ -223,6 +223,8 @@ else
   fail "PORT-MAP disagrees with cases.jsonl:$map_bad"
 fi
 
+#     There is no rule 11: it was removed when the two directions of the command check were merged into rule 12, and the numbers after it were not
+#     re-flowed. Renumbering would break every "rule N" reference in RECORD; this note is cheaper than a wrong index.
 # 12. every command main.go dispatches is named in --help. Rule 1 goes the other way (each --help command is documented), which
 #     is how `fast` stayed invisible for months: the help did not mention it, so there was nothing to check.
 dispatch_bad=$(python3 - <<'PYD'
