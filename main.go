@@ -653,7 +653,9 @@ func runClean(args []string) error {
 	dir := fs.Arg(0)
 	var total int64
 	removed := 0
-	for _, name := range []string{"work", "portctl", "cmd/gobench"} {
+	// What `build` and `bench` leave behind: per-run state and the stdio bridge. `cmd/gobench` is not in the list because it is generated *source* — `bench` writes
+	// `main.go` there and runs it with `go run` — and it is committed, so removing it deleted a tracked file.
+	for _, name := range []string{"work", "portctl"} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		info, err := os.Stat(path)
 		if err != nil {
@@ -662,7 +664,7 @@ func runClean(args []string) error {
 		size := dirSize(path)
 		total += size
 		removed++
-		fmt.Printf("%-14s %.1f MB\n", name, float64(size)/(1<<20))
+		fmt.Printf("%-14s %s\n", name, sizeText(size))
 		if *dry {
 			continue
 		}
@@ -675,7 +677,7 @@ func runClean(args []string) error {
 		fmt.Println("nothing to remove: the crate has no build products or work folder")
 		return nil
 	}
-	fmt.Printf("%d item(s), %.1f MB%s\n", removed, float64(total)/(1<<20),
+	fmt.Printf("%d item(s), %s%s\n", removed, sizeText(total),
 		map[bool]string{true: " (dry run)", false: " removed"}[*dry])
 	return nil
 }

@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（89 条）
+## 一、修掉的错误（90 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **`clean` deleted `cmd/gobench`, which is generated source and committed**
+  - `clean` removed `work`, `portctl` and **`cmd/gobench`** — and `cmd/gobench/main.go` is generated *source* that `bench` writes and `go run` executes, committed so `contract` can compare it. Running `clean` on a crate therefore left `git status` showing a deleted tracked file. The list is `work` and `portctl` now, and its sizes print through `sizeText` like every other size (`cmd/gobench 4 KB` used to read `0.0 MB`).
 - **the committed wrappers were behind the generator, and contract never regenerated them**
   - `contract`'s staleness check ran `bridge` and `build --fast`; `refresh` also writes `wire.go`, `cmd/godriver/main.go` and `golang-anything.json`, so those could fall behind unnoticed — and had: refreshing the nine crates changed 23 files (`$abortSignal` decode, driver call, `"receiver":""`). Both halves landed together: the crates are refreshed and `contract` runs `refresh` in the same loop. The smoke case that expected the first `refresh` to report a change now asserts idempotence instead, which is the property that matters.
 - **`report` dirtied the tree, because 14 committed artefacts carry a timestamp**
