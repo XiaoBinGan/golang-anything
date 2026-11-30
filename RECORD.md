@@ -424,9 +424,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（107 条）
+## 四、让检查本身可信（108 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a case guards the ignore boundary in both directions**
+  - Widening the patterns to `testdata/**/…` is one edit away from swallowing `port.go`, and nothing would notice a generated file quietly disappearing from view. The case asserts five artefacts are ignored (`port.wasm`, `shadow.cjs`, `REPORT.md`, a `work/` file, `resolve.mjs`) and four sources are not (`port.go`, `golang-anything.json`, `cases.jsonl`, `cmd/gobench/main.go`). It runs in the checkout — `git check-ignore` needs the repository's own rules — and took two attempts: inside the sandbox copy there is no repository, so everything answers "not ignored". 170 smoke cases.
 - **a case commits a crate, runs the writing commands, and fails if it comes back dirty**
   - The clean-tree property was a claim in RECORD, not a check. The case commits a copy of the sample crate, runs `report`, `shadow`, `map .`, `check`, `fuzz` and `clean`, and requires `git status --porcelain` to be empty. It had to be written twice: the copy must sit inside a `testdata/` path, because the ignore rules that keep `work/` out are `testdata/**/…` — anywhere else the case commits `work/` and fails on the copy's account. 169 smoke cases for 0 failures.
 - **a control puts a second performance table back into README**

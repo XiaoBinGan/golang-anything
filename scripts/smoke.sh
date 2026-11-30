@@ -624,6 +624,21 @@ try "the writing commands leave a committed crate clean" bash -c "
   cd '$WORK/ignored'
   test -z \"\$(git status --porcelain)\"
 "
+# The ignore rules are now `testdata/**/…`, which is easy to make too wide: a pattern that swallows `port.go` would keep the next generated file out of sight and nobody
+# would notice. Both slices are asserted: generated artefacts ignored, sources not. It runs in the checkout, because `git check-ignore` needs the repository's own rules.
+CHECKOUT=$(cd "$(dirname "$GO")/.." && pwd)
+try "the ignore rules cover artefacts and stop before sources" bash -c "
+  set -e
+  cd '$CHECKOUT'
+  for f in testdata/sample/port-rs/port.wasm testdata/sample/port-rs/shadow.cjs testdata/sample/port-rs/REPORT.md \
+           testdata/realworld/go-ports/byteToHex-go/work/x testdata/realworld5/go-ports/jp-go/resolve.mjs; do
+    git check-ignore -q \"\$f\" || { echo \"not ignored: \$f\"; exit 1; }
+  done
+  for f in testdata/sample/port-rs/port.go testdata/sample/port-rs/golang-anything.json testdata/sample/port-rs/cases.jsonl \
+           testdata/sample/port-rs/cmd/gobench/main.go; do
+    if git check-ignore -q \"\$f\"; then echo \"ignored but is a source: \$f\"; exit 1; fi
+  done
+"
 try "bridge"                    "$GO" bridge "$CRATE"
 try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
 # The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
