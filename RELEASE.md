@@ -89,3 +89,5 @@ make negative                           # every check in this folder fails when 
 - cgo addon 单次调用仍慢 2.5–2.8x（cgo ABI 下限）；wasm 路线是主推路径。
 - `analyze` 真实仓库快 5.0x，但小样本慢 1.7x（要起解析子进程）。
 - 十一种语言里 Swift 未支持（rust-anything 标记为 Tested）。
+- README 顶部的 CI 徽章指向**默认分支**（`main`）。`dev` 上最近 20 次运行是 10 次成功、10 次失败（失败都在浅克隆/缺二进制修复之前），
+  而 `main` 上**一次都没跑过**——徽章会在 `dev → main` 合并之后才第一次变成真实的绿，之前它显示「没有状态」。
