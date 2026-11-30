@@ -1429,7 +1429,7 @@ VERDICT wasm faster than napi: 1.49x                     # rc=0
 == 整程序 ==               app record app replay front-door new wire lift(拒绝半接管)
 == 剖析与整条链 ==         profile go --unit
 == agent ==                setup --print mcp tools/list
-48 passed, 0 failed
+48 passed, 0 failed          ← 这是当时的项数，现在以 ./scripts/smoke.sh 的输出为准
 ```
 
 **写这个脚本时，前 12 项失败全是我写错了调用**——不是功能缺失。举三个：
