@@ -28,6 +28,12 @@ Java/Kotlin 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出），因为�
 ./scripts/smoke.sh | grep -E 'takes over through its own block|takes over too'
 ```
 
+那一行会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell——**七条**。第八种（TypeScript/JavaScript）的链在别处，名字不同：
+
+```sh
+./scripts/smoke.sh | grep -E '^ok +enable|^ok +disable \(byte for byte\)'
+```
+
 每条链都证明**可区分的答案**，而不是「两边都等于 6」：
 
 1. 把端口的实现改成答 `n*2+1`；
