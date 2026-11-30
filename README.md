@@ -276,21 +276,15 @@ $ ./frontdoor --version
 
 见 [PARITY.md](PARITY.md)：26 条上游命令的逐项状态，**26 条全部对齐**（`analyze` `bridge` `record` `build` `diff` `bench` `clean` `gate` `map` `doctor` `enable` `disable` `shadow` `fuzz` `refresh` `report` `package` `app record` `app replay` `front-door` `app wire` `app lift` `profile` `go` `setup` `mcp`），另有 **6 条自创**：`check` `fast` `scaffold` `shadow-report` `wasm` `promote`（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，`--revert` 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
 
-## 性能：实测对照（详见 [PERF.md](PERF.md)）
+## 性能：一句话与出处
 
-| 指标 | rust-anything | golang-anything | 结果 |
-| --- | ---: | ---: | --- |
-| 桥接单次调用（wasm 直调） | 0.070 µs | **0.051 µs** | **快 27%** ✅ |
-| 桥接单次调用（N-API 默认口径） | 0.070 µs | 0.201 µs | 慢 2.9 倍（cgo 下限） |
-| 桥接批量每次成本 | 0.070 µs（无批量接口） | **0.051 µs** | **快 27%** |
-| record 一个单元 | 142 ms（917 例） | **66 ms（145 例）** | **墙钟快 2.1 倍**；但每例成本 155 µs → 458 µs（**慢 3 倍**），例数不同时 `cases/s` 偏向生成更多的一方，见 [PERF.md](PERF.md) |
-| diff | 50.7 ms / 917 例 | **6.9 ms / 181 例** | **墙钟快 7.3 倍**（每例快 45%）✅ |
-| 启动 `--help` | 2.00–2.08 ms | 2.09–2.19 ms | 点估计慢 0.1 ms，**95% CI 跨零 → 分辨不出**（按 CPU 时间配对 40+ 次的口径见 [PERF.md](PERF.md)；绝对值随负载漂到 1.9–2.4 ms，比较只看差值） |
-| `analyze` 小样本 | 4.09 ms | 6.92 ms | 慢 1.7 倍（要起解析子进程） |
-| **`analyze` 真实仓库**（7,390 .ts） | 42.0 s | **8.46 s** | **快 5.0 倍** ✅ |
-两种实现都是各自工具生成的桥，同一台机器、同一个单元、同一个函数、交替分块取中位，两边都 `rc=0`。
-**wasm 这一路赢，cgo addon 这一路输**——差距是 ABI 决定的：Rust 在同进程内直接调用，
-Go 走 cgo 每次要付 40–60 ns 再加两次 napi 取串。
+**同进程桥**：`wasm` 这一路比 Rust 的 napi 快 27%；`cgo addon` 这一路每调用慢 2.9 倍——ABI 决定的，Rust 直接调用，
+Go 每次要付 40–60 ns 再加两次 napi 取串。**批处理**（`record`/`diff` 的墙钟）这边更快，但 `record` 的**每例成本**更慢，
+而 `cases/s` 会因为生成更多用例而偏向一方。**启动** `--help` 两边的 95% 区间跨零，分辨不出；`analyze` 小样本慢 1.7 倍（要起解析子进程），
+**真实仓库快 5.0 倍**。
+
+数字、区间与复测规则只写在 [PERF.md](PERF.md)——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（`record` "快 65%" vs "每例慢 3 倍"；
+启动 "慢 0.1 ms" vs "分辨不出"）。一份数字一个出处。
 
 四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs → 单字符串入口 0.21–0.23 µs →
 **类型化 wasm 直调 0.051 µs**。
