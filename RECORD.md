@@ -387,9 +387,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（85 条）
+## 四、让检查本身可信（86 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 18 keeps a second `gofmt` implementation from growing back**
+  - The pre-push hook's `gofmt -l` line was a second implementation of what `make vet` does; it is gone (fourth commit back) and rule 18 now fails when a copy appears under `scripts/`. Writing the rule took three passes, each one a real bug in the rule: `--include='*.sh'` missed `scripts/hooks/pre-push` (no extension), searching `Makefile` flagged the allowed home, and the rule matched its own text — fixed by naming only `scripts` and excluding the file that states the rule.
 - **every doctor MISS carries a fix, because the README says it does**
   - Run with an empty PATH, `doctor` answers four MISS lines and each is followed by `fix:` — that is the shape the README promises, and nothing held it. The case asserts it by reading the output line by line, so a new check that fails without advice turns the suite red.
 - **doccheck counts the takeover kinds instead of trusting the prose**

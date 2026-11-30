@@ -360,6 +360,17 @@ else
   fail "the takeover count disagrees: $lang_bad"
 fi
 
+# 18. Nobody else may carry their own `gofmt` line: `make vet` is the one place the formatting rule lives, and the pre-push hook used to have a
+#     copy. A second copy drifts silently — the hook's version would have kept passing after the target changed.
+#     This file is excluded: it names the pattern it forbids, which is not an implementation of it.
+#     No `--include='*.sh'`: the copy this rule exists for lives in `scripts/hooks/pre-push`, which has no extension.
+fmt_copies=$(grep -rln "gofmt -l" scripts 2>/dev/null | grep -v '^scripts/doccheck.sh$' || true)
+if [ -z "$fmt_copies" ]; then
+  pass "the formatting rule lives in the Makefile only"
+else
+  fail "gofmt is also written in: $fmt_copies (call make vet)"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
