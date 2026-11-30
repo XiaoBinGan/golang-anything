@@ -222,7 +222,7 @@
 
 功能与语言支持，每条都在提交里说明了如何验证：
 - **the CI workflow calls `make vet` instead of carrying the gofmt rule**
-  - Rule 18 stops a copy from growing back under `scripts/`, and the workflow at `.github/workflows/ci.yml` had one anyway: `unformatted=$(gofmt -l …)` followed by its own `go vet ./...`, which is exactly what `make vet` does. It now runs `make vet`; yaml parses, `make vet` exits 0 locally, and the rule's scope stops at `scripts/` so a future workflow copy would still slip past it — written down rather than fixed, because widening the rule to YAML needs its own round.
+  - Rule 18 stops a copy from growing back under `scripts/`, and the workflow at `.github/workflows/ci.yml` had one anyway: `unformatted=$(gofmt -l …)` followed by its own `go vet ./...`, which is exactly what `make vet` does. It now runs `make vet`; yaml parses, `make vet` exits 0 locally. The rule's scope stopped at `scripts/` for one round, and the next round widened it to `.github` — appending a `gofmt` step to the workflow makes it red.
 - **`make check` ran contract twice as well**
   - `evidence.sh` ran `contract.sh` itself to read the "lost their proof" line, and `check` already listed `contract` as a prerequisite: twenty seconds of every run spent rebuilding the same answer. `check` now passes `CONTRACT_ALREADY_RAN=1`, evidence skips that section, and the standalone `./scripts/evidence.sh` still runs it. The first edit left two recipes under one target (the old `GO=… ./scripts/evidence.sh` line survived), which ran it twice — caught by reading the target after the edit.
 - **the pre-push hook calls `make vet` instead of copying its gofmt line**
@@ -393,9 +393,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（86 条）
+## 四、让检查本身可信（87 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 18 covers the workflow files too, which is where the third copy lived**
+  - Rule 18 stopped at `scripts/` for one round; `.github/workflows/ci.yml` had carried the third copy of the formatting rule. The scope now includes `.github`, and appending a `gofmt -l .` step to the workflow makes it red (`FAIL gofmt is also written in: .github/workflows/ci.yml`).
 - **rule 18 keeps a second `gofmt` implementation from growing back**
   - The pre-push hook's `gofmt -l` line was a second implementation of what `make vet` does; it is gone (fourth commit back) and rule 18 now fails when a copy appears under `scripts/`. Writing the rule took three passes, each one a real bug in the rule: `--include='*.sh'` missed `scripts/hooks/pre-push` (no extension), searching `Makefile` flagged the allowed home, and the rule matched its own text — fixed by naming only `scripts` and excluding the file that states the rule.
 - **every doctor MISS carries a fix, because the README says it does**
