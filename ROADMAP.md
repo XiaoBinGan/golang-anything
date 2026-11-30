@@ -148,6 +148,5 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 里的**各一个真实单元**移植到 gate 绿，作为「真实代码能过」的证据，而不是只有玩具函数。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
-`jadx-go`、`jp-go`——五个 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。所以「真实代码能过」已经有证据——但**五份全是 `.ts`**（`src/byteToHex.ts`、`src/shellQuote.ts`、
-`src/domain/elfAttributeUleb.ts`、`src/android/JadxInterruption.ts`、`src/domain/jsonPointer.ts`）。第五节要补的是**另外八门语言各一份**，
-不是「有没有真实项目」这件事。
+`jadx-go`、`jp-go`——五个 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。所以「真实代码能过」已经有证据，但**五份全是 TypeScript**。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
+语言与单元（手写的那一版就写成过「TS/Java/JS」，而实际全是 `.ts`）。第五节要补的是**另外八门语言各一份**，不是「有没有真实项目」。

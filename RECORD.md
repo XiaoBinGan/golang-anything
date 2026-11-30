@@ -221,9 +221,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（81 条）
+## 三、能力（82 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **`real-crates.sh` derives the real-project list instead of a paragraph**
+  - Two rounds in a row, a sentence I wrote about which languages have real-project evidence was wrong ("目前两种", then "TypeScript/Java/JavaScript" over five `.ts` files). The list is now a script: it reads each manifest under `testdata/realworld*/go-ports` and prints crate, language and unit — `./scripts/real-crates.sh` answers with five `typescript` rows today, and ROADMAP points at it rather than repeating filenames.
 - **the CI workflow calls `make vet` instead of carrying the gofmt rule**
   - Rule 18 stops a copy from growing back under `scripts/`, and the workflow at `.github/workflows/ci.yml` had one anyway: `unformatted=$(gofmt -l …)` followed by its own `go vet ./...`, which is exactly what `make vet` does. It now runs `make vet`; yaml parses, `make vet` exits 0 locally. The rule's scope stopped at `scripts/` for one round, and the next round widened it to `.github` — appending a `gofmt` step to the workflow makes it red.
 - **`make check` ran contract twice as well**
