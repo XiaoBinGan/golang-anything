@@ -11,6 +11,12 @@ on:
 jobs:
   go:
     runs-on: ubuntu-latest
+    # The floor this module declares and the toolchain it is developed on. A single version hides either a regression on 1.24 or a dependency on something newer; `setup-go`
+    # takes one version per job, so this is a matrix rather than a list.
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.24.x', '1.26.x']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,7 +24,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.x'
+          go-version: ${{ matrix.go }}
       # `make vet` is the one place the formatting rule lives (gofmt over tracked .go plus `go vet`); the workflow used to carry a copy.
       - name: gofmt and go vet
         run: make vet
