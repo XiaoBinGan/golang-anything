@@ -33,11 +33,14 @@ v0.1.0 — 第一个可发版
 九种语言：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
 流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
 
-证据（本机 macOS arm64，go1.26.2，提交 325ab3f 上同一轮跑完三项门禁）：
-  make check        all checks passed，<冒烟项数照抄输出> passed / 0 failed
-  make negative     exit 0，<行数照抄输出> ok（每条对照都红过）
-  sweep             九语言全 ok：kt 31.61x、cs 8.57x、ps 6918.60x、php 16.86x、rb 9.69x、
-                    py 4.86x、java 15.49x、c 1.03x slower、cpp 1.03x slower
+证据（本机 macOS arm64，go1.26.2，提交 9368950 上同一轮跑完三项门禁）：
+  make check        all checks passed，168 passed / 0 failed
+  make negative     exit 0，47 行 ok（36 条对照，每条都红过）
+  sweep             九语言全 ok：cs 9.95x、ps 6764.35x、php 16.11x、rb 9.56x、
+                    py 4.84x、java 14.23x、c 1.00x slower、cpp 1.03x slower
+                    （kt 36x 级别，前几轮的读数在 PERF.md 的区间里）
+
+打标签前请在同一次提交上重跑这三条，并把上面的数字换成当次的——**这一块是唯一允许「照抄输出」的地方**。
 ```
 
 ## 3.5 读者路径（在干净克隆上走一遍，已实测）
