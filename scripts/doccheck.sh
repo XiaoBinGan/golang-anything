@@ -534,6 +534,30 @@ else
   fail "CHANGELOG's 新增 does not name: $cl_missing"
 fi
 
+# 25. `scripts/matrix.sh` names the crates the gate walks, by hand. A crate on disk that is not in that list is silently outside every gate — the one
+#     failure mode a hand-written list invites.
+matrix_bad=$(python3 - <<'PYN'
+import glob, os
+crates = sorted({os.path.dirname(p) for p in glob.glob('testdata/**/golang-anything.json', recursive=True)})
+src = open('scripts/matrix.sh', encoding='utf-8').read()
+block = src.split('CRATES=${CRATES:-"')[1].split('"}')[0]
+listed = sorted(l.strip() for l in block.splitlines() if l.strip())
+bad = []
+for c in crates:
+    if c not in listed:
+        bad.append('%s is on disk but not in matrix.sh' % c)
+for l in listed:
+    if l not in crates:
+        bad.append('%s is in matrix.sh but has no manifest' % l)
+print('; '.join(bad))
+PYN
+)
+if [ -z "$matrix_bad" ]; then
+  pass "matrix.sh walks every crate that has a manifest"
+else
+  fail "the crate list disagrees with the tree: $matrix_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
