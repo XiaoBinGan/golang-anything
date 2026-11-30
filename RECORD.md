@@ -393,9 +393,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（87 条）
+## 四、让检查本身可信（88 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 19 ties both takeover tables to the code, not just the prose**
+  - Rule 17 watches the prose ("N 种语言都有块"); a table can lag behind without any sentence carrying a number, which is how PowerShell reached the code before the tables. Rule 19 counts the rows of `docs/enable.md` and ROADMAP's mechanism table and fails when either differs from the switch — one extra row turned it red (`9 row(s), the code has 8`).
 - **rule 18 covers the workflow files too, which is where the third copy lived**
   - Rule 18 stopped at `scripts/` for one round; `.github/workflows/ci.yml` had carried the third copy of the formatting rule. The scope now includes `.github`, and appending a `gofmt -l .` step to the workflow makes it red (`FAIL gofmt is also written in: .github/workflows/ci.yml`).
 - **rule 18 keeps a second `gofmt` implementation from growing back**

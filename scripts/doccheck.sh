@@ -371,6 +371,40 @@ else
   fail "gofmt is also written in: $fmt_copies (call make vet)"
 fi
 
+# 19. The two tables of takeover mechanisms (docs/enable.md and ROADMAP.md) have a row per language, and the row count has to be the number of kinds
+#     `takeover` accepts. Rule 17 watches the prose; a table can lag behind without any sentence saying a number.
+table_bad=$(python3 - <<'PYT'
+import re
+src = open('internal/switched/switched.go', encoding='utf-8').read()
+body = src[src.index('func takeover('):]
+kinds = len(re.findall(r'return "([a-z]+)", true', body[:body.index('\n}')]))
+def rows(path, header):
+    lines = open(path, encoding='utf-8').read().splitlines()
+    if header not in lines:
+        return None
+    i = lines.index(header)
+    out = []
+    for line in lines[i + 2:]:
+        if not line.startswith('|'):
+            break
+        out.append(line)
+    return out
+bad = []
+for path, header in (('docs/enable.md', '| 语言 | 动作 | 谁在帮忙 |'), ('ROADMAP.md', '| 语言 | 机制 | 谁来帮忙 |')):
+    r = rows(path, header)
+    if r is None:
+        bad.append('%s: the table was not found' % path)
+    elif len(r) != kinds:
+        bad.append('%s: %d row(s), the code has %d' % (path, len(r), kinds))
+print('; '.join(bad))
+PYT
+)
+if [ -z "$table_bad" ]; then
+  pass "both takeover tables have one row per language the code accepts"
+else
+  fail "a takeover table disagrees with the code: $table_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
