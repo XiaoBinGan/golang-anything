@@ -8,7 +8,7 @@
 export GOROOT=/opt/homebrew/Cellar/go/1.26.2/libexec
 export PATH="$GOROOT/bin:$PATH"; export CGO_ENABLED=1
 
-make check                      # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟
+make check                      # gofmt + go vet + 单测 + 契约（内含矩阵）+ 证据 + 冒烟
 make negative                   # 每条故意弄坏都必须红
 ./scripts/bench-all-languages.sh # 九语言各自 bench 自己的单元
 ```
