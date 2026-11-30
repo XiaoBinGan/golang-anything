@@ -17,7 +17,7 @@
 
 ```sh
 export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
-make check          # gofmt + go vet + 单测 + 契约 + 矩阵 + 证据 + 冒烟（冒烟项数以脚本输出为准，现在 149 项）
+make check          # gofmt + go vet + 单测 + 契约（内含矩阵）+ 证据 + 冒烟；项数以脚本输出为准
 make negative       # 每条故意弄坏都必须红（条数与行数以脚本输出为准）
 
 装一次推送前的闸（可选，但这条仓库自己踩过坑）：

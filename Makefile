@@ -32,7 +32,9 @@ hooks:
 	git config core.hooksPath scripts/hooks
 	@echo "pre-push hook installed: format, build, docs before every push"
 
-check: build vet test contract matrix evidence smoke
+# `matrix` is not a prerequisite: `contract` runs `scripts/matrix.sh` itself and fails when a crate cannot gate, check or build, so running it
+# twice in one `make check` only costs time. `make matrix` stays for a person who wants to see the table.
+check: build vet test contract evidence smoke
 	@echo
 	@echo "all checks passed"
 
