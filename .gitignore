@@ -5,8 +5,10 @@ testdata/*/rust/*/portctl
 # per-run work
 testdata/*/rust/*/work/
 testdata/*/rust/*/answers.jsonl
-testdata/*/REPORT.md
-testdata/*/card.svg
+# `report` writes both with a fresh timestamp and fresh timings, so a committed copy drifts on every run. Matched at any depth: the tracked copies lived one
+# level deeper than these two patterns and showed up as modified after any `report` run.
+testdata/**/REPORT.md
+testdata/**/card.svg
 testdata/*/work/
 testdata/*/rust/*/work/
 testdata/**/work/
