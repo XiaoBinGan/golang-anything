@@ -243,9 +243,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（82 条）
+## 三、能力（83 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **every command now leaves the tree clean**
+  - Ran `check`, `fuzz`, `wasm`, `fast`, `build --fast`, `package`, `report`, `refresh`, `bridge`, `shadow`, `enable`/`disable` and `map .` on `testdata/sample/port-rs`: `git status --porcelain` is empty and `git clean -nd` finds nothing. Six fixes got it here — `report`'s timestamped artefacts, `clean` deleting generated source, `shadow`'s two policies, the root `PORT-MAP.md`, and the two `.gitignore` patterns that only matched one directory depth.
 - **`real-crates.sh` derives the real-project list instead of a paragraph**
   - Two rounds in a row, a sentence I wrote about which languages have real-project evidence was wrong ("目前两种", then "TypeScript/Java/JavaScript" over five `.ts` files). The list is now a script: it reads each manifest under `testdata/realworld*/go-ports` and prints crate, language and unit — `./scripts/real-crates.sh` answers with five `typescript` rows today, and ROADMAP points at it rather than repeating filenames.
 - **the CI workflow calls `make vet` instead of carrying the gofmt rule**
