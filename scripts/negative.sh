@@ -253,6 +253,15 @@ grep -q "the code has" /tmp/negative-parity.txt ||
   { printf 'FAIL  the refusal does not say what the code has: %s\n' "$(grep -m1 FAIL /tmp/negative-parity.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-parity.md PARITY.md
 
+# 8f. Rule 23 counts fences per document; the control opens a fence and never closes it, which is the shape that swallowed the tail of CONTRIBUTING.
+cp ROADMAP.md /tmp/negative-roadmap-fence.md
+printf '\n```sh\nmake gate\n' >> ROADMAP.md
+./scripts/doccheck.sh >/tmp/negative-fence.txt 2>&1
+expect_fail "doccheck notices an unclosed code fence" $?
+grep -q "unclosed code fence" /tmp/negative-fence.txt ||
+  { printf 'FAIL  the refusal does not name the fence: %s\n' "$(grep -m1 FAIL /tmp/negative-fence.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-roadmap-fence.md ROADMAP.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
