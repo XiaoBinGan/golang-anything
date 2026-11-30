@@ -296,6 +296,14 @@ grep -q "on disk but not in matrix.sh" /tmp/negative-matrix.txt ||
   { printf 'FAIL  the refusal does not name the crate: %s\n' "$(grep -m1 FAIL /tmp/negative-matrix.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-matrix.sh scripts/matrix.sh
 
+# 8i. Rule 26 asks whether README links every page under docs/. The control adds a page nobody links to.
+printf '# probe\n' > docs/orphan-probe.md
+./scripts/doccheck.sh >/tmp/negative-docs.txt 2>&1
+expect_fail "doccheck notices a page under docs/ that README does not link" $?
+grep -q "README does not link" /tmp/negative-docs.txt ||
+  { printf 'FAIL  the refusal does not name the page: %s\n' "$(grep -m1 FAIL /tmp/negative-docs.txt)"; failures=$((failures + 1)); }
+rm -f docs/orphan-probe.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
