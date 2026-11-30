@@ -437,6 +437,27 @@ else
   fail "$readme_bad"
 fi
 
+# 21. Every command in `--help` has to be named in README's 命令 section. Rule 1 checks that the documents mention the command set somewhere, which a
+#     passing sentence can satisfy; this one asks whether the table a reader uses to choose a command actually lists it.
+#     The help text travels in an environment variable: a heredoc owns stdin, so piping into `python3 - <<EOF` gives the script no input at all — the
+#     first version of this rule was vacuously green for that reason.
+readme_missing=$(HELP_TEXT="$help_text" python3 - <<'PYC'
+import os, re
+text = open('README.md', encoding='utf-8').read()
+cmds = sorted(set(re.findall(r'^  golang-anything ([a-z][a-z-]*)', os.environ.get('HELP_TEXT', ''), flags=re.M)))
+sec = text.split('## 命令')[1].split('\n## ')[0] if '## 命令' in text else ''
+# The section writes commands inside rows like "`golang-anything diff <crate>` / `bench <crate>` / `fuzz <crate>`", so a command is present when it
+# appears as a word, not only as "golang-anything cmd" or "`cmd`".
+missing = [c for c in cmds if not re.search(r'(?<![a-z-])' + re.escape(c) + r'(?![a-z-])', sec)]
+print(' '.join(missing))
+PYC
+)
+if [ -z "$readme_missing" ]; then
+  pass "every command in --help is named in the README table"
+else
+  fail "README's 命令 section does not name: $readme_missing"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

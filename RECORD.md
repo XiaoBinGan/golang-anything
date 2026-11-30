@@ -395,9 +395,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（88 条）
+## 四、让检查本身可信（89 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 21 asks whether the README table actually names every command**
+  - It exists to check that every command in `--help` is named in README's 命令 section. First version piped the help text into `python3 - <<EOF`, and a heredoc owns stdin, so the script read nothing and found nothing missing — green for the wrong reason. Second passed the text through the environment but matched only "golang-anything cmd" or "`cmd`", while the table writes "`bench <crate>`", so it reported eight commands missing that were there. Third matches the command as a word; emptying the section turns it red and names all 29.
 - **rule 19 ties both takeover tables to the code, not just the prose**
   - Rule 17 watches the prose ("N 种语言都有块"); a table can lag behind without any sentence carrying a number, which is how PowerShell reached the code before the tables. Rule 19 counts the rows of `docs/enable.md` and ROADMAP's mechanism table and fails when either differs from the switch — one extra row turned it red (`9 row(s), the code has 8`).
 - **rule 18 covers the workflow files too, which is where the third copy lived**
