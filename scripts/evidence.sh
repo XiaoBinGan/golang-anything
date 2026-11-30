@@ -101,7 +101,12 @@ else
 fi
 
 section "contract: every shared rule still has its proof"
-contract=$("$(dirname "$0")/contract.sh" 2>&1)
+# `make check` runs `contract` itself and stops when it fails, so evidence reuses that result instead of spending twenty seconds on it again.
+if [ "${CONTRACT_ALREADY_RAN:-}" = "1" ]; then
+  contract=""
+elif contract=$("$(dirname "$0")/contract.sh" 2>&1); then
+  :
+fi
 if printf '%s\n' "$contract" | grep -q 'lost their proof'; then
   fail "a rule in CONTRACT.md lost its proof"
   printf '%s\n' "$contract" | grep FAIL | head -3

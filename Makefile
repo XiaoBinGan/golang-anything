@@ -44,8 +44,9 @@ contract:
 matrix:
 	GO=$(BIN)/golang-anything ./scripts/matrix.sh
 
+# `check` runs contract first and stops when it fails, so evidence is told not to run it a second time (about 20s of the run).
 evidence:
-	GO=$(BIN)/golang-anything ./scripts/evidence.sh
+	CONTRACT_ALREADY_RAN=1 GO=$(BIN)/golang-anything ./scripts/evidence.sh
 
 # Every command and every flag that changes behaviour, once, on a throwaway copy.
 smoke:
