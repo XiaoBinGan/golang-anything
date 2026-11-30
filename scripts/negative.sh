@@ -238,6 +238,21 @@ grep -q "does not name: analyze" /tmp/negative-cmdtable.txt ||
   { printf 'FAIL  the refusal does not name analyze: %s\n' "$(grep -m1 FAIL /tmp/negative-cmdtable.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-readme-cmds.md README.md
 
+# 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
+cp PARITY.md /tmp/negative-parity.md
+python3 - PARITY.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('；`enable` ✅ |', '|', 1)
+open(p, 'w').write(s)
+PYV
+./scripts/doccheck.sh >/tmp/negative-parity.txt 2>&1
+expect_fail "doccheck notices an enable mark removed from PARITY" $?
+grep -q "the code has" /tmp/negative-parity.txt ||
+  { printf 'FAIL  the refusal does not say what the code has: %s\n' "$(grep -m1 FAIL /tmp/negative-parity.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-parity.md PARITY.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.

@@ -459,6 +459,40 @@ else
   fail "README's 命令 section does not name: $readme_missing"
 fi
 
+# 22. PARITY's language table marks the languages with a block ("`enable` ✅"), which is the same fact as rules 19 and 20 in the other direction: three
+#     tables, one switch.
+parity_bad=$(python3 - <<'PYP'
+import os, re
+src = open('internal/switched/switched.go', encoding='utf-8').read()
+body = src[src.index('func takeover('):]
+kinds = len(re.findall(r'return "([a-z]+)", true', body[:body.index('\n}')]))
+lines = open('PARITY.md', encoding='utf-8').read().splitlines()
+try:
+    i = lines.index('| 语言 | rust-anything | golang-anything |')
+except ValueError:
+    print('PARITY: the language table was not found')
+    raise SystemExit(0)
+n = rows = 0
+for line in lines[i + 2:]:
+    if not line.startswith('|'):
+        break
+    rows += 1
+    if 'enable' in line:
+        n += 1
+bad = []
+if rows == 0:
+    bad.append('PARITY: the table has no rows')
+elif n != kinds:
+    bad.append('PARITY: %d language(s) marked with enable, the code has %d' % (n, kinds))
+print('; '.join(bad))
+PYP
+)
+if [ -z "$parity_bad" ]; then
+  pass "PARITY's enable marks match the code"
+else
+  fail "$parity_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
