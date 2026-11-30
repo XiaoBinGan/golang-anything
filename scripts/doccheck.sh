@@ -573,6 +573,24 @@ else
   fail "README does not link: $docs_orphan"
 fi
 
+# 27. A workflow that runs `doccheck` must build the binary first: doccheck reads `bin/golang-anything`, and a missing binary fails the job on a repository that
+#     is fine. That is exactly how the CI job broke.
+ci_bad=$(python3 - <<'PYQ'
+import glob
+bad = []
+for path in sorted(glob.glob('.github/workflows/*.yml')):
+    text = open(path, encoding='utf-8').read()
+    if 'doccheck.sh' in text and 'build.sh bin' not in text:
+        bad.append(path)
+print(' '.join(bad))
+PYQ
+)
+if [ -z "$ci_bad" ]; then
+  pass "every workflow that runs doccheck builds the binary first"
+else
+  fail "these workflows run doccheck without building bin/: $ci_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
