@@ -281,6 +281,21 @@ grep -q "does not name" /tmp/negative-changelog.txt ||
   { printf 'FAIL  the refusal does not name the command: %s\n' "$(grep -m1 FAIL /tmp/negative-changelog.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-changelog.md CHANGELOG.md
 
+# 8h. Rule 25 compares matrix.sh's crate list with the manifests on disk; the control drops a line and expects the refusal to name the crate.
+cp scripts/matrix.sh /tmp/negative-matrix.sh
+python3 - scripts/matrix.sh <<'PYX'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('testdata/realworld5/go-ports/jp-go\n', '', 1)
+open(p, 'w').write(s)
+PYX
+./scripts/doccheck.sh >/tmp/negative-matrix.txt 2>&1
+expect_fail "doccheck notices a crate outside the matrix list" $?
+grep -q "on disk but not in matrix.sh" /tmp/negative-matrix.txt ||
+  { printf 'FAIL  the refusal does not name the crate: %s\n' "$(grep -m1 FAIL /tmp/negative-matrix.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-matrix.sh scripts/matrix.sh
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
