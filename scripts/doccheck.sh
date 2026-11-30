@@ -493,6 +493,28 @@ else
   fail "$parity_bad"
 fi
 
+# 23. Every document has an even number of ``` fences. An unclosed fence swallows the rest of the file: adding a line to a shell block once took the closing
+#     fence with it, and every section after it rendered as code.
+fence_bad=$(python3 - <<'PYF'
+import glob
+bad = []
+for path in ['README.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'RECORD.md', 'PARITY.md', 'PERF.md', 'RELEASE.md',
+             'CHANGELOG.md', 'CONTRACT.md', 'FINAL.md', 'EVAL.md'] + sorted(glob.glob('docs/*.md')):
+    try:
+        n = open(path, encoding='utf-8').read().count('```')
+    except FileNotFoundError:
+        continue
+    if n % 2:
+        bad.append('%s (%d)' % (path, n))
+print('; '.join(bad))
+PYF
+)
+if [ -z "$fence_bad" ]; then
+  pass "every document has balanced code fences"
+else
+  fail "an unclosed code fence: $fence_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

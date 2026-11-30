@@ -45,8 +45,6 @@ git push origin main:dev         # 走钩子
 ```
 
 用 `--no-verify` 而**不**复跑 doccheck，等同于把这条规则关掉——那正是它存在的理由。
-./scripts/bench-all-languages.sh    # 九种语言各自 bench，慢于文档区间的行会自动复测一次
-```
 
 任何一条红，就不合并——**修到绿，或者把 `main` 留在上一个绿点**。
 

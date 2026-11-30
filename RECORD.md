@@ -6,10 +6,11 @@
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
 ## 一、修掉的错误（81 条）
+- **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
+  - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
-- **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 - **eval says which tool is missing instead of throwing from subprocess**
   - `./scripts/eval.sh` died with a Python traceback (`FileNotFoundError: /tmp/ra-39/target/release/rust-anything`) while `make perf` answered the same situation in one line. The script now checks the binary first and exits 2 with the two variables to set; a present binary still goes straight to python. EVAL.md states the prerequisites beside the reproduction line.
@@ -395,9 +396,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（93 条）
+## 四、让检查本身可信（94 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 23 counts code fences, and it found CONTRIBUTING still odd**
+  - An unclosed fence swallows the rest of a file; adding a line to a shell block once took the closing fence with it. The rule counts the fence marker per document and fails on an odd number — it found `CONTRIBUTING.md (9)` on its first run. Appending an unterminated fence to ROADMAP makes it red as well.
 - **rule 22 holds PARITY's enable marks to the same switch**
   - Three tables describe which languages can take over — README's column (rule 20), the two mechanism tables (rule 19) and PARITY's marks — and PARITY was the one nobody watched, which is why it still said "目前两种" over ten rows. Rule 22 counts the rows carrying `enable` and compares them with `takeover`; the control removes one mark and expects the refusal to say how many the code has. 51 ok lines for 40 controls.
 - **a control renames a command out of README's table**
