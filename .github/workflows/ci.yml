@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # doccheck compares RECORD.md with `git log`; a shallow clone cannot do that, and the job failed with "cannot be checked in a shallow clone".
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
