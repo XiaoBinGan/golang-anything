@@ -262,6 +262,21 @@ grep -q "unclosed code fence" /tmp/negative-fence.txt ||
   { printf 'FAIL  the refusal does not name the fence: %s\n' "$(grep -m1 FAIL /tmp/negative-fence.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-roadmap-fence.md ROADMAP.md
 
+# 8g. Rule 24 compares the changelog's feature list with `--help`; the control drops one command from that list.
+cp CHANGELOG.md /tmp/negative-changelog.md
+python3 - CHANGELOG.md <<'PYW'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('；`go` 把', '；把', 1)
+open(p, 'w').write(s)
+PYW
+./scripts/doccheck.sh >/tmp/negative-changelog.txt 2>&1
+expect_fail "doccheck notices a command missing from the changelog" $?
+grep -q "does not name" /tmp/negative-changelog.txt ||
+  { printf 'FAIL  the refusal does not name the command: %s\n' "$(grep -m1 FAIL /tmp/negative-changelog.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-changelog.md CHANGELOG.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.

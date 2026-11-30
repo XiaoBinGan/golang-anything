@@ -398,9 +398,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（97 条）
+## 四、让检查本身可信（98 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a control drops a command from the changelog's feature list**
+  - Rule 24 compares the changelog's feature list with `--help`; the control takes `go` out of that list and expects the refusal to name it. 53 ok lines for 42 controls.
 - **rule 24 keeps the changelog's feature list complete, and it was one command short**
   - The 新增 list named every command but one (`go`), and a release reader notices a missing command last and trusts the list least. Rule 24 compares the backticked names in that section with `--help`; removing `go` again makes it red (`CHANGELOG's 新增 does not name: go`).
 - **a smoke case checks the real-crate derivation, not a hard-coded list**
