@@ -13,7 +13,7 @@ out=${1:-bin}
 mkdir -p "$out"
 
 # Two binaries: the front answers --help and --version and execs the engine for everything else, so the
-# help path does not pay for the twenty-seven commands it is describing. The engine is the whole tool.
+# help path does not pay for the command list it is describing. The engine is the whole tool.
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/golang-anything-engine" .
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/golang-anything" ./cmd/front
 # The same program with cgo, which answers `__parse`: the fast build starts it for the commands that

@@ -18,7 +18,7 @@ git clone https://github.com/XiaoBinGan/golang-anything && cd golang-anything
 ./scripts/build.sh bin     # bin/golang-anything（前端）、bin/golang-anything-engine、bin/golang-anything-cgo
 ```
 
-前端在 `--version`/`--help` 时不加载引擎（`--help` 因此不付 27 条命令描述的代价）；`-cgo` 那个回答 `__parse`，
+前端在 `--version`/`--help` 时不加载引擎（`--help` 因此不付整份命令表的代价）；`-cgo` 那个回答 `__parse`，
 只有勉强要读 TypeScript 的命令会启动它。
 
 > 用 `go install ./cmd/front` **不会**得到 `golang-anything`：目标目录名就是二进制名，装出来叫 `front`。想换名字用
