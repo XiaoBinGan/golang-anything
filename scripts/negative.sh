@@ -304,6 +304,15 @@ grep -q "README does not link" /tmp/negative-docs.txt ||
   { printf 'FAIL  the refusal does not name the page: %s\n' "$(grep -m1 FAIL /tmp/negative-docs.txt)"; failures=$((failures + 1)); }
 rm -f docs/orphan-probe.md
 
+# 8j. Rule 28 keeps performance numbers in PERF.md; the control puts a second comparison table back into README.
+cp README.md /tmp/negative-readme-perf.md
+printf '\n| 指标 | rust-anything | golang-anything | 结果 |\n| --- | ---: | ---: | --- |\n' >> README.md
+./scripts/doccheck.sh >/tmp/negative-perf.txt 2>&1
+expect_fail "doccheck notices a second performance table in README" $?
+grep -q "second performance table" /tmp/negative-perf.txt ||
+  { printf 'FAIL  the refusal does not say what is wrong: %s\n' "$(grep -m1 FAIL /tmp/negative-perf.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-readme-perf.md README.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.

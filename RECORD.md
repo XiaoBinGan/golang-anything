@@ -408,9 +408,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（105 条）
+## 四、让检查本身可信（106 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a control puts a second performance table back into README**
+  - Rule 28 keeps performance numbers in PERF.md; the control appends the old header to README, expects the refusal to name it, and restores the file. 56 ok lines for 45 controls.
 - **rule 28 keeps performance numbers in PERF.md only**
   - README kept a second copy of the comparison table and the two drifted: `record` was "快 65%" in one and "每例慢 3 倍" in the other, startup was "慢 0.1 ms" against "分辨不出". The table is gone and the rule fails if a header shaped like it comes back (`| 指标 | rust-anything | golang-anything |`), pointing at PERF.md instead.
 - **rule 27 keeps a workflow from running doccheck without building the binary**
