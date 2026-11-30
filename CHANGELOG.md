@@ -25,7 +25,7 @@
 - `make gate`：三条合并门禁（`check` → `negative` → sweep）一条命令跑完，本机约 5 分钟；分开跑也仍然可以。
 - `docs/install.md`（装、验证、卸载、升级、给 agent 装）与 `docs/enable.md`（六种接管机制、为什么 C/C++ 没有、怎么核对）。
 - `scripts/real-crates.sh`：哪些 crate 来自真实仓库、什么语言、来自哪个单元——读 manifest，不靠记忆。
-- `scripts/doccheck.sh` 增加到 22 条一致性规则，含「README 的接管列 / 两张机制表 / `PARITY` 的标记都要与代码一致」
+- `scripts/doccheck.sh` 现在是一整套一致性规则（条数以脚本输出为准），含「README 的接管列 / 两张机制表 / `PARITY` 的标记都要与代码一致」
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
