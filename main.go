@@ -48,6 +48,14 @@ import (
 // version is what the tool says about itself: the module version when the binary carries one, and the
 // shape of the build otherwise.
 
+// sizeText prints a file size in the unit that keeps two significant digits: a 52 KB addon was reported as "0.0 MB", which reads like a failed build.
+func sizeText(n int64) string {
+	if n < 1<<20 {
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+}
+
 func main() { realMain() }
 
 // realMain is the dispatch, split out so a test can call it with arguments of its own.
@@ -516,7 +524,7 @@ func runBuild(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Built %s (%.1f MB).\n", out, float64(info.Size())/(1<<20))
+	fmt.Printf("Built %s (%s).\n", out, sizeText(info.Size()))
 	// The driver is what `diff` runs in a loop: build it here so the comparison does not pay a compile.
 	driver, err := filepath.Abs(filepath.Join(dir, "work", "godriver"))
 	if err != nil {
@@ -881,7 +889,7 @@ func buildFast(dir, nodeInclude string) error {
 		}
 		if info.Mode().IsRegular() && (strings.HasSuffix(f, ".dylib") || strings.HasSuffix(f, ".so") ||
 			strings.HasSuffix(f, ".node") || strings.HasSuffix(f, ".dll")) {
-			fmt.Printf("  %s (%.1f MB)\n", filepath.Base(f), float64(info.Size())/(1<<20))
+			fmt.Printf("  %s (%s)\n", filepath.Base(f), sizeText(info.Size()))
 		}
 	}
 	fmt.Println("index.cjs uses the addon when it is next to it: no pipe, one function call per call.")
@@ -2063,7 +2071,7 @@ func runWasm(args []string) error {
 	fmt.Printf("Built the WebAssembly port for %d export(s):\n", len(m.Names()))
 	for _, f := range files {
 		if info, err := os.Stat(f); err == nil {
-			fmt.Printf("  %s (%.1f MB)\n", filepath.Base(f), float64(info.Size())/(1<<20))
+			fmt.Printf("  %s (%s)\n", filepath.Base(f), sizeText(info.Size()))
 			continue
 		}
 		fmt.Printf("  %s\n", f)

@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（86 条）
+## 一、修掉的错误（87 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a 52 KB addon was reported as "0.0 MB"**
+  - `fast` printed `addon.node (0.0 MB)`; the file is 51,784 bytes. One decimal of a megabyte cannot show a small artefact, and "0.0 MB" reads like a build that produced nothing. Sizes now print in KB below a megabyte: `addon.node (51 KB)`, `libport.dylib (2.1 MB)`.
 - **CI failed on a shallow clone, which its own document check refuses**
   - The workflow failed 1m04s in, at `documents match the tool`: `FAIL RECORD.md cannot be checked in a shallow clone: run: git fetch --unshallow`. `actions/checkout@v4` defaults to `fetch-depth: 1`, and the RECORD↔commits rule needs `git log`. Reproduced locally with `git clone --depth 1`, fixed with `fetch-depth: 0`.
 - **CI ran doccheck without the binary it reads**
