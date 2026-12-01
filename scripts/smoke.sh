@@ -1,0 +1,868 @@
+#!/usr/bin/env bash
+# Every command, every flag that changes behaviour, run once on a throwaway copy and reported PASS/FAIL.
+# A capability table is a claim; this is the check. Nothing here is skipped to make the table look better:
+# a command that cannot run says FAIL with the reason.
+set -uo pipefail
+. "$(dirname "$0")/env.sh"
+
+GO=${GO:-$(pwd)/bin/golang-anything}
+case "$GO" in
+  /*) ;;
+  *) GO=$(cd "$(dirname "$GO")" && pwd)/$(basename "$GO") ;;
+esac
+SRC=${SRC:-testdata/sample}
+UNIT=${UNIT:-src/text.ts}
+WORK=$(mktemp -d)
+trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
+[ -n "${KEEP:-}" ] && echo "work dir: $WORK"
+
+pass=0; failed=0
+ok()   { printf 'ok    %-46s %s\n' "$1" "${2:-}"; pass=$((pass+1)); }
+bad()  { printf 'FAIL  %-46s %s\n' "$1" "${2:-}"; failed=$((failed+1)); }
+# The count at the end is the number of `ok` calls, which is one more than the number of `try` lines: a case written as an
+# explicit `if …; then ok …; else bad …` (the promote chain) reports through the same counters. `grep -c '^try '` is therefore
+# one short, which cost a minute once.
+try()  { local name="$1"; shift; if "$@" >"$WORK/last.log" 2>&1; then ok "$name"; else bad "$name" "$(tail -1 "$WORK/last.log" | cut -c1-70)"; fi; }
+tryq() { local name="$1"; shift; if "$@" >"$WORK/last.log" 2>&1; then ok "$name"; else bad "$name" "$(tail -1 "$WORK/last.log" | cut -c1-70)"; fi; }
+
+echo "== the tool itself =="
+try "--help"                    "$GO" --help
+# The release note tells people to check the tag with `--version`, so the shape of that line is a promise: program name, a version
+# that starts with `v`, and the Go build it came from.
+try "--version names the program, a version and the Go build" bash -c "$GO --version | grep -qE '^golang-anything v[0-9]' && $GO --version | grep -q '(go1'"
+try "doctor"                    "$GO" doctor
+try "unknown command fails"     bash -c "! $GO nonsense"
+
+echo
+echo "== plan: analyze, map, scaffold =="
+cp -r "$SRC" "$WORK/repo"
+REPO="$WORK/repo"
+try "analyze"                   "$GO" analyze "$REPO"
+try "analyze --json"            bash -c "$GO analyze --json '$REPO' | python3 -c 'import json,sys; json.load(sys.stdin)'"
+# A unit whose surface is instance methods has to say so in the table a person reads, not only in --json:
+# "0 exports" with no sentence is how a library looks like an empty file.
+mkdir -p "$WORK/instances"
+printf 'module Util\n  def helper(n)\n    n * 2\n  end\n  def self.double(n)\n    n * 2\n  end\nend\n' > "$WORK/instances/util.rb"
+try "analyze prints its notes"  bash -c "$GO analyze '$WORK/instances' | grep -q '## Notes' && $GO analyze '$WORK/instances' | grep -q 'could be promoted'"
+# A library whose whole surface is instance methods has nothing for scaffold to see. The shim is what gives it
+# an export — so the three steps are checked in order, and reverting has to leave the file alone.
+mkdir -p "$WORK/promoted"
+printf 'module smoke-promoted\n\ngo 1.24\n' > "$WORK/promoted/go.mod"
+printf 'class Timer\n  def double(n)\n    n * 2\n  end\nend\n' > "$WORK/promoted/timer.rb"
+try "promote writes a shim"     bash -c "$GO promote --unit timer.rb '$WORK/promoted' && grep -q 'allocate.double' '$WORK/promoted/timer.rb'"
+mkdir -p "$WORK/promoted/go-ports"
+try "the shim is a real export" bash -c "$GO scaffold --unit timer.rb '$WORK/promoted/go-ports/timer-go' >/dev/null"
+# And the whole point: a promoted method records, ports and gates like any other unit. The port answers the
+# arity error as well, because the recorder kept the zero-argument call as a case.
+if (
+  cd "$WORK/promoted" || exit 1
+  sed -i '' "s|example.com/timer-go|smoke-promoted/go-ports/timer-go|g" go-ports/timer-go/*.go go-ports/timer-go/golang-anything.json go-ports/timer-go/cmd/*/main.go 2>/dev/null
+  python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port double\")","if len(args) != 1 {\n\t\treturn nil, fmt.Errorf(\"ArgumentError: wrong number of arguments (given %d, expected 1)\", len(args))\n\t}\n\treturn int(args[0].(float64)) * 2, nil");open(p,"w").write(s)' go-ports/timer-go/port.go
+  "$GO" record --unit timer.rb go-ports/timer-go &&
+    "$GO" bridge go-ports/timer-go &&
+    "$GO" build --fast go-ports/timer-go &&
+    "$GO" gate go-ports/timer-go
+) >"$WORK/promote.log" 2>&1; then ok "promote → record → gate"; else bad "promote → record → gate" "$(tail -1 "$WORK/promote.log" | cut -c1-70)"; fi
+# Ruby reopens in place, so two classes mean two blocks in the same file — the route that does not create a second file.
+mkdir -p "$WORK/rbtwo"
+printf 'class A\n  def twice(n)\n    n * 2\n  end\nend\n\nclass B\n  def thrice(n)\n    n * 3\n  end\nend\n' > "$WORK/rbtwo/two.rb"
+printf 'module smoke-rbtwo\n\ngo 1.24\n' > "$WORK/rbtwo/go.mod"
+# `module_function` makes a module method callable as `Util.helper(...)` already, so there is nothing to promote — and
+# `analyze` must list it as an export rather than as an instance method, or `promote` would try to reopen the module.
+mkdir -p "$WORK/rbmodulefn"
+printf 'module Util\n  module_function\n\n  def helper(n)\n    n * 2\n  end\nend\n' > "$WORK/rbmodulefn/util.rb"
+# A file that does not parse is flagged rather than silently trusted: the unit says so in the plan and in --json.
+mkdir -p "$WORK/broken"
+printf 'def ok(n):\n    return n * 2\n\ndef bad(:\n    pass\n' > "$WORK/broken/m.py"
+try "a file that does not parse is flagged" bash -c "$GO analyze '$WORK/broken' | grep -q 'parse errors: results for this unit are partial'"
+try "an export inside the parse error is blocked" bash -c "$GO analyze --json '$WORK/broken' | python3 -c 'import json,sys; u=json.load(sys.stdin)[\"units\"][0]; m={e[\"name\"]:e.get(\"blocked\",\"\") for e in u[\"exports\"]}; sys.exit(0 if not m.get(\"ok\") and m.get(\"bad\") else 1)'"
+try "the parse-error flag reaches --json" bash -c "$GO analyze --json '$WORK/broken' | python3 -c 'import json,sys; u=json.load(sys.stdin)[\"units\"][0]; sys.exit(0 if u.get(\"parse_errors\") else 1)'"
+try "module_function is an export, not an instance method" bash -c "$GO analyze --json '$WORK/rbmodulefn' | python3 -c 'import json,sys; d=json.load(sys.stdin); u=d[\"units\"][0]; e=[x for x in u[\"exports\"] if x[\"name\"]==\"helper\"]; sys.exit(0 if e and e[0].get(\"receiver\")==\"Util\" and not u.get(\"instance_methods\") else 1)'"
+try "module_function is left alone by promote" bash -c "$GO promote --unit util.rb '$WORK/rbmodulefn' 2>&1 | grep -q 'declares no instance methods'"
+try "promote writes two Ruby blocks in one file" bash -c "$GO promote --unit two.rb '$WORK/rbtwo' >/dev/null && [ \$(grep -c 'def self' '$WORK/rbtwo/two.rb') = 2 ] && ruby -c '$WORK/rbtwo/two.rb' >/dev/null"
+try "Ruby revert removes both blocks" bash -c "$GO promote --revert --unit two.rb '$WORK/rbtwo' >/dev/null && [ \$(grep -c 'def self' '$WORK/rbtwo/two.rb') = 0 ] && ruby -c '$WORK/rbtwo/two.rb' >/dev/null"
+try "promote --revert"          bash -c "$GO promote --revert --unit timer.rb '$WORK/promoted' && ! grep -q 'allocate.double' '$WORK/promoted/timer.rb'"
+# PHP cannot reopen a class, so its route is a proxy class in its own file — and the point of the file is that
+# `analyze` then finds the method as an export of its own.
+mkdir -p "$WORK/phpprom"
+printf '<?php\nclass Timer {\n    public function double(int $n): int { return $n * 2; }\n}\n' > "$WORK/phpprom/timer.php"
+try "promote writes a PHP proxy" bash -c "$GO promote --unit timer.php '$WORK/phpprom' && grep -q 'class TimerPromoted' '$WORK/phpprom/promoted.php'"
+try "the PHP proxy parses"       bash -c "php -l '$WORK/phpprom/promoted.php'"
+# Enabling twice must not write a second block: the marker is what makes the command idempotent, and a second
+# `class TimerPromoted` is a fatal error in PHP.
+try "promote is idempotent (PHP)" bash -c "$GO promote --unit timer.php '$WORK/phpprom' >/dev/null 2>&1; grep -c 'class TimerPromoted' '$WORK/phpprom/promoted.php' | grep -qx 1"
+try "analyze sees the proxy"     bash -c "$GO analyze '$WORK/phpprom' | grep -q 'TimerPromoted.double'"
+# And the chain the proxy exists for: record, port, gate. It failed for two rounds — a variadic proxy has no
+# export and a proxy that does not require its class records the class error as the case.
+printf 'module smoke-phpprom\n\ngo 1.24\n' > "$WORK/phpprom/go.mod"
+"$GO" promote --unit timer.php "$WORK/phpprom" >/dev/null 2>&1
+"$GO" scaffold --unit promoted.php "$WORK/phpprom/go-ports/p-go" >/dev/null 2>&1
+sed -i '' "s|example.com/p-go|smoke-phpprom/go-ports/p-go|g" "$WORK/phpprom/go-ports/p-go"/*.go \
+  "$WORK/phpprom/go-ports/p-go/golang-anything.json" "$WORK/phpprom/go-ports/p-go/cmd"/*/main.go 2>/dev/null
+python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port double\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"TypeError: double() expects int, got %T\", args[0])\n\t}\n\treturn int(n) * 2, nil");open(p,"w").write(s)' \
+  "$WORK/phpprom/go-ports/p-go/port.go"
+try "PHP record"                bash -c "cd '$WORK/phpprom' && $GO record --unit promoted.php go-ports/p-go"
+try "PHP bridge"                bash -c "cd '$WORK/phpprom' && $GO bridge go-ports/p-go"
+try "PHP build"                 bash -c "cd '$WORK/phpprom' && $GO build --fast go-ports/p-go"
+try "PHP gate"                  bash -c "cd '$WORK/phpprom' && $GO gate go-ports/p-go"
+# Two classes in one PHP file: both proxies land in promoted.php, the file still parses, and a revert removes both.
+mkdir -p "$WORK/phptwo"
+printf '<?php\nclass A { public function twice(int $n): int { return $n * 2; } }\nclass B { public function thrice(int $n): int { return $n * 3; } }\n' > "$WORK/phptwo/two.php"
+printf 'module smoke-phptwo\n\ngo 1.24\n' > "$WORK/phptwo/go.mod"
+try "promote writes both PHP proxies into one file" bash -c "$GO promote --unit two.php '$WORK/phptwo' >/dev/null && grep -c 'class .*Promoted' '$WORK/phptwo/promoted.php' | grep -qx 2 && php -l '$WORK/phptwo/promoted.php' >/dev/null"
+try "PHP revert removes both proxies" bash -c "$GO promote --revert --unit two.php '$WORK/phptwo' >/dev/null && [ ! -f '$WORK/phptwo/promoted.php' ]"
+try "PHP promote --revert"      bash -c "$GO promote --revert --unit timer.php '$WORK/phpprom' && [ ! -f '$WORK/phpprom/promoted.php' ]"
+# Java: one proxy file per class, with `//` markers, and `javac` has to accept it — a proxy that does not compile is
+# not a shim.
+mkdir -p "$WORK/javaprom"
+printf 'public final class Maths {\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > "$WORK/javaprom/Maths.java"
+printf 'module smoke-javaprom\n\ngo 1.24\n' > "$WORK/javaprom/go.mod"
+try "promote writes a Java proxy" bash -c "$GO promote --unit Maths.java '$WORK/javaprom' && grep -q 'class MathsPromoted' '$WORK/javaprom/MathsPromoted.java'"
+try "the Java proxy compiles"    bash -c "cd '$WORK/javaprom' && javac -d out Maths.java MathsPromoted.java"
+try "analyze sees the Java proxy" bash -c "$GO analyze '$WORK/javaprom' | grep -q 'MathsPromoted.doubled'"
+# And the chain the proxy exists for: record, port, gate — with Java's 32-bit int, which the gate checks at -2^31.
+"$GO" scaffold --unit MathsPromoted.java "$WORK/javaprom/go-ports/j-go" >/dev/null 2>&1
+sed -i '' "s|example.com/j-go|smoke-javaprom/go-ports/j-go|g" "$WORK/javaprom/go-ports/j-go"/*.go \
+  "$WORK/javaprom/go-ports/j-go/golang-anything.json" "$WORK/javaprom/go-ports/j-go/cmd"/*/main.go 2>/dev/null
+python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port doubled\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"ClassCastException: doubled expects int, got %T\", args[0])\n\t}\n\treturn int32(n) * 2, nil");open(p,"w").write(s)' \
+  "$WORK/javaprom/go-ports/j-go/port.go"
+try "Java record"                bash -c "cd '$WORK/javaprom' && $GO record --unit MathsPromoted.java go-ports/j-go"
+try "Java bridge"                bash -c "cd '$WORK/javaprom' && $GO bridge go-ports/j-go"
+try "Java build"                 bash -c "cd '$WORK/javaprom' && $GO build --fast go-ports/j-go"
+try "Java gate"                  bash -c "cd '$WORK/javaprom' && $GO gate go-ports/j-go"
+# Two classes in one file: two proxies, and a revert that finds both. A single-owner file would not have shown either.
+mkdir -p "$WORK/javatwo"
+printf 'public final class A {\n    public int twice(int n) { return n * 2; }\n}\n\npublic final class B {\n    public int thrice(int n) { return n * 3; }\n}\n' > "$WORK/javatwo/Two.java"
+printf 'module smoke-javatwo\n\ngo 1.24\n' > "$WORK/javatwo/go.mod"
+try "promote writes one Java proxy per owner" bash -c "$GO promote --unit Two.java '$WORK/javatwo' >/dev/null && [ -f '$WORK/javatwo/APromoted.java' ] && [ -f '$WORK/javatwo/BPromoted.java' ]"
+try "Java revert removes every proxy of a unit" bash -c "$GO promote --revert --unit Two.java '$WORK/javatwo' >/dev/null && [ ! -f '$WORK/javatwo/APromoted.java' ] && [ ! -f '$WORK/javatwo/BPromoted.java' ]"
+# Two ways to ask for the wrong thing, both of which used to be silent: a unit that is not there, and no unit at all
+# before a manifest exists. Each has to fail and say which.
+try "promote fails on a unit that is not there" bash -c "! $GO promote --unit Missing.java '$WORK/javatwo' 2>/dev/null"
+try "promote asks for --unit before a manifest exists" bash -c "cd '$WORK/javatwo' && ! $GO promote . 2>/dev/null"
+try "Java promote --revert"      bash -c "$GO promote --revert --unit Maths.java '$WORK/javaprom' && [ ! -f '$WORK/javaprom/MathsPromoted.java' ]"
+# Kotlin: the proxy is a singleton object, and recording it needs the class beside it — the recorder compiles every .kt
+# in the folder, and calls `TimerPromoted.doubled(...)` from the plan's path.
+mkdir -p "$WORK/ktprom"
+printf 'class Timer {\n    fun doubled(n: Int): Int = n * 2\n}\n' > "$WORK/ktprom/Timer.kt"
+printf 'module smoke-ktprom\n\ngo 1.24\n' > "$WORK/ktprom/go.mod"
+try "promote writes a Kotlin proxy" bash -c "$GO promote --unit Timer.kt '$WORK/ktprom' && grep -q 'object TimerPromoted' '$WORK/ktprom/TimerPromoted.kt'"
+try "the Kotlin proxy compiles"  bash -c "cd '$WORK/ktprom' && kotlinc Timer.kt TimerPromoted.kt -include-runtime -d out.jar"
+"$GO" scaffold --unit TimerPromoted.kt "$WORK/ktprom/go-ports/k-go" >/dev/null 2>&1
+sed -i '' "s|example.com/k-go|smoke-ktprom/go-ports/k-go|g" "$WORK/ktprom/go-ports/k-go"/*.go \
+  "$WORK/ktprom/go-ports/k-go/golang-anything.json" "$WORK/ktprom/go-ports/k-go/cmd"/*/main.go 2>/dev/null
+python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port doubled\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"ClassCastException: doubled expects int, got %T\", args[0])\n\t}\n\treturn int32(n) * 2, nil");open(p,"w").write(s)' \
+  "$WORK/ktprom/go-ports/k-go/port.go"
+try "Kotlin record"              bash -c "cd '$WORK/ktprom' && $GO record --unit TimerPromoted.kt go-ports/k-go"
+try "Kotlin bridge"              bash -c "cd '$WORK/ktprom' && $GO bridge go-ports/k-go"
+try "Kotlin build"               bash -c "cd '$WORK/ktprom' && $GO build --fast go-ports/k-go"
+try "Kotlin gate"                bash -c "cd '$WORK/ktprom' && $GO gate go-ports/k-go"
+# Two classes in one Kotlin file: one proxy each, both compile with the unit, and a revert removes both. That finishes the
+# two-owner case in all four proxy languages.
+mkdir -p "$WORK/kttwo"
+printf 'class A {\n    fun twice(n: Int): Int = n * 2\n}\n\nclass B {\n    fun thrice(n: Int): Int = n * 3\n}\n' > "$WORK/kttwo/Two.kt"
+printf 'module smoke-kttwo\n\ngo 1.24\n' > "$WORK/kttwo/go.mod"
+try "promote writes one Kotlin proxy per owner" bash -c "$GO promote --unit Two.kt '$WORK/kttwo' >/dev/null && [ -f '$WORK/kttwo/APromoted.kt' ] && [ -f '$WORK/kttwo/BPromoted.kt' ]"
+try "both Kotlin proxies compile with the unit" bash -c "cd '$WORK/kttwo' && kotlinc Two.kt APromoted.kt BPromoted.kt -include-runtime -d out.jar"
+try "Kotlin revert removes every proxy of a unit" bash -c "$GO promote --revert --unit Two.kt '$WORK/kttwo' >/dev/null && [ ! -f '$WORK/kttwo/APromoted.kt' ] && [ ! -f '$WORK/kttwo/BPromoted.kt' ]"
+try "Kotlin promote --revert"    bash -c "$GO promote --revert --unit Timer.kt '$WORK/ktprom' && [ ! -f '$WORK/ktprom/TimerPromoted.kt' ]"
+# C#: a static class, and `dotnet build` has to accept it — the unit alone does not compile, the class beside it does.
+mkdir -p "$WORK/csprom"
+printf 'public class Maths\n{\n    public int Doubled(int n) { return n * 2; }\n\n    public static int Twice(int n) { return n * 2; }\n}\n' > "$WORK/csprom/Maths.cs"
+printf 'module smoke-csprom\n\ngo 1.24\n' > "$WORK/csprom/go.mod"
+try "promote writes a C# proxy"  bash -c "$GO promote --unit Maths.cs '$WORK/csprom' && grep -q 'class MathsPromoted' '$WORK/csprom/MathsPromoted.cs'"
+printf '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <OutputType>Library</OutputType>\n  </PropertyGroup>\n</Project>\n' > "$WORK/csprom/proxy.csproj"
+try "the C# proxy compiles"      bash -c "cd '$WORK/csprom' && dotnet build proxy.csproj -v q --nologo >/dev/null && echo built"
+"$GO" scaffold --unit MathsPromoted.cs "$WORK/csprom/go-ports/c-go" >/dev/null 2>&1
+sed -i '' "s|example.com/c-go|smoke-csprom/go-ports/c-go|g" "$WORK/csprom/go-ports/c-go"/*.go \
+  "$WORK/csprom/go-ports/c-go/golang-anything.json" "$WORK/csprom/go-ports/c-go/cmd"/*/main.go 2>/dev/null
+python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port Doubled\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"InvalidCastException: Doubled expects int, got %T\", args[0])\n\t}\n\treturn int32(n) * 2, nil");open(p,"w").write(s)' \
+  "$WORK/csprom/go-ports/c-go/port.go"
+try "C# record"                  bash -c "cd '$WORK/csprom' && $GO record --unit MathsPromoted.cs go-ports/c-go"
+try "C# bridge"                  bash -c "cd '$WORK/csprom' && $GO bridge go-ports/c-go"
+try "C# build"                   bash -c "cd '$WORK/csprom' && $GO build --fast go-ports/c-go"
+try "C# gate"                    bash -c "cd '$WORK/csprom' && $GO gate go-ports/c-go"
+# Two classes in one C# file: one proxy file each, and a revert that removes both. The Java case covers the JVM route;
+# this one holds the C# route to the same promise.
+mkdir -p "$WORK/cstwo"
+printf 'public class A\n{\n    public int Twice(int n) { return n * 2; }\n}\n\npublic class B\n{\n    public int Thrice(int n) { return n * 3; }\n}\n' > "$WORK/cstwo/Two.cs"
+printf 'module smoke-cstwo\n\ngo 1.24\n' > "$WORK/cstwo/go.mod"
+try "promote writes one C# proxy per owner" bash -c "$GO promote --unit Two.cs '$WORK/cstwo' >/dev/null && [ -f '$WORK/cstwo/APromoted.cs' ] && [ -f '$WORK/cstwo/BPromoted.cs' ]"
+try "C# revert removes every proxy of a unit" bash -c "$GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null && [ ! -f '$WORK/cstwo/APromoted.cs' ] && [ ! -f '$WORK/cstwo/BPromoted.cs' ]"
+try "C# promote --revert"        bash -c "$GO promote --revert --unit Maths.cs '$WORK/csprom' && [ ! -f '$WORK/csprom/MathsPromoted.cs' ]"
+# PARITY says `--revert` is byte-identical; the cases so far check that the block is gone, not that the file is the same
+# bytes. Three languages, one line each, against a copy taken before the promote.
+try "Ruby revert is byte-identical" bash -c "cp '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'; $GO promote --unit two.rb '$WORK/rbtwo' >/dev/null; $GO promote --revert --unit two.rb '$WORK/rbtwo' >/dev/null; cmp -s '$WORK/rbtwo/two.rb' '$WORK/rbtwo/two.rb.before'"
+try "PHP revert is byte-identical" bash -c "cp '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'; $GO promote --unit two.php '$WORK/phptwo' >/dev/null; $GO promote --revert --unit two.php '$WORK/phptwo' >/dev/null; cmp -s '$WORK/phptwo/two.php' '$WORK/phptwo/two.php.before'"
+try "Java revert is byte-identical" bash -c "cp '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'; $GO promote --unit Two.java '$WORK/javatwo' >/dev/null; $GO promote --revert --unit Two.java '$WORK/javatwo' >/dev/null; cmp -s '$WORK/javatwo/Two.java' '$WORK/javatwo/Two.java.before'"
+try "Kotlin revert is byte-identical" bash -c "cp '$WORK/kttwo/Two.kt' '$WORK/kttwo/Two.kt.before'; $GO promote --unit Two.kt '$WORK/kttwo' >/dev/null; $GO promote --revert --unit Two.kt '$WORK/kttwo' >/dev/null; cmp -s '$WORK/kttwo/Two.kt' '$WORK/kttwo/Two.kt.before'"
+try "C# revert is byte-identical" bash -c "cp '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'; $GO promote --unit Two.cs '$WORK/cstwo' >/dev/null; $GO promote --revert --unit Two.cs '$WORK/cstwo' >/dev/null; cmp -s '$WORK/cstwo/Two.cs' '$WORK/cstwo/Two.cs.before'"
+mkdir -p "$WORK/mapdry"
+printf 'export const twice = (n: number): number => n * 2\n' > "$WORK/mapdry/unit.ts"
+# clean deletes files, and it had no case at all. The dry run has to remove nothing; the real one removes the build
+# products; a second run has nothing left to do.
+rm -rf "$WORK/cleancrate"
+cp -R "$REPO" "$WORK/cleancrate"
+try "clean --dry-run removes nothing" bash -c "cd '$WORK/cleancrate/port-rs' && touch .smoke-keep && $GO clean --dry-run . >/dev/null && [ -e .smoke-keep ] && [ -e portctl ]"
+try "clean removes the build products" bash -c "cd '$WORK/cleancrate/port-rs' && $GO clean . >/dev/null && [ ! -e portctl ]"
+try "clean says nothing is left the second time" bash -c "cd '$WORK/cleancrate/port-rs' && $GO clean . 2>&1 | grep -q 'nothing to remove'"
+# refresh twice: the second run has to say nothing changed, or the command is not safe in a loop.
+rm -rf "$WORK/refreshcrate"
+cp -R "$REPO" "$WORK/refreshcrate"
+# What matters is idempotence, not the first run: the committed wrappers are regenerated by `contract`, so whether the first `refresh` here changes anything depends on
+# whether the committed copies are current — that is contract's job to keep true, and asserting it here made this case fail the moment the copies got refreshed.
+try "refresh says content unchanged the second time" bash -c "$GO refresh '$WORK/refreshcrate/port-rs' >/dev/null 2>&1; $GO refresh '$WORK/refreshcrate/port-rs' 2>&1 | grep -q 'content unchanged'"
+try "map --dry-run writes nothing" bash -c "$GO map --dry-run '$WORK/mapdry' >/dev/null && [ ! -f '$WORK/mapdry/PORT-MAP.md' ]"
+try "map on a crate folder says where the units are" bash -c "$GO map --dry-run '$REPO/port-rs' 2>&1 | grep -q 'their unit sources are above it'"
+try "map writes PORT-MAP.md"     bash -c "$GO map '$WORK/mapdry' >/dev/null && [ -f '$WORK/mapdry/PORT-MAP.md' ]"
+try "map"                       "$GO" map "$REPO"
+mkdir -p "$REPO/go-ports"
+try "scaffold --unit"           "$GO" scaffold --unit "$UNIT" "$REPO/go-ports/one-go"
+sed -i '' "s|example.com/one-go|smoke/go-ports/one-go|g" "$REPO/go-ports/one-go"/*.go \
+  "$REPO/go-ports/one-go/golang-anything.json" "$REPO/go-ports/one-go"/cmd/*/main.go 2>/dev/null
+printf 'module smoke\n\ngo 1.24\n' > "$REPO/go.mod"
+CRATE="$REPO/go-ports/one-go"
+
+echo
+echo "== record: types, flags, fingerprints =="
+try "record"                    "$GO" record --unit "$UNIT" "$CRATE"
+# The flags are --inputs <jsonl> and --test-coverage <command>, not the shapes I guessed first: the smoke
+# test is what caught me writing the wrong invocation and calling the feature missing.
+try "record --only"              "$GO" record --unit "$UNIT" --only count "$CRATE"
+try "record --inputs"           bash -c "printf '{\"fn\":\"count\",\"args\":[\"a b\"]}\n' > $WORK/in.jsonl && $GO record --unit $UNIT --inputs $WORK/in.jsonl $CRATE"
+try "record --test-coverage"    bash -c "$GO record --unit $UNIT --test-coverage 'true' $CRATE"
+try "record writes a fingerprint" test -s "$CRATE/recorded-from.json"
+
+echo
+echo "== the port: stubs, driver, wrappers =="
+try "gate (stubs fail, as they must)" bash -c "! $GO gate '$CRATE'"
+# `-> int` was ignored, so this stub came out as `func Twice(args []any)`. The typed entry point is the point of the change.
+mkdir -p "$WORK/pytyped"
+printf 'def twice(n: int) -> int:\n    return n * 2\n' > "$WORK/pytyped/m.py"
+printf 'module smoke-pytyped\n\ngo 1.24\n' > "$WORK/pytyped/go.mod"
+# The typed stub is for types the port can name. `tuple` is not one, and the fallback has to be the untyped stub rather than a
+# Go signature with `tuple` in it.
+mkdir -p "$WORK/pytuple"
+printf 'def split(s: str) -> tuple:\n    return (s, s)\n' > "$WORK/pytuple/m.py"
+printf 'module smoke-pytuple\n\ngo 1.24\n' > "$WORK/pytuple/go.mod"
+try "an unknown return type keeps the untyped stub" bash -c "$GO scaffold --unit m.py '$WORK/pytuple/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func split(args \[\]any) (any, error)' '$WORK/pytuple/go-ports/p-go/port.go' && ! grep -q 'func Split(' '$WORK/pytuple/go-ports/p-go/port.go'"
+try "a Python return annotation types the stub" bash -c "$GO scaffold --unit m.py '$WORK/pytyped/go-ports/p-go' >/dev/null 2>&1 && grep -q 'func Twice(n int) (int, error)' '$WORK/pytyped/go-ports/p-go/port.go'"
+# The typed entry point keeps the original's parameter name and the JVM/C# 32-bit width. A stub with `arg0` or a Go `int` would
+# still compile in Go and fail at the call site, which is how the PHP `$n` and the Kotlin int32 cases were found.
+mkdir -p "$WORK/jvmnamed"
+printf 'public final class A { public static int twice(int n) { return n * 2; } }\n' > "$WORK/jvmnamed/A.java"
+printf 'object B {\n    @JvmStatic\n    fun twice(n: Int): Int = n * 2\n}\n' > "$WORK/jvmnamed/B.kt"
+printf 'module smoke-jvmnamed\n\ngo 1.24\n' > "$WORK/jvmnamed/go.mod"
+try "a Java stub keeps its parameter name and width" bash -c "$GO scaffold --unit A.java '$WORK/jvmnamed/go-ports/p-java' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-java/port.go'"
+try "a Kotlin stub keeps its parameter name and width" bash -c "$GO scaffold --unit B.kt '$WORK/jvmnamed/go-ports/p-kt' >/dev/null 2>&1 && grep -q 'func Twice(n int32) (int32, error)' '$WORK/jvmnamed/go-ports/p-kt/port.go'"
+# Python takeover: enable → the call really goes through Go (the port answers 7, the original 6) → disable is byte-identical.
+# The distinguishing answer is the point; "6 == 6" would pass whether the block worked or not.
+mkdir -p "$WORK/pytake"
+printf 'def twice(n: int) -> int:\n    return n * 2\n' > "$WORK/pytake/m.py"
+printf 'module smoke-pytake\n\ngo 1.24\n' > "$WORK/pytake/go.mod"
+try "a Python unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/pytake'
+  $GO scaffold --unit m.py go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-pytake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-pytake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.py go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.py m.py.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  test \"\$(python3 -c 'import m; print(m.twice(3))')\" = 7
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.py m.py.before
+"
+# `bridge` also writes port.php for any crate; a PHP caller needs it to reach the stdio bridge. The answer 7 is the distinguishing
+# one: a wrapper that silently returned the original's 6 would pass an equality check.
+mkdir -p "$WORK/phpport"
+printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > "$WORK/phpport/m.php"
+printf 'module smoke-phpport\n\ngo 1.24\n' > "$WORK/phpport/go.mod"
+try "port.php answers through the bridge" bash -c "
+  set -e
+  cd '$WORK/phpport'
+  $GO scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-phpport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-phpport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  php -l go-ports/p-go/port.php >/dev/null
+  test \"\$(cd go-ports/p-go && php -r 'require \"port.php\"; echo GoPort::twice(3);')\" = 7
+"
+# PHP takeover: the original declaration is renamed, the block defines the same name again, and `disable` renames it back —
+# byte-identical is the part that makes the rename safe.
+mkdir -p "$WORK/phptake"
+printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > "$WORK/phptake/m.php"
+printf 'module smoke-phptake\n\ngo 1.24\n' > "$WORK/phptake/go.mod"
+try "a PHP unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/phptake'
+  $GO scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-phptake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-phptake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.php go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|return int(args[0].(float64))*2 + 1, nil|' go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.php m.php.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  test \"\$(php -r 'require \"m.php\"; echo twice(3);')\" = 7
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.php m.php.before
+  test \"\$(php -r 'require \"m.php\"; echo twice(3);')\" = 6
+"
+# Port.cs is the C# wrapper over the same wire; C# can have one because System.Text.Json is in the BCL. The program prints the port's
+# answer (7), not the original's (6).
+mkdir -p "$WORK/csport"
+printf 'public static class M { public static int Twice(int n) { return n * 2; } }\n' > "$WORK/csport/M.cs"
+printf 'module smoke-csport\n\ngo 1.24\n' > "$WORK/csport/go.mod"
+try "Port.cs answers through the bridge" bash -c "
+  set -e
+  cd '$WORK/csport'
+  $GO scaffold --unit M.cs go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-csport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-csport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.cs go-ports/p-go >/dev/null 2>&1
+  python3 -c \"p='go-ports/p-go/port.go';s=open(p).read();s=s.replace('import \\\"fmt\\\"\\n','',1).replace('return nil, fmt.Errorf(\\\"not implemented: port Twice\\\")','return int(args[0].(float64))*2 + 1, nil',1);open(p,'w').write(s)\"
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  mkdir -p app && cp go-ports/p-go/Port.cs go-ports/p-go/portctl app/
+  printf 'public static class Program { public static void Main() { System.Console.WriteLine(GoPort.Twice(3)); } }\n' > app/Main.cs
+  tfm=net\$(dotnet --version | cut -d. -f1).0
+  printf '<Project Sdk=\\\"Microsoft.NET.Sdk\\\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>%s</TargetFramework><Nullable>enable</Nullable></PropertyGroup></Project>\n' \"\$tfm\" > app/app.csproj
+  cd app && dotnet build --nologo -v q >/dev/null 2>&1
+  test \"\$(dotnet run --no-build 2>/dev/null | tail -1)\" = 7
+"
+# C# takeover: the block has to live inside the class (a member at the end of the file does not compile), the original method is
+# renamed, and `disable` puts it back byte for byte.
+mkdir -p "$WORK/cstake"
+printf 'public static class M\n{\n    public static int Twice(int n) { return n * 2; }\n}\n' > "$WORK/cstake/M.cs"
+printf 'module smoke-cstake\n\ngo 1.24\n' > "$WORK/cstake/go.mod"
+try "a C# unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/cstake'
+  $GO scaffold --unit M.cs go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-cstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-cstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.cs go-ports/p-go >/dev/null 2>&1
+  python3 -c \"p='go-ports/p-go/port.go';s=open(p).read();s=s.replace('import \\\"fmt\\\"\\n','',1).replace('return nil, fmt.Errorf(\\\"not implemented: port Twice\\\")','return int(args[0].(float64))*2 + 1, nil',1);open(p,'w').write(s)\"
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp M.cs M.cs.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  mkdir -p app && cp go-ports/p-go/Port.cs go-ports/p-go/portctl M.cs app/
+  printf 'public static class Program { public static void Main() { System.Console.WriteLine(M.Twice(3)); } }\n' > app/Main.cs
+  tfm=net\$(dotnet --version | cut -d. -f1).0
+  printf '<Project Sdk=\\\"Microsoft.NET.Sdk\\\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>%s</TargetFramework></PropertyGroup></Project>\n' \"\$tfm\" > app/app.csproj
+  (cd app && dotnet build --nologo -v q >/dev/null 2>&1 && test \"\$(dotnet run --no-build 2>/dev/null | tail -1)\" = 7)
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s M.cs M.cs.before
+"
+# portctl speaks two protocols from one binary: JSON (every existing wrapper) and tab (for runtimes whose standard library has no
+# JSON reader — Java, Kotlin). Both answer the same call here. The patch lives in its own file so the shell quoting stays readable.
+mkdir -p "$WORK/tabproto"
+printf 'int twice(int n) { return n * 2; }\n' > "$WORK/tabproto/m.c"
+printf 'module smoke-tabproto\n\ngo 1.24\n' > "$WORK/tabproto/go.mod"
+cat > "$WORK/tabproto/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+else:
+    s = s.replace('import (', 'import (\n\t"strconv"', 1)
+open(p, 'w').write(s)
+PYP
+printf 'ok\t7\n' > "$WORK/tabproto/want.tab"
+printf '{"ok":7}\n' > "$WORK/tabproto/want.json"
+printf 'twice\t3\n' > "$WORK/tabproto/in.tab"
+printf '{"name":"twice","args":[3]}\n' > "$WORK/tabproto/in.json"
+try "portctl speaks JSON and tab" bash -c "
+  set -e
+  cd '$WORK/tabproto'
+  $GO scaffold --unit m.c go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-tabproto/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-tabproto/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.c go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  ./go-ports/p-go/portctl --tab < in.tab > got.tab
+  ./go-ports/p-go/portctl < in.json > got.json
+  cmp -s want.tab got.tab
+  cmp -s want.json got.json
+  printf 'nope\\t1\\n' > in.bad
+  ./go-ports/p-go/portctl --tab < in.bad > got.bad
+  grep -q '^err\\t' got.bad
+"
+# Port.java is the wrapper for runtimes without JSON: it speaks the tab protocol. A compiled Java caller prints the port's answer (7).
+mkdir -p "$WORK/javaport"
+printf 'public final class M { public static int twice(int n) { return n * 2; } }\n' > "$WORK/javaport/M.java"
+printf 'module smoke-javaport\n\ngo 1.24\n' > "$WORK/javaport/go.mod"
+cat > "$WORK/javaport/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+else:
+    s = s.replace('import (', 'import (\n\t"strconv"', 1)
+open(p, 'w').write(s)
+PYP
+printf '7\n' > "$WORK/javaport/want.txt"
+try "Port.java answers through the tab protocol" bash -c "
+  set -e
+  cd '$WORK/javaport'
+  $GO scaffold --unit M.java go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-javaport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-javaport/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.java go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cd go-ports/p-go
+  printf 'public class Main { public static void main(String[] a) throws Exception { System.out.println(Port.twice(3)); } }\n' > Main.java
+  javac Port.java Main.java
+  java Main > got.txt
+  cmp -s ../../want.txt got.txt
+"
+# Java takeover: the wrapper keeps the original's name and its return type, so the block is generated from the manifest's `returns`.
+# A compiled caller prints the port's answer (7); `disable` is byte-identical.
+mkdir -p "$WORK/javatake"
+printf 'public final class M\n{\n    public static int twice(int n) { return n * 2; }\n}\n' > "$WORK/javatake/M.java"
+printf 'module smoke-javatake\n\ngo 1.24\n' > "$WORK/javatake/go.mod"
+printf '7\n' > "$WORK/javatake/want.txt"
+cp "$WORK/javaport/patch.py" "$WORK/javatake/patch.py"
+try "a Java unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/javatake'
+  $GO scaffold --unit M.java go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-javatake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-javatake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit M.java go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp M.java M.java.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  printf 'public class Main { public static void main(String[] a) throws Exception { System.out.println(M.twice(3)); } }\n' > Main.java
+  javac -d . go-ports/p-go/Port.java M.java Main.java
+  GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/p-go/portctl java -cp . Main > got.txt
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s M.java M.java.before
+"
+# Kotlin takeover: top-level functions are shadowed in place over Port.kt (an object or class member is refused, since a file-level
+# wrapper would not be seen there). The compiled caller prints the port's answer (7) and `disable` is byte-identical.
+mkdir -p "$WORK/kttake"
+printf 'fun twice(n: Int): Int = n * 2\n' > "$WORK/kttake/m.kt"
+printf 'module smoke-kttake\n\ngo 1.24\n' > "$WORK/kttake/go.mod"
+cp "$WORK/javaport/patch.py" "$WORK/kttake/patch.py"
+printf '7\n' > "$WORK/kttake/want.txt"
+try "a Kotlin unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/kttake'
+  $GO scaffold --unit m.kt go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-kttake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-kttake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.kt go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.kt m.kt.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  cp m.kt go-ports/p-go/Unit.kt
+  printf 'fun main() { println(twice(3)) }\n' > go-ports/p-go/Main.kt
+  (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.kt m.kt.before
+"
+# A Kotlin object's member is reached through the object, so the block goes inside its braces. Same distinguishing answer (7), and
+# `disable` is byte-identical.
+mkdir -p "$WORK/ktobj"
+printf 'object Timer {\n    fun twice(n: Int): Int = n * 2\n}\n' > "$WORK/ktobj/Timer.kt"
+printf 'module smoke-ktobj\n\ngo 1.24\n' > "$WORK/ktobj/go.mod"
+cp "$WORK/javaport/patch.py" "$WORK/ktobj/patch.py"
+printf '7\n' > "$WORK/ktobj/want.txt"
+try "a Kotlin object's member takes over too" bash -c "
+  set -e
+  cd '$WORK/ktobj'
+  $GO scaffold --unit Timer.kt go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-ktobj/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-ktobj/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit Timer.kt go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp Timer.kt Timer.kt.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  cp Timer.kt go-ports/p-go/Unit.kt
+  printf 'fun main() { println(Timer.twice(3)) }\n' > go-ports/p-go/Main.kt
+  (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s Timer.kt Timer.kt.before
+"
+# `setup` writes into the reader's home. Run against a throwaway HOME, the write is testable: exactly one server entry, and a second
+# run adds nothing.
+mkdir -p "$WORK/fakehome"
+try "setup writes one server entry and stays idempotent" bash -c "
+  set -e
+  export HOME='$WORK/fakehome'
+  $GO setup >/dev/null 2>&1
+  $GO setup >/dev/null 2>&1
+  test \"\$(grep -c '\"golang-anything\"' \$HOME/.claude.json)\" = 1
+"
+# A member of a nested object is reached as `Outer.Inner.twice(...)`. The receiver has to carry the outer name and the block has to land
+# in the inner object; either one alone puts the wrapper where the call site cannot see it. `enable` edits the unit where it lives (the
+# repository root here), and the crate copy is what gets compiled.
+mkdir -p "$WORK/ktnest"
+printf 'object Outer {\n    object Inner {\n        fun twice(n: Int): Int = n * 2\n    }\n}\n' > "$WORK/ktnest/Nest.kt"
+printf 'module smoke-ktnest\n\ngo 1.24\n' > "$WORK/ktnest/go.mod"
+cp "$WORK/javaport/patch.py" "$WORK/ktnest/patch.py"
+printf '7\n' > "$WORK/ktnest/want.txt"
+try "a nested Kotlin object's member takes over at its own level" bash -c "
+  set -e
+  cd '$WORK/ktnest'
+  $GO scaffold --unit Nest.kt go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-ktnest/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-ktnest/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit Nest.kt go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp Nest.kt Nest.kt.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  cp Nest.kt go-ports/p-go/Unit.kt
+  printf 'fun main() { println(Outer.Inner.twice(3)) }\n' > go-ports/p-go/Main.kt
+  (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s Nest.kt Nest.kt.before
+"
+# The README promises that every MISS comes with a fix. Run doctor with a PATH that has nothing on it and hold it to that: a MISS without a
+# `fix:` line is a dead end for the reader.
+try "every doctor MISS carries a fix" bash -c "env -i HOME=\$HOME PATH=/usr/bin:/bin '$GO' doctor 2>&1 | python3 -c '
+import sys
+lines = sys.stdin.read().splitlines()
+bad = []
+for i, line in enumerate(lines):
+    if not line.startswith(\"MISS\"):
+        continue
+    follow = lines[i + 1] if i + 1 < len(lines) else \"\"
+    if not follow.strip().startswith(\"fix:\"):
+        bad.append(line.split()[1] if len(line.split()) > 1 else line)
+sys.exit(1 if bad else 0)
+'"
+# PowerShell redefines a function by defining it again, so the block is a plain override and no rename is needed. The compiled answer is the
+# distinguishing one: the port says 7, the original says 6.
+mkdir -p "$WORK/pstake"
+printf 'function Get-Twice {\n  param([int]$N)\n  return $N * 2\n}\n' > "$WORK/pstake/m.ps1"
+printf 'module smoke-pstake\n\ngo 1.24\n' > "$WORK/pstake/go.mod"
+cat > "$WORK/pstake/patch.py" <<'PYP'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('return nil, fmt.Errorf("not implemented: port Get-Twice")',
+              'v, _ := strconv.Atoi(fmt.Sprint(args[0]))\n\treturn v*2 + 1, nil', 1)
+if 'import "fmt"' in s:
+    s = s.replace('import "fmt"', 'import (\n\t"fmt"\n\t"strconv"\n)', 1)
+open(p, 'w').write(s)
+PYP
+printf '7\n' > "$WORK/pstake/want.txt"
+try "a PowerShell unit takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/pstake'
+  $GO scaffold --unit m.ps1 go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-pstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-pstake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.ps1 go-ports/p-go >/dev/null 2>&1
+  python3 patch.py go-ports/p-go/port.go
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  cp m.ps1 m.ps1.before
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  pwsh -NoProfile -Command \". ./m.ps1; Get-Twice 3\" > got.txt
+  cmp -s want.txt got.txt
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.ps1 m.ps1.before
+"
+# The real-project list is derived; the case checks the derivation, not a hard-coded count: one row per manifest, and each row's language matches the unit's
+# extension.
+try "real-crates.sh lists one row per manifest, language from the extension" bash -c "
+  set -e
+  cd \$(dirname \$(dirname \$0))  # this script lives in scripts/, so its parent is the repository root
+  out=\$(mktemp)
+  ./scripts/real-crates.sh > \$out 2>&1 || exit 1
+  python3 - \$out <<'PYRC'
+import glob, json, os, sys
+rows = [l.split() for l in open(sys.argv[1], encoding='utf-8').read().splitlines()[1:] if l.strip()]
+manifests = sorted(glob.glob('testdata/realworld*/go-ports/*/golang-anything.json'))
+if len(rows) != len(manifests):
+    sys.exit(1)
+ext_lang = {'ts': 'typescript', 'js': 'javascript', 'py': 'python', 'rb': 'ruby', 'php': 'php',
+            'java': 'java', 'kt': 'kotlin', 'cs': 'csharp', 'ps1': 'powershell', 'c': 'c', 'cpp': 'c++', 'cc': 'c++'}
+for row in rows:
+    crate, lang, unit = row[0], row[1], row[2]
+    ext = os.path.splitext(unit)[1].lstrip('.')
+    if ext_lang.get(ext) != lang:
+        sys.exit(1)
+PYRC
+"
+# Every command that writes next to a crate has to leave the repository clean: `report` writes timestamped artefacts, `clean` deletes build products, `shadow` and `map`
+# write documents. The copy lives inside a testdata/ path on purpose — the ignore rules that keep `work/` out of the repository are written as `testdata/**/…`, so a
+# copy outside that shape would commit `work/` and the case would fail for the copy's reason rather than the tool's.
+rm -rf "$WORK/ignored"
+mkdir -p "$WORK/ignored/testdata/sample"
+cp -R "$REPO" "$WORK/ignored/testdata/sample/port-rs"
+cp .gitignore "$WORK/ignored/.gitignore"
+try "the writing commands leave a committed crate clean" bash -c "
+  set -e
+  cd '$WORK/ignored'
+  git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -qm base
+  cd testdata/sample/port-rs
+  for c in report shadow 'map .' check fuzz; do $GO \$c . >/dev/null 2>&1 || true; done
+  $GO clean . >/dev/null 2>&1 || true
+  cd '$WORK/ignored'
+  test -z \"\$(git status --porcelain)\"
+"
+# The ignore rules are now `testdata/**/…`, which is easy to make too wide: a pattern that swallows `port.go` would keep the next generated file out of sight and nobody
+# would notice. Both slices are asserted: generated artefacts ignored, sources not. It runs in the checkout, because `git check-ignore` needs the repository's own rules.
+CHECKOUT=$(cd "$(dirname "$GO")/.." && pwd)
+try "the ignore rules cover artefacts and stop before sources" bash -c "
+  set -e
+  cd '$CHECKOUT'
+  for f in testdata/sample/port-rs/port.wasm testdata/sample/port-rs/shadow.cjs testdata/sample/port-rs/REPORT.md \
+           testdata/realworld/go-ports/byteToHex-go/work/x testdata/realworld5/go-ports/jp-go/resolve.mjs; do
+    git check-ignore -q \"\$f\" || { echo \"not ignored: \$f\"; exit 1; }
+  done
+  for f in testdata/sample/port-rs/port.go testdata/sample/port-rs/golang-anything.json testdata/sample/port-rs/cases.jsonl \
+           testdata/sample/port-rs/cmd/gobench/main.go; do
+    if git check-ignore -q \"\$f\"; then echo \"ignored but is a source: \$f\"; exit 1; fi
+  done
+"
+try "bridge"                    "$GO" bridge "$CRATE"
+try "refresh keeps port.go"     bash -c "cp '$CRATE/port.go' $WORK/port.before && $GO refresh '$CRATE' && cmp -s '$CRATE/port.go' $WORK/port.before"
+# The generated driver is compiled by nobody: `build` writes portctl and gobench, and `go build ./...` is what a
+# user runs. cmd/godriver named port.Undefined from answer.go, so a scaffold without a bridge did not compile —
+# and nothing in the suite could have noticed.
+try "the generated driver builds" bash -c "cd '$CRATE' && go build ./..."
+try "build"                     "$GO" build "$CRATE"
+try "build --fast"              "$GO" build --fast "$CRATE"
+try "wasm"                      "$GO" wasm "$CRATE"
+
+echo
+echo "== the finished port: gate, check, diff, bench, fuzz =="
+cp testdata/sample/port-rs/port.go "$CRATE/port.go"
+# The addon carries a compiled copy of port.go: replacing the source without rebuilding it leaves check
+# comparing against the stubs, which reads as 328 differences in a port that is right.
+"$GO" build --fast "$CRATE" >/dev/null 2>&1
+try "gate (finished port)"      "$GO" gate "$CRATE"
+try "diff"                      "$GO" diff "$CRATE"
+try "check (in-process)"        "$GO" check "$CRATE"
+try "bench"                     "$GO" bench "$CRATE"
+# The table is for a person; a row another tool reads should come out as JSON rather than be scraped.
+try "bench --json"              bash -c "$GO bench --json '$CRATE' | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"rows\"] and d[\"rows\"][0][\"port_ns\"] > 0 else 1)'"
+# The row has to say which path it timed: 1.72x through the typed entry point and 3.28x through the registry are
+# both real measurements of the same crate.
+try "bench --json says typed"   bash -c "$GO bench --json '$CRATE' | python3 -c 'import json,sys; rows=json.load(sys.stdin)[\"rows\"]; sys.exit(0 if any(r.get(\"typed\") for r in rows) else 1)'"
+try "fuzz --count --seed"       "$GO" fuzz --count 20 --seed 7 "$CRATE"
+try "fuzz --keep"               "$GO" fuzz --count 20 --seed 8 --keep "$CRATE"
+# diff has no --json: --json belongs to analyze and doctor, and writing a test for a flag that does not
+# exist says nothing about either. The report is what carries diff's numbers.
+# Parsing is not enough: the JSON has to carry the checks the text output prints, or a caller that reads JSON
+# sees fewer checks than a person does and cannot tell.
+try "doctor --json names every check" bash -c "$GO doctor --json | python3 -c 'import json,sys; names={c[\"name\"] for c in json.load(sys.stdin)}; sys.exit(0 if {\"go\", \"node\", \"clang (bench)\", \"cgo\"} <= names else 1)'"
+
+echo
+echo "== takeover: enable, disable, shadow =="
+try "enable"                    "$GO" enable "$CRATE"
+try "disable (byte for byte)"   bash -c "$GO disable '$CRATE' && cmp -s '$REPO/$UNIT' '$SRC/$UNIT'"
+try "enable --only"             "$GO" enable --only count "$CRATE"
+try "enable --async"            "$GO" enable --async "$CRATE"
+try "disable after --async"     "$GO" disable "$CRATE"
+try "shadow"                    "$GO" shadow "$CRATE"
+try "shadow-report"             "$GO" shadow-report "$CRATE"
+
+echo
+echo "== reports and packaging =="
+try "report"                    "$GO" report "$CRATE"
+try "report --out"              "$GO" report --out "$WORK/out" "$CRATE"
+try "package (library)"         "$GO" package --name smoke --version 0.1.0 "$CRATE"
+try "package --shape cli"       "$GO" package --shape cli --name smokecli --version 0.1.0 "$CRATE"
+try "package --shape service"   "$GO" package --shape service --name smokesvc --version 0.1.0 "$CRATE"
+
+echo
+echo "== whole programs: app record, replay, front door =="
+# The repository root comes before the flags: these take `app record <repo> --command ...`.
+mkdir -p "$WORK/plain"
+# --command takes a program, not a shell line: this was the smoke test's mistake, not the tool's.
+try "app record"                "$GO" app record --command /bin/echo --args hello "$WORK/plain"
+try "app replay"                "$GO" app replay --command /bin/echo "$WORK/plain"
+try "front-door new"            "$GO" front-door new --name front "$WORK/plain"
+# new writes <repo>/go-app; wire and lift take that folder, not the repository above it.
+# The recorded commands are the ones app record saw: --help, --version and no arguments. Wiring one of
+# those is the smallest honest case; "--count" was never recorded and wire refuses it, which is right.
+# A recorded command's key includes the program name: `app record --command /bin/echo --args hello`
+# records "hello", "hello --help" and "hello --version", so that is what wire matches on.
+try "front-door wire"           "$GO" front-door wire --command "hello --version" --port smoke/go-ports/one-go --call count "$WORK/plain/go-app"
+# lift only permits a full takeover, which is the design: an unwired command with the fallback removed
+# would be a command that stops working. So lifting here must be refused, and the refusal is the check.
+try "front-door wire (second)"  "$GO" front-door wire --command "hello --help" --port smoke/go-ports/one-go --call count "$WORK/plain/go-app"
+try "front-door lift refuses a partial takeover" bash -c "! $GO front-door lift '$WORK/plain/go-app'"
+
+echo
+echo "== profiling and the whole loop =="
+try "profile"                   "$GO" profile --command "-e process.exit(0)" --top 3 "$REPO"
+try "go --unit (profile, scaffold)" "$GO" go --command "-e process.exit(0)" --unit "$UNIT" "$REPO"
+
+echo
+echo "== second language: Python =="
+mkdir -p "$WORK/pyroot"
+cat > "$WORK/pyroot/mathx.py" <<'PYEOF'
+def add(a, b):
+    return a + b
+
+def divide(a, b):
+    if b == 0:
+        raise ValueError("division by zero")
+    return a / b
+PYEOF
+# The instance-method counts are what decide whether `promote` has anything to do; Kotlin and Java report them now.
+# Kotlin's state sits in a constructor property, Java's in a field — the free member in each fixture is in the class
+# that holds neither.
+mkdir -p "$WORK/instcount"
+printf 'class Timer(private val offset: Int) {\n    fun shifted(n: Int): Int = n + offset\n}\n\nclass Maths {\n    fun triple(n: Int): Int = n * 3\n}\n' > "$WORK/instcount/M.kt"
+printf 'public final class T {\n    public int double(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > "$WORK/instcount/T.java"
+# A Kotlin companion object's function is callable as `Owner.name(...)` only with @JvmStatic: blocked with that reason,
+# not dropped. Until this existed the plan said the file held nothing.
+mkdir -p "$WORK/companion"
+printf 'class Timer {\n    companion object {\n        fun twice(n: Int): Int = n * 2\n    }\n}\n' > "$WORK/companion/Timer.kt"
+printf 'module smoke-companion\n\ngo 1.24\n' > "$WORK/companion/go.mod"
+# "Implemented elsewhere" is a blocked export, not something the bridge tries to call: Java `native`, Kotlin
+# `external fun`, C# `extern`. One fixture per spelling, in one case.
+mkdir -p "$WORK/blocked"
+printf 'public final class N {\n    public static native int square(int n);\n\n    public static int twice(int n) { return n * 2; }\n}\n' > "$WORK/blocked/N.java"
+printf 'external fun square(n: Int): Int\n\nfun twice(n: Int): Int = n * 2\n' > "$WORK/blocked/M.kt"
+printf 'public static class E {\n    public static extern int Square(int n);\n\n    public static int Twice(int n) { return n * 2; }\n}\n' > "$WORK/blocked/E.cs"
+# A companion member with @JvmStatic is callable as `Timer.twice(...)` for real, so the whole chain has to work on it.
+mkdir -p "$WORK/companion-static"
+printf 'class Timer {\n    companion object {\n        @JvmStatic\n        fun twice(n: Int): Int = n * 2\n\n        fun thrice(n: Int): Int = n * 3\n    }\n}\n' > "$WORK/companion-static/Timer.kt"
+printf 'module smoke-companion-static\n\ngo 1.24\n' > "$WORK/companion-static/go.mod"
+try "analyze offers the @JvmStatic companion member" bash -c "$GO analyze --json '$WORK/companion-static' | python3 -c 'import json,sys; d=json.load(sys.stdin); m={x[\"name\"]:(x.get(\"receiver\"),x.get(\"blocked\")) for u in d[\"units\"] for x in u[\"exports\"]}; sys.exit(0 if m.get(\"twice\")==(\"Timer\",None) and m.get(\"thrice\",(None,\"\"))[1] else 1)'"
+"$GO" scaffold --unit Timer.kt "$WORK/companion-static/go-ports/k-go" >/dev/null 2>&1
+sed -i '' "s|example.com/k-go|smoke-companion-static/go-ports/k-go|g" "$WORK/companion-static/go-ports/k-go"/*.go \
+  "$WORK/companion-static/go-ports/k-go/golang-anything.json" "$WORK/companion-static/go-ports/k-go/cmd"/*/main.go 2>/dev/null
+python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port twice\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"ClassCastException: twice expects int, got %T\", args[0])\n\t}\n\treturn int32(n) * 2, nil");open(p,"w").write(s)' \
+  "$WORK/companion-static/go-ports/k-go/port.go"
+try "the @JvmStatic companion member records" bash -c "cd '$WORK/companion-static' && $GO record --unit Timer.kt go-ports/k-go"
+try "@JvmStatic companion member reaches gate" bash -c "cd '$WORK/companion-static' && $GO bridge go-ports/k-go >/dev/null && $GO build --fast go-ports/k-go >/dev/null && $GO gate go-ports/k-go"
+try "analyze blocks the three implemented-elsewhere spellings" bash -c "$GO analyze --json '$WORK/blocked' | python3 -c 'import json,sys; d=json.load(sys.stdin); b=[x for u in d[\"units\"] for x in u[\"exports\"] if x.get(\"blocked\")]; sys.exit(0 if len(b)==3 else 1)'"
+try "analyze blocks a companion member with a reason" bash -c "$GO analyze --json '$WORK/companion' | python3 -c 'import json,sys; d=json.load(sys.stdin); e=[x for u in d[\"units\"] for x in u[\"exports\"] if x[\"name\"]==\"twice\"]; sys.exit(0 if e and \"companion object\" in e[0].get(\"blocked\",\"\") else 1)'"
+try "gate names the export that stays in the original" bash -c "cd '$WORK/companion' && $GO scaffold --unit Timer.kt go-ports/b-go >/dev/null 2>&1 && sed -i '' 's|example.com/b-go|smoke-companion/go-ports/b-go|g' go-ports/b-go/*.go go-ports/b-go/golang-anything.json go-ports/b-go/cmd/*/main.go 2>/dev/null; $GO record --unit Timer.kt go-ports/b-go >/dev/null 2>&1; $GO bridge go-ports/b-go >/dev/null 2>&1; $GO build --fast go-ports/b-go >/dev/null 2>&1; $GO gate go-ports/b-go 2>&1 | grep -q 'stays in the original: twice'"
+try "the plan counts a blocked-only unit apart" bash -c "$GO analyze '$WORK/companion' | grep -q '1 with only blocked exports'"
+try "analyze counts instance methods" bash -c "$GO analyze --json '$WORK/instcount' | python3 -c 'import json,sys; d=json.load(sys.stdin); want={\"M.kt\":(2,1),\"T.java\":(1,1)}; got={u[\"id\"]:(u.get(\"instance_methods\",0),u.get(\"instance_free\",0)) for u in d[\"units\"]}; sys.exit(0 if got==want else 1)'"
+try "analyze names python"      bash -c "$GO analyze '$WORK/pyroot' | head -1 | grep -q python"
+try "scaffold a .py unit"       "$GO" scaffold --unit mathx.py "$WORK/pyroot/go-ports/mathx-go"
+sed -i '' "s|example.com/mathx-go|pyroot/go-ports/mathx-go|g" "$WORK/pyroot/go-ports/mathx-go"/*.go \
+  "$WORK/pyroot/go-ports/mathx-go/golang-anything.json" "$WORK/pyroot/go-ports/mathx-go"/cmd/*/main.go 2>/dev/null
+printf 'module pyroot\n\ngo 1.24\n' > "$WORK/pyroot/go.mod"
+try "record a .py unit"         "$GO" record --unit mathx.py "$WORK/pyroot/go-ports/mathx-go"
+try "record caught the raise"   bash -c "grep -q 'division by zero' '$WORK/pyroot/go-ports/mathx-go/cases.jsonl'"
+# It must refuse with the reason, not fail with node's error: the check is that the sentence is there.
+try "fuzz says why not yet"     bash -c "$GO fuzz --count 5 '$WORK/pyroot/go-ports/mathx-go' 2>&1 | grep -q 'Python runner'"
+try "analyze names what it cannot read" bash -c "mkdir -p $WORK/sw && echo 'func f() {}' > $WORK/sw/A.swift && $GO analyze '$WORK/sw' | grep -q 'does not read'"
+
+echo
+echo "== the other languages: one unit each, end to end =="
+try "ruby: analyze finds it"     bash -c "mkdir -p $WORK/rb && printf 'def snake(name)\n  name.to_s.downcase\nend\n' > $WORK/rb/s.rb && $GO analyze '$WORK/rb' | grep -q ruby"
+try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit s.rb go-ports/s-go >/dev/null 2>&1 && $GO record --unit s.rb go-ports/s-go 2>&1 | grep -q 'cases'"
+try "java: analyze finds it"     bash -c "mkdir -p $WORK/jv && printf 'public final class M {\n  public static int twice(int n) { return n * 2; }\n}\n' > $WORK/jv/M.java && $GO analyze '$WORK/jv' | grep -q java"
+try "java: record runs the original" bash -c "cd '$WORK/jv' && printf 'module jv\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit M.java go-ports/m-go >/dev/null 2>&1 && $GO record --unit M.java go-ports/m-go 2>&1 | grep -q 'cases'"
+try "c: analyze finds it"        bash -c "mkdir -p $WORK/cc && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cc/m.c && $GO analyze '$WORK/cc' | grep -q '(c)'"
+try "c: record runs the original" bash -c "cd '$WORK/cc' && printf 'module cc\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.c go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.c go-ports/m-go 2>&1 | grep -q 'cases'"
+try "c++: analyze finds it"      bash -c "mkdir -p $WORK/cx && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cx/m.cpp && $GO analyze '$WORK/cx' | grep -q cpp"
+try "c++: record runs the original" bash -c "cd '$WORK/cx' && printf 'module cx\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.cpp go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.cpp go-ports/m-go 2>&1 | grep -q 'cases'"
+try "swift is named as unread"   bash -c "mkdir -p $WORK/sw2 && echo 'func f() {}' > $WORK/sw2/A.swift && $GO analyze '$WORK/sw2' | grep -q 'does not read'"
+
+echo
+echo "== the four that arrived last =="
+try "php: analyze + record"      bash -c "mkdir -p $WORK/ph && printf '<?php function twice(int \$n): int { return \$n * 2; }' > $WORK/ph/m.php && $GO analyze '$WORK/ph' | grep -q '(php)' && cd '$WORK/ph' && printf 'module ph\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.php go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.php go-ports/m-go 2>&1 | grep -q 'Recorded'"
+try "kotlin: analyze + record"   bash -c "mkdir -p $WORK/kl && printf 'fun twice(n: Int): Int = n * 2\n' > $WORK/kl/M.kt && $GO analyze '$WORK/kl' | grep -q '(kotlin)' && cd '$WORK/kl' && printf 'module kl\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit M.kt go-ports/m-go >/dev/null 2>&1 && $GO record --unit M.kt go-ports/m-go 2>&1 | grep -q 'Recorded'"
+try "csharp: analyze + record"   bash -c "mkdir -p $WORK/cs0 && printf 'public static class M {\n  public static int Twice(int n) { return n * 2; }\n}\n' > $WORK/cs0/M.cs && $GO analyze '$WORK/cs0' | grep -q '(csharp)' && cd '$WORK/cs0' && printf 'module cs0\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit M.cs go-ports/m-go >/dev/null 2>&1 && $GO record --unit M.cs go-ports/m-go 2>&1 | grep -q 'Recorded'"
+# Every language's crate has to bench: the harness for each is generated source, and one that does not
+# compile is a language that half works. scripts/bench-all-languages.sh runs the same sweep from a clean
+# scaffold; this checks the crates the blocks above already made.
+try "bench works on every language" ./scripts/bench-all-languages.sh
+
+try "powershell: analyze + record" bash -c "mkdir -p $WORK/ps0 && printf 'function Get-Twice {\n  param([int]\$N)\n  return \$N * 2\n}\n' > $WORK/ps0/M.ps1 && $GO analyze '$WORK/ps0' | grep -q '(powershell)' && cd '$WORK/ps0' && printf 'module ps0\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit M.ps1 go-ports/m-go >/dev/null 2>&1 && $GO record --unit M.ps1 go-ports/m-go 2>&1 | grep -q 'Recorded'"
+
+echo
+echo "== class methods, the shape a real library is made of =="
+try "ruby: module functions"     bash -c "mkdir -p $WORK/rbm && printf 'module U\n  def self.double(n)\n    n * 2\n  end\nend\n' > $WORK/rbm/u.rb && $GO analyze '$WORK/rbm' | grep -q 'U.double'"
+try "php: static methods"        bash -c "mkdir -p $WORK/phs && printf '<?php class U { public static function double(int \$n): int { return \$n * 2; } }' > $WORK/phs/u.php && $GO analyze '$WORK/phs' | grep -q 'U.double'"
+
+echo
+echo "== takeover in Ruby: enable, call, disable =="
+takeover_ruby() {
+  local d="$WORK/rbt" crate="$WORK/rbt/go-ports/u-go"
+  mkdir -p "$d" && cp /tmp/neg-rb-util.rb "$d/util.rb" 2>/dev/null || cat > "$d/util.rb" <<'RB'
+module Util
+  def self.double(n)
+    n * 2
+  end
+end
+RB
+  ( cd "$d" && printf 'module rbt\n\ngo 1.24\n' > go.mod
+    "$GO" scaffold --unit util.rb go-ports/u-go >/dev/null 2>&1
+    sed -i '' "s|example.com/u-go|rbt/go-ports/u-go|g" go-ports/u-go/*.go go-ports/u-go/golang-anything.json go-ports/u-go/cmd/*/main.go 2>/dev/null
+    "$GO" record --unit util.rb go-ports/u-go >/dev/null 2>&1
+    cat > go-ports/u-go/port.go <<'GO'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"double": double}
+
+func double(args []any) (any, error) {
+	switch v := args[0].(type) {
+	case float64:
+		return v * 2, nil
+	case string:
+		return v + v, nil
+	case nil:
+		return nil, fmt.Errorf("NoMethodError: undefined method `*' for nil:NilClass")
+	case bool:
+		return nil, fmt.Errorf("NoMethodError: undefined method `*' for %v:TrueClass", v)
+	case []any:
+		return append(append([]any{}, v...), v...), nil
+	}
+	return nil, fmt.Errorf("TypeError: double needs a number or a string")
+}
+GO
+    "$GO" bridge go-ports/u-go >/dev/null 2>&1
+    "$GO" gate go-ports/u-go >/dev/null 2>&1 || { echo "the port does not gate"; exit 1; }
+    "$GO" build go-ports/u-go >/dev/null 2>&1
+    cp util.rb util.before
+    "$GO" enable go-ports/u-go >/dev/null 2>&1 || { echo "enable failed"; exit 1; }
+    got=$(ruby -I. -e "require 'util'; puts Util.double(21)" 2>&1 | tail -1)
+    [ "$got" = "42" ] || { echo "the switched call answered $got"; exit 1; }
+    "$GO" disable go-ports/u-go >/dev/null 2>&1 || { echo "disable failed"; exit 1; }
+    cmp -s util.rb util.before || { echo "disable did not restore the file"; exit 1; }
+  )
+}
+try "ruby: enable, call through the port, disable" takeover_ruby
+# fuzz runs the original through its own runtime: Ruby has a runner now, and a fresh call has to reach a
+# module function through its owner.
+try "ruby: fuzz fresh inputs"     bash -c "cd '$WORK/rbt' && '$GO' fuzz --count 10 --seed 3 go-ports/u-go 2>&1 | grep -q 'fresh calls match'"
+
+echo
+echo "== agents =="
+# `setup` writes into the reader's home; `--print` is the half a test can run. Exit 0 is not enough: the point is that the JSON it
+# prints is the configuration an agent will read.
+try "setup --print is JSON with the server entry" bash -c "$GO setup --print | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if \"golang-anything\" in d[\"mcpServers\"] else 1)'"
+try "mcp answers tools/list"    bash -c "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}' | $GO mcp | python3 -c 'import json,sys; d=json.loads(sys.stdin.readline()); assert d[\"result\"][\"tools\"]'"
+
+echo
+printf '%d passed, %d failed\n' "$pass" "$failed"
+exit $((failed > 0))

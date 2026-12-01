@@ -1,0 +1,40 @@
+# The part of the gate that needs nothing but Go, git history and a shell. `make check` also runs the contract (which walks the crates and the matrix), the evidence pass
+# and the smoke suite — those need node, php, ruby, java, dotnet and pwsh, so they run locally (see CONTRIBUTING.md) and are not claimed here. A workflow that lies about
+# what it verifies is worse than no workflow.
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    # The floor this module declares and the toolchain it is developed on. A single version hides either a regression on 1.24 or a dependency on something newer; `setup-go`
+    # takes one version per job, so this is a matrix rather than a list.
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.24.x', '1.26.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # doccheck compares RECORD.md with `git log`; a shallow clone cannot do that, and the job failed with "cannot be checked in a shallow clone".
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+      # `make vet` is the one place the formatting rule lives (gofmt over tracked .go plus `go vet`); the workflow used to carry a copy.
+      - name: gofmt and go vet
+        run: make vet
+      - name: build
+        run: go build ./...
+      - name: unit tests
+        run: go test ./...
+      # doccheck reads `bin/golang-anything`: it compares --help, the doctor checks and PARITY with the documents. Without this step the job fails on a repository
+      # that is fine — the binary simply was not there.
+      - name: build the binaries the document check reads
+        run: ./scripts/build.sh bin
+      - name: documents match the tool
+        run: ./scripts/doccheck.sh

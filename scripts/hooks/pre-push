@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs before a push, because the way this repository gets a red commit onto dev is not a bad idea — it is a push made while a
+# check was red or never run. The whole `make check` is too slow for a hook; these are the ones that have caught real mistakes and
+# they take seconds.
+set -euo pipefail
+export GOROOT=${GOROOT:-/opt/homebrew/Cellar/go/1.26.2/libexec}
+export PATH="$GOROOT/bin:$PATH"
+
+# `make vet` is gofmt and `go vet` in one place: the hook used to carry its own copy of the gofmt line, which is the pattern this
+# repository spends its rounds removing. A build failure is the same class of mistake: seconds here, a broken dev branch later.
+make vet >/dev/null || { echo "pre-push: make vet is red (gofmt or go vet)" >&2; exit 1; }
+go build ./... >/dev/null || { echo "pre-push: go build ./... fails" >&2; exit 1; }
+./scripts/doccheck.sh >/dev/null || { echo "pre-push: doccheck is red; run ./scripts/doccheck.sh" >&2; exit 1; }
+./scripts/contract.sh >/dev/null || { echo "pre-push: contract is red; run ./scripts/contract.sh" >&2; exit 1; }

@@ -1,0 +1,116 @@
+{"fn": "pad", "args": ["", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a/b", "a/b"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["~0~1", "~0~1"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": [0, 0], "ok": 0}
+{"fn": "pad", "args": [1, 1], "error": "TypeError: object of type 'int' has no len()"}
+{"fn": "pad", "args": [-1, -1], "ok": -1}
+{"fn": "pad", "args": [2, 2], "error": "TypeError: object of type 'int' has no len()"}
+{"fn": "pad", "args": [0.5, 0.5], "error": "TypeError: object of type 'float' has no len()"}
+{"fn": "pad", "args": [-0.5, -0.5], "ok": -0.5}
+{"fn": "pad", "args": [1000000, 1000000], "error": "TypeError: object of type 'float' has no len()"}
+{"fn": "pad", "args": [-1000000, -1000000], "ok": -1000000}
+{"fn": "pad", "args": [true, true], "error": "TypeError: object of type 'bool' has no len()"}
+{"fn": "pad", "args": [false, false], "ok": false}
+{"fn": "pad", "args": [[], []], "error": "TypeError: '<=' not supported between instances of 'list' and 'int'"}
+{"fn": "pad", "args": [[1], [1]], "error": "TypeError: '<=' not supported between instances of 'list' and 'int'"}
+{"fn": "pad", "args": [["a"], ["a"]], "error": "TypeError: '<=' not supported between instances of 'list' and 'int'"}
+{"fn": "pad", "args": [null, null], "error": "TypeError: '<=' not supported between instances of 'NoneType' and 'int'"}
+{"fn": "pad", "args": ["", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["abc", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["  ", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["a b  c", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", ""], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "a"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "abc"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "  "], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "a b  c"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "pad", "args": ["it's", "it's"], "error": "TypeError: '<=' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a/b", "a/b"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["~0~1", "~0~1"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": [0, 0], "error": "TypeError: 'int' object is not subscriptable"}
+{"fn": "truncate", "args": [1, 1], "error": "TypeError: 'int' object is not subscriptable"}
+{"fn": "truncate", "args": [-1, -1], "error": "ValueError: limit must not be negative"}
+{"fn": "truncate", "args": [2, 2], "error": "TypeError: 'int' object is not subscriptable"}
+{"fn": "truncate", "args": [0.5, 0.5], "error": "TypeError: 'float' object is not subscriptable"}
+{"fn": "truncate", "args": [-0.5, -0.5], "error": "ValueError: limit must not be negative"}
+{"fn": "truncate", "args": [1000000, 1000000], "error": "TypeError: 'float' object is not subscriptable"}
+{"fn": "truncate", "args": [-1000000, -1000000], "error": "ValueError: limit must not be negative"}
+{"fn": "truncate", "args": [true, true], "error": "TypeError: 'bool' object is not subscriptable"}
+{"fn": "truncate", "args": [false, false], "error": "TypeError: 'bool' object is not subscriptable"}
+{"fn": "truncate", "args": [[], []], "error": "TypeError: '<' not supported between instances of 'list' and 'int'"}
+{"fn": "truncate", "args": [[1], [1]], "error": "TypeError: '<' not supported between instances of 'list' and 'int'"}
+{"fn": "truncate", "args": [["a"], ["a"]], "error": "TypeError: '<' not supported between instances of 'list' and 'int'"}
+{"fn": "truncate", "args": [null, null], "error": "TypeError: '<' not supported between instances of 'NoneType' and 'int'"}
+{"fn": "truncate", "args": ["", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["abc", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["  ", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["a b  c", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", ""], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "a"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "abc"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "  "], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "a b  c"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}
+{"fn": "truncate", "args": ["it's", "it's"], "error": "TypeError: '<' not supported between instances of 'str' and 'int'"}

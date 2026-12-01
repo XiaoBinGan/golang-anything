@@ -1,0 +1,28 @@
+{"fn":"box","args":["",1.5],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["a",2],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["$",3.14159],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["0",7],"ok":"-    0-"}
+{"fn":"box","args":["\"",-1000000],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["~",0],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["/",{"$number":"-0"}],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["'",0.30000000000000004],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["\"",0.3333333333333333],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["\\",-0.5],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["/",1],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["`",-1],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["|",1.5],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":[";",2],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["&",3.14159],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["<",7],"ok":"-    <-"}
+{"fn":"box","args":["(",-1000000],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":[")",0],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["[",{"$number":"-0"}],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["]",0.30000000000000004],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["{",0.3333333333333333],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["}",-0.5],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["*",1],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["?",-1],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["~",1.5],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["#",2],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["%",3.14159],"error":"RangeError: box: width must be at least 4"}
+{"fn":"box","args":["!",7],"ok":"-    !-"}
