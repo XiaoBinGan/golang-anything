@@ -64,6 +64,8 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 「接管」那一列是 `enable`/`disable`：八种语言的块都跑过 `enable → 调用走 Go（答 7）→ disable → `cmp` 字节一致 → 原式（答 6）`。
 每种语言的块长什么样、为什么那四种语言要先重命名、以及各自的限制，见 [docs/enable.md](docs/enable.md)。
 
+Python 单元的端口为什么一半是「模拟 CPython 的报错」、以及三个把它推到全绿的细节，见 [docs/python.md](docs/python.md)。
+
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。逐项证据见 [PARITY.md](PARITY.md) 与 [RECORD.md](RECORD.md)。
 
 ## 命令
