@@ -33,6 +33,11 @@ gate      1428/1428 match
    于是 `hls_to_rgb(false, false, false)` 的答案是三个 `False`，不是三个 `0`。只把 `bool` 折成 `float64` 会差这三例。
 3. **Python 的 `%` 非负**。`int(-0.5 * 6.0) % 6` 是 `3`；Go 的 `-3 % 6` 是 `-3`，于是 `hsv_to_rgb(-0.5, …)` 整条分支走错。
 
+## 仓库里就有一个
+
+`testdata/sample/src/strings.py` + `testdata/sample/go-ports/strings-py` 是同一条路线上的**小而完整**的例子：20 行、**116 例**、`gate` **116/116**，
+`contract` 因此第一次走到 Python 那条路（十个 crate）。它的 `pysem.go` 只覆盖这个单元真正触发的几种拒绝——想照着写，从那里抄比从这篇文章抄更省事。
+
 ## 什么时候值得这样移植
 
 值得：单元是**纯函数**、参数类型窄（只有数字），异常少，`gate` 一旦绿就是长期资产。
