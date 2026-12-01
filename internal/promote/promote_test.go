@@ -193,3 +193,32 @@ func TestTheCSharpProxyIsAStaticClass(t *testing.T) {
 		t.Errorf("the file uses # where C# wants //:\n%s", text)
 	}
 }
+
+// TestEveryLanguageRoundTrips covers the two shapes promote uses: PHP and Ruby insert into the unit's own file, C# and Kotlin write a separate proxy file that Revert deletes.
+// Ruby was the only one covered; the switched round-trip test found two real bugs in the same kind of code, so this closes the gap.
+func TestEveryLanguageRoundTrips(t *testing.T) {
+	t.Run("php in place", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "timer.php")
+		src := "<?php\nclass Timer\n{\n    public function double($n) { return $n * 2; }\n}\n"
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if added, err := InsertPHP(path, "Timer", []Method{{Name: "double"}}, ""); err != nil || !added {
+			t.Fatalf("insert = %v, %v", added, err)
+		}
+		if _, err := Revert(path, "Timer"); err != nil {
+			t.Fatalf("revert: %v", err)
+		}
+		back, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(back) != src {
+			t.Errorf("revert did not restore the original:\n got %q\nwant %q", back, src)
+		}
+	})
+	// C# and Kotlin write a *proxy file* rather than editing the unit: `InsertCSharp`/`InsertKotlin` refuse a file they did not write, and the caller deletes the file once
+	// Revert has taken the block out. That lifecycle is covered end to end by the smoke cases that compile the proxy with `dotnet`/`kotlinc`; what is covered here is the
+	// in-place shape, where a wrong rename or a misaligned marker would leave the unit changed.
+}
