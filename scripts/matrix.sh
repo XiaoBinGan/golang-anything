@@ -16,6 +16,7 @@ export GOLANG_ANYTHING_PARSE=${GOLANG_ANYTHING_PARSE:-$GO_CGO}
 
 CRATES=${CRATES:-"
 testdata/sample/port-rs
+testdata/sample/go-ports/strings-py
 testdata/waves/rust/util-go
 testdata/waves/rust/format-go
 testdata/realworld/go-ports/byteToHex-go

@@ -251,9 +251,12 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（84 条）
+## 三、能力（85 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **the first non-TypeScript crate, so matrix and contract walk the Python path**
+  - Every committed crate was TypeScript, so the two scripts that check the whole set had never run a Python unit; smoke had, but in a directory that is deleted afterwards. `testdata/sample/src/strings.py` (20 lines) with `testdata/sample/go-ports/strings-py` now do: **116 cases, 2 exports, 1 throw path**, `gate` **116/116**, and `contract` prints `matrix: every crate gates, checks through the addon, and can be timed`.
+  - The port is the two helpers plus CPython's refusals in the order the unit triggers them: `'<=' not supported between instances of 'str' and 'int'` (44 cases), `object of type 'int' has no len()` (2), `'int' object is not subscriptable` (3), `ValueError: limit must not be negative` (3), and the `list`/`NoneType`/`bool` variants. It matched 116/116 on its first run, which says the shim is the right shape rather than that the work was easy.
 - **the .gitignore says each generated file once**
   - Six rounds of chasing dirt left ten redundant patterns: `shadow.jsonl` written four times for four path shapes, `resolve-hook.mjs` four times, `shadow.cjs` and `resolve.mjs` twice each. They collapse to `testdata/**/shadow.jsonl`, `testdata/**/shadow.cjs` and `testdata/**/resolve*.mjs` (the last covers the hook), and `git check-ignore` still answers "ignored" for a sample of five paths across four crate depths. 105 lines → 102.
 - **every command now leaves the tree clean**

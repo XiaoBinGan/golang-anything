@@ -1,0 +1,8 @@
+{
+  "schema": "golang-anything/port@1",
+  "unit": "src/strings.py",
+  "crate": "github.com/XiaoBinGan/golang-anything/testdata/sample/go-ports/strings-py",
+  "files": ["src/strings.py"],
+  "exports": [{"name":"pad","params":["any","any"],"returns":"","line":4,"throw_lines":[],"blocked":"","receiver":""},{"name":"truncate","params":["any","any"],"returns":"","line":13,"throw_lines":[15],"blocked":"","receiver":""}],
+  "wire": "json"
+}

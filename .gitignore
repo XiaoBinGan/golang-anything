@@ -10,6 +10,7 @@ testdata/*/rust/*/answers.jsonl
 testdata/**/REPORT.md
 testdata/**/card.svg
 testdata/*/work/
+testdata/**/__pycache__/
 testdata/**/work/
 # `map .` at the repository root writes this; it is a document the tool produces on demand, not a fixture of this repository (the ones under testdata/ are).
 /PORT-MAP.md
