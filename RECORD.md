@@ -443,7 +443,7 @@
 ## 四、让检查本身可信（126 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
-- **rule 34 holds the live crate counts to `matrix.sh`**
+- **rule 34 holds the live crate counts to matrix.sh**
   - The count has been re-written by hand four times ("六个", "七个", "九个", "十个") and each time one sentence lagged a round behind the list. The rule compares the two live claims — `CONTRACT.md`'s coverage row and `docs/python.md` — with `scripts/matrix.sh`, and deliberately skips `ROADMAP.md`, which is a log: "九个 crate 全部 fuzz 通过" was true of the round it describes. A control puts `九个` back and expects the refusal to show both numbers. 62 ok lines for 51 controls.
 - **rule 33 keeps every committed port map in step**
   - Nothing regenerated `testdata/**/PORT-MAP.md`, so a new crate left one claiming "1 of 1 units"; the rule renders each map with `map --dry-run` and compares. Two columns are excluded on purpose: `Last diff` and `Built` come from files a local `diff`/`build` leaves behind, so a clean clone reads "not run"/"no" — comparing them would make the rule depend on the machine that runs it. The control restores the old count and expects the refusal to name the map. 61 ok lines for 50 controls.
