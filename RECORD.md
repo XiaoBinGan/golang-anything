@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（117 条）
+## 四、让检查本身可信（118 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **`--version` has to name the build and the toolchain**
+  - It is what a bug report starts with, and it had no test. The one added asserts the shape a reader needs: the program name first, the toolchain that built the binary in the line, and no empty field — `golang-anything ()` or a trailing space would be the kind of detail nobody notices until they paste it into an issue.
 - **the port map's two shapes are tested, including the broken fraction that came back once**
   - `Render` on a repository counts a crate with two cases and one throw path, and on a crate folder it must not print "1 of 0" again — that number was fixed once, came back, and is now pinned. The fixture also had to be corrected: `map` joins a crate to its unit by the unit id, so a unit outside the repository root shows as unported, which is the shape of my own first fixture rather than of a real repository.
 - **the fingerprint has tests for the two properties callers rely on**
