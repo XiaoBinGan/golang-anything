@@ -24,7 +24,8 @@ git clone https://github.com/XiaoBinGan/golang-anything && cd golang-anything
 > 用 `go install ./cmd/front` **不会**得到 `golang-anything`：目标目录名就是二进制名，装出来叫 `front`。想换名字用
 > `go build -o golang-anything ./cmd/front`。
 
-需要 **Go 1.24+**；单二进制那条路要 cgo（解析器是 C 库），`scripts/build.sh` 会分别按需开关。
+需要 **Go 1.24+**（CI 在 **1.24.x 与 1.26.x** 上都跑一遍，所以「下限能用」不是只在本机成立）；单二进制那条路要 cgo（解析器是 C 库），
+`scripts/build.sh` 会分别按需开关。
 
 ## 验证
 
