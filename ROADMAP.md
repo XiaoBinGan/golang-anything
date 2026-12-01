@@ -157,8 +157,15 @@ analyze  1 units, readiness 96, priority 58
 record   1428 cases for 6 functions, 0 throw paths need a failing case each
 ```
 
-也就是说 `record` 在这门语言上已经能在真实模块上工作；缺的只是**手写 6 个函数的 Go 端口**（`rgb_to_yiq`/`yiq_to_rgb`/`rgb_to_hls`/`hls_to_rgb`/`rgb_to_hsv`/`hsv_to_rgb`，约 100 行）
-让 `gate` 变绿。探针在 `/tmp` 里跑的，**半成品不进仓库**——把未完成的 crate 放进 `testdata/` 会让 `matrix`/`contract` 变红。
+也就是说 `record` 就能在真实模块上工作。把六个函数照抄成 Go 之后（也在 `/tmp`），`gate` 报 **1378/1428 不匹配**，原因不是数值而是**类型错误**：
+
+```
+hls_to_rgb("","","abc"): expected error TypeError: '<=' not supported between instances of 'str' and 'float',
+                         got [0,0,0]  (one side failed and the other did not)
+```
+
+Python 的算术拿到 `str` 会抛 `TypeError`，Go 端口把它读成 `0.0` 继续算。所以真实 Python 单元的端口**除了公式，还要复刻它的异常文本**——
+这是第五节里 Python 那条的实际代价，不是「照抄 100 行数学」。探针在 `/tmp` 里跑的，**半成品不进仓库**——把未完成的 crate 放进 `testdata/` 会让 `matrix`/`contract` 变红。
 
 **已修**：九个 crate 已刷新并提交，`contract` 的循环现在也跑 `refresh`，冒烟里那条用例改成断言**幂等**（跑两次，第二次说 `content unchanged`）——
 它原来依赖「提交副本是旧的」，修完必然反向。三条一起动才不会红。
