@@ -60,4 +60,11 @@ golang-anything build  go-ports/colorsys-go
 golang-anything gate   go-ports/colorsys-go                          # 1428/1428
 ```
 
-`gate` 的每一行不匹配都会写出函数名、参数与两侧答案，所以移到别的单元上时，从最后一行往前修即可。
+**上面这一串只到「有了 crate」为止**：`scaffold` 写的 `port.go` 是空壳，直接 `gate` 会得到
+
+```
+1428 of 1428 cases do not match; no port for hls_to_rgb, hsv_to_rgb, rgb_to_hls, rgb_to_hsv, rgb_to_yiq, yiq_to_rgb
+```
+
+本页那些数字是**端口写完以后**的。中间那一步才是真正的工作：六段公式 + 前面那个 CPython 运算符层。`gate` 的每一行不匹配都会写出函数名、参数与两侧答案，
+所以从最后一行往前修即可。
