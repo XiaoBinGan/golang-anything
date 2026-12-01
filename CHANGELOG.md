@@ -18,7 +18,7 @@
 - 九种语言的端到端支持：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell；其中**八种**有 `enable` 块（只有 `C/C++` 没有）。
 - 接管用的每种语言各自的进程包装：`port.py` / `port.rb` / `port.php` / `Port.cs` / `Port.java` / `Port.kt`；Java 与 Kotlin 走
   **tab 协议**（`portctl -tab`），因为它们的标准库没有 JSON 解析器。
-- Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；PHP/C#/Java 的块写在类型里面，`disable` 按改名清单逐字节还原。
+- Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；C#/Java/Kotlin 的块写在**类型里面**，PHP 的写在同一文件顶层函数之后，`disable` 按改名清单逐字节还原。
 
 ### 工具与文档
 
