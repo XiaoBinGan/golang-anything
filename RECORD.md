@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（92 条）
+## 一、修掉的错误（93 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the C# block listed the wrong names, and a one-line type got a block disable could not find**
+  - A per-language round-trip test (`TestEveryBlockIsRemovable`, one case per language that has a block) found both: `renderCSharp` renamed `pad` to `__go_anything_original_Pad` and then wrote `renamed: pad`, so `disable` looked for what it read there, found nothing and reported a clean revert while the prefix stayed; and a type written on one line (`public class A { … }`) got a block whose opening marker landed mid-line, where `disable` does not look. The list now carries the names that were renamed, and the one-line shape is refused with the reason instead of half-written.
 - **`map .` at the repository root left an untracked PORT-MAP.md**
   - Five `testdata/*/PORT-MAP.md` are fixtures and checked by doccheck; the one `map .` writes at the root is the tool's own summary, produced on demand. Running it left `?? PORT-MAP.md`, so it is ignored now (`/PORT-MAP.md`), with the difference from the testdata copies written next to the pattern.
 - **`shadow` left untracked files, and the same pair was committed in three other crates**

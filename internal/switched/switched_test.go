@@ -236,3 +236,119 @@ func TestEveryLanguageWithABlockIsAccepted(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryBlockIsRemovable covers the languages whose blocks rewrite the declaration (rename + wrapper, or redefine): the unit has to come back byte for byte, and the
+// block has to be there in between. Smoke proves it end to end with a compiler; this proves the string surgery alone, which is where the renames live.
+func TestEveryBlockIsRemovable(t *testing.T) {
+	cases := []struct {
+		unit    string
+		source  string
+		renames bool // the languages that rename the declaration and list it in the block
+	}{
+		{"src/a.rb", "class A\n  def self.pad(t)\n    t\n  end\nend\n", false},
+		{"src/a.py", "def pad(t):\n    return t\n", false},
+		{"src/a.php", "<?php\nfunction pad($t) { return $t; }\n", true},
+		// The type is on two lines on purpose: with the closing brace at the end of a line of code the block's opening marker lands mid-line, and `enable` refuses that
+		// shape (ROADMAP, 二之二) rather than write a block `disable` cannot find.
+		{"src/a.cs", "public class A\n{\n    public static string pad(string t) { return t; }\n}\n", true},
+		{"src/a.java", "public final class A\n{\n    public static String pad(String t) { return t; }\n}\n", true},
+		{"src/a.kt", "fun pad(t: String): String = t\n", true},
+		{"src/a.ps1", "function Pad {\n  param([string]$T)\n  $T\n}\n", false},
+	}
+	for _, c := range cases {
+		t.Run(c.unit, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "crate")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"unit":"` + c.unit + `","crate":"example.com/x/crate","exports":[{"name":"pad","returns":"string"}]}`
+			if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// `enable` refuses a crate whose wrapper for that language was never generated; this test is about the block, so the wrappers are stubbed.
+			for _, name := range []string{"index.cjs", "portctl", "port.rb", "port.py", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(root, filepath.FromSlash(c.unit))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Enable(Options{CrateDir: dir, Unit: c.unit, Crate: "example.com/x/crate", Exports: []string{"pad"},
+				Returns: map[string]string{"pad": "string"}, Params: map[string][]string{"pad": {"string"}}}); err != nil {
+				t.Fatalf("enable: %v", err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(after), ">>> golang-anything: crate") {
+				t.Fatalf("no block:\n%s", after)
+			}
+			if got := strings.Contains(string(after), "golang-anything renamed"); got != c.renames {
+				t.Errorf("rename list present = %v, want %v:\n%s", got, c.renames, after)
+			}
+			if _, _, err := Disable(dir, c.unit, "example.com/x/crate"); err != nil {
+				t.Fatalf("disable: %v", err)
+			}
+			back, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(back) != c.source {
+				t.Errorf("disable did not restore the original:\n got %q\nwant %q", back, c.source)
+			}
+		})
+	}
+}
+
+// TestAOneLineTypeIsRefused covers the shape that would otherwise write a block `disable` cannot find: with the closing brace at the end of a line of code the markers land
+// mid-line. Refusing is the honest half — `enable` used to write the block and report success.
+func TestAOneLineTypeIsRefused(t *testing.T) {
+	for _, c := range []struct{ unit, source string }{
+		{"src/a.cs", "public class A { public static string pad(string t) { return t; } }\n"},
+		{"src/a.java", "public final class A { public static String pad(String t) { return t; } }\n"},
+	} {
+		t.Run(c.unit, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "crate")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"unit":"` + c.unit + `","crate":"example.com/x/crate","exports":[{"name":"pad","returns":"string"}]}`
+			if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"Port.cs", "Port.java", "index.cjs", "portctl"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(root, filepath.FromSlash(c.unit))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := os.ReadFile(path)
+			_, err := Enable(Options{CrateDir: dir, Unit: c.unit, Crate: "example.com/x/crate", Exports: []string{"pad"},
+				Returns: map[string]string{"pad": "string"}, Params: map[string][]string{"pad": {"string"}}})
+			if err == nil {
+				t.Fatalf("enable accepted a one-line type")
+			}
+			if !strings.Contains(err.Error(), "closing brace is not on its own line") {
+				t.Errorf("the refusal does not say what is wrong: %v", err)
+			}
+			after, _ := os.ReadFile(path)
+			if string(after) != string(before) {
+				t.Errorf("the file was touched before the refusal:\n got %q\nwant %q", after, before)
+			}
+		})
+	}
+}

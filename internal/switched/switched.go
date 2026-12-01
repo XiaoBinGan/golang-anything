@@ -204,8 +204,16 @@ func Enable(opts Options) (string, error) {
 	}
 	block := render(opts, names, filepath.ToSlash(rel), text, filepath.Base(crateDir))
 	on := insert(text, block)
-	if kind == "csharp" {
-		// A C# method cannot sit at the end of the file: it has to be inside the class. Inserting twice was the first attempt.
+	if kind == "csharp" || kind == "java" {
+		// A C# or Java member cannot sit at the end of the file: it has to be inside the type. A type written on one line keeps its `}` at the end of a line that already holds
+		// code, and the block's opening marker would land mid-line, where `disable` does not look — so that shape is refused instead of half-written.
+		if i := strings.LastIndex(text, "}"); i < 0 || (i > 0 && text[i-1] != '\n') {
+			return "", fmt.Errorf("enable cannot put a block inside %s: the type's closing brace is not on its own line, so the markers would land mid-line "+
+				"where `disable` does not look. Put the closing brace on its own line and try again", opts.Unit)
+		}
+		on = insertBeforeLastBrace(text, block)
+	}
+	if kind == "java" {
 		on = insertBeforeLastBrace(text, block)
 	}
 	if kind == "java" {
@@ -369,6 +377,7 @@ func removeChecked(text, crate string) (string, bool, bool) {
 	if start < 0 {
 		return text, false, false
 	}
+
 	end := strings.Index(text[start:], close)
 	if end < 0 {
 		return text, false, true
@@ -708,7 +717,13 @@ func exportedAll(names []string) []string {
 func renderCSharp(opts Options, names []string, rel, name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
-	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(names), " "))
+	// The list has to carry the names that were actually renamed — `renameCSharp` capitalises — or `disable` looks for
+	// `__go_anything_original_pad` while the file holds `__go_anything_original_Pad` and reports a clean revert that never happened.
+	listed := make([]string, 0, len(names))
+	for _, fn := range names {
+		listed = append(listed, strings.ToUpper(fn[:1])+fn[1:])
+	}
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(listed), " "))
 	for _, fn := range sortedCopy(names) {
 		gname := strings.ToUpper(fn[:1]) + fn[1:]
 		// `object` rather than `object?`: the unit's own file may have no `#nullable enable`, and a nullable annotation there is a
@@ -767,7 +782,9 @@ func insertBeforeLastBrace(text, block string) string {
 	if i < 0 {
 		return insert(text, block)
 	}
-	// No trimming and no extra newline: the block carries its own trailing newline, so removing it leaves the bytes it found.
+	// No trimming and no extra newline: the block carries its own trailing newline, so removing it leaves the bytes it found. A type written on one line keeps its `}` at the
+	// end of a line that already holds code, and the block's opening marker then lands mid-line; `enable` refuses that shape (see the note in ROADMAP) rather than write a
+	// block `disable` cannot find.
 	return text[:i] + block + text[i:]
 }
 

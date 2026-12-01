@@ -337,7 +337,7 @@ try "Port.cs answers through the bridge" bash -c "
 # C# takeover: the block has to live inside the class (a member at the end of the file does not compile), the original method is
 # renamed, and `disable` puts it back byte for byte.
 mkdir -p "$WORK/cstake"
-printf 'public static class M { public static int Twice(int n) { return n * 2; } }\n' > "$WORK/cstake/M.cs"
+printf 'public static class M\n{\n    public static int Twice(int n) { return n * 2; }\n}\n' > "$WORK/cstake/M.cs"
 printf 'module smoke-cstake\n\ngo 1.24\n' > "$WORK/cstake/go.mod"
 try "a C# unit takes over through its own block" bash -c "
   set -e
@@ -431,7 +431,7 @@ try "Port.java answers through the tab protocol" bash -c "
 # Java takeover: the wrapper keeps the original's name and its return type, so the block is generated from the manifest's `returns`.
 # A compiled caller prints the port's answer (7); `disable` is byte-identical.
 mkdir -p "$WORK/javatake"
-printf 'public final class M { public static int twice(int n) { return n * 2; } }\n' > "$WORK/javatake/M.java"
+printf 'public final class M\n{\n    public static int twice(int n) { return n * 2; }\n}\n' > "$WORK/javatake/M.java"
 printf 'module smoke-javatake\n\ngo 1.24\n' > "$WORK/javatake/go.mod"
 printf '7\n' > "$WORK/javatake/want.txt"
 cp "$WORK/javaport/patch.py" "$WORK/javatake/patch.py"
