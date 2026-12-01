@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（119 条）
+## 四、让检查本身可信（120 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 30 ties the tab-protocol sentence to the wrappers that ask for --tab**
+  - The sentence in `docs/enable.md` named two of the three tab languages, then said "其余四种" when five read JSON. The rule reads the paragraph (it wraps over two lines — searching one line made the rule pass while the language sat on the next) and compares it with the `javaWrapper`/`ktWrapper`/`ps1Wrapper` templates: every wrapper that carries `--tab` must be named, and no wrapper that reads JSON may be.
 - **the toolchain lookup, including the fallback that must not answer a missing path**
   - `toolchain.Go` exists because two installations on one machine make a `go` on PATH disagree with GOROOT ("compile: version go1.22.5 does not match go tool version go1.26.2", which reads like a broken repository). Three tests: the GOROOT binary is chosen when it exists; a GOROOT without one falls back to `go` rather than answering a path that is not there; and whatever is answered actually runs.
 - **`--version` has to name the build and the toolchain**

@@ -628,6 +628,35 @@ else
   fail ".gitignore repeats: $ignore_dups"
 fi
 
+# 30. `docs/enable.md` names the languages that speak the tab protocol, and the wrappers in `internal/bridge` decide that: a wrapper is on the tab wire exactly when its
+# template carries `--tab`. The sentence was wrong twice — it named two of three, then said "其余四种" when five languages read JSON.
+tab_bad=$(python3 - <<'PYW'
+import re
+src = open('internal/bridge/bridge.go', encoding='utf-8').read()
+files = {'javaWrapper': 'Java', 'ktWrapper': 'Kotlin', 'ps1Wrapper': 'PowerShell'}
+on_tab = {lang for name, lang in files.items()
+          if 'const %s = ' % name in src and '--tab' in src.split('const %s = ' % name, 1)[1][:4000]}
+doc = open('docs/enable.md', encoding='utf-8').read()
+# The sentence wraps over two lines in the markdown source, so the whole paragraph is what has to be read — searching the first matching line made the rule pass while the
+# language it was looking for sat on the next one.
+paras = [p for p in doc.split('\n\n') if '走 **tab 协议**' in p]
+line = paras[0] if paras else ''
+bad = []
+for lang in sorted(on_tab):
+    if lang not in line:
+        bad.append('%s speaks tab but the sentence does not say so' % lang)
+for lang in sorted(set(files.values()) - on_tab):
+    if lang in line:
+        bad.append('%s is named for tab but its wrapper reads JSON' % lang)
+print('; '.join(bad))
+PYW
+)
+if [ -z "$tab_bad" ]; then
+  pass "the tab-protocol sentence names the languages whose wrappers ask for --tab"
+else
+  fail "docs/enable.md and the wrappers disagree: $tab_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
