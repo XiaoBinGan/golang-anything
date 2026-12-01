@@ -345,6 +345,15 @@ grep -q "speaks tab but the sentence does not say so" ${NEG}/negative-tab.txt ||
   { printf 'FAIL  the refusal does not name the language: %s\n' "$(grep -m1 FAIL ${NEG}/negative-tab.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-enable.md docs/enable.md
 
+# 8m. Rule 31 keeps the gate offline; the control puts a fetch into one of the five scripts it runs.
+cp scripts/env.sh /tmp/negative-env.sh
+printf '\ncurl -s https://example.com >/dev/null\n' >> scripts/env.sh
+./scripts/doccheck.sh >/tmp/negative-net.txt 2>&1
+expect_fail "doccheck notices a fetch inside the gate" $?
+grep -q "reach the network" /tmp/negative-net.txt ||
+  { printf 'FAIL  the refusal does not name the script: %s\n' "$(grep -m1 FAIL /tmp/negative-net.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-env.sh scripts/env.sh
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
