@@ -58,7 +58,10 @@ fi
 
 echo
 echo "== both paths, per crate =="
-matrix=$(OUT=/tmp/contract-matrix.txt "$ROOT/scripts/matrix.sh" 2>&1)
+# The report goes to a file of its own per run: `/tmp/contract-matrix.txt` is shared with every other run on the machine, and this script makes a verdict from what it reads back.
+matrix_out=$(mktemp "${TMPDIR:-/tmp}/contract-matrix.XXXXXX")
+trap 'rm -f "$matrix_out"' EXIT
+matrix=$(OUT="$matrix_out" "$ROOT/scripts/matrix.sh" 2>&1)
 if printf '%s\n' "$matrix" | grep -q 'stdio!\|FAIL\|problem(s) above'; then
   printf 'FAIL  matrix: a crate did not gate, did not check, or fell back to the pipe\n'
   printf '%s\n' "$matrix" | grep 'stdio!\|FAIL' | head -3
