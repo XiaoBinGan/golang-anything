@@ -15,7 +15,7 @@
 | PowerShell | **重新定义同名函数**（后定义的生效，所以不需要改名） | `port.ps1` + `portctl`（tab） |
 
 Java / Kotlin / PowerShell 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：前两门的标准库没有 JSON 解析器，PowerShell 用同一条线是
-为了让这三个包装共用一套实现（它本来有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余四种走 JSON。
+为了让这三个包装共用一套实现（它本来有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余五种（TS/JS、Python、Ruby、PHP、C#）走 JSON。
 
 ## 为什么「重命名」这条对四种语言都成立
 
