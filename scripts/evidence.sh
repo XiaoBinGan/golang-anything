@@ -12,9 +12,12 @@ set -uo pipefail
 GO=${GO:-./bin/golang-anything}
 GO_CGO=${GO_CGO:-./bin/golang-anything-cgo}
 export GOLANG_ANYTHING_PARSE=${GOLANG_ANYTHING_PARSE:-$GO_CGO}
-WORK=${WORK:-/tmp/evidence}
+# A unique directory per run: the default used to be `/tmp/evidence`, and the first thing this script does is `rm -rf` it — so a second run on the same tree deleted the first
+# one's scratch files under it. `WORK` still overrides.
+WORK=${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/evidence.XXXXXX")}
 OUT=${OUT:-/tmp/evidence.txt}
 rm -rf "$WORK" && mkdir -p "$WORK"
+trap '[ "${KEEP:-}" = "1" ] || rm -rf "$WORK"' EXIT
 
 failures=0
 section() { printf '\n== %s ==\n' "$1"; }
