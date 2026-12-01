@@ -46,6 +46,9 @@ git push origin main:dev         # 走钩子
 
 用 `--no-verify` 而**不**复跑 doccheck，等同于把这条规则关掉——那正是它存在的理由。
 
+**推送连不上时，先试 SSH**：HTTPS 通道坏掉的时候（`Recv failure`、`expected flush after ref listing`、`Could not resolve host`），`git@github.com` 往往还是通的——
+`git fetch git@github.com:<owner>/<repo>.git dev:refs/remotes/origin/dev` 与 `git push git@github.com:<owner>/<repo>.git HEAD:dev` 都用同一把已配好的密钥，不需要换工具。
+
 **推送连不上时**（`Operation too slow` 或 `Failed to connect to github.com port 443`，本机见过两次）：钩子在**本地**，与网络无关，所以改用
 GitHub 的 Git Data API 把同一份改动送上去即可——`blobs`（每个改动的文件）→ `trees`（`base_tree` 取远端 `dev` 的树）→ `commits`（父提交是远端 `dev`）→
 `PATCH refs/heads/dev`。最简单的是直接跑 `scripts/push-api.sh`（它把下面这套流程做完了，并按 blob id 比对本地与远端树，所以**不需要共享历史**）。
