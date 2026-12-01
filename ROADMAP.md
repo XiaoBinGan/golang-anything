@@ -148,24 +148,33 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff` 必须为空」只跑 `bridge` 与 `build --fast`，**这三类不在它视野里**，
 于是提交的副本落后于当前生成器而无人发现。
 
-### 探测：Python 的真单元不必下载
+### 探测：Python 的真单元不必下载，而且已经跑通
 
-本机的 Python 标准库就是真实代码。拿 `colorsys.py`（166 行、6 个导出）跑了一遍：
-
-```
-analyze  1 units, readiness 96, priority 58
-record   1428 cases for 6 functions, 0 throw paths need a failing case each
-```
-
-也就是说 `record` 就能在真实模块上工作。把六个函数照抄成 Go 之后（也在 `/tmp`），`gate` 报 **1378/1428 不匹配**，原因不是数值而是**类型错误**：
+本机的 Python 标准库就是真实代码。拿 `colorsys.py`（166 行、6 个导出）走完整条链，在 `/tmp` 里做的：
 
 ```
-hls_to_rgb("","","abc"): expected error TypeError: '<=' not supported between instances of 'str' and 'float',
-                         got [0,0,0]  (one side failed and the other did not)
+analyze   1 units, readiness 96, priority 58
+record    1428 cases for 6 functions
+gate      1428/1428 match — every export in the port, every throw path has a failing case
 ```
 
-Python 的算术拿到 `str` 会抛 `TypeError`，Go 端口把它读成 `0.0` 继续算。所以真实 Python 单元的端口**除了公式，还要复刻它的异常文本**——
-这是第五节里 Python 那条的实际代价，不是「照抄 100 行数学」。探针在 `/tmp` 里跑的，**半成品不进仓库**——把未完成的 crate 放进 `testdata/` 会让 `matrix`/`contract` 变红。
+**代价不在数学，在异常**：1428 例里 1368 例是异常，只有 60 例是正常数值。
+
+```
+681  TypeError: can't multiply sequence by non-int of type 'float'
+448  TypeError: unsupported operand type(s) for -: 'str' and 'str'
+224  TypeError: '<=' not supported between instances of 'str' and 'float'
+  6  … for -: 'list' and 'list'      3  '<=' list/float
+  2  '>' NoneType/NoneType           2  for *: 'float' and 'NoneType'
+```
+
+所以端口 = 六段公式 **+ 一个 CPython 运算符语义层**（`*`/`-`/`+`/`/`/`%`/`<=`/`>` 在 `str`/`list`/`None` 上的原文报错）。三个把它从 13 例改成 0 例的细节：
+
+- **`TypeError: ` 前缀要带上**——录下来的是整句，不是消息体；
+- **`bool` 在算术里是 1/0**，但 `s == 0` 那条分支**原样返回传入的对象**，于是 `hls_to_rgb(false,false,false)` 是三个 `False` 而不是三个 `0`；
+- **Python 的 `%` 非负**：`int(-0.5 * 6.0) % 6` 是 3，Go 的 `-3 % 6` 是 -3（那一例的整段都错了）。
+
+探针留在 `/tmp`：`testdata/` 里的真 crate 都是**十来行手写单元**，而 `colorsys.py` 是 CPython 的源文件（PSF 许可），要不要把它连同许可头一起搬进仓库，是**需要决定的事**，不是顺手能定的。
 
 **已修**：九个 crate 已刷新并提交，`contract` 的循环现在也跑 `refresh`，冒烟里那条用例改成断言**幂等**（跑两次，第二次说 `content unchanged`）——
 它原来依赖「提交副本是旧的」，修完必然反向。三条一起动才不会红。
