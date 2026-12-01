@@ -148,6 +148,24 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff` 必须为空」只跑 `bridge` 与 `build --fast`，**这三类不在它视野里**，
 于是提交的副本落后于当前生成器而无人发现。
 
+### 已量好、未开工：给 `testdata/sample` 加一个 Python 单元
+
+仓库里的**已提交 crate 全是 TypeScript**（`scripts/real-crates.sh` 五行全是 `typescript`），`testdata/sample` 也只有 `src/text.ts`。也就是说
+`matrix`/`contract` 从没跑过 Python 那条路——冒烟跑过，但冒烟用的是临时目录，跑完就没了。
+
+写了一个 20 行的 `strings.py`（`pad` 比 `<`、`truncate` 比 `<` 并切片）试了一下，`record` 产出 **116 例**、`1 throw path`，异常就有八族：
+
+```
+44  pad       TypeError: '<=' not supported between instances of 'str' and …
+44  truncate  TypeError: '<' not supported between instances of 'str' and …
+ 3  pad       TypeError: '<=' … 'list'         3  pad  TypeError: object of type 'int' has no len()
+ 3  truncate  TypeError: 'int' object is not subscriptable
+ 3  truncate  ValueError: limit must not be negative
+```
+
+端口同样要一个 CPython 运算符层（这次还多一条 `len()` / 切片的类型检查），所以这是一个**需要整轮以上**的活；我把它退回去了，
+没留半成品——一个 gate 不绿的 crate 放进 `testdata/` 会让 `matrix` 与 `contract` 直接红。
+
 ### 探测：Python 的真单元不必下载，而且已经跑通
 
 本机的 Python 标准库就是真实代码。拿 `colorsys.py`（166 行、6 个导出）走完整条链，在 `/tmp` 里做的：
