@@ -148,6 +148,18 @@ Kotlin/C#/PHP 里用到的那六处），并有单元测试与 smoke 端到端�
 manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff` 必须为空」只跑 `bridge` 与 `build --fast`，**这三类不在它视野里**，
 于是提交的副本落后于当前生成器而无人发现。
 
+### 探测：Python 的真单元不必下载
+
+本机的 Python 标准库就是真实代码。拿 `colorsys.py`（166 行、6 个导出）跑了一遍：
+
+```
+analyze  1 units, readiness 96, priority 58
+record   1428 cases for 6 functions, 0 throw paths need a failing case each
+```
+
+也就是说 `record` 在这门语言上已经能在真实模块上工作；缺的只是**手写 6 个函数的 Go 端口**（`rgb_to_yiq`/`yiq_to_rgb`/`rgb_to_hls`/`hls_to_rgb`/`rgb_to_hsv`/`hsv_to_rgb`，约 100 行）
+让 `gate` 变绿。探针在 `/tmp` 里跑的，**半成品不进仓库**——把未完成的 crate 放进 `testdata/` 会让 `matrix`/`contract` 变红。
+
 **已修**：九个 crate 已刷新并提交，`contract` 的循环现在也跑 `refresh`，冒烟里那条用例改成断言**幂等**（跑两次，第二次说 `content unchanged`）——
 它原来依赖「提交副本是旧的」，修完必然反向。三条一起动才不会红。
 
