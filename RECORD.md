@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（113 条）
+## 四、让检查本身可信（114 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the bridge, which picks the wire per language, had no test at all**
+  - `internal/bridge` writes nine wrappers and decides which of them ask for `--tab` (Java, Kotlin, PowerShell have no JSON reader). Two tests now hold that: every expected file is reported and on disk, the three tab wrappers mention `--tab`, the four JSON wrappers do not, and each wrapper names the export it carries. Writing it also corrected my own assumption: `bridge` writes `cmd/portctl/main.go`, not the `portctl` binary — `build` compiles that.
 - **promote's in-place round trip is tested for PHP, not only Ruby**
   - `promote` has five routes; only Ruby had a `insert → revert → byte-identical` test. PHP's in-place rewrite has one now. C# and Kotlin are a different shape — they write a proxy *file* and the caller deletes it once `Revert` has lifted the block — so they stay covered by the smoke cases that compile the proxy with `dotnet`/`kotlinc`, and the test says why instead of pretending to cover them.
 - **the round-trip table covers a Kotlin object as well**
