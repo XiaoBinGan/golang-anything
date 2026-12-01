@@ -254,6 +254,8 @@ func TestEveryBlockIsRemovable(t *testing.T) {
 		{"src/a.java", "public final class A\n{\n    public static String pad(String t) { return t; }\n}\n", true},
 		{"src/a.kt", "fun pad(t: String): String = t\n", true},
 		{"src/a.ps1", "function Pad {\n  param([string]$T)\n  $T\n}\n", false},
+		// A member of a Kotlin object is reached through the object, so the block has to land between its braces rather than after the last one in the file.
+		{"src/Obj.kt", "object Obj {\n    fun pad(t: String): String = t\n}\n", true},
 	}
 	for _, c := range cases {
 		t.Run(c.unit, func(t *testing.T) {

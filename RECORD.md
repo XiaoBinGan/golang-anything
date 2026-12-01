@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（111 条）
+## 四、让检查本身可信（112 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the round-trip table covers a Kotlin object as well**
+  - `insertInsideOwnerBrace` is what puts a Kotlin member's block between the object's braces rather than after the last one in the file; smoke proves it with `kotlinc`, and the round-trip table now proves the string surgery alone — the case's file is an `object` with one member, and it comes back byte for byte.
 - **sizeText keeps two significant digits across the unit boundary**
   - `sizeText` was written to stop a 52 KB addon reading "0.0 MB", and nothing pinned the boundary. The test fixes 4 KB → "4 KB", 51 KB → "51 KB", 1 MiB − 1 → "1024 KB", 1 MiB → "1.0 MB", 2.1 MiB → "2.1 MB" — the last two because the KB branch has no decimals and `1024*1024 - 1` rounds up, which the test states rather than leaves to be discovered.
 - **a control repeats a line in .gitignore**
