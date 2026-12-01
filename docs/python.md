@@ -18,7 +18,10 @@ gate      1428/1428 match
 | 224 | `TypeError: '<=' not supported between instances of 'str' and 'float'` |
 | 6 | `TypeError: unsupported operand type(s) for -: 'list' and 'list'` |
 | 3 | `TypeError: '<=' not supported between instances of 'list' and 'float'` |
-| 5 | `'>'` / `'*'` 的 `NoneType` 变体 |
+| 2 | `TypeError: '>' not supported between instances of 'NoneType' and 'NoneType'` |
+| 2 | `TypeError: unsupported operand type(s) for *: 'float' and 'NoneType'` |
+| 1 | `TypeError: '<=' not supported between instances of 'NoneType' and 'float'` |
+| 1 | `TypeError: unsupported operand type(s) for *: 'NoneType' and 'float'` |
 
 所以端口 = **公式 + 一个 CPython 运算符语义层**：`*`、`-`、`+`、`/`、`%`、`<=`、`>` 在 `str`/`list`/`None` 上的原文报错，
 按 CPython 的求值顺序触发（`max()`/`min()` 内部也走 `>`，所以第一次坏比较就是报出来的那条）。
