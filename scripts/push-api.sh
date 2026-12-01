@@ -86,4 +86,5 @@ gh('-X', 'PATCH', f'{R}/git/refs/heads/dev', '--input', '-', data={'sha': commit
 print(f'push-api: dev -> {commit[:7]}; the tree is HEAD\'s, byte for byte ({len(files)} files)')
 PY
 
-echo "push-api: now run: git fetch origin dev && git reset --hard origin/dev"
+echo "push-api: next, and only if the fetch succeeds:  git fetch origin dev && git reset --hard origin/dev"
+echo "push-api:   a failed fetch leaves origin/dev at its old value, and the reset would then undo what this script just sent"
