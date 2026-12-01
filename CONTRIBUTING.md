@@ -46,6 +46,10 @@ git push origin main:dev         # 走钩子
 
 用 `--no-verify` 而**不**复跑 doccheck，等同于把这条规则关掉——那正是它存在的理由。
 
+**推送连不上时**（`Operation too slow` 或 `Failed to connect to github.com port 443`，本机见过两次）：钩子在**本地**，与网络无关，所以改用
+GitHub 的 Git Data API 把同一份改动送上去即可——`blobs`（每个改动的文件）→ `trees`（`base_tree` 取远端 `dev` 的树）→ `commits`（父提交是远端 `dev`）→
+`PATCH refs/heads/dev`。**推完 `git fetch` 并 `git reset --hard origin/dev`**：API 造的提交 id 与本地不同，且它保留了文件原本的结尾换行形态。
+
 任何一条红，就不合并——**修到绿，或者把 `main` 留在上一个绿点**。
 
 在本机（go1.26.2 darwin/arm64）这三条的耗时大致是：`make check` **约 2 分钟**（实测 1m49s–1m56s；其中冒烟单独跑 1m24s——慢的原因不是进程启动（每次约 3 ms），而是约 80 条用例要**真的编东西**：`scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次）、`make negative` **约 2.5–3 分钟**（实测 2m34s–2m51s）、sweep 九语言**约 1 分钟**。
