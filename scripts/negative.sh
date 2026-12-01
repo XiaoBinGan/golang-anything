@@ -383,6 +383,20 @@ grep -q "stale port map" /tmp/negative-map.txt ||
   { printf 'FAIL  the refusal does not name the map: %s\n' "$(grep -m1 FAIL /tmp/negative-map.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-map.md testdata/sample/PORT-MAP.md
 
+# 8p. Rule 34 compares the live crate counts with matrix.sh; the control puts the old number back.
+cp CONTRACT.md /tmp/negative-contract.md
+python3 - CONTRACT.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read().replace('十个 crate', '九个 crate', 1)
+open(p, 'w').write(s)
+PYV
+./scripts/doccheck.sh >/tmp/negative-count.txt 2>&1
+expect_fail "doccheck notices a crate count that lags the list" $?
+grep -q "crate counts are stale" /tmp/negative-count.txt ||
+  { printf 'FAIL  the refusal does not show both numbers: %s\n' "$(grep -m1 FAIL /tmp/negative-count.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-contract.md CONTRACT.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.

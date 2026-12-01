@@ -715,6 +715,34 @@ else
   fail "stale port map(s):$map_bad — run golang-anything map on each"
 fi
 
+# 34. Where the documents say how many crates there are, the number is the one in `scripts/matrix.sh`. It has been re-counted by hand four times this project — "九个 crate", "十个 crate" — and each
+# time one of the three sentences lagged a round behind the list.
+count_bad=$(python3 - <<'PYW'
+import re
+matrix = open('scripts/matrix.sh', encoding='utf-8').read()
+crates = [l for l in matrix.splitlines() if l.startswith('testdata/')]
+want = len(crates)
+bad = []
+# ROADMAP is a log: it says "九个 crate" about rounds that really had nine, and that stays true. Only the two live claims are compared.
+for name in ('CONTRACT.md', 'docs/python.md'):
+    text = open(name, encoding='utf-8').read()
+    for m in re.finditer(r'([一二三四五六七八九十]+)个 crate|([0-9]+) 个 crate', text):
+        word = m.group(1) or m.group(2)
+        digits = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8,
+                  '九': 9, '十': 10, '十一': 11, '十二': 12}.get(word)
+        if digits is None:
+            continue
+        if digits != want:
+            bad.append('%s says %s crates, matrix.sh lists %d' % (name, word, want))
+print('; '.join(bad))
+PYW
+)
+if [ -z "$count_bad" ]; then
+  pass "the crate counts in the documents match matrix.sh"
+else
+  fail "crate counts are stale: $count_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
