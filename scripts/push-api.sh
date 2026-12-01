@@ -19,17 +19,21 @@ SLUG=$(git config --get "remote.$REMOTE.url" | sed -E 's#(git@github.com:|https:
 BASESHA=$(gh api "repos/$SLUG/git/ref/heads/dev" -q .object.sha)
 # `/git/commits/{sha}` answers a commit object (`tree.sha`); `/commits/{sha}` would answer `.commit.tree.sha`. Two endpoints, two shapes.
 BASETREE=$(gh api "repos/$SLUG/git/commits/$BASESHA" -q .tree.sha)
-gh api "repos/$SLUG/git/trees/$BASETREE?recursive=1" --paginate -q '.tree[] | .path + " " + .sha' > /tmp/push-api-remote.txt
-git ls-tree -r HEAD | awk '{print $3" "$4}' | awk '{print $2" "$1}' | sort > /tmp/push-api-local.txt
-sort /tmp/push-api-remote.txt -o /tmp/push-api-remote.txt
+# Two listings in a directory of their own per run: `/tmp/push-api-*.txt` would be shared with any other run on this machine, which is the hazard the gate scripts lost a round to.
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/push-api.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+gh api "repos/$SLUG/git/trees/$BASETREE?recursive=1" --paginate -q '.tree[] | .path + " " + .sha' > "$WORK/remote.txt"
+git ls-tree -r HEAD | awk '{print $3" "$4}' | awk '{print $2" "$1}' | sort > "$WORK/local.txt"
 
-FILES=$(python3 - <<'PY'
+FILES=$(python3 - "$WORK" <<'PY'
+import sys, os
+work = sys.argv[1]
 local = {}
-for line in open('/tmp/push-api-local.txt'):
+for line in open(os.path.join(work, 'local.txt')):
     path, sha = line.split()
     local[path] = sha
 remote = {}
-for line in open('/tmp/push-api-remote.txt'):
+for line in open(os.path.join(work, 'remote.txt')):
     path, sha = line.split()
     remote[path] = sha
 changed = [p for p, s in local.items() if remote.get(p) != s]
