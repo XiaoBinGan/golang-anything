@@ -13,6 +13,11 @@ set -uo pipefail
 # The toolchain this machine actually has: see scripts/env.sh.
 . "$(dirname "$0")/env.sh"
 
+# Every backup this suite makes lives in one directory that is unique per run. They used to be `${NEG}/negative-*`, which is a hazard in two ways: two runs at once (another
+# session on the same tree) overwrite each other's backups, and a leftover from a crashed run "restores" a file that is no longer the one it copied.
+NEG=$(mktemp -d "${TMPDIR:-/tmp}/negative.XXXXXX") || { echo "negative: cannot make a work directory" >&2; exit 2; }
+trap '[ "${KEEP:-}" = "1" ] || rm -rf "$NEG"' EXIT
+
 GO=${GO:-./bin/golang-anything}
 # Absolute: several controls cd into a temporary crate, and a relative path stops resolving there. A control
 # that "passes" with exit 127 is a control that never ran.
@@ -50,7 +55,7 @@ expect_fail() {
 
 # 1. matrix: a port that answers its input unchanged must not pass the table.
 crate=testdata/realworld5/go-ports/jp-go
-cp "$crate/port.go" /tmp/negative-port.go
+cp "$crate/port.go" ${NEG}/negative-port.go
 python3 - "$crate/port.go" <<'PY'
 import sys
 p = sys.argv[1]
@@ -61,27 +66,27 @@ open(p, 'w').write(s)
 PY
 CRATES="$crate" ./scripts/matrix.sh >/dev/null 2>&1
 expect_fail "matrix rejects a broken port" $?
-cp /tmp/negative-port.go "$crate/port.go"
+cp ${NEG}/negative-port.go "$crate/port.go"
 
 # 2. contract: a second copy of a shared implementation must be reported.
-cp internal/shadow/shadow.go /tmp/negative-shadow.go
+cp internal/shadow/shadow.go ${NEG}/negative-shadow.go
 printf '\nfunc canonCopy(v any) any { return v }\n' >> internal/shadow/shadow.go
 sed -i '' 's|%JSWIRE_CANON%|const canon = v => v|' internal/shadow/shadow.go
 ./scripts/contract.sh >/dev/null 2>&1
 expect_fail "contract notices a copy of the wire" $?
-cp /tmp/negative-shadow.go internal/shadow/shadow.go
+cp ${NEG}/negative-shadow.go internal/shadow/shadow.go
 
 # 3. evidence: a crate that no longer gates must fail a claim.
-cp "$crate/cases.jsonl" /tmp/negative-cases.jsonl
+cp "$crate/cases.jsonl" ${NEG}/negative-cases.jsonl
 printf '{"fn":"jsonPointerTokens","args":["/a/b"],"ok":["wrong"]}\n' >> "$crate/cases.jsonl"
 ./scripts/evidence.sh >/dev/null 2>&1
 expect_fail "evidence notices a case that does not hold" $?
-cp /tmp/negative-cases.jsonl "$crate/cases.jsonl"
+cp ${NEG}/negative-cases.jsonl "$crate/cases.jsonl"
 
 # 4. the bridge's encode: a wrapper that drops -0 must fail check while the driver still passes. If both
 #    fail, the two paths are one path and one of them is decoration.
 crate=testdata/markers/go-ports/markers-go
-cp "$crate/index.cjs" /tmp/negative-index.cjs
+cp "$crate/index.cjs" ${NEG}/negative-index.cjs
 sed -i '' "s|if (Object.is(v, -0)) return { \$number: '-0' }||" "$crate/index.cjs"
 if "$GO" gate "$crate" >/dev/null 2>&1; then
   printf 'ok    gate still passes with a broken bridge (it does not use the wrapper)\n'
@@ -91,14 +96,14 @@ else
 fi
 "$GO" check "$crate" >/dev/null 2>&1
 expect_fail "check notices a bridge that drops -0" $?
-cp /tmp/negative-index.cjs "$crate/index.cjs"
+cp ${NEG}/negative-index.cjs "$crate/index.cjs"
 
 # 5. the driver's mark: answering 0 where the original answered -0 must fail gate.
-cp "$crate/cmd/godriver/main.go" /tmp/negative-driver.go
+cp "$crate/cmd/godriver/main.go" ${NEG}/negative-driver.go
 sed -i '' 's|return map\[string\]any{"\$number": "-0"}|return 0.0|' "$crate/cmd/godriver/main.go"
 "$GO" gate "$crate" >/dev/null 2>&1
 expect_fail "gate notices a driver that loses the sign of zero" $?
-cp /tmp/negative-driver.go "$crate/cmd/godriver/main.go"
+cp ${NEG}/negative-driver.go "$crate/cmd/godriver/main.go"
 
 # 6. the three bridges, each broken on its own: allbridges.mjs must notice every one of them. A bridge
 #    nothing tests is a bridge that works until it does not.
@@ -108,26 +113,26 @@ crate=testdata/markers/go-ports/markers-go
 "$GO" build "$crate" >/dev/null 2>&1
 "$GO" build --fast "$crate" >/dev/null 2>&1
 
-cp "$crate/index.wasm.mjs" /tmp/negative-wasm.mjs
+cp "$crate/index.wasm.mjs" ${NEG}/negative-wasm.mjs
 sed -i '' "s|if (Object.is(v, -0)) return { \$number: '-0' }||" "$crate/index.wasm.mjs"
 node scripts/allbridges.mjs "$crate" >/dev/null 2>&1
 expect_fail "allbridges notices a wasm wrapper that drops -0" $?
-cp /tmp/negative-wasm.mjs "$crate/index.wasm.mjs"
+cp ${NEG}/negative-wasm.mjs "$crate/index.wasm.mjs"
 
-cp "$crate/cmd/portctl/main.go" /tmp/negative-portctl.go
+cp "$crate/cmd/portctl/main.go" ${NEG}/negative-portctl.go
 sed -i '' 's|port.Answer(req.Name, req.Args)|port.Answer(req.Name, nil)|' "$crate/cmd/portctl/main.go"
 "$GO" build "$crate" >/dev/null 2>&1
 node scripts/allbridges.mjs "$crate" >/dev/null 2>&1
 expect_fail "allbridges notices a pipe that answers without arguments" $?
-cp /tmp/negative-portctl.go "$crate/cmd/portctl/main.go"
+cp ${NEG}/negative-portctl.go "$crate/cmd/portctl/main.go"
 "$GO" build "$crate" >/dev/null 2>&1
 
-cp "$crate/answer.go" /tmp/negative-answer.go
+cp "$crate/answer.go" ${NEG}/negative-answer.go
 sed -i '' 's|return map\[string\]any{"\$number": "-0"}|return 0.0|' "$crate/answer.go"
 "$GO" build --fast "$crate" >/dev/null 2>&1
 node scripts/allbridges.mjs "$crate" >/dev/null 2>&1
 expect_fail "allbridges notices an addon that loses the sign of zero" $?
-cp /tmp/negative-answer.go "$crate/answer.go"
+cp ${NEG}/negative-answer.go "$crate/answer.go"
 # The addon carries the compiled copy of answer.go: rebuilding is part of putting the crate back, and a
 # control that forgets it reports its own leftover as a failure of the check.
 "$GO" build --fast "$crate" >/dev/null 2>&1
@@ -137,7 +142,7 @@ node scripts/allbridges.mjs "$crate" >/dev/null 2>&1 || { printf 'FAIL  allbridg
 #    be recorded too. shadow is the only check that sees live values, so it is the only one that could
 #    notice a break in what a caller passes in.
 jp=testdata/realworld5/go-ports/jp-go
-cp "$jp/port.go" /tmp/negative-jp.go
+cp "$jp/port.go" ${NEG}/negative-jp.go
 python3 - "$jp/port.go" <<'PY'
 import sys
 p = sys.argv[1]
@@ -152,12 +157,12 @@ rm -f "$jp/shadow.jsonl"
 node -e 'require(process.argv[1] + "/shadow.cjs").escapeJsonPointerToken("a/b")' "$(pwd)/$jp" >/dev/null 2>&1
 "$GO" shadow-report "$jp" >/dev/null 2>&1
 expect_fail "shadow-report reports an answer that differs" $?
-cp /tmp/negative-jp.go "$jp/port.go"
+cp ${NEG}/negative-jp.go "$jp/port.go"
 "$GO" build --fast "$jp" >/dev/null 2>&1
 rm -f "$jp/shadow.jsonl"
 
 jadx=testdata/realworld4/go-ports/jadx-go
-cp "$jadx/port.go" /tmp/negative-jadx.go
+cp "$jadx/port.go" ${NEG}/negative-jadx.go
 python3 - "$jadx/port.go" <<'PY'
 import sys
 p = sys.argv[1]
@@ -179,13 +184,13 @@ try { shr.throwIfJadxInterrupted(stop()) } catch {}
 ' "$(pwd)/$jadx" >/dev/null 2>&1
 "$GO" shadow-report "$jadx" >/dev/null 2>&1
 expect_fail "shadow-report reports a throw the port stopped making" $?
-cp /tmp/negative-jadx.go "$jadx/port.go"
+cp ${NEG}/negative-jadx.go "$jadx/port.go"
 "$GO" build --fast "$jadx" >/dev/null 2>&1
 rm -f "$jadx/shadow.jsonl"
 
 # 8. the documents: a command that --help prints and README does not name must be reported. A doc is a
 #    claim, and an out-of-date one is the cheapest lie a project can tell.
-cp README.md /tmp/negative-readme.md
+cp README.md ${NEG}/negative-readme.md
 python3 - README.md <<'PY'
 import sys
 p = sys.argv[1]
@@ -195,11 +200,11 @@ open(p, 'w').write(s)
 PY
 ./scripts/doccheck.sh >/dev/null 2>&1
 expect_fail "doccheck notices a command missing from README" $?
-cp /tmp/negative-readme.md README.md
+cp ${NEG}/negative-readme.md README.md
 
 # 8b. Rules 19 and 20 watch the tables against the code, and a control that only deletes a backtick does not prove them: take the takeover mark off one
 #     language in README and expect doccheck to name that table.
-cp README.md /tmp/negative-readme-table.md
+cp README.md ${NEG}/negative-readme-table.md
 python3 - README.md <<'PYT'
 import sys
 p = sys.argv[1]
@@ -207,25 +212,25 @@ s = open(p).read()
 s = s.replace('| PowerShell | Tested | 有（重新定义同名函数） |', '| PowerShell | Tested | — |', 1)
 open(p, 'w').write(s)
 PYT
-./scripts/doccheck.sh >/tmp/negative-table.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-table.txt 2>&1
 expect_fail "doccheck notices a takeover mark removed from README's table" $?
-grep -q "marked as taking over" /tmp/negative-table.txt ||
-  { printf 'FAIL  the refusal does not say what changed: %s\n' "$(grep -m1 FAIL /tmp/negative-table.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-readme-table.md README.md
+grep -q "marked as taking over" ${NEG}/negative-table.txt ||
+  { printf 'FAIL  the refusal does not say what changed: %s\n' "$(grep -m1 FAIL ${NEG}/negative-table.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-readme-table.md README.md
 
 # 8c. Rule 18 exists because the same gofmt line lived in three places; the control puts a copy back and expects doccheck to name the file.
-cp scripts/hooks/pre-push /tmp/negative-hook.sh
+cp scripts/hooks/pre-push ${NEG}/negative-hook.sh
 printf '\nfmt=$(gofmt -l .)\n' >> scripts/hooks/pre-push
-./scripts/doccheck.sh >/tmp/negative-gofmt.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-gofmt.txt 2>&1
 expect_fail "doccheck notices a second gofmt implementation" $?
-grep -q "gofmt is also written in" /tmp/negative-gofmt.txt ||
-  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL /tmp/negative-gofmt.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-hook.sh scripts/hooks/pre-push
+grep -q "gofmt is also written in" ${NEG}/negative-gofmt.txt ||
+  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL ${NEG}/negative-gofmt.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-hook.sh scripts/hooks/pre-push
 chmod +x scripts/hooks/pre-push
 
 # 8d. Rule 21 asks whether the 命令 section names every command in `--help`. The control renames one command inside that section only, which is what a
 #     half-updated table looks like, and expects the refusal to name it.
-cp README.md /tmp/negative-readme-cmds.md
+cp README.md ${NEG}/negative-readme-cmds.md
 STATS_KEEP=1 python3 - README.md <<'PYU'
 import sys
 p = sys.argv[1]
@@ -236,14 +241,14 @@ import re
 sec = re.sub(r'(?<![a-z-])analyze(?![a-z-])', 'plumb', s[i:j])
 open(p, 'w').write(s[:i] + sec + s[j:])
 PYU
-./scripts/doccheck.sh >/tmp/negative-cmdtable.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-cmdtable.txt 2>&1
 expect_fail "doccheck notices a command renamed out of README's table" $?
-grep -q "does not name: analyze" /tmp/negative-cmdtable.txt ||
-  { printf 'FAIL  the refusal does not name analyze: %s\n' "$(grep -m1 FAIL /tmp/negative-cmdtable.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-readme-cmds.md README.md
+grep -q "does not name: analyze" ${NEG}/negative-cmdtable.txt ||
+  { printf 'FAIL  the refusal does not name analyze: %s\n' "$(grep -m1 FAIL ${NEG}/negative-cmdtable.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-readme-cmds.md README.md
 
 # 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
-cp PARITY.md /tmp/negative-parity.md
+cp PARITY.md ${NEG}/negative-parity.md
 python3 - PARITY.md <<'PYV'
 import sys
 p = sys.argv[1]
@@ -251,23 +256,23 @@ s = open(p).read()
 s = s.replace('；`enable` ✅ |', '|', 1)
 open(p, 'w').write(s)
 PYV
-./scripts/doccheck.sh >/tmp/negative-parity.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-parity.txt 2>&1
 expect_fail "doccheck notices an enable mark removed from PARITY" $?
-grep -q "the code has" /tmp/negative-parity.txt ||
-  { printf 'FAIL  the refusal does not say what the code has: %s\n' "$(grep -m1 FAIL /tmp/negative-parity.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-parity.md PARITY.md
+grep -q "the code has" ${NEG}/negative-parity.txt ||
+  { printf 'FAIL  the refusal does not say what the code has: %s\n' "$(grep -m1 FAIL ${NEG}/negative-parity.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-parity.md PARITY.md
 
 # 8f. Rule 23 counts fences per document; the control opens a fence and never closes it, which is the shape that swallowed the tail of CONTRIBUTING.
-cp ROADMAP.md /tmp/negative-roadmap-fence.md
+cp ROADMAP.md ${NEG}/negative-roadmap-fence.md
 printf '\n```sh\nmake gate\n' >> ROADMAP.md
-./scripts/doccheck.sh >/tmp/negative-fence.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-fence.txt 2>&1
 expect_fail "doccheck notices an unclosed code fence" $?
-grep -q "unclosed code fence" /tmp/negative-fence.txt ||
-  { printf 'FAIL  the refusal does not name the fence: %s\n' "$(grep -m1 FAIL /tmp/negative-fence.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-roadmap-fence.md ROADMAP.md
+grep -q "unclosed code fence" ${NEG}/negative-fence.txt ||
+  { printf 'FAIL  the refusal does not name the fence: %s\n' "$(grep -m1 FAIL ${NEG}/negative-fence.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-roadmap-fence.md ROADMAP.md
 
 # 8g. Rule 24 compares the changelog's feature list with `--help`; the control drops one command from that list.
-cp CHANGELOG.md /tmp/negative-changelog.md
+cp CHANGELOG.md ${NEG}/negative-changelog.md
 python3 - CHANGELOG.md <<'PYW'
 import sys
 p = sys.argv[1]
@@ -275,14 +280,14 @@ s = open(p).read()
 s = s.replace('；`go` 把', '；把', 1)
 open(p, 'w').write(s)
 PYW
-./scripts/doccheck.sh >/tmp/negative-changelog.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-changelog.txt 2>&1
 expect_fail "doccheck notices a command missing from the changelog" $?
-grep -q "does not name" /tmp/negative-changelog.txt ||
-  { printf 'FAIL  the refusal does not name the command: %s\n' "$(grep -m1 FAIL /tmp/negative-changelog.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-changelog.md CHANGELOG.md
+grep -q "does not name" ${NEG}/negative-changelog.txt ||
+  { printf 'FAIL  the refusal does not name the command: %s\n' "$(grep -m1 FAIL ${NEG}/negative-changelog.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-changelog.md CHANGELOG.md
 
 # 8h. Rule 25 compares matrix.sh's crate list with the manifests on disk; the control drops a line and expects the refusal to name the crate.
-cp scripts/matrix.sh /tmp/negative-matrix.sh
+cp scripts/matrix.sh ${NEG}/negative-matrix.sh
 python3 - scripts/matrix.sh <<'PYX'
 import sys
 p = sys.argv[1]
@@ -290,40 +295,40 @@ s = open(p).read()
 s = s.replace('testdata/realworld5/go-ports/jp-go\n', '', 1)
 open(p, 'w').write(s)
 PYX
-./scripts/doccheck.sh >/tmp/negative-matrix.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-matrix.txt 2>&1
 expect_fail "doccheck notices a crate outside the matrix list" $?
-grep -q "on disk but not in matrix.sh" /tmp/negative-matrix.txt ||
-  { printf 'FAIL  the refusal does not name the crate: %s\n' "$(grep -m1 FAIL /tmp/negative-matrix.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-matrix.sh scripts/matrix.sh
+grep -q "on disk but not in matrix.sh" ${NEG}/negative-matrix.txt ||
+  { printf 'FAIL  the refusal does not name the crate: %s\n' "$(grep -m1 FAIL ${NEG}/negative-matrix.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-matrix.sh scripts/matrix.sh
 
 # 8i. Rule 26 asks whether README links every page under docs/. The control adds a page nobody links to.
 printf '# probe\n' > docs/orphan-probe.md
-./scripts/doccheck.sh >/tmp/negative-docs.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-docs.txt 2>&1
 expect_fail "doccheck notices a page under docs/ that README does not link" $?
-grep -q "README does not link" /tmp/negative-docs.txt ||
-  { printf 'FAIL  the refusal does not name the page: %s\n' "$(grep -m1 FAIL /tmp/negative-docs.txt)"; failures=$((failures + 1)); }
+grep -q "README does not link" ${NEG}/negative-docs.txt ||
+  { printf 'FAIL  the refusal does not name the page: %s\n' "$(grep -m1 FAIL ${NEG}/negative-docs.txt)"; failures=$((failures + 1)); }
 rm -f docs/orphan-probe.md
 
 # 8j. Rule 28 keeps performance numbers in PERF.md; the control puts a second comparison table back into README.
-cp README.md /tmp/negative-readme-perf.md
+cp README.md ${NEG}/negative-readme-perf.md
 printf '\n| 指标 | rust-anything | golang-anything | 结果 |\n| --- | ---: | ---: | --- |\n' >> README.md
-./scripts/doccheck.sh >/tmp/negative-perf.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-perf.txt 2>&1
 expect_fail "doccheck notices a second performance table in README" $?
-grep -q "second performance table" /tmp/negative-perf.txt ||
-  { printf 'FAIL  the refusal does not say what is wrong: %s\n' "$(grep -m1 FAIL /tmp/negative-perf.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-readme-perf.md README.md
+grep -q "second performance table" ${NEG}/negative-perf.txt ||
+  { printf 'FAIL  the refusal does not say what is wrong: %s\n' "$(grep -m1 FAIL ${NEG}/negative-perf.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-readme-perf.md README.md
 
 # 8k. Rule 29 keeps `.gitignore` from repeating a line; the control appends one of the existing lines again.
-cp .gitignore /tmp/negative-gitignore
+cp .gitignore ${NEG}/negative-gitignore
 printf 'bin/\n' >> .gitignore
-./scripts/doccheck.sh >/tmp/negative-ignore.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-ignore.txt 2>&1
 expect_fail "doccheck notices a repeated .gitignore line" $?
-grep -q ".gitignore repeats" /tmp/negative-ignore.txt ||
-  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL /tmp/negative-ignore.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-gitignore .gitignore
+grep -q ".gitignore repeats" ${NEG}/negative-ignore.txt ||
+  { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL ${NEG}/negative-ignore.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-gitignore .gitignore
 
 # 8l. Rule 30 compares the tab-protocol sentence with the wrappers; the control takes one language out of that paragraph.
-cp docs/enable.md /tmp/negative-enable.md
+cp docs/enable.md ${NEG}/negative-enable.md
 python3 - docs/enable.md <<'PYV'
 import sys
 p = sys.argv[1]
@@ -332,17 +337,17 @@ s = s.replace('Java / Kotlin / PowerShell 走 **tab 协议**', 'Java / Kotlin �
 s = s.replace('PowerShell 用同一条线是', '用同一条线是', 1)
 open(p, 'w').write(s)
 PYV
-./scripts/doccheck.sh >/tmp/negative-tab.txt 2>&1
+./scripts/doccheck.sh >${NEG}/negative-tab.txt 2>&1
 expect_fail "doccheck notices a tab language missing from the sentence" $?
-grep -q "speaks tab but the sentence does not say so" /tmp/negative-tab.txt ||
-  { printf 'FAIL  the refusal does not name the language: %s\n' "$(grep -m1 FAIL /tmp/negative-tab.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-enable.md docs/enable.md
+grep -q "speaks tab but the sentence does not say so" ${NEG}/negative-tab.txt ||
+  { printf 'FAIL  the refusal does not name the language: %s\n' "$(grep -m1 FAIL ${NEG}/negative-tab.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-enable.md docs/enable.md
 
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
 if [ -e "${RUST_ANYTHING:-/tmp/ra-39/target/release/rust-anything}" ] && [ -e "${RUST_CRATE:-/tmp/racmp2/rust/text-rs}/cases.jsonl" ]; then
-  cp internal/wasmbridge/wasmbridge.go /tmp/negative-wasmbridge.go
+  cp internal/wasmbridge/wasmbridge.go ${NEG}/negative-wasmbridge.go
   python3 - internal/wasmbridge/wasmbridge.go <<'PY'
 import sys
 p = sys.argv[1]
@@ -350,9 +355,9 @@ s = open(p).read()
 s = s.replace('\tdetectPortStyle(dir)', '\t// detectPortStyle(dir)')
 open(p, 'w').write(s)
 PY
-  CGO_ENABLED=1 go build -o /tmp/negative-go-deadpath . || { printf 'FAIL  the dead-path build failed\n'; failures=$((failures + 1)); }
-  cp /tmp/negative-wasmbridge.go internal/wasmbridge/wasmbridge.go
-  /tmp/negative-go-deadpath wasm testdata/sample/port-rs >/dev/null 2>&1
+  CGO_ENABLED=1 go build -o ${NEG}/negative-go-deadpath . || { printf 'FAIL  the dead-path build failed\n'; failures=$((failures + 1)); }
+  cp ${NEG}/negative-wasmbridge.go internal/wasmbridge/wasmbridge.go
+  ${NEG}/negative-go-deadpath wasm testdata/sample/port-rs >/dev/null 2>&1
   node scripts/floor/bridge-ab.mjs testdata/sample/port-rs "${RUST_CRATE:-/tmp/racmp2/rust/text-rs}" >/dev/null 2>&1
   expect_fail "the bridge probe refuses a dead fast path" $?
   "$GO" wasm testdata/sample/port-rs >/dev/null 2>&1
@@ -364,7 +369,7 @@ fi
 
 # 10. the counts in PARITY: a document that states a number the code no longer has. The tool list grew
 #     from seven to fifteen and the line said seven for nine rounds.
-cp PARITY.md /tmp/negative-parity.md
+cp PARITY.md ${NEG}/negative-parity.md
 python3 - PARITY.md <<'PY'
 import sys
 p = sys.argv[1]
@@ -374,64 +379,64 @@ open(p, 'w').write(s)
 PY
 ./scripts/doccheck.sh >/dev/null 2>&1
 expect_fail "doccheck notices a stated count that the code no longer has" $?
-cp /tmp/negative-parity.md PARITY.md
+cp ${NEG}/negative-parity.md PARITY.md
 
 # 11. the startup axis only means something when it measures the fast build. A cgo binary in its place adds
 #     ~0.15 ms and reads as a regression in the tool; that happened twice, so the guard has a control.
-cp bin/golang-anything /tmp/negative-fast-build 2>/dev/null || true
+cp bin/golang-anything ${NEG}/negative-fast-build 2>/dev/null || true
 CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o bin/golang-anything .
 ./scripts/perf.sh >/dev/null 2>&1
 expect_fail "perf refuses a cgo build in the fast binary's place" $?
-cp /tmp/negative-fast-build bin/golang-anything 2>/dev/null || ./scripts/build.sh bin >/dev/null 2>&1
+cp ${NEG}/negative-fast-build bin/golang-anything 2>/dev/null || ./scripts/build.sh bin >/dev/null 2>&1
 
 # 12. the front binary: without its engine it must say so, not answer as if it were the whole tool.
-cp bin/golang-anything-engine /tmp/negative-engine
+cp bin/golang-anything-engine ${NEG}/negative-engine
 rm -f bin/golang-anything-engine
 ./bin/golang-anything diff testdata/sample/port-rs >/dev/null 2>&1
 expect_fail "the front says it cannot find its engine" $?
-cp /tmp/negative-engine bin/golang-anything-engine
+cp ${NEG}/negative-engine bin/golang-anything-engine
 ./bin/golang-anything diff testdata/sample/port-rs >/dev/null 2>&1 || { printf 'FAIL  the front does not recover\n'; failures=$((failures + 1)); }
 
 # 13. the smoke test: a command that cannot run must be reported. Renaming the engine makes every engine
 #     command fail, and the smoke test has to say so rather than pass on the front's two answers.
-cp bin/golang-anything-engine /tmp/negative-engine2
-mv bin/golang-anything-engine /tmp/negative-engine-moved
+cp bin/golang-anything-engine ${NEG}/negative-engine2
+mv bin/golang-anything-engine ${NEG}/negative-engine-moved
 ./scripts/smoke.sh >/dev/null 2>&1
 expect_fail "smoke notices a tool that cannot run its commands" $?
-mv /tmp/negative-engine-moved bin/golang-anything-engine
+mv ${NEG}/negative-engine-moved bin/golang-anything-engine
 ./scripts/smoke.sh >/dev/null 2>&1 || { printf 'FAIL  smoke does not recover\n'; failures=$((failures + 1)); }
 
 # 22. enable in a language with no block must refuse, not write the JavaScript one into a .rs file. The
 #     exit code alone would also pass on a crate that is merely unbuilt, so the message has to name the
 #     missing takeover and the file has to survive byte for byte.
-mkdir -p /tmp/negative-takeover/src
-cat > /tmp/negative-takeover/src/text.rs <<'RS'
+mkdir -p ${NEG}/negative-takeover/src
+cat > ${NEG}/negative-takeover/src/text.rs <<'RS'
 pub fn range_of(s: &str, sub: &str) -> Option<(usize, usize)> {
     let start = s.find(sub)?;
     Some((start, start + sub.len()))
 }
 RS
-cat > /tmp/negative-takeover/golang-anything.json <<'JSON'
+cat > ${NEG}/negative-takeover/golang-anything.json <<'JSON'
 {"unit":"src/text.rs","crate":"neg/takeover","exports":[{"name":"range_of","params":["string"],"returns":""}]}
 JSON
 # The pre-fix tool reached the write with these present, which is what made the corruption silent: a
 # control that stops at "index.cjs is missing" would report a refusal it never earned.
-: > /tmp/negative-takeover/index.cjs
-: > /tmp/negative-takeover/addon.node
-cp /tmp/negative-takeover/src/text.rs /tmp/negative-takeover/original.rs
-"$GO" enable /tmp/negative-takeover >/tmp/negative-takeover/enable.err 2>&1
+: > ${NEG}/negative-takeover/index.cjs
+: > ${NEG}/negative-takeover/addon.node
+cp ${NEG}/negative-takeover/src/text.rs ${NEG}/negative-takeover/original.rs
+"$GO" enable ${NEG}/negative-takeover >${NEG}/negative-takeover/enable.err 2>&1
 expect_fail "enable refuses a language with no block" $?
-grep -q 'no takeover' /tmp/negative-takeover/enable.err ||
-  { printf 'FAIL  enable refused for some other reason: %s\n' "$(head -1 /tmp/negative-takeover/enable.err)"; failures=$((failures + 1)); }
-cmp -s /tmp/negative-takeover/src/text.rs /tmp/negative-takeover/original.rs ||
+grep -q 'no takeover' ${NEG}/negative-takeover/enable.err ||
+  { printf 'FAIL  enable refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-takeover/enable.err)"; failures=$((failures + 1)); }
+cmp -s ${NEG}/negative-takeover/src/text.rs ${NEG}/negative-takeover/original.rs ||
   { printf 'FAIL  the refused enable wrote the JavaScript block into the Rust file anyway\n'; failures=$((failures + 1)); }
-rm -rf /tmp/negative-takeover
+rm -rf ${NEG}/negative-takeover
 
 # 24. bench: a call written with literal arguments is a constant, and clang folds it out of the timing loop.
 #     The row then measures the loop, and the report says the Go port is 13.46x slower than a function whose
 #     body is `return 42` (1 ns vs 3 ns for the same crate). The check is on the harness source, not on
 #     nanoseconds: 1 vs 3 is a clock reading and this is the mechanism that produces it.
-mkdir -p /tmp/negative-bench && cd /tmp/negative-bench
+mkdir -p ${NEG}/negative-bench && cd ${NEG}/negative-bench
 printf 'int magic(int n) { return 42; }\n' > m.c
 printf 'module negbench\n\ngo 1.24\n' > go.mod
 "$GO" scaffold --unit m.c go-ports/m-go >/dev/null 2>&1
@@ -452,30 +457,30 @@ sys.exit(0 if not bad else 'literal argument reaches the call: %s' % bad[0])
 PYB
 expect_ok "bench keeps literals out of the timing loop" $?
 cd "$ROOT"
-rm -rf /tmp/negative-bench
+rm -rf ${NEG}/negative-bench
 
 # 25. bench must refuse a scaffold stub. The port body scaffold writes is `return nil, fmt.Errorf("not
 #     implemented: port …")`, and timing that is timing fmt.Errorf: the same C crate read 17 ns / 8.83x
 #     "slower" as a stub and 5 ns / 3.0x slower with one line filled in. A ratio for a function that answers
 #     nothing is the report inventing a result.
-mkdir -p /tmp/negative-stub && cd /tmp/negative-stub
+mkdir -p ${NEG}/negative-stub && cd ${NEG}/negative-stub
 printf 'int twice(int n) { return n * 2; }\n' > m.c
 printf 'module negstub\n\ngo 1.24\n' > go.mod
 "$GO" scaffold --unit m.c go-ports/m-go >/dev/null 2>&1
 sed -i '' "s|example.com/m-go|negstub/go-ports/m-go|g" go-ports/m-go/*.go go-ports/m-go/golang-anything.json go-ports/m-go/cmd/*/main.go 2>/dev/null
 "$GO" record --unit m.c go-ports/m-go >/dev/null 2>&1
-"$GO" bench go-ports/m-go >/tmp/negative-stub/bench.err 2>&1
+"$GO" bench go-ports/m-go >${NEG}/negative-stub/bench.err 2>&1
 expect_fail "bench refuses a scaffold stub instead of timing fmt.Errorf" $?
-grep -q 'not implemented: port' /tmp/negative-stub/bench.err ||
-  { printf 'FAIL  bench refused for some other reason: %s\n' "$(head -1 /tmp/negative-stub/bench.err)"; failures=$((failures + 1)); }
+grep -q 'not implemented: port' ${NEG}/negative-stub/bench.err ||
+  { printf 'FAIL  bench refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-stub/bench.err)"; failures=$((failures + 1)); }
 cd "$ROOT"
-rm -rf /tmp/negative-stub
+rm -rf ${NEG}/negative-stub
 
 # 26. check has to say which differences are the scaffold, and the number has to be the real one. Counting
 #     from the five mismatches the replay prints reported "3 of them" for a crate with seventeen unported
 #     cases — wrong in the direction that looks better — so this control requires a count above five and the
 #     function that is missing.
-mkdir -p /tmp/negative-unported && cd /tmp/negative-unported
+mkdir -p ${NEG}/negative-unported && cd ${NEG}/negative-unported
 printf 'int twice(int n) { return n * 2; }\nint thrice(int n) { return n * 3; }\n' > m.c
 printf 'module negunported\n\ngo 1.24\n' > go.mod
 "$GO" scaffold --unit m.c go-ports/m-go >/dev/null 2>&1
@@ -491,52 +496,52 @@ open(p, 'w').write(s)
 PYU
 "$GO" bridge go-ports/m-go >/dev/null 2>&1
 "$GO" build --fast go-ports/m-go >/dev/null 2>&1
-"$GO" check go-ports/m-go >/tmp/negative-unported/check.out 2>&1
+"$GO" check go-ports/m-go >${NEG}/negative-unported/check.out 2>&1
 expect_fail "check refuses a crate with an unported function" $?
-grep -q 'not implemented: port' /tmp/negative-unported/check.out ||
-  { printf 'FAIL  check did not say the port is the scaffold: %s\n' "$(tail -1 /tmp/negative-unported/check.out)"; failures=$((failures + 1)); }
-grep -qE '; ([6-9]|[1-9][0-9]+) of them because' /tmp/negative-unported/check.out ||
-  { printf 'FAIL  the scaffold count is wrong or capped at five: %s\n' "$(tail -1 /tmp/negative-unported/check.out)"; failures=$((failures + 1)); }
-grep -q '(thrice)' /tmp/negative-unported/check.out ||
-  { printf 'FAIL  check did not name the missing function: %s\n' "$(tail -1 /tmp/negative-unported/check.out)"; failures=$((failures + 1)); }
+grep -q 'not implemented: port' ${NEG}/negative-unported/check.out ||
+  { printf 'FAIL  check did not say the port is the scaffold: %s\n' "$(tail -1 ${NEG}/negative-unported/check.out)"; failures=$((failures + 1)); }
+grep -qE '; ([6-9]|[1-9][0-9]+) of them because' ${NEG}/negative-unported/check.out ||
+  { printf 'FAIL  the scaffold count is wrong or capped at five: %s\n' "$(tail -1 ${NEG}/negative-unported/check.out)"; failures=$((failures + 1)); }
+grep -q '(thrice)' ${NEG}/negative-unported/check.out ||
+  { printf 'FAIL  check did not name the missing function: %s\n' "$(tail -1 ${NEG}/negative-unported/check.out)"; failures=$((failures + 1)); }
 cd "$ROOT"
-rm -rf /tmp/negative-unported
+rm -rf ${NEG}/negative-unported
 
 # 27. promote needs a route into the instance: Ruby reopens the class, PHP gets a proxy class, and a language with
 #     neither must be refused rather than given the Ruby block — which is what it did once, into a .php file, and
 #     reported as success.
-mkdir -p /tmp/negative-promote && cd /tmp/negative-promote
+mkdir -p ${NEG}/negative-promote && cd ${NEG}/negative-promote
 printf 'export const twice = (n: number): number => n * 2\n' > text.ts
 printf 'module negpromote\n\ngo 1.24\n' > go.mod
 cp text.ts original.ts
-"$GO" promote --unit text.ts . >/tmp/negative-promote/promote.err 2>&1
+"$GO" promote --unit text.ts . >${NEG}/negative-promote/promote.err 2>&1
 expect_fail "promote refuses a language with no route into the instance" $?
-grep -q 'PHP, Java, Kotlin and C# get a generated proxy' /tmp/negative-promote/promote.err ||
-  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 /tmp/negative-promote/promote.err)"; failures=$((failures + 1)); }
+grep -q 'PHP, Java, Kotlin and C# get a generated proxy' ${NEG}/negative-promote/promote.err ||
+  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-promote/promote.err)"; failures=$((failures + 1)); }
 cmp -s text.ts original.ts ||
   { printf 'FAIL  the refused promote wrote to the unit anyway\n'; failures=$((failures + 1)); }
 cd "$ROOT"
-rm -rf /tmp/negative-promote
+rm -rf ${NEG}/negative-promote
 
 # 30. promote must not offer a method that reads state. A proxy for `return $this->offset + $n` would produce a
 #     second instance with a default offset, and every recorded answer would be wrong in a way the gate cannot see.
 before=$failures
-mkdir -p /tmp/negative-stateful && cd /tmp/negative-stateful
+mkdir -p ${NEG}/negative-stateful && cd ${NEG}/negative-stateful
 printf '<?php\nclass Timer {\n    private int $offset = 5;\n    public function shifted(int $n): int { return $n + $this->offset; }\n}\n' > timer.php
 printf 'module negstateful\n\ngo 1.24\n' > go.mod
-"$GO" promote --unit timer.php . >/tmp/negative-stateful/promote.err 2>&1
+"$GO" promote --unit timer.php . >${NEG}/negative-stateful/promote.err 2>&1
 expect_fail "promote refuses a class whose only method reads state" $?
-grep -q 'read state' /tmp/negative-stateful/promote.err ||
-  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 /tmp/negative-stateful/promote.err)"; failures=$((failures + 1)); }
+grep -q 'read state' ${NEG}/negative-stateful/promote.err ||
+  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-stateful/promote.err)"; failures=$((failures + 1)); }
 [ ! -f promoted.php ] ||
   { printf 'FAIL  a proxy was written for a stateful method\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    promote leaves a stateful method alone\n'
 cd "$ROOT"
-rm -rf /tmp/negative-stateful
+rm -rf ${NEG}/negative-stateful
 
 # 31. the PHP proxy has to be typed and has to load its class. Both were missing once: a variadic proxy has no
 #     bridgeable export, and a proxy without `require_once` records the class error as the case.
-mkdir -p /tmp/negative-proxy && cd /tmp/negative-proxy
+mkdir -p ${NEG}/negative-proxy && cd ${NEG}/negative-proxy
 printf '<?php\nclass Timer {\n    public function double(int $n): int { return $n * 2; }\n}\n' > timer.php
 printf 'module negproxy\n\ngo 1.24\n' > go.mod
 "$GO" promote --unit timer.php . >/dev/null 2>&1
@@ -549,12 +554,12 @@ grep -q "require_once __DIR__ . '/timer.php';" promoted.php ||
   { printf 'FAIL  analyze does not read the proxy as an export\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    the PHP proxy is typed, loaded and readable\n'
 cd "$ROOT"
-rm -rf /tmp/negative-proxy
+rm -rf ${NEG}/negative-proxy
 
 # 32. the Ruby shim has to reach the instance through allocate, not new: new runs initialize, which takes arguments
 #     the shim does not have and which the promoted method does not need. A `new` shim raises ArgumentError on the
 #     first call and the recorder files that as the answer.
-mkdir -p /tmp/negative-allocate && cd /tmp/negative-allocate
+mkdir -p ${NEG}/negative-allocate && cd ${NEG}/negative-allocate
 printf 'class Timer\n  def initialize(unit)\n    @unit = unit\n  end\n\n  def double(n)\n    n * 2\n  end\nend\n' > timer.rb
 printf 'module negallocate\n\ngo 1.24\n' > go.mod
 "$GO" promote --unit timer.rb . >/dev/null 2>&1
@@ -567,98 +572,98 @@ if grep -q 'new.double' timer.rb; then
 fi
 [ "$failures" -eq "$before" ] && printf 'ok    the Ruby shim reaches the instance through allocate\n'
 cd "$ROOT"
-rm -rf /tmp/negative-allocate
+rm -rf ${NEG}/negative-allocate
 
 # 33. the same rule on a JVM language: a class that holds a field is not offered, and no proxy file appears. Java's
 #     proxy instantiates the class without its constructor state, so a recorded answer would be right only where that
 #     state did not matter — and `gate` cannot see the difference.
-mkdir -p /tmp/negative-jvmstate && cd /tmp/negative-jvmstate
+mkdir -p ${NEG}/negative-jvmstate && cd ${NEG}/negative-jvmstate
 printf 'public final class Needs {\n    private int offset = 5;\n\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Needs.java
 printf 'module negjvmstate\n\ngo 1.24\n' > go.mod
 before=$failures
-"$GO" promote --unit Needs.java . >/tmp/negative-jvmstate/promote.err 2>&1
+"$GO" promote --unit Needs.java . >${NEG}/negative-jvmstate/promote.err 2>&1
 expect_fail "promote refuses a Java class that holds a field" $?
-grep -q 'read state' /tmp/negative-jvmstate/promote.err ||
-  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 /tmp/negative-jvmstate/promote.err)"; failures=$((failures + 1)); }
+grep -q 'read state' ${NEG}/negative-jvmstate/promote.err ||
+  { printf 'FAIL  promote refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-jvmstate/promote.err)"; failures=$((failures + 1)); }
 [ ! -f NeedsPromoted.java ] ||
   { printf 'FAIL  a proxy file was written for a stateful class\n'; failures=$((failures + 1)); }
 # The same rule on the two other proxy languages that can hold state in a constructor.
 # A body property, not a constructor parameter: the constructor rule would refuse a parameter anyway, and a control
 # that cannot fail is decoration.
 printf 'class Needs {\n    private val offset = 5\n\n    fun doubled(n: Int): Int = n * 2\n}\n' > Needs.kt
-"$GO" promote --unit Needs.kt . >/tmp/negative-jvmstate/kt.err 2>&1
+"$GO" promote --unit Needs.kt . >${NEG}/negative-jvmstate/kt.err 2>&1
 expect_fail "promote refuses a Kotlin class that holds a property" $?
 [ ! -f NeedsPromoted.kt ] || { printf 'FAIL  a Kotlin proxy was written for a stateful class\n'; failures=$((failures + 1)); }
 printf 'public class Needs {\n    private int offset = 5;\n\n    public int doubled(int n) { return n * 2; }\n}\n' > Needs.cs
-"$GO" promote --unit Needs.cs . >/tmp/negative-jvmstate/cs.err 2>&1
+"$GO" promote --unit Needs.cs . >${NEG}/negative-jvmstate/cs.err 2>&1
 expect_fail "promote refuses a C# class that holds a field" $?
 [ ! -f NeedsPromoted.cs ] || { printf 'FAIL  a C# proxy was written for a stateful class\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    promote leaves a stateful class alone in Java, Kotlin and C#\n'
 cd "$ROOT"
-rm -rf /tmp/negative-jvmstate
+rm -rf ${NEG}/negative-jvmstate
 
 # 34. a Kotlin class whose only constructor takes an argument is not offered: the proxy would say `Timer()`, and
 #     kotlinc answers "no value passed for parameter". The parse could not see a secondary constructor at all until that
 #     was fixed, so this is the case that would come back first.
-mkdir -p /tmp/negative-ktctor && cd /tmp/negative-ktctor
+mkdir -p ${NEG}/negative-ktctor && cd ${NEG}/negative-ktctor
 printf 'class Timer {\n    constructor(unit: Int) {\n        println(unit)\n    }\n\n    fun doubled(n: Int): Int = n * 2\n}\n' > Timer.kt
 printf 'module negktctor\n\ngo 1.24\n' > go.mod
 before=$failures
-"$GO" promote --unit Timer.kt . >/tmp/negative-ktctor/promote.err 2>&1
+"$GO" promote --unit Timer.kt . >${NEG}/negative-ktctor/promote.err 2>&1
 expect_fail "promote refuses a Kotlin class whose constructor wants an argument" $?
 [ ! -f TimerPromoted.kt ] ||
   { printf 'FAIL  a Kotlin proxy was written for a class that cannot be built\n'; failures=$((failures + 1)); }
-grep -q 'cannot be built without arguments' /tmp/negative-ktctor/promote.err ||
-  { printf 'FAIL  the refusal does not say why: %s\n' "$(head -1 /tmp/negative-ktctor/promote.err)"; failures=$((failures + 1)); }
+grep -q 'cannot be built without arguments' ${NEG}/negative-ktctor/promote.err ||
+  { printf 'FAIL  the refusal does not say why: %s\n' "$(head -1 ${NEG}/negative-ktctor/promote.err)"; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    promote leaves a Kotlin class with a one-argument constructor alone\n'
 cd "$ROOT"
-rm -rf /tmp/negative-ktctor
+rm -rf ${NEG}/negative-ktctor
 
 # 35. `@JvmStatic` is the difference between an export and a blocked member: blocking every companion member was the
 #     first version, and it hid a function that really is callable as `Owner.name(...)`.
-mkdir -p /tmp/negative-jvmstatic && cd /tmp/negative-jvmstatic
+mkdir -p ${NEG}/negative-jvmstatic && cd ${NEG}/negative-jvmstatic
 printf 'class Timer {\n    companion object {\n        @JvmStatic\n        fun twice(n: Int): Int = n * 2\n\n        fun thrice(n: Int): Int = n * 3\n    }\n}\n' > Timer.kt
 printf 'module negjvmstatic\n\ngo 1.24\n' > go.mod
 before=$failures
-"$GO" analyze --json . >/tmp/negative-jvmstatic/out.json 2>/dev/null
+"$GO" analyze --json . >${NEG}/negative-jvmstatic/out.json 2>/dev/null
 python3 -c "
 import json, sys
-d = json.load(open('/tmp/negative-jvmstatic/out.json'))
+d = json.load(open('${NEG}/negative-jvmstatic/out.json'))
 m = {x['name']: (x.get('receiver'), x.get('blocked')) for u in d['units'] for x in u['exports']}
 sys.exit(0 if m.get('twice') == ('Timer', None) and m.get('thrice', (None, ''))[1] else 1)
 " || { printf 'FAIL  the annotated member is not an export of its class, or the plain one is not blocked\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    @JvmStatic decides export versus blocked, and nothing else does\n'
 cd "$ROOT"
-rm -rf /tmp/negative-jvmstatic
+rm -rf ${NEG}/negative-jvmstatic
 
 # 36. a proxy whose closing marker was deleted by hand must not be "reverted": a revert that removes half a block leaves
 #     a file that no longer compiles, and reports success.
-mkdir -p /tmp/negative-halfblock && cd /tmp/negative-halfblock
+mkdir -p ${NEG}/negative-halfblock && cd ${NEG}/negative-halfblock
 printf 'public final class Maths {\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Maths.java
 printf 'module neghalf\n\ngo 1.24\n' > go.mod
 "$GO" promote --unit Maths.java . >/dev/null 2>&1
 python3 -c "import sys;p='MathsPromoted.java';s=open(p).read();i=s.find('// <<<');open(p,'w').write(s[:i] if i>0 else s)"
 before=$failures
-"$GO" promote --revert --unit Maths.java . >/tmp/negative-halfblock/revert.err 2>&1
+"$GO" promote --revert --unit Maths.java . >${NEG}/negative-halfblock/revert.err 2>&1
 expect_fail "promote --revert refuses a proxy whose closing marker is gone" $?
-grep -q 'closing' /tmp/negative-halfblock/revert.err ||
-  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 /tmp/negative-halfblock/revert.err)"; failures=$((failures + 1)); }
+grep -q 'closing' ${NEG}/negative-halfblock/revert.err ||
+  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 ${NEG}/negative-halfblock/revert.err)"; failures=$((failures + 1)); }
 [ -f MathsPromoted.java ] ||
   { printf 'FAIL  the half-edited proxy was deleted\n'; failures=$((failures + 1)); }
 # The PHP marker is `#`, not `//`, so its half-edited file goes through a different regexp and the same rule has to hold.
 printf '<?php\nclass Timer { public function double(int $n): int { return $n * 2; } }\n' > timer.php
 "$GO" promote --unit timer.php . >/dev/null 2>&1
 python3 -c "import sys;p='promoted.php';s=open(p).read();i=s.find('# <<<');open(p,'w').write(s[:i] if i>0 else s)"
-"$GO" promote --revert --unit timer.php . >/tmp/negative-halfblock/php.err 2>&1
+"$GO" promote --revert --unit timer.php . >${NEG}/negative-halfblock/php.err 2>&1
 expect_fail "promote --revert refuses a half-edited PHP proxy too" $?
 [ -f promoted.php ] || { printf 'FAIL  the half-edited PHP proxy was deleted\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    a hand-edited proxy is left alone, Java and PHP\n'
 cd "$ROOT"
-rm -rf /tmp/negative-halfblock
+rm -rf ${NEG}/negative-halfblock
 
 # 37. a type the proxy cannot instantiate is not offered. Four spellings cost a compile each to find: `private` constructor,
 #     `abstract`, `interface`, `sealed`, and a Kotlin generic class. One fixture per family member, all refused.
-mkdir -p /tmp/negative-noctor && cd /tmp/negative-noctor
+mkdir -p ${NEG}/negative-noctor && cd ${NEG}/negative-noctor
 before=$failures
 printf 'class Box<T> {\n    fun doubled(n: Int): Int = n * 2\n}\n' > Box.kt
 printf 'sealed class Timer {\n    fun doubled(n: Int): Int = n * 2\n}\n' > Timer.kt
@@ -666,19 +671,19 @@ printf 'public abstract class Base {\n    public int doubled(int n) { return n *
 printf 'public final class Priv {\n    private Priv() {}\n\n    public int doubled(int n) { return n * 2; }\n\n    public static int twice(int n) { return n * 2; }\n}\n' > Priv.java
 printf 'module negnoctor\n\ngo 1.24\n' > go.mod
 for unit in Box.kt Timer.kt Base.java Priv.java; do
-  "$GO" promote --unit "$unit" . >/tmp/negative-noctor/$unit.err 2>&1
+  "$GO" promote --unit "$unit" . >${NEG}/negative-noctor/$unit.err 2>&1
   expect_fail "promote refuses $unit: its type cannot be instantiated" $?
 done
 [ ! -f BoxPromoted.kt ] && [ ! -f TimerPromoted.kt ] && [ ! -f BasePromoted.java ] && [ ! -f PrivPromoted.java ] ||
   { printf 'FAIL  a proxy was written for a type that cannot be instantiated\n'; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    no proxy for any type that cannot be instantiated\n'
 cd "$ROOT"
-rm -rf /tmp/negative-noctor
+rm -rf ${NEG}/negative-noctor
 
 # 38. A rename-based block (PHP, C#, Java, Kotlin) whose `golang-anything renamed:` line was deleted by hand must not be "reverted":
 #     without that line the original declaration is never renamed back, so the file would keep `__go_anything_original_*` and the
 #     command would report success.
-mkdir -p /tmp/negative-renameline && cd /tmp/negative-renameline
+mkdir -p ${NEG}/negative-renameline && cd ${NEG}/negative-renameline
 printf '<?php\nfunction twice(int $n): int { return $n * 2; }\n' > m.php
 printf 'module negrenameline\n\ngo 1.24\n' > go.mod
 "$GO" scaffold --unit m.php go-ports/p-go >/dev/null 2>&1
@@ -690,13 +695,13 @@ sed -i '' "s|example.com/p-go|negrenameline/go-ports/p-go|g" go-ports/p-go/*.go 
 before=$failures
 "$GO" enable go-ports/p-go >/dev/null 2>&1
 python3 -c "p='m.php';s=open(p).read();open(p,'w').write(s.replace('// golang-anything renamed: twice\n',''))"
-"$GO" disable go-ports/p-go >/tmp/negative-renameline/disable.err 2>&1
+"$GO" disable go-ports/p-go >${NEG}/negative-renameline/disable.err 2>&1
 expect_fail "disable refuses a rename block whose list was deleted" $?
-grep -q 'renamed:' /tmp/negative-renameline/disable.err ||
-  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 /tmp/negative-renameline/disable.err)"; failures=$((failures + 1)); }
+grep -q 'renamed:' ${NEG}/negative-renameline/disable.err ||
+  { printf 'FAIL  the refusal does not say what is missing: %s\n' "$(head -1 ${NEG}/negative-renameline/disable.err)"; failures=$((failures + 1)); }
 [ "$failures" -eq "$before" ] && printf 'ok    a hand-edited rename block is left alone\n'
 cd "$ROOT"
-rm -rf /tmp/negative-renameline
+rm -rf ${NEG}/negative-renameline
 
 # 14. perf: no rig, no numbers.
 RUST_ANYTHING=/nonexistent ./scripts/perf.sh >/dev/null 2>&1
@@ -704,25 +709,25 @@ expect_fail "perf refuses a missing rig" $?
 
 # 19. the state rule: a static method that touches class variables must be refused. Carbon's static
 #     factories are this shape, and before this rule they were offered as portable.
-mkdir -p /tmp/negative-state
-cat > /tmp/negative-state/counter.php <<'PHP'
+mkdir -p ${NEG}/negative-state
+cat > ${NEG}/negative-state/counter.php <<'PHP'
 <?php
 class Counter {
     private static int $count = 0;
     public static function bump(int $n): int { self::$count += $n; return self::$count; }
 }
 PHP
-"$GO" analyze --json /tmp/negative-state 2>/dev/null |
+"$GO" analyze --json ${NEG}/negative-state 2>/dev/null |
   python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["units"][0]["exports"][0].get("blocked") else 1)'
 expect_ok "analyze refuses a method that touches class state" $?
-rm -rf /tmp/negative-state
+rm -rf ${NEG}/negative-state
 
 # 23. the other half of the state rule: `$this` is the token that will decide whether an instance method can
 #     ever be promoted (ROADMAP one), and it is not `self::`. A detector that only knows class variables
 #     passes every test that mentions `self::` and still lets `$this->offset` through the day instance
 #     methods are read. The pure method is in the same file so a rule that blocks everything fails too.
-mkdir -p /tmp/negative-state-this
-cat > /tmp/negative-state-this/clock.php <<'PHP'
+mkdir -p ${NEG}/negative-state-this
+cat > ${NEG}/negative-state-this/clock.php <<'PHP'
 <?php
 class Clock {
     private int $offset = 0;
@@ -730,19 +735,19 @@ class Clock {
     public static function plain(int $n): int { return $n * 2; }
 }
 PHP
-"$GO" analyze --json /tmp/negative-state-this 2>/dev/null |
+"$GO" analyze --json ${NEG}/negative-state-this 2>/dev/null |
   python3 -c 'import json,sys
 d = json.load(sys.stdin)
 blocked = {e["name"]: bool(e.get("blocked")) for e in d["units"][0]["exports"]}
 sys.exit(0 if blocked.get("shifted") and not blocked.get("plain") else 1)'
 expect_ok "analyze refuses a method that reaches for \$this, and keeps the pure one" $?
-rm -rf /tmp/negative-state-this
+rm -rf ${NEG}/negative-state-this
 
 # 21. disable must put the file back exactly. A takeover that leaves one changed byte is a takeover nobody
 #     can undo, so a hand-edited block is refused rather than half-removed. Three claims, because the exit
 #     code alone would also accept "crate not found": the message names the edit, the file survives untouched,
 #     and an intact block still comes out byte for byte.
-mkdir -p /tmp/negative-rb && cd /tmp/negative-rb && rm -rf crate && mkdir crate
+mkdir -p ${NEG}/negative-rb && cd ${NEG}/negative-rb && rm -rf crate && mkdir crate
 cat > crate/util.rb <<'RB'
 module Util
   def self.double(n)
@@ -750,37 +755,37 @@ module Util
   end
 end
 RB
-cd /tmp/negative-rb/crate
+cd ${NEG}/negative-rb/crate
 printf 'module negrb\n\ngo 1.24\n' > go.mod
 "$GO" scaffold --unit util.rb go-ports/u-go >/dev/null 2>&1
 sed -i '' "s|example.com/u-go|negrb/go-ports/u-go|g" go-ports/u-go/*.go go-ports/u-go/golang-anything.json go-ports/u-go/cmd/*/main.go 2>/dev/null
 "$GO" record --unit util.rb go-ports/u-go >/dev/null 2>&1
 "$GO" bridge go-ports/u-go >/dev/null 2>&1
 "$GO" build go-ports/u-go >/dev/null 2>&1
-cp util.rb /tmp/negative-rb/original.rb
+cp util.rb ${NEG}/negative-rb/original.rb
 "$GO" enable go-ports/u-go >/dev/null 2>&1
 # A silent enable failure would make the rest of this control test nothing: say so here.
 grep -q '^# >>> golang-anything' util.rb || { printf 'FAIL  enable did not write a block\n'; failures=$((failures + 1)); }
-cp util.rb /tmp/negative-rb/on.rb
+cp util.rb ${NEG}/negative-rb/on.rb
 # delete the closing marker: disable must refuse, not swallow the rest of the file
-sed '/^# <<< golang-anything/d' util.rb > /tmp/negative-rb/edited.rb
-cp /tmp/negative-rb/edited.rb util.rb
-"$GO" disable go-ports/u-go >/tmp/negative-rb/disable.err 2>&1
+sed '/^# <<< golang-anything/d' util.rb > ${NEG}/negative-rb/edited.rb
+cp ${NEG}/negative-rb/edited.rb util.rb
+"$GO" disable go-ports/u-go >${NEG}/negative-rb/disable.err 2>&1
 expect_fail "disable refuses a hand-edited block" $?
-grep -q 'edited by hand' /tmp/negative-rb/disable.err ||
-  { printf 'FAIL  disable refused for some other reason: %s\n' "$(head -1 /tmp/negative-rb/disable.err)"; failures=$((failures + 1)); }
-cmp -s util.rb /tmp/negative-rb/edited.rb ||
+grep -q 'edited by hand' ${NEG}/negative-rb/disable.err ||
+  { printf 'FAIL  disable refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-rb/disable.err)"; failures=$((failures + 1)); }
+cmp -s util.rb ${NEG}/negative-rb/edited.rb ||
   { printf 'FAIL  the refused disable half-removed the file anyway\n'; failures=$((failures + 1)); }
 # The undo path itself still has to work, and byte for byte: an intact block goes back to the original.
-cp /tmp/negative-rb/on.rb util.rb
+cp ${NEG}/negative-rb/on.rb util.rb
 "$GO" disable go-ports/u-go >/dev/null 2>&1
-cmp -s util.rb /tmp/negative-rb/original.rb ||
+cmp -s util.rb ${NEG}/negative-rb/original.rb ||
   { printf 'FAIL  disable of an intact block did not restore the original byte for byte\n'; failures=$((failures + 1)); }
 cd "$ROOT"
-rm -rf /tmp/negative-rb
+rm -rf ${NEG}/negative-rb
 
 # 15. npm install: a loader that answers a hard-coded wrong value, built from a patched template.
-cp internal/pkg/pkg.go /tmp/negative-pkg.go
+cp internal/pkg/pkg.go ${NEG}/negative-pkg.go
 python3 - internal/pkg/pkg.go <<'PY2'
 import sys
 p = sys.argv[1]
@@ -797,9 +802,9 @@ module.exports = port""", """const port = { jsonPointerTokens: () => [], escapeJ
 module.exports = port""")
 open(p, 'w').write(s)
 PY2
-CGO_ENABLED=1 go build -o /tmp/negative-go-badloader .
-cp /tmp/negative-pkg.go internal/pkg/pkg.go
-GO=/tmp/negative-go-badloader ./scripts/npm-install-check.sh >/dev/null 2>&1
+CGO_ENABLED=1 go build -o ${NEG}/negative-go-badloader .
+cp ${NEG}/negative-pkg.go internal/pkg/pkg.go
+GO=${NEG}/negative-go-badloader ./scripts/npm-install-check.sh >/dev/null 2>&1
 expect_fail "npm-install-check notices a loader that answers wrongly" $?
 
 echo
