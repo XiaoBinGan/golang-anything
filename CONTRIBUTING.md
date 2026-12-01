@@ -64,6 +64,9 @@ git fetch origin dev && git reset --hard origin/dev
 
 任何一条红，就不合并——**修到绿，或者把 `main` 留在上一个绿点**。
 
+`make gate` **不碰网络**：`check` 跑的五个脚本（`build`/`contract`/`evidence`/`smoke`/`env`）里没有 `curl`、`wget`、`git clone`，
+`npm-install-check` 用的是本地起的 registry。所以断网时门禁照跑，唯一要网络的是推送（见下）。
+
 某条对照红了、想知道它到底改坏了什么：`KEEP=1 ./scripts/negative.sh`（备份留在 `$TMPDIR/negative.*`），
 `KEEP=1 ./scripts/evidence.sh`（工作目录留在 `$TMPDIR/evidence.*`）。两者默认都在结束时删掉自己的目录。
 
