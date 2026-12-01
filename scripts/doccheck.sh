@@ -692,6 +692,29 @@ else
   fail "docs/python.md: $sum_bad"
 fi
 
+# 33. Every committed `testdata/**/PORT-MAP.md` agrees with what `map --dry-run` renders now, in the columns that do not depend on this machine. `Last diff` and `Built` come from files a
+# local `diff`/`build` leaves behind, so on a clean clone they read "not run"/"no" — those two are left out of the comparison. The rest caught `testdata/sample/PORT-MAP.md` still saying
+# "1 of 1 units" a round after the Python crate landed.
+map_bad=""
+for map_file in $(git ls-files 'testdata/**/PORT-MAP.md'); do
+  root=$(dirname "$map_file")
+  # `--dry-run` adds a closing line saying it wrote nothing; the file has no such line.
+  fresh=$("$GO" map --dry-run "$root" 2>/dev/null | sed '/^Nothing written: --dry-run.$/d')
+  pick() {
+    printf '%s\n' "$1" | awk '
+      /^[0-9]+ of [0-9]+ units/ { print "count:" $0 }
+      /^\| `/ { n = split($0, c, "|"); print "row:" c[2] c[5] c[6] }'
+  }
+  if [ "$(pick "$fresh")" != "$(pick "$(cat "$map_file")")" ]; then
+    map_bad="$map_bad $map_file"
+  fi
+done
+if [ -z "$map_bad" ]; then
+  pass "every committed port map lists the units the repository has"
+else
+  fail "stale port map(s):$map_bad — run golang-anything map on each"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

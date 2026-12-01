@@ -369,6 +369,20 @@ grep -q "the table sums to" /tmp/negative-sum.txt ||
   { printf 'FAIL  the refusal does not show the sum: %s\n' "$(grep -m1 FAIL /tmp/negative-sum.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-python.md docs/python.md
 
+# 8o. Rule 33 compares each committed port map with a fresh render; the control puts the old count back.
+cp testdata/sample/PORT-MAP.md /tmp/negative-map.md
+python3 - testdata/sample/PORT-MAP.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read().replace('2 of 2 units', '1 of 1 units', 1)
+open(p, 'w').write(s)
+PYV
+./scripts/doccheck.sh >/tmp/negative-map.txt 2>&1
+expect_fail "doccheck notices a port map that is out of date" $?
+grep -q "stale port map" /tmp/negative-map.txt ||
+  { printf 'FAIL  the refusal does not name the map: %s\n' "$(grep -m1 FAIL /tmp/negative-map.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-map.md testdata/sample/PORT-MAP.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
