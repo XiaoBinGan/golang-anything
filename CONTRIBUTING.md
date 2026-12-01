@@ -48,7 +48,8 @@ git push origin main:dev         # 走钩子
 
 **推送连不上时**（`Operation too slow` 或 `Failed to connect to github.com port 443`，本机见过两次）：钩子在**本地**，与网络无关，所以改用
 GitHub 的 Git Data API 把同一份改动送上去即可——`blobs`（每个改动的文件）→ `trees`（`base_tree` 取远端 `dev` 的树）→ `commits`（父提交是远端 `dev`）→
-`PATCH refs/heads/dev`。可直接抄的命令（`R=repos/<owner>/<repo>`）：
+`PATCH refs/heads/dev`。最简单的是直接跑 `scripts/push-api.sh`（它把下面这套流程做完了，并按 blob id 比对本地与远端树，所以**不需要共享历史**）。
+要手工做（`R=repos/<owner>/<repo>`）：
 
 ```sh
 BASE=$(gh api $R/git/ref/heads/dev -q .object.sha)
