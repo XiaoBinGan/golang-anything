@@ -424,9 +424,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（110 条）
+## 四、让检查本身可信（111 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **sizeText keeps two significant digits across the unit boundary**
+  - `sizeText` was written to stop a 52 KB addon reading "0.0 MB", and nothing pinned the boundary. The test fixes 4 KB → "4 KB", 51 KB → "51 KB", 1 MiB − 1 → "1024 KB", 1 MiB → "1.0 MB", 2.1 MiB → "2.1 MB" — the last two because the KB branch has no decimals and `1024*1024 - 1` rounds up, which the test states rather than leaves to be discovered.
 - **a control repeats a line in .gitignore**
   - Rule 29 rejects a repeated line; the control appends `bin/` again, expects the refusal to name the file, and restores it. 57 ok lines for 46 controls.
 - **rule 29 keeps .gitignore from repeating a line**

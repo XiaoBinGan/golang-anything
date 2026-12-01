@@ -72,3 +72,24 @@ func TestPromoteRefusesALanguageWithNoShim(t *testing.T) {
 		t.Errorf("the refusal does not say why: %v", err)
 	}
 }
+
+// TestSizeTextKeepsTwoSignificantDigits covers the boundary that produced "0.0 MB" for a 52 KB addon: below a megabyte the unit has to change, or a small artefact reads
+// like a missing one.
+func TestSizeTextKeepsTwoSignificantDigits(t *testing.T) {
+	cases := []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 KB"},
+		{4 * 1024, "4 KB"},
+		{51 * 1024, "51 KB"},
+		{1024*1024 - 1, "1024 KB"},
+		{1024 * 1024, "1.0 MB"},
+		{2*1024*1024 + 100*1024, "2.1 MB"},
+	}
+	for _, c := range cases {
+		if got := sizeText(c.bytes); got != c.want {
+			t.Errorf("sizeText(%d) = %q, want %q", c.bytes, got, c.want)
+		}
+	}
+}
