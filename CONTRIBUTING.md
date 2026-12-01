@@ -52,7 +52,8 @@ GitHub 的 Git Data API 把同一份改动送上去即可——`blobs`（每个�
 
 ```sh
 BASE=$(gh api $R/git/ref/heads/dev -q .object.sha)
-BLOB=$(gh api -X POST $R/git/blobs -f content="$(cat <file>)" -f encoding=utf-8 -q .sha)
+B64=$(base64 < <file> | tr -d '\n')                       # base64, not `-f content="$(cat …)"`:
+BLOB=$(gh api -X POST $R/git/blobs -f content="$B64" -f encoding=base64 -q .sha)   # command substitution eats the trailing newline
 TREE=$(gh api -X POST $R/git/trees -f base_tree="$BASE" \
         -f 'tree[][path]=<file>' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' -f "tree[][sha]=$BLOB" -q .sha)
 COMMIT=$(gh api -X POST $R/git/commits -f message="$(git log -1 --pretty=%B)" -f tree="$TREE" -f parents[]="$BASE" -q .sha)
