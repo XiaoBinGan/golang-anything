@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（116 条）
+## 四、让检查本身可信（117 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the port map's two shapes are tested, including the broken fraction that came back once**
+  - `Render` on a repository counts a crate with two cases and one throw path, and on a crate folder it must not print "1 of 0" again — that number was fixed once, came back, and is now pinned. The fixture also had to be corrected: `map` joins a crate to its unit by the unit id, so a unit outside the repository root shows as unported, which is the shape of my own first fixture rather than of a real repository.
 - **the fingerprint has tests for the two properties callers rely on**
   - `fingerprint.Of` is written into `recorded-from.json` and into the name of the block `enable` writes, so it has to be stable across runs and short enough to compare as a string. The tests pin that (same bytes, same 16 lowercase hex characters, including for unicode and the empty input) and check that inputs a crate really has — `a`/`b`, `ab`/`ba`, `a\n`/`\na` — do not collide.
 - **the case file's reader has tests, including the 200 KB line a Scanner would refuse**
