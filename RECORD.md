@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（96 条）
+## 一、修掉的错误（97 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the sample port map still said "1 of 1 units" after the Python crate landed**
+  - `testdata/sample/PORT-MAP.md` is committed and nothing regenerates it, so adding `src/strings.py` left it claiming one unit when there were two. Regenerated: `2 of 2 units have a Go port`, with `src/strings.py | 2 | go-ports/strings-py | 116 | 116/116 | yes`. No gate would have caught it — `contract` refreshes the bindings per crate and never rewrites the map.
 - **contract.sh made a verdict from a report file every run shared**
   - It ran the matrix with `OUT=/tmp/contract-matrix.txt` and then grepped that file for `stdio!`/`FAIL`. Two runs on this machine write and read the same path, so one run could read the other's table. The report is `$(mktemp)` per run now and removed on exit; the verdict is unchanged (`every rule in CONTRACT.md still has something holding it`).
 - **evidence.sh deleted a shared /tmp/evidence before every run**
