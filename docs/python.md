@@ -41,3 +41,23 @@ gate      1428/1428 match
 
 先跑 `analyze` 看 `readiness`，再用 `record --only <fn>` 只录一个函数：`colorsys` 的六个函数一共 176 KB 用例，
 单个函数约 30 KB——小单元更容易长期留在仓库里。
+## 怎么重跑这一页的数字
+
+```sh
+mkdir -p /tmp/realpy/src && cd /tmp/realpy
+cp "$(python3 -c 'import colorsys; print(colorsys.__file__)')" src/colorsys.py
+printf 'module realpy\n\ngo 1.24\n' > go.mod
+
+golang-anything analyze .
+golang-anything scaffold --unit src/colorsys.py go-ports/colorsys-go
+# scaffold 写的是 example.com/…；本机模块名要先改过来，否则 build 找不到包
+sed -i '' 's|example.com/colorsys-go|realpy/go-ports/colorsys-go|g' \
+  go-ports/colorsys-go/*.go go-ports/colorsys-go/golang-anything.json go-ports/colorsys-go/cmd/*/main.go
+
+golang-anything record --unit src/colorsys.py go-ports/colorsys-go   # 1428 例
+golang-anything bridge go-ports/colorsys-go
+golang-anything build  go-ports/colorsys-go
+golang-anything gate   go-ports/colorsys-go                          # 1428/1428
+```
+
+`gate` 的每一行不匹配都会写出函数名、参数与两侧答案，所以移到别的单元上时，从最后一行往前修即可。
