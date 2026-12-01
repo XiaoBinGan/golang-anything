@@ -8,7 +8,8 @@
 # The numbers are historical, not sorted: a control keeps the number it got when it was added, and new ones are appended (8b–8g sit next to control 8
 # because they extend it). Gaps — 16, 17, 18, 20, 28, 29 — are controls that were replaced or merged, and the documents reference numbers that exist
 # (`对照 22`, `对照 30/31`), which is why nothing is renumbered.
-# Its backups live in a directory of its own per run (`$NEG`); `KEEP=1 ./scripts/negative.sh` leaves it behind when a control fails and you want to see what it restored.
+# Its backups live in `$NEG`, a directory of its own per run under `$TMPDIR`; `KEEP=1 ./scripts/negative.sh` leaves it behind when a control fails and you want to see what it
+# restored.
 set -uo pipefail
 
 # The toolchain this machine actually has: see scripts/env.sh.

@@ -4,7 +4,7 @@
 #
 # Each section prints PASS or FAIL and the run exits non-zero if anything failed. A section that cannot
 # run is a failure too: "skipped" would let a broken install look green.
-# `WORK` is a directory of its own per run; `KEEP=1 ./scripts/evidence.sh` leaves it in place for inspection.
+# `WORK` is a directory of its own per run under `$TMPDIR`; `KEEP=1 ./scripts/evidence.sh` leaves it in place for inspection.
 set -uo pipefail
 
 # The toolchain this machine actually has: see scripts/env.sh.
