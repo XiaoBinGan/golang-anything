@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（118 条）
+## 四、让检查本身可信（119 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **the toolchain lookup, including the fallback that must not answer a missing path**
+  - `toolchain.Go` exists because two installations on one machine make a `go` on PATH disagree with GOROOT ("compile: version go1.22.5 does not match go tool version go1.26.2", which reads like a broken repository). Three tests: the GOROOT binary is chosen when it exists; a GOROOT without one falls back to `go` rather than answering a path that is not there; and whatever is answered actually runs.
 - **`--version` has to name the build and the toolchain**
   - It is what a bug report starts with, and it had no test. The one added asserts the shape a reader needs: the program name first, the toolchain that built the binary in the line, and no empty field — `golang-anything ()` or a trailing space would be the kind of detail nobody notices until they paste it into an issue.
 - **the port map's two shapes are tested, including the broken fraction that came back once**
