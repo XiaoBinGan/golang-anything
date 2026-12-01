@@ -354,6 +354,21 @@ grep -q "reach the network" /tmp/negative-net.txt ||
   { printf 'FAIL  the refusal does not name the script: %s\n' "$(grep -m1 FAIL /tmp/negative-net.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-env.sh scripts/env.sh
 
+# 8n. Rule 32 makes the exception table add up; the control bumps one row.
+cp docs/python.md /tmp/negative-python.md
+python3 - docs/python.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+i = s.index('| 6 |')
+open(p, 'w').write(s[:i] + '| 7 |' + s[i + 5:])
+PYV
+./scripts/doccheck.sh >/tmp/negative-sum.txt 2>&1
+expect_fail "doccheck notices an exception table that does not add up" $?
+grep -q "the table sums to" /tmp/negative-sum.txt ||
+  { printf 'FAIL  the refusal does not show the sum: %s\n' "$(grep -m1 FAIL /tmp/negative-sum.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-python.md docs/python.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.

@@ -432,9 +432,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（123 条）
+## 四、让检查本身可信（124 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 32 makes the Python page's exception table add up**
+  - The page states how many of its cases are exceptions and then lists them by family; my own first version lumped four messages into one row and the column summed to 1367 against a stated 1368. The rule compares the two numbers, the control bumps one row to 7, and doccheck answers `the table sums to 1369, the page claims 1368`. 60 ok lines for 49 controls.
 - **a control puts a fetch inside the gate**
   - Rule 31 rejects a `curl` in any of the five scripts `make check` runs; the control appends one to `env.sh`, expects the refusal to name the script, and restores it. 59 ok lines for 48 controls.
 - **rule 31 keeps the gate offline**

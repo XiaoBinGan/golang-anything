@@ -671,6 +671,27 @@ else
   fail "these gate scripts reach the network:$net_bad"
 fi
 
+# 32. `docs/python.md` states how many of its recorded cases are exceptions and then lists them by family: the rows have to add up to the stated number. They did not once — the last
+# row lumped four different messages into one "5" and the column summed to 1367 against a stated 1368.
+sum_bad=$(python3 - <<'PYW'
+import re
+text = open('docs/python.md', encoding='utf-8').read()
+stated = re.search(r'\*\*(\d+) / (\d+) 是异常\*\*', text)
+if not stated:
+    print('the page no longer states how many cases are exceptions')
+else:
+    rows = [int(m) for m in re.findall(r'^\| (\d+) \|', text, flags=re.M)]
+    total = sum(rows)
+    if total != int(stated.group(1)):
+        print('the table sums to %d, the page claims %s' % (total, stated.group(1)))
+PYW
+)
+if [ -z "$sum_bad" ]; then
+  pass "the exception table adds up to the number it states"
+else
+  fail "docs/python.md: $sum_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
