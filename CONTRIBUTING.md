@@ -62,7 +62,10 @@ gh api -X PATCH $R/git/refs/heads/dev -f sha="$COMMIT"
 git fetch origin dev && git reset --hard origin/dev
 ```
 
-**推完一定要 `git fetch` + `git reset --hard origin/dev`**：API 造的提交 id 与本地不同，且它保留了文件原本的结尾换行形态。
+**推完要 `git fetch` + `git reset --hard origin/dev`**：API 造的提交 id 与本地不同，且它保留了文件原本的结尾换行形态。
+
+**但只在 `fetch` 真的成功之后**：`fetch` 失败时 `origin/dev` 还是**旧引用**，此时的 `reset --hard` 会把刚提交、刚推送的那一次**从工作树里冲掉**（本机踩过一次，
+`93f61a3` 被 reset 回 `cc3860c`，只能靠 `git reset --hard 93f61a3` 找回来）。`fetch` 失败就什么都别做——远端已经对了，本地那一份也还在。
 
 任何一条红，就不合并——**修到绿，或者把 `main` 留在上一个绿点**。
 
