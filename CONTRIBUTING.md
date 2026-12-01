@@ -48,7 +48,19 @@ git push origin main:dev         # 走钩子
 
 **推送连不上时**（`Operation too slow` 或 `Failed to connect to github.com port 443`，本机见过两次）：钩子在**本地**，与网络无关，所以改用
 GitHub 的 Git Data API 把同一份改动送上去即可——`blobs`（每个改动的文件）→ `trees`（`base_tree` 取远端 `dev` 的树）→ `commits`（父提交是远端 `dev`）→
-`PATCH refs/heads/dev`。**推完 `git fetch` 并 `git reset --hard origin/dev`**：API 造的提交 id 与本地不同，且它保留了文件原本的结尾换行形态。
+`PATCH refs/heads/dev`。可直接抄的命令（`R=repos/<owner>/<repo>`）：
+
+```sh
+BASE=$(gh api $R/git/ref/heads/dev -q .object.sha)
+BLOB=$(gh api -X POST $R/git/blobs -f content="$(cat <file>)" -f encoding=utf-8 -q .sha)
+TREE=$(gh api -X POST $R/git/trees -f base_tree="$BASE" \
+        -f 'tree[][path]=<file>' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' -f "tree[][sha]=$BLOB" -q .sha)
+COMMIT=$(gh api -X POST $R/git/commits -f message="$(git log -1 --pretty=%B)" -f tree="$TREE" -f parents[]="$BASE" -q .sha)
+gh api -X PATCH $R/git/refs/heads/dev -f sha="$COMMIT"
+git fetch origin dev && git reset --hard origin/dev
+```
+
+**推完一定要 `git fetch` + `git reset --hard origin/dev`**：API 造的提交 id 与本地不同，且它保留了文件原本的结尾换行形态。
 
 任何一条红，就不合并——**修到绿，或者把 `main` 留在上一个绿点**。
 
