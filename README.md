@@ -83,6 +83,8 @@ Python 单元的端口为什么一半是「模拟 CPython 的报错」、以及�
 | `golang-anything shadow` / `shadow-report <crate>` | 切之前先并行跑，返回原式答案并记差异 |
 | `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
+
+> `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的 diff 报告与 `portctl`，所以在跑过 `diff`/`build` 的机器上重跑 `map` 会让这两个提交过的文件变脏；干净的克隆读到的是 `not run` 与 `no`。判「过期」只比其余列（`doccheck` 规则 33 就是这么做的）。
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
 | `golang-anything check` / `fast` / `wasm` / `clean <crate>` | 自检 / 只建进程内桥 / wasm 产物 / 清构建产物 |
 | `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |
