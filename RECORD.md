@@ -426,9 +426,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（120 条）
+## 四、让检查本身可信（121 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a control takes a tab language out of the sentence**
+  - Rule 30 compares the paragraph with the wrappers; the control removes PowerShell from both halves of the sentence and expects the refusal to name it. 58 ok lines for 47 controls.
 - **rule 30 ties the tab-protocol sentence to the wrappers that ask for --tab**
   - The sentence in `docs/enable.md` named two of the three tab languages, then said "其余四种" when five read JSON. The rule reads the paragraph (it wraps over two lines — searching one line made the rule pass while the language sat on the next) and compares it with the `javaWrapper`/`ktWrapper`/`ps1Wrapper` templates: every wrapper that carries `--tab` must be named, and no wrapper that reads JSON may be.
 - **the toolchain lookup, including the fallback that must not answer a missing path**

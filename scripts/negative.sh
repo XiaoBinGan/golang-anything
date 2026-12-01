@@ -322,6 +322,22 @@ grep -q ".gitignore repeats" /tmp/negative-ignore.txt ||
   { printf 'FAIL  the refusal does not name the file: %s\n' "$(grep -m1 FAIL /tmp/negative-ignore.txt)"; failures=$((failures + 1)); }
 cp /tmp/negative-gitignore .gitignore
 
+# 8l. Rule 30 compares the tab-protocol sentence with the wrappers; the control takes one language out of that paragraph.
+cp docs/enable.md /tmp/negative-enable.md
+python3 - docs/enable.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('Java / Kotlin / PowerShell 走 **tab 协议**', 'Java / Kotlin 走 **tab 协议**', 1)
+s = s.replace('PowerShell 用同一条线是', '用同一条线是', 1)
+open(p, 'w').write(s)
+PYV
+./scripts/doccheck.sh >/tmp/negative-tab.txt 2>&1
+expect_fail "doccheck notices a tab language missing from the sentence" $?
+grep -q "speaks tab but the sentence does not say so" /tmp/negative-tab.txt ||
+  { printf 'FAIL  the refusal does not name the language: %s\n' "$(grep -m1 FAIL /tmp/negative-tab.txt)"; failures=$((failures + 1)); }
+cp /tmp/negative-enable.md docs/enable.md
+
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
 #    dead and the probe must refuse to call it a win.
