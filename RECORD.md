@@ -432,9 +432,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（121 条）
+## 四、让检查本身可信（122 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 31 keeps the gate offline**
+  - CONTRIBUTING says `make gate` does not touch the network; the rule checks the five scripts `make check` runs (`build`, `contract`, `evidence`, `smoke`, `env`) for `curl`, `wget` and `git clone`. Appending a `curl` to `env.sh` turns it red — a fetch inside the gate would make a red run look like a network problem, which is the wrong lesson at 3am.
 - **a control takes a tab language out of the sentence**
   - Rule 30 compares the paragraph with the wrappers; the control removes PowerShell from both halves of the sentence and expects the refusal to name it. 58 ok lines for 47 controls.
 - **rule 30 ties the tab-protocol sentence to the wrappers that ask for --tab**

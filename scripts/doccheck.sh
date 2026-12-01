@@ -657,6 +657,20 @@ else
   fail "docs/enable.md and the wrappers disagree: $tab_bad"
 fi
 
+# 31. The gate does not touch the network, and CONTRIBUTING says so: the five scripts `make check` runs must not fetch anything. A `curl` slipped into one of them would make a red
+# gate look like a network problem, which is exactly the wrong lesson to hand somebody at 3am.
+net_bad=""
+for f in build.sh contract.sh evidence.sh smoke.sh env.sh; do
+  if grep -qE '\b(curl|wget)\b|git clone' "scripts/$f"; then
+    net_bad="$net_bad $f"
+  fi
+done
+if [ -z "$net_bad" ]; then
+  pass "no script in the gate fetches anything"
+else
+  fail "these gate scripts reach the network:$net_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
