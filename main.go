@@ -1470,6 +1470,10 @@ func runFuzz(args []string) error {
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
+		// Go's flag package stops at the first non-flag, so `fuzz <crate> -count 40` leaves the flag in the arguments and reads as two of them. Say which order works.
+		if fs.NArg() > 1 {
+			return fmt.Errorf("fuzz takes one crate folder, and its flags come before it: `fuzz -count 40 <crate>` (got %d argument(s): %s)", fs.NArg(), strings.Join(fs.Args(), " "))
+		}
 		return fmt.Errorf("fuzz takes one crate folder")
 	}
 	res, err := fuzz.Run(fuzz.Options{
