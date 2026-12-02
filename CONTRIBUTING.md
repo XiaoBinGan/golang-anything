@@ -20,6 +20,8 @@ export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
 make gate           # 三条门禁按顺序一次跑完；这是合并决定，约 5 分钟
 ```
 
+`make clean` 把 `testdata` 恢复到**克隆后的样子**（本机实测 **129 MB → 4.1 MB**）：先对每个 crate 跑 `golang-anything clean`，再删 `bin`，最后 `git clean -xdfq testdata` 带走 `port.wasm`、`libport.dylib`、`package/`、`__pycache__` 这些忽略文件——tracked 文件一个不动。
+
 `make gate` 展开成这三条，各自也能单独跑：
 
 ```sh
