@@ -203,7 +203,15 @@ record   56 cases for 2 functions, 0 throw paths need a failing case each
 
 异常形态和 Python **不同**：Ruby 抛的是 `NoMethodError: undefined method 'map' for "":String`（连 `Did you mean? tap` 的建议都在里面），
 不是 `TypeError`，所以 `pysem.go` 那套照搬不了；但**量小得多**——56 例里 44 例是同一种 `NoMethodError`，正常值 15 例。
-按这个形状，Ruby 那条比 Python 那条便宜一个量级，适合做第五节的第二个真实单元。
+按这个形状，Ruby 那条比 Python 那条便宜一个量级。**已经做完并绿了**（同样在 `/tmp`）：
+
+```
+record   56 cases for 2 functions
+gate     56/56 match；shellescape 留在原处（它碰参数之外的状态，桥只搬函数不搬对象）
+```
+
+端口里真正花时间的是 `shellsplit` 的词法（单引号、双引号、反斜杠转义）与 `shelljoin` 的转义规则，加上 `NoMethodError` 那两句原文——
+**没有一处在模拟 Python**。把它搬进 `testdata/` 仍然要先定 vendoring（Ruby 标准库是 BSD-2-Clause），所以和 Python 那条一样，结论留在这里、文件不进仓库。
 
 ### 探测：Python 的真单元不必下载，而且已经跑通
 
