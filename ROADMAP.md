@@ -169,7 +169,11 @@ src/Objects.java:26: 程序包已存在于另一个模块中: java.base
 src/Objects.java:28: 程序包 jdk.internal.util 不可见
 ```
 
-JDK 的类引用 `jdk.internal.*`，**离开它自己的模块就编不过**——所以 Java 的真单元要来自**普通库**，不是 JDK。这一趟没白跑：生成出来的 recorder 里
+JDK 的类引用 `jdk.internal.*`，**离开它自己的模块就编不过**——所以 Java 的真单元要来自**普通库**，不是 JDK。
+
+本机上能拿到的两个「普通库」Java 文件也都不合适：Maven wrapper 的 `MavenWrapperDownloader`（117 行）只有 `main` 与私有方法，
+protobuf 的 `ListPeople` 同样只有一个 `main`——两处 `analyze` 都给 **0 units**，这是对的（`main` 不算导出、私有方法不进端口）。
+所以 Java 那一条要等**一个有公共静态方法的库**，本机没有现成的。这一趟没白跑：生成出来的 recorder 里
 `Objects.toString("x y z", '\\')` 让 `javac` 报「未结束的字符文字」，`javaCharOrString` 对 `'` 与 `\` **转义了两次**，已修（见 RECORD 一）。
 
 ### 探测：PHP 也一样，异常同样是「类型化参数」这一种
