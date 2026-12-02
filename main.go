@@ -396,11 +396,47 @@ func runRecord(args []string) error {
 	if *tests != "" {
 		command = strings.Fields(*tests)
 	}
+	// Before the run: which functions the crate's recording has today. `--only` rewrites the file, and a function that disappears is worth one line rather than a surprise in `diff`.
+	before := map[string]bool{}
+	if raw, err := os.ReadFile(filepath.Join(crate, "cases.jsonl")); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			var c struct {
+				Fn string `json:"fn"`
+			}
+			// No substring pre-filter: the encoder writes `{"fn": "pad"` with a space, and a guard on `"fn":` silently found nothing.
+			if json.Unmarshal([]byte(line), &c) == nil && c.Fn != "" {
+				before[c.Fn] = true
+			}
+		}
+	}
 	sum, err := record.Run(record.Options{
 		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command,
 	})
 	if err != nil {
 		return err
+	}
+	if len(before) > 0 {
+		after := map[string]bool{}
+		if raw, err := os.ReadFile(filepath.Join(crate, "cases.jsonl")); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				var c struct {
+					Fn string `json:"fn"`
+				}
+				if json.Unmarshal([]byte(line), &c) == nil && c.Fn != "" {
+					after[c.Fn] = true
+				}
+			}
+		}
+		var gone []string
+		for fn := range before {
+			if !after[fn] {
+				gone = append(gone, fn)
+			}
+		}
+		if len(gone) > 0 {
+			sort.Strings(gone)
+			fmt.Printf("Recordings dropped for: %s (they had cases before this run; `record` without --only brings them back)\n", strings.Join(gone, ", "))
+		}
 	}
 	fmt.Printf("Recorded %d cases for %d functions (%s) from %s; %d throw paths need a failing case each.\n",
 		sum.Cases, sum.Functions, sum.Fingerprint, u.ID, sum.Throws)

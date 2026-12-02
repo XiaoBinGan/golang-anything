@@ -272,9 +272,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（89 条）
+## 三、能力（90 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **record says which functions it just dropped**
+  - I lost a function's cases to `record --only` twice in one day. The help now says the file is rewritten, and the command says what left it: `Recordings dropped for: pad (they had cases before this run; `record` without --only brings them back)`. Verified on a throwaway copy of the Python crate — `--only truncate` after `--only pad` names `pad`.
 - **make clean also removes what the crates built, not just bin**
   - `clean:` was `rm -rf $(BIN)`, and the folder that actually grows is `testdata` — **129 MB** here against **4.1 MB** of tracked files. Per-crate `golang-anything clean` got it to 62 MB and left `port.wasm`, `libport.dylib`, `package/` and `__pycache__`; a final `git clean -xdfq testdata` takes it to **4.1 MB**, exactly the tracked bytes, with all 225 tracked files still in place.
 - **make clean: the artefacts the per-crate clean leaves go too**
