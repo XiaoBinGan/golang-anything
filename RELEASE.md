@@ -17,6 +17,9 @@ make negative                   # 每条故意弄坏都必须红
 
 ## 2. 版本与标签
 
+`main` 目前停在 `597079d`，`dev` 在它之后 **454 个提交**且**没有分叉**（`compare/main...dev`：`ahead_by 454, behind_by 0`），
+所以 `git push origin dev:main` 会是一次**快进**——没有合并提交，也不会冲突。这一步之后才打标签。
+
 ```sh
 git tag -a v0.1.0 -m "golang-anything v0.1.0"   # 在 dev 合入 main 之后的那个提交上
 git push origin v0.1.0
