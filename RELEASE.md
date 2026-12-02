@@ -21,6 +21,7 @@ make negative                   # 每条故意弄坏都必须红
 所以 `git push origin dev:main` 会是一次**快进**——没有合并提交，也不会冲突。这一步之后才打标签。
 
 ```sh
+# 打标签前先把 CHANGELOG 的「未发布」改成当天日期，再提交一次
 git tag -a v0.1.0 -m "golang-anything v0.1.0"   # 在 dev 合入 main 之后的那个提交上
 git push origin v0.1.0
 ```
