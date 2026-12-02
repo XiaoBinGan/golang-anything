@@ -376,7 +376,7 @@ func planRoot(crateDir, id string) (string, error) {
 func runRecord(args []string) error {
 	fs := flag.NewFlagSet("record", flag.ExitOnError)
 	unit := fs.String("unit", "", "unit id from analyze")
-	only := fs.String("only", "", "comma-separated export names")
+	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	fs.Parse(args)
