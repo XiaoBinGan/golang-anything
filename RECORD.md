@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（103 条）
+## 一、修掉的错误（104 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the flag-order hint covers every command, not just fuzz**
+  - `bench <crate> --count 5`, `report <crate> --out DIR` and the rest all read as "you passed two folders", because Go's flag package stops at the first non-flag. The dispatcher now checks for a flag-shaped argument after a non-flag one and adds one line naming the order — `the flag --count came after an argument; flags go first: \`bench --count <crate>\``. `fuzz` keeps its own, more specific message; the note is harmless where a command already says it.
 - **fuzz said "takes one crate folder" when the flags were just in the wrong place**
   - Go's flag package stops at the first non-flag, so `fuzz <crate> --count 40` arrives as three arguments and the old message read as "you passed two folders". It now names the order that works — `fuzz -count 40 <crate>` — and repeats what it received. The working form is unchanged: `fuzz -count 40 -seed 7 <crate>` → `80/80 fresh calls match (seed 7)`.
 - **check reported calls as cases, so it looked like it disagreed with diff**

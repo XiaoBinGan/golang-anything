@@ -149,9 +149,31 @@ func realMain() {
 		err = fmt.Errorf("unknown command %q\n\n%s", os.Args[1], usage.Text)
 	}
 	if err != nil {
+		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
+		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
+		if misplacedFlag(os.Args[2:]) != "" {
+			fmt.Fprintf(os.Stderr, "golang-anything: %v\n", err)
+			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go first: `%s %s <crate>`\n",
+				misplacedFlag(os.Args[2:]), os.Args[1], misplacedFlag(os.Args[2:]))
+			os.Exit(1)
+		}
 		fmt.Fprintln(os.Stderr, "golang-anything:", err)
 		os.Exit(1)
 	}
+}
+
+// misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
+func misplacedFlag(args []string) string {
+	seenPath := false
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") && seenPath {
+			return a
+		}
+		if !strings.HasPrefix(a, "-") {
+			seenPath = true
+		}
+	}
+	return ""
 }
 
 func runAnalyze(args []string) error {
