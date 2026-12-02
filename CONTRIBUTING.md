@@ -80,7 +80,7 @@ git fetch origin dev && git reset --hard origin/dev
 某条对照红了、想知道它到底改坏了什么：`KEEP=1 ./scripts/negative.sh`（备份留在 `$TMPDIR/negative.*`），
 `KEEP=1 ./scripts/evidence.sh`（工作目录留在 `$TMPDIR/evidence.*`）。两者默认都在结束时删掉自己的目录。
 
-在本机（go1.26.2 darwin/arm64）这三条的耗时大致是：`make check` **约 2–3 分钟**（实测 1m49s–3m00s；其中冒烟单独跑 1m24s——慢的原因不是进程启动（每次约 3 ms），而是约 80 条用例要**真的编东西**：`scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次）、`make negative` **约 2.5–5 分钟**（实测 2m34s–4m48s；对照从 36 条涨到 51 条，且机器负载会让它翻倍）、sweep 九语言**约 1 分钟**。
+在本机（go1.26.2 darwin/arm64）这三条的耗时大致是：`make check` **约 2–3 分钟**（实测 1m49s–3m00s；其中冒烟单独跑 1m24s–1m56s（172 条用例里那几条真录、真编的最贵：`record` 连跑两次的用例就占十几秒）——慢的原因不是进程启动（每次约 3 ms），而是约 80 条用例要**真的编东西**：`scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次）、`make negative` **约 2.5–5 分钟**（实测 2m34s–4m48s；对照从 36 条涨到 51 条，且机器负载会让它翻倍）、sweep 九语言**约 1 分钟**。
 所以一次完整的合并决定大约 **5 分钟**——这个数字写在这里，是因为「要不要跑一遍」这个问题每次都会出现，而答案取决于它有多贵。
 
 ## 一条提交要说清什么
