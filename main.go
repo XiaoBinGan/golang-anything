@@ -1112,7 +1112,9 @@ func runCheck(args []string) error {
 	if res.InProcess {
 		path = "in-process addon"
 	}
-	fmt.Printf("%d/%d cases through the %s.\n", res.Matched, res.Total, path)
+	// Calls, not cases: the wrapper is exercised twice per case (markers on the wire, then the typed entry), so the number here is larger than `diff`'s case count and saying "cases" made them look
+	// like they disagreed. `diff` answers in cases, `check` answers in calls, and each says so.
+	fmt.Printf("%d/%d calls through the %s.\n", res.Matched, res.Total, path)
 	for _, b := range res.Bad {
 		fmt.Printf("- %s: want %v, got %v\n", b.Fn, b.Want, b.Got)
 	}

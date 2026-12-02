@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（101 条）
+## 一、修掉的错误（102 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **check reported calls as cases, so it looked like it disagreed with diff**
+  - On the Ruby sample crate `check` printed `120/120 cases` while `diff` printed `116/116 recorded cases match` — the wrapper is exercised twice per case (markers on the wire, then the typed entry), and the number was calls. Same crate family: `byteToHex` 13 → `26/26`, `port-rs` 328 → `642/642`. The line says `calls` now, and `matrix.sh` — which greps that sentence — was updated with it; that grep was the thing that caught the relabel.
 - **map --dry-run printed one more line than map writes**
   - Its notice went to stdout after a blank line, so `map --dry-run ROOT | diff - ROOT/PORT-MAP.md` — the obvious way to check a map by hand — always showed a difference that was not there. The notice is on stderr now, and the same diff leaves only the two machine-dependent columns (`Last diff`, `Built`), which is what the README says those are.
 - **two controls had hard-coded the strings they break, and went stale when a crate was added**

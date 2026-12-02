@@ -53,7 +53,8 @@ run() {
     # here has one of the two paths wrong, and that is the drift this column exists to catch: a port
     # that answered [[97],[98]] through the addon and ["a","b"] through the driver passed gate alone.
     check_text=$("$GO" check "$crate" 2>/dev/null | tail -1)
-    if printf '%s' "$check_text" | grep -q '^[0-9]*/[0-9]* cases'; then check=ok; else check=FAIL; failures=$((failures+1)); fi
+    # `check` answers in calls and `diff` in cases; the pattern names the word the tool prints, so a relabel shows up here rather than as a silently empty column.
+    if printf '%s' "$check_text" | grep -q '^[0-9]*/[0-9]* calls'; then check=ok; else check=FAIL; failures=$((failures+1)); fi
     case "$check_text" in
       *"in-process addon"*) bridge=addon ;;
       *stdio*)              bridge="stdio!" ;; # a crate whose addon was never built
