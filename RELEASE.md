@@ -36,11 +36,15 @@ v0.1.0 — 第一个可发版
 九种语言：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
 流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
 
-证据（本机 macOS arm64，go1.26.2；下面这组是提交 73f3b20 上同一轮跑完的三项门禁，`make gate` 5m42s，11 个 crate）：
-  make check        all checks passed，170 passed / 0 failed
-  make negative     exit 0，62 行 ok（51 条对照，每条都红过）
-  sweep             九语言全 ok，本轮的基准行：c 1.03x、cpp 1.27x（带内 0.90–1.30）
-                    （同一份树的不同轮读到 c 1.06x / 1.20x、1.17x / 1.23x、1.23x / 1.23x——这些行每次都抖，引用时带上「某一轮」）
+证据（本机 macOS arm64，go1.26.2）。**打标签时按当次输出填**，这一块是唯一允许「照抄」的地方；下面括号里是上一次的样子（提交 `7242311`，`make gate` 9m46s）：
+
+```
+  make check        all checks passed，<冒烟项数> passed / 0 failed      （那次：170 passed）
+  make negative     exit 0，<ok 行数> 行 ok（<对照条数> 条对照）          （那次：62 行 ok / 51 条对照）
+  sweep             九语言全 ok，this run: c <x>、cpp <y>                （那次：c 1.20x、cpp 1.09x）
+```
+
+那三条每次都会变：冒烟与对照随规则增加而涨，`c`/`cpp` 两行每次抖 10–20%（同一棵树另一轮读到 `c 1.03x / cpp 1.27x`）。
 
 打标签前请在同一次提交上重跑这三条，并把上面的数字换成当次的——**这一块是唯一允许「照抄输出」的地方**。
 ```
