@@ -173,7 +173,11 @@ JDK 的类引用 `jdk.internal.*`，**离开它自己的模块就编不过**—�
 
 本机上能拿到的两个「普通库」Java 文件也都不合适：Maven wrapper 的 `MavenWrapperDownloader`（117 行）只有 `main` 与私有方法，
 protobuf 的 `ListPeople` 同样只有一个 `main`——两处 `analyze` 都给 **0 units**，这是对的（`main` 不算导出、私有方法不进端口）。
-所以 Java 那一条要等**一个有公共静态方法的库**，本机没有现成的。这一趟没白跑：生成出来的 recorder 里
+所以 Java 那一条要等**一个有公共静态方法的库**，本机没有现成的。
+
+C# 同样：本机唯一的普通库源码是 darknet 的 `YoloCSharpWrapper.cs`（89 行），里面是 `IDisposable` 包装与 `P/Invoke`，
+没有静态方法，`analyze` 也给 **0 units**——`record` 需要一个**能静态调用**的导出，这类包装类不给。
+四条（Java / Kotlin / C# / PowerShell）本机都缺合格源码，这是**环境限制**，不是工具限制。这一趟没白跑：生成出来的 recorder 里
 `Objects.toString("x y z", '\\')` 让 `javac` 报「未结束的字符文字」，`javaCharOrString` 对 `'` 与 `\` **转义了两次**，已修（见 RECORD 一）。
 
 ### 探测：PHP 也一样，异常同样是「类型化参数」这一种
