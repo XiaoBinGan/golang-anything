@@ -630,8 +630,9 @@ func runMap(args []string) error {
 		return err
 	}
 	if *dry {
+		// The message goes on stderr: on stdout it would be one more line than the file `map` writes, and `map --dry-run | diff - PORT-MAP.md` is how people check a map by hand.
 		fmt.Print(text)
-		fmt.Println("\nNothing written: --dry-run.")
+		fmt.Fprintln(os.Stderr, "Nothing written: --dry-run.")
 		return nil
 	}
 	if err := mapdoc.Write(fs.Arg(0), text); err != nil {
