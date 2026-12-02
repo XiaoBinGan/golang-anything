@@ -49,12 +49,12 @@ v0.1.0 — 第一个可发版
 九种语言：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
 流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
 
-证据（本机 macOS arm64，go1.26.2）。**打标签时按当次输出填**，这一块是唯一允许「照抄」的地方；下面括号里是上一次的样子（提交 `7242311`，`make gate` 9m46s）：
+证据（本机 macOS arm64，go1.26.2）。**打标签时按当次输出填**，这一块是唯一允许「照抄」的地方；下面括号里是上一次的样子（提交 `79fcbd0`，`make gate` 7m23s）：
 
 ```
-  make check        all checks passed，<冒烟项数> passed / 0 failed      （那次：170 passed）
+  make check        all checks passed，<冒烟项数> passed / 0 failed      （那次：172 passed）
   make negative     exit 0，<ok 行数> 行 ok（<对照条数> 条对照）          （那次：62 行 ok / 51 条对照）
-  sweep             九语言全 ok，this run: c <x>、cpp <y>                （那次：c 1.20x、cpp 1.09x）
+  sweep             九语言全 ok，this run: c <x>、cpp <y>                （那次：c 1.09x、cpp 1.07x）
 ```
 
 那三条每次都会变：冒烟与对照随规则增加而涨，`c`/`cpp` 两行每次抖 10–20%（同一棵树另一轮读到 `c 1.03x / cpp 1.27x`）。
