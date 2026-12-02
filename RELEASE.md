@@ -17,7 +17,7 @@ make negative                   # 每条故意弄坏都必须红
 
 ## 2. 版本与标签
 
-`main` 目前停在 `597079d`，`dev` 在它之后 **454 个提交**且**没有分叉**（`compare/main...dev`：`ahead_by 454, behind_by 0`），
+`main` 目前停在 `597079d`，`dev` 在它之后 **491 个提交**且**没有分叉**（刚才 `compare/main...dev` 读到：`ahead_by 491, behind_by 0`），
 所以 `git push origin dev:main` 会是一次**快进**——没有合并提交，也不会冲突。这一步之后才打标签。
 
 顺序不能颠倒：**先**把日期提交进 `dev`，**再**合并，**最后**打标签——否则 `main` 上那个提交的 CHANGELOG 仍写着「未发布」。
