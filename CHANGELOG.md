@@ -37,6 +37,7 @@
 - Python 的 `-> int` 此前被忽略（每个导出都是 `returns: ""`）；PHP 参数名曾退化成 `arg0`。
 - 解析失败的文件里，来自损坏区域的导出现在**按节点**标 `blocked`（完好的函数照旧可搬）。
 - `map` 在 crate 目录上不再给出「1 of 0」这种像坏数字的结论。
+- `map --dry-run` 的提示打到 **stderr**：这样 `map --dry-run ROOT | diff - ROOT/PORT-MAP.md` 只剩两列随机器变的内容（`Last diff`、`Built`），不再多出一行。
 - `refresh` 会说明字节有没有变。
 
 ### 可信度
