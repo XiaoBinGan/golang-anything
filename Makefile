@@ -75,5 +75,5 @@ clean:
 	rm -rf $(BIN)
 	# And what the per-crate `clean` never touches: `port.wasm`, `libport.dylib`, `package/`, `__pycache__`. `-x` takes ignored files too, `-d` directories; tracked files are kept, so
 	# this is "back to what a clone holds" rather than "empty the folder".
-	@git clean -xdfq testdata
+	@git clean -Xdfq testdata
 	@du -sh testdata 2>/dev/null | awk '{print "testdata now " $$1}' || true
