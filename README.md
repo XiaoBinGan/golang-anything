@@ -1223,7 +1223,7 @@ ok    contract notices a copy of the wire (exit 1)
 ok    evidence notices a case that does not hold (exit 1)
 ok    perf refuses a missing rig (exit 2)
 ok    npm-install-check notices a loader that answers wrongly (exit 1)
-every check in this folder fails when it should          # 19 秒
+every check in this folder fails when it should          # 4m48s（51 条对照；36 条时是 19 秒）
 ```
 
 它慢且会临时破坏文件，所以**不放进 `make check`**——它是「为什么可以相信 `make check`」的那个东西。
