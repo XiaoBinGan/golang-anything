@@ -33,11 +33,11 @@ v0.1.0 — 第一个可发版
 九种语言：TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、C/C++、PowerShell。
 流水线：analyze → scaffold → record → bridge/build → diff → gate → enable；另有 shadow/refresh/fuzz/report/package/promote/app。
 
-证据（本机 macOS arm64，go1.26.2；下面这组是提交 cc3860c 上同一轮跑完的三项门禁，`make gate` 5m25s）：
+证据（本机 macOS arm64，go1.26.2；下面这组是提交 256fc41 上同一轮跑完的三项门禁，`make gate` 5m46s）：
   make check        all checks passed，170 passed / 0 failed
-  make negative     exit 0，61 行 ok（50 条对照，每条都红过）
-  sweep             九语言全 ok，本轮的基准行：c 1.17x、cpp 1.23x（带内 0.90–1.30）
-                    （同一提交前后两轮读到 c 1.23x / cpp 1.03x——这些行每次都抖，引用时带上「某一轮」）
+  make negative     exit 0，62 行 ok（51 条对照，每条都红过）
+  sweep             九语言全 ok，本轮的基准行：c 1.06x、cpp 1.20x（带内 0.90–1.30）
+                    （同一份树前后几轮读到 c 1.17x / 1.23x、cpp 1.23x——这些行每次都抖，引用时带上「某一轮」）
 
 打标签前请在同一次提交上重跑这三条，并把上面的数字换成当次的——**这一块是唯一允许「照抄输出」的地方**。
 ```
