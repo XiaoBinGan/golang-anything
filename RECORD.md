@@ -467,9 +467,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（128 条）
+## 四、让检查本身可信（129 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a smoke case holds the "recordings dropped" line**
+  - The case re-records the sandboxed `port-rs` copy twice — once whole, once with `--only <first export>` — and greps `Recordings dropped for:`. The export name is resolved **before** the `bash -c "…"` it is used in, because quoting it inside ended the string twice. 172 smoke cases.
 - **a smoke case holds the flag-order note**
   - `bench <crate> --count 5` has to print `flags go first: \`bench --count <crate>\``; the case greps that sentence, so the note and its wording stay. 171 smoke cases.
 - **rule 33 no longer strips a line that is not there**

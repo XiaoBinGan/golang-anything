@@ -624,6 +624,17 @@ try "the writing commands leave a committed crate clean" bash -c "
   cd '$WORK/ignored'
   test -z \"\$(git status --porcelain)\"
 "
+# `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
+# manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
+mkdir -p "$WORK/ignored/testdata/sample/src"
+cp testdata/sample/src/text.ts "$WORK/ignored/testdata/sample/src/text.ts"
+DROPFN=$(grep -o '"name":"[A-Za-z0-9_]*"' testdata/sample/port-rs/golang-anything.json | head -1 | sed 's/.*:"//; s/"$//')
+try "record names the functions it dropped" bash -c "
+  set -e
+  cd '$WORK/ignored/testdata/sample/port-rs'
+  $GO record --unit src/text.ts . >/dev/null 2>&1
+  $GO record --unit src/text.ts --only '$DROPFN' . 2>&1 | grep -q 'Recordings dropped for:'
+"
 # The ignore rules are now `testdata/**/…`, which is easy to make too wide: a pattern that swallows `port.go` would keep the next generated file out of sight and nobody
 # would notice. Both slices are asserted: generated artefacts ignored, sources not. It runs in the checkout, because `git check-ignore` needs the repository's own rules.
 CHECKOUT=$(cd "$(dirname "$GO")/.." && pwd)
