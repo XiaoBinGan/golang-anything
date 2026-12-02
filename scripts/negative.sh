@@ -374,7 +374,12 @@ cp testdata/sample/PORT-MAP.md /tmp/negative-map.md
 python3 - testdata/sample/PORT-MAP.md <<'PYV'
 import sys
 p = sys.argv[1]
-s = open(p).read().replace('2 of 2 units', '1 of 1 units', 1)
+import re
+text = open(p).read()
+# Derive the break from the file: the count moves whenever a crate is added, and a hard-coded pair goes stale silently — which is exactly what it did.
+n = int(re.search(r'^(\d+) of \d+ units', text, flags=re.M).group(1))
+text = re.sub(r'^\d+ of \d+ units', f'{max(n - 1, 0)} of {n} units', text, count=1, flags=re.M)
+open(p, 'w').write(text)
 open(p, 'w').write(s)
 PYV
 ./scripts/doccheck.sh >/tmp/negative-map.txt 2>&1
@@ -388,8 +393,14 @@ cp CONTRACT.md /tmp/negative-contract.md
 python3 - CONTRACT.md <<'PYV'
 import sys
 p = sys.argv[1]
-s = open(p).read().replace('十个 crate', '九个 crate', 1)
-open(p, 'w').write(s)
+import re
+text = open(p).read()
+m = re.search(r'([一二三四五六七八九十]+)个 crate', text)
+digits = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十一': 11, '十二': 12}
+words = {v: k for k, v in digits.items()}
+n = digits[m.group(1)]
+text = text.replace(f'{m.group(1)}个 crate', f'{words.get(max(n - 1, 1), "九")}个 crate', 1)
+open(p, 'w').write(text)
 PYV
 ./scripts/doccheck.sh >/tmp/negative-count.txt 2>&1
 expect_fail "doccheck notices a crate count that lags the list" $?
