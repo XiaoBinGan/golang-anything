@@ -8,7 +8,11 @@
 go install github.com/XiaoBinGan/golang-anything@v0.1.0
 ```
 
-得到 `$(go env GOPATH)/bin/golang-anything`——整个工具，包含解析器。`--help` 会加载引擎：本机实测中位数
+得到 `$(go env GOPATH)/bin/golang-anything`——整个工具，包含解析器。
+
+> 若这条卡在 `dial tcp … :443: i/o timeout`（本机就是这样：`proxy.golang.org` 与 `sum.golang.org` 都不通），走直连：
+> `GOPROXY=direct GOSUMDB=off go install github.com/XiaoBinGan/golang-anything@v0.1.0`。实测这条路装出来 **27.8 MB**，
+> `--version` 报 `golang-anything v0.0.0-<时间>-<sha> (go1.26.2)`。`--help` 会加载引擎：本机实测中位数
 **2.12 ms**，而下面那种前端是 **1.92 ms**（差 0.20 ms，20 次取中位数；`time -p` 的 10 ms 分辨率看不见这个差别）。
 
 **三种二进制（这仓库自己的门禁用的形状）**：
