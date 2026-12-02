@@ -23,6 +23,16 @@ REMOTE=${1:-origin}
 SLUG=$(git config --get "remote.$REMOTE.url" | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')
 [ -n "$SLUG" ] || { echo "push-api: cannot tell the repository from remote.$REMOTE" >&2; exit 2; }
 
+# SSH first: when the HTTPS transport is what is broken, the same key usually still works, and this is one command instead of twenty. `push-api.sh` stays the name because that is what it is for;
+# the SSH attempt is here so the reader does not have to know which of the two is broken tonight.
+if git ls-remote "git@github.com:$SLUG.git" HEAD >/dev/null 2>&1; then
+  if git push "git@github.com:$SLUG.git" HEAD:dev 2>&1 | tail -1; then
+    echo "push-api: sent over SSH; nothing else to do"
+    exit 0
+  fi
+fi
+echo "push-api: SSH did not work either; building the commit through the API"
+
 BASESHA=$(gh api "repos/$SLUG/git/ref/heads/dev" -q .object.sha)
 WANT=$(git rev-parse 'HEAD^{tree}')
 echo "push-api: dev is at ${BASESHA:0:7}; sending $(git rev-parse --short HEAD), tree ${WANT:0:7}"
