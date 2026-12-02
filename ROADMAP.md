@@ -154,7 +154,10 @@ manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff`
 所以 `matrix`/`contract` 从没跑过 Python 那条路——冒烟跑过，但用的是跑完就删的临时目录。
 
 现在是 `testdata/sample/src/strings.py`（20 行，`pad`/`truncate`）+ `testdata/sample/go-ports/strings-py`：**116 例、2 导出、1 条抛错路径**，
-`gate` **116/116**，`contract` 打印 `matrix: every crate gates, checks through the addon, and can be timed`（十个 crate）。
+`gate` **116/116**，`contract` 打印 `matrix: every crate gates, checks through the addon, and can be timed`。
+
+同一招后来用在 Ruby 上：`testdata/sample/src/strings.rb` + `go-ports/strings-rb`，同样 **116 例**、`gate` **116/116**，
+于是 crate 总数从十个变成**十一个**——`matrix` 现在会走过 TypeScript、Python、Ruby 三条路。
 
 端口的实质是两个助手 + **CPython 的拒绝语句**，按单元触发顺序：`'<=' not supported between instances of 'str' and 'int'`（44 例）、
 `object of type 'int' has no len()`（2）、`'int' object is not subscriptable`（3）、`ValueError: limit must not be negative`（3），
