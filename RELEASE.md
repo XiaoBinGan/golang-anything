@@ -65,7 +65,7 @@ go build -o golang-anything .
 ./golang-anything --version                        # golang-anything v0.0.0-… (go1.26.2)；打标签后是 v0.1.0
 ```
 
-**整仓验证（在干净克隆上，`341f0b5`）**：
+**整仓验证（在干净克隆上，`341f0b5`——这一块是当时的记录，数字属于那次提交；当前的数字看上面的证据块）**：
 
 ```sh
 git clone <repo> && cd golang-anything
