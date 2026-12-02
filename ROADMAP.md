@@ -160,6 +160,18 @@ manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff`
 `object of type 'int' has no len()`（2）、`'int' object is not subscriptable`（3）、`ValueError: limit must not be negative`（3），
 以及 `list`/`NoneType`/`bool` 变体。第一次跑就 116/116——说明那个「运算符语义层」的形状是对的，不是这活容易。
 
+### 探测：PHP 也一样，异常同样是「类型化参数」这一种
+
+`php` 8.6 自带 PEAR，`Console/Getopt.php`（365 行、4 个导出）直接能跑：
+
+```
+analyze  1 units, readiness 91, priority 55
+record   43 cases for 4 functions, 0 throw paths need a failing case each
+```
+
+拒绝形态是 PHP 8 的类型化参数：`TypeError: sort(): Argument #1 ($array) must be of type array, string given`——**43 例里 30 例是这一族**
+（`string` 21、`int` 6、`true` 3），正常值 13 例。比 Python 便宜，比 Ruby 更便宜；代价仍然在「复刻报错文本」，而不是公式。
+
 ### 探测：Ruby 的真单元也只要本机的标准库，而且更便宜
 
 `/usr/bin/ruby` 自带标准库，`shellwords.rb`（231 行、3 个导出）直接能跑：
