@@ -160,6 +160,19 @@ manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff`
 `object of type 'int' has no len()`（2）、`'int' object is not subscriptable`（3）、`ValueError: limit must not be negative`（3），
 以及 `list`/`NoneType`/`bool` 变体。第一次跑就 116/116——说明那个「运算符语义层」的形状是对的，不是这活容易。
 
+### 探测：Ruby 的真单元也只要本机的标准库，而且更便宜
+
+`/usr/bin/ruby` 自带标准库，`shellwords.rb`（231 行、3 个导出）直接能跑：
+
+```
+analyze  1 units, readiness 94, priority 57
+record   56 cases for 2 functions, 0 throw paths need a failing case each
+```
+
+异常形态和 Python **不同**：Ruby 抛的是 `NoMethodError: undefined method 'map' for "":String`（连 `Did you mean? tap` 的建议都在里面），
+不是 `TypeError`，所以 `pysem.go` 那套照搬不了；但**量小得多**——56 例里 44 例是同一种 `NoMethodError`，正常值 15 例。
+按这个形状，Ruby 那条比 Python 那条便宜一个量级，适合做第五节的第二个真实单元。
+
 ### 探测：Python 的真单元不必下载，而且已经跑通
 
 本机的 Python 标准库就是真实代码。拿 `colorsys.py`（166 行、6 个导出）走完整条链，在 `/tmp` 里做的：
