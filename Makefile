@@ -67,5 +67,10 @@ perf-gate:
 negative:
 	./scripts/negative.sh
 
+# `bin` was the only thing this removed, and the crates' own build output (`work/`, `portctl`) is what fills testdata — 131 MB here against 4 MB of tracked files.
 clean:
+	@for m in $$(git ls-files 'testdata/**/golang-anything.json' 'testdata/**/PORT-MAP.md' | xargs -n1 dirname | sort -u); do \
+	  [ -x "$(BIN)/golang-anything" ] && "$(BIN)/golang-anything" clean "$$m" >/dev/null 2>&1 || true; \
+	done
 	rm -rf $(BIN)
+	@du -sh testdata 2>/dev/null | awk '{print "testdata now " $$1}' || true

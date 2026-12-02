@@ -272,9 +272,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（86 条）
+## 三、能力（87 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **make clean also removes what the crates built, not just bin**
+  - `bin` was all it removed, while the crates' own output is what fills `testdata`: **130 MB** on this machine against **4.1 MB** of tracked files. It now runs `golang-anything clean` over every crate in the repository first, then removes `bin`, and prints the folder size: **130 MB → 62 MB** in one run.
 - **a second sample language — an authored Ruby unit, so matrix walks Ruby too**
   - `testdata/sample/src/strings.rb` (20 lines, `pad`/`truncate`) with `testdata/sample/go-ports/strings-rb`: **116 cases, 2 exports**, `gate` **116/116**. The port needed Ruby's three-way answer to a bad comparison — a number compares, a String has the operator but not for Integer (`ArgumentError: comparison of String with 0 failed`), anything else has no operator at all (`NoMethodError: undefined method '<=' for []:Array` plus the `Did you mean?` hint) — and `Integer#[]` taking one argument while a Float has no `#[]`.
 - **the first non-TypeScript crate, so matrix and contract walk the Python path**
