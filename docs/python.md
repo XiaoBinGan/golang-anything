@@ -36,7 +36,7 @@ gate      1428/1428 match
 ## 仓库里就有一个
 
 `testdata/sample/src/strings.py` + `testdata/sample/go-ports/strings-py` 是同一条路线上的**小而完整**的例子：20 行、**116 例**、`gate` **116/116**，
-`contract` 因此第一次走到 Python 那条路（十个 crate）。它的 `pysem.go` 只覆盖这个单元真正触发的几种拒绝——想照着写，从那里抄比从这篇文章抄更省事。
+`contract` 因此第一次走到 Python 那条路；同在 `testdata/sample` 的 `strings.rb` 让它也走到 Ruby 那条（现在十一个 crate）。它的 `pysem.go` 只覆盖这个单元真正触发的几种拒绝——想照着写，从那里抄比从这篇文章抄更省事。
 
 ## 什么时候值得这样移植
 

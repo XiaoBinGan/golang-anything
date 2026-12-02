@@ -1,0 +1,116 @@
+{"fn":"pad","args":["",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a/b","a/b"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["~0~1","~0~1"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":[0,0],"ok":0}
+{"fn":"pad","args":[1,1],"error":"NoMethodError: undefined method `length' for 1:Integer"}
+{"fn":"pad","args":[-1,-1],"ok":-1}
+{"fn":"pad","args":[2,2],"error":"NoMethodError: undefined method `length' for 2:Integer"}
+{"fn":"pad","args":[0.5,0.5],"error":"NoMethodError: undefined method `length' for 0.5:Float"}
+{"fn":"pad","args":[-0.5,-0.5],"ok":-0.5}
+{"fn":"pad","args":[1000000,1000000],"error":"NoMethodError: undefined method `length' for 1000000:Integer"}
+{"fn":"pad","args":[-1000000,-1000000],"ok":-1000000}
+{"fn":"pad","args":[true,true],"error":"NoMethodError: undefined method `<=' for true:TrueClass\nDid you mean?  <=>"}
+{"fn":"pad","args":[false,false],"error":"NoMethodError: undefined method `<=' for false:FalseClass\nDid you mean?  <=>"}
+{"fn":"pad","args":[[],[]],"error":"NoMethodError: undefined method `<=' for []:Array\nDid you mean?  <=>"}
+{"fn":"pad","args":[[1],[1]],"error":"NoMethodError: undefined method `<=' for [1]:Array\nDid you mean?  <=>"}
+{"fn":"pad","args":[["a"],["a"]],"error":"NoMethodError: undefined method `<=' for [\"a\"]:Array\nDid you mean?  <=>"}
+{"fn":"pad","args":[null,null],"error":"NoMethodError: undefined method `<=' for nil:NilClass"}
+{"fn":"pad","args":["",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["abc","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["  ","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["a b  c","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"pad","args":["it's","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a/b","a/b"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["~0~1","~0~1"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":[0,0],"error":"ArgumentError: wrong number of arguments (given 2, expected 1)"}
+{"fn":"truncate","args":[1,1],"error":"ArgumentError: wrong number of arguments (given 2, expected 1)"}
+{"fn":"truncate","args":[-1,-1],"error":"ArgumentError: limit must not be negative"}
+{"fn":"truncate","args":[2,2],"error":"ArgumentError: wrong number of arguments (given 2, expected 1)"}
+{"fn":"truncate","args":[0.5,0.5],"error":"NoMethodError: undefined method `[]' for 0.5:Float"}
+{"fn":"truncate","args":[-0.5,-0.5],"error":"ArgumentError: limit must not be negative"}
+{"fn":"truncate","args":[1000000,1000000],"error":"ArgumentError: wrong number of arguments (given 2, expected 1)"}
+{"fn":"truncate","args":[-1000000,-1000000],"error":"ArgumentError: limit must not be negative"}
+{"fn":"truncate","args":[true,true],"error":"NoMethodError: undefined method `<' for true:TrueClass"}
+{"fn":"truncate","args":[false,false],"error":"NoMethodError: undefined method `<' for false:FalseClass"}
+{"fn":"truncate","args":[[],[]],"error":"NoMethodError: undefined method `<' for []:Array\nDid you mean?  <<"}
+{"fn":"truncate","args":[[1],[1]],"error":"NoMethodError: undefined method `<' for [1]:Array\nDid you mean?  <<"}
+{"fn":"truncate","args":[["a"],["a"]],"error":"NoMethodError: undefined method `<' for [\"a\"]:Array\nDid you mean?  <<"}
+{"fn":"truncate","args":[null,null],"error":"NoMethodError: undefined method `<' for nil:NilClass"}
+{"fn":"truncate","args":["",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["abc","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["  ","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["a b  c","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's",""],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","a"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","abc"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","  "],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","a b  c"],"error":"ArgumentError: comparison of String with 0 failed"}
+{"fn":"truncate","args":["it's","it's"],"error":"ArgumentError: comparison of String with 0 failed"}
