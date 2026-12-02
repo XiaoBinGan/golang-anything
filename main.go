@@ -151,10 +151,9 @@ func realMain() {
 	if err != nil {
 		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
-		if misplacedFlag(os.Args[2:]) != "" {
+		if bad := misplacedFlag(os.Args[2:]); bad != "" {
 			fmt.Fprintf(os.Stderr, "golang-anything: %v\n", err)
-			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go first: `%s %s <crate>`\n",
-				misplacedFlag(os.Args[2:]), os.Args[1], misplacedFlag(os.Args[2:]))
+			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go first: `%s %s <crate>`\n", bad, os.Args[1], bad)
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, "golang-anything:", err)
