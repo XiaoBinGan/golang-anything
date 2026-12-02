@@ -15,6 +15,10 @@ DIR=${1:?usage: survey-real.sh <directory of checkouts>}
 printf '%-22s %6s %8s %10s %8s %8s %s\n' project units exports bridgeable blocked files time
 for project in "$DIR"/*/; do
   name=$(basename "$project")
+  # A crate folder is this tool's own output, not a project: surveying a repository whose ports live beside its sources listed `go-ports` with 0 units and read like a broken survey.
+  # Crates are one level down (`go-ports/<unit>-go/golang-anything.json`) or at the top; either way the folder is this tool's output, not a project.
+  [ -f "$project/golang-anything.json" ] && continue
+  compgen -G "$project*/golang-anything.json" >/dev/null && continue
   start=$(date +%s%N 2>/dev/null || echo 0)
   json=$("$GO" analyze --json "$project" 2>/dev/null)
   end=$(date +%s%N 2>/dev/null || echo 0)
