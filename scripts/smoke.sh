@@ -662,7 +662,7 @@ try "bench"                     "$GO" bench "$CRATE"
 # The table is for a person; a row another tool reads should come out as JSON rather than be scraped.
 # Go's flag package stops at the first non-flag, so a flag typed after the path arrives as an extra argument; every command's "takes one …" then reads as "you passed two folders". The dispatcher
 # adds one line naming the order, and this is the case that says it stays.
-try "a flag after the path gets a note about the order" bash -c "$GO bench '$CRATE' --count 5 2>&1 | grep -q 'flags go first: \`bench --count <crate>\`'"
+try "a flag after the path gets a note about the order" bash -c "$GO bench '$CRATE' --count 5 2>&1 | grep -q 'the flag --count came after an argument; flags go before the paths'"
 try "bench --json"              bash -c "$GO bench --json '$CRATE' | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"rows\"] and d[\"rows\"][0][\"port_ns\"] > 0 else 1)'"
 # The row has to say which path it timed: 1.72x through the typed entry point and 3.28x through the registry are
 # both real measurements of the same crate.

@@ -153,7 +153,8 @@ func realMain() {
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
 		if bad := misplacedFlag(os.Args[2:]); bad != "" {
 			fmt.Fprintf(os.Stderr, "golang-anything: %v\n", err)
-			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go first: `%s %s <crate>`\n", bad, os.Args[1], bad)
+			// No invented command line here: `record --only <crate>` would look like advice and be wrong (it also needs --unit). The flag, the command and where to read the rest is enough.
+			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go before the paths — see `golang-anything %s --help`\n", bad, os.Args[1])
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, "golang-anything:", err)

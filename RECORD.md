@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（104 条）
+## 一、修掉的错误（105 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the flag-order note suggested a command line that would not work**
+  - It said `flags go first: \`record --only <crate>\``, but `record` also needs `--unit`; advice that looks concrete and is wrong is worse than none. The note now names the flag, says flags go before the paths, and points at `golang-anything <cmd> --help`. Also verified on a genuinely misplaced flag (`record --unit … <crate> --only pad`) rather than only on `bench`.
 - **the flag-order hint covers every command, not just fuzz**
   - `bench <crate> --count 5`, `report <crate> --out DIR` and the rest all read as "you passed two folders", because Go's flag package stops at the first non-flag. The dispatcher now checks for a flag-shaped argument after a non-flag one and adds one line naming the order — `the flag --count came after an argument; flags go first: \`bench --count <crate>\``. `fuzz` keeps its own, more specific message; the note is harmless where a command already says it.
 - **fuzz said "takes one crate folder" when the flags were just in the wrong place**
