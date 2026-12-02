@@ -698,8 +698,8 @@ fi
 map_bad=""
 for map_file in $(git ls-files 'testdata/**/PORT-MAP.md'); do
   root=$(dirname "$map_file")
-  # `--dry-run` adds a closing line saying it wrote nothing; the file has no such line.
-  fresh=$("$GO" map --dry-run "$root" 2>/dev/null | sed '/^Nothing written: --dry-run.$/d')
+  # `--dry-run` writes its notice on stderr, so what arrives here is the document itself.
+  fresh=$("$GO" map --dry-run "$root" 2>/dev/null)
   pick() {
     printf '%s\n' "$1" | awk '
       /^[0-9]+ of [0-9]+ units/ { print "count:" $0 }

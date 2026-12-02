@@ -448,9 +448,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（126 条）
+## 四、让检查本身可信（127 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **rule 33 no longer strips a line that is not there**
+  - `map --dry-run` writes its notice to stderr, so the `sed` that removed it from the render had nothing left to do and its comment described the old behaviour. Removed; the rule compares the render with the file directly.
 - **rule 34 holds the live crate counts to matrix.sh**
   - The count has been re-written by hand four times ("六个", "七个", "九个", "十个") and each time one sentence lagged a round behind the list. The rule compares the two live claims — `CONTRACT.md`'s coverage row and `docs/python.md` — with `scripts/matrix.sh`, and deliberately skips `ROADMAP.md`, which is a log: "九个 crate 全部 fuzz 通过" was true of the round it describes. A control puts `九个` back and expects the refusal to show both numbers. 62 ok lines for 51 controls.
 - **rule 33 keeps every committed port map in step**
