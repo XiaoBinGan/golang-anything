@@ -38,6 +38,9 @@
 - 解析失败的文件里，来自损坏区域的导出现在**按节点**标 `blocked`（完好的函数照旧可搬）。
 - `map` 在 crate 目录上不再给出「1 of 0」这种像坏数字的结论。
 - `map --dry-run` 的提示打到 **stderr**：这样 `map --dry-run ROOT | diff - ROOT/PORT-MAP.md` 只剩两列随机器变的内容（`Last diff`、`Built`），不再多出一行。
+- `check` 报的是**调用次数**而不是用例数（每条用例走两次：先线上的标记，再类型化入口），所以它会比 `diff` 的数字大——现在两者各说各的单位。
+- 参数顺序放错时（`bench <crate> --count 5`）会多一行提示「flags 放在路径之前，看 `--help`」，不再把「flag 放错位置」报成「你给了两个路径」。
+- `record --only` 的帮助写明它会**重写** `cases.jsonl`（其它函数的用例会消失）。
 - `refresh` 会说明字节有没有变。
 
 ### 可信度
