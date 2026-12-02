@@ -160,6 +160,18 @@ manifest 多出 `"receiver":""`）。`contract` 的「重新生成后 `git diff`
 `object of type 'int' has no len()`（2）、`'int' object is not subscriptable`（3）、`ValueError: limit must not be negative`（3），
 以及 `list`/`NoneType`/`bool` 变体。第一次跑就 116/116——说明那个「运算符语义层」的形状是对的，不是这活容易。
 
+### 探测：JDK 的源码当不了真单元（模块边界），但试出了一个人包级 bug
+
+`java.base/java/util/Objects.java`（495 行、21 导出，`readiness 88`）在 `record` 阶段就停下：
+
+```
+src/Objects.java:26: 程序包已存在于另一个模块中: java.base
+src/Objects.java:28: 程序包 jdk.internal.util 不可见
+```
+
+JDK 的类引用 `jdk.internal.*`，**离开它自己的模块就编不过**——所以 Java 的真单元要来自**普通库**，不是 JDK。这一趟没白跑：生成出来的 recorder 里
+`Objects.toString("x y z", '\\')` 让 `javac` 报「未结束的字符文字」，`javaCharOrString` 对 `'` 与 `\` **转义了两次**，已修（见 RECORD 一）。
+
 ### 探测：PHP 也一样，异常同样是「类型化参数」这一种
 
 `php` 8.6 自带 PEAR，`Console/Getopt.php`（365 行、4 个导出）直接能跑：
