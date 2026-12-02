@@ -20,9 +20,21 @@ make negative                   # 每条故意弄坏都必须红
 `main` 目前停在 `597079d`，`dev` 在它之后 **454 个提交**且**没有分叉**（`compare/main...dev`：`ahead_by 454, behind_by 0`），
 所以 `git push origin dev:main` 会是一次**快进**——没有合并提交，也不会冲突。这一步之后才打标签。
 
+顺序不能颠倒：**先**把日期提交进 `dev`，**再**合并，**最后**打标签——否则 `main` 上那个提交的 CHANGELOG 仍写着「未发布」。
+
 ```sh
-# 打标签前先把 CHANGELOG 的「未发布」改成当天日期，再提交一次
-git tag -a v0.1.0 -m "golang-anything v0.1.0"   # 在 dev 合入 main 之后的那个提交上
+# 1) 改日期，提交进 dev（这一步要在合并之前）
+sed -i '' 's/^## \[0.1.0\] — 未发布.*/## [0.1.0] — '"$(date +%F)"'/' CHANGELOG.md
+git commit -F - <<'MSG'
+docs: date the 0.1.0 entry
+MSG
+git push origin main:dev
+
+# 2) 合并（快进），main 上就带上了那行日期
+git push origin dev:main
+
+# 3) 打标签，指向上面的提交
+git tag -a v0.1.0 -m "golang-anything v0.1.0"
 git push origin v0.1.0
 ```
 
