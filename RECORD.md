@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（139 条）
+## 四、让检查本身可信（140 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **a PHP smoke case that would not fail was deleted, not kept**
+  - Two attempts at covering the PHP autoloader and the extras shape end to end — `vendor/autoload.php`, a namespaced unit that calls a sibling class, `--inputs` — passed with the autoloader removed as well, so neither assertion discriminated. The case was deleted rather than kept: a case that cannot be seen to fail is worse than none, and the two fixes remain covered by the real run (`escapeTrailingBackslash`, 29 cases). Pinning them in the suite needs a sandbox whose failure mode is understood first.
 - **test: record --inputs puts the supplied call in cases.jsonl**
   - The flag was verified by hand on Python and nowhere by the suite; the Java and C# recorders are the only two that cannot read it, and they warn instead. A sandbox `twice` with `{"fn":"twice","args":[21]}` fails the case when the extras file is not passed through (`178/1` on a 179-case suite) and passes with it (**180 smoke cases**).
 - **test: gate says when every recorded case raised**
