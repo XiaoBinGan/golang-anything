@@ -95,6 +95,7 @@ const seen = new Set()
 // stop generating for that function and say so, instead of hanging the recording.
 const BUDGET_MS = 250
 const slow = new Set()
+const callCount = new Map()
 const big = new Map()
 // A case has to be small enough to commit and to read in a diff. An answer past this is the
 // generator's fault, not the code's: record it as skipped and stop asking that function.
@@ -152,7 +153,11 @@ const call = (fn, args) => {
     const type = e && e.constructor ? e.constructor.name : 'Error'
     push({ fn, args: decode(args), error: type + ': ' + String(e.message ?? e) })
   }
-  if (Date.now() - started > BUDGET_MS) {
+  // The first calls of a function pay for the module: node's loader, a lazily built table, a JIT that has not
+  // run yet. Judging them against the budget marked the function slow on a busy machine and cut the paired walk
+  // — CI lost three of the string values that way, on a commit that changed only documentation.
+  callCount.set(fn, (callCount.get(fn) || 0) + 1)
+  if (callCount.get(fn) > 3 && Date.now() - started > BUDGET_MS) {
     slow.add(fn)
     process.stderr.write('golang-anything: ' + fn + ' took ' + (Date.now() - started) + 'ms on ' +
       JSON.stringify(args) + '; no more cases for it\n')

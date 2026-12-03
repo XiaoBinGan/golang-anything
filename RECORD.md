@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（121 条）
+## 一、修掉的错误（122 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **the recording budget judged a function's first calls, and CI lost values that way**
+  - `64f8c41` changed only documentation and failed on Go 1.24 with `the paired walk lost "😀😀", "中文 字", "abc"` while passing locally: the first call of a function pays for node's loader and the module, so on a busy runner it crossed `BUDGET_MS = 250`, the function was marked slow, and the rest of the paired walk never ran. The first three calls are exempt now, and the same test passes repeatedly.
 - **--inputs was accepted and silently dropped on Java and C#**
   - Those recorders are generated source, not drivers, so they cannot read the file at run time: the flag did nothing and said nothing. They warn now — `--inputs is not wired into the java recorder yet; those calls are not recorded` — rather than leaving the caller to compare case counts. Wiring it in is a separate piece of work (the literals have to be emitted as Java/C# source).
 - **a boolean parameter had only two values, and a parameter could be named after a Go type**
