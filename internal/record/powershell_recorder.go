@@ -82,7 +82,11 @@ foreach ($entry in $plan.PSObject.Properties) {
       $args = @()
       for ($j = 0; $j -lt $tables.Count; $j++) {
         $col = $tables[$j]
-        $args += $col[$i % $col.Count]
+        # Offset each position, as the JS recorder does: without it two parameters of the same type get
+        # the same value on every call, so a function taking (Expected, Actual) is only ever asked about
+        # equal pairs and a port that ignores its arguments passes the gate. Found on Pester's
+        # Is-CollectionSubsequence, whose 13 recorded cases were all "x, x".
+        $args += $col[($i + $j * 7) % $col.Count]
       }
       $calls += ,$args
     }
