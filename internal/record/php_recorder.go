@@ -76,6 +76,17 @@ function mark($v) {
     return $v;
 }
 
+// A real project's file expects composer's autoloader; without it PHP answers "Interface … not found" before
+// a single call is made. Walk up from the unit to the first vendor/autoload.php, the way the project does.
+$dir = dirname(realpath($unit));
+while ($dir !== '/' && $dir !== '.') {
+    $candidate = $dir . '/vendor/autoload.php';
+    if (is_file($candidate)) {
+        require $candidate;
+        break;
+    }
+    $dir = dirname($dir);
+}
 require $unit;
 
 $plan = json_decode(file_get_contents($plan_path), true);
@@ -83,7 +94,10 @@ $calls = plan_calls($plan, $only);
 if ($extra_path) {
     foreach (file($extra_path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
         $c = json_decode($line, true);
-        $calls[] = [$c['fn'], $c['args'] ?? []];
+        // Three elements, and the plan's callable path: the loop destructures [$name, $target, $args], so a
+        // two-element push left $args undefined and passed the args array to strpos(). Found on symfony/console.
+        $path = $plan[$c['fn']]['path'] ?? $c['fn'];
+        $calls[] = [$c['fn'], $path, $c['args'] ?? []];
     }
 }
 
