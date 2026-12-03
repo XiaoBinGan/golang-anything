@@ -170,7 +170,15 @@ const cost = v => (typeof v === 'string' ? v.length : typeof v === 'number' ? Ma
 //  2. a bounded cross product over the first PAIRWISE_HEAD values of each position, for the cases where
 //     two arguments interact.
 // resolve follows a dotted path through the module: KunaRunSlots.forHost is a static method.
-const resolve = path => path.split('.').reduce((value, key) => (value == null ? undefined : value[key]), mod)
+const resolve = path => {
+  const found = path.split('.').reduce((value, key) => (value == null ? undefined : value[key]), mod)
+  // An export default function is reachable as mod.default: the declaration name is not a property of the
+  // module, so every case was skipped with "is not a function in the original". Found on a real npm package.
+  if (found === undefined && mod && typeof mod.default === 'function' && mod.default.name === path) {
+    return mod.default
+  }
+  return found
+}
 
 for (const [fn, entry] of Object.entries(plan)) {
   const types = entry.types ?? entry
