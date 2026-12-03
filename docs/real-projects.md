@@ -18,9 +18,9 @@
 
 `lodash` 是 **0 单元**：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
 
-## 六个跑绿的端口
+## 七个跑绿的端口
 
-每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿：
+每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿。Python 有两个：
 
 | 语言 | 单元 | 用例 | 端口脚下踩到的语义 |
 | --- | --- | ---: | --- |
@@ -30,6 +30,7 @@
 | C# | `Newtonsoft.Json` 的 `MathUtils.IntLength(ulong)` | 16/16 | `ulong` 的十进制位数 |
 | Ruby | `rack` 的 `Rack::Utils.parse_query` | 35/35 | `split('=', 2)` 单元素时值为 **`nil`**；`(qs \|\| '')` 里 `false` 变空串而 `true` 仍抛 |
 | JavaScript | `escape-string-regexp` 的默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
+| Python（第二个） | `click` 的 `measure_table` | 31/31 | 宽为 **0** 的列也要出现在结果里（`[['','']] → (0, 0)`） |
 
 ## 这些测试改掉的东西
 
