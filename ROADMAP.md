@@ -259,4 +259,6 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 **2026-12-03 补记：另外五门语言各有真实单元跑到了 `gate` 绿**，但它们**留在 `/tmp`，没有入库**（入库要连带源文件与许可，是另一个决定）。
 仓库、单元与用例数见 [docs/real-projects.md](docs/real-projects.md)：PowerShell（Pester）、Python（click，两个）、Java（commons-lang，两个）、
 C#（Newtonsoft.Json，两个）、Ruby（rack 2.2.8，两个）、JavaScript（escape-string-regexp）。**PHP 没有**：`symfony/console` 里能搬的单元
-多半返回 `self` 或依赖闭包，只录到 1 例。
+多半返回 `self` 或依赖闭包，只录到 1 例。还有一种形状也没用：`GithubActionReporter::isGithubActionEnvironment()` 是无参静态方法、命名空间也带全了，
+但答案取决于 `GITHUB_ACTIONS`——录下来只有 1 例，而这一例编码的是**本机环境**，端口写 `return true` 就能过。
+三种形状（返回 `self`、依赖闭包、读环境）合起来说明：PHP 要挑**有参数、有返回值、不读环境**的单元。
