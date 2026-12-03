@@ -54,6 +54,9 @@
 ```sh
 cd /tmp && git clone --depth 1 git@github.com:<repo>.git r && cd r
 printf 'module r\n\ngo 1.24\n' > go.mod
+# PHP 项目要先装依赖：`record` 会从单元目录向上找第一个 vendor/autoload.php
+command -v composer >/dev/null || { curl -sS -o c.php https://getcomposer.org/installer && php c.php --install-dir=/tmp --filename=composer.phar; }
+[ -f composer.json ] && php /tmp/composer.phar install --no-interaction --no-progress --quiet
 golang-anything analyze .                                  # 单元、导出、可搬率
 golang-anything scaffold --unit <unit> --only <export> go-ports/x
 golang-anything record   --unit <unit> --only <export> go-ports/x
