@@ -18,7 +18,10 @@ import (
 var (
 	psFunction = regexp.MustCompile(`(?m)^\s*function\s+([A-Za-z][\w-]*)\s*(?:\(([^)]*)\))?\s*\{`)
 	psParam    = regexp.MustCompile(`\[([\w\.\[\]]+)\]\s*\$(\w+)`)
-	psThrow    = regexp.MustCompile(`(?m)\bthrow\b`)
+	// PowerShell does not require a type: `function F ($Expected, $Actual)` declares two parameters, and a scanner that only looked for `[type]$name` read none of them — which is how
+	// Pester's own helpers came out with no parameters, one recorded zero-argument call, and a port that could ignore its arguments and still be green.
+	psBareParam = regexp.MustCompile(`\$(\w+)`)
+	psThrow     = regexp.MustCompile(`(?m)\bthrow\b`)
 )
 
 // ScanPowerShell reads the functions of a PowerShell file.
@@ -62,8 +65,18 @@ func ScanPowerShell(src []byte, path string) *File {
 				}
 			}
 		}
+		seen := map[string]bool{}
 		for _, p := range psParam.FindAllStringSubmatch(list, -1) {
 			fn.Params = append(fn.Params, Param{Name: p[2], Type: psDialect(p[1])})
+			seen[p[2]] = true
+		}
+		for _, p := range psBareParam.FindAllStringSubmatch(list, -1) {
+			if seen[p[1]] {
+				continue
+			}
+			seen[p[1]] = true
+			// No declared type is `any`, the same word the rest of the tool uses for "nothing to go on".
+			fn.Params = append(fn.Params, Param{Name: p[1], Type: "any"})
 		}
 		for _, t := range psThrow.FindAllStringIndex(body, -1) {
 			fn.ThrowLines = append(fn.ThrowLines, 1+strings.Count(text[:start+t[0]], "\n"))

@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（106 条）
+## 一、修掉的错误（107 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **PowerShell functions with untyped parameters were read as taking none**
+  - `function F ($Expected, $Actual)` is how Pester writes every helper; the scanner only matched `[type]$name`, so `analyze` said **no parameters**, `record` asked one zero-argument question, and a port could ignore its arguments and still pass. Found by analysing a real repository (Pester), not by reading the scanner. Untyped names are read now, typed `any`, and a test pins both shapes.
 - **survey-real.sh counted the tool's own crate folders as projects**
   - Run on a repository root it listed `go-ports` with `0 units`, which reads like a survey that failed rather than a folder that is not a project. Crates sit one level down (`go-ports/<unit>-go/golang-anything.json`), so the script now skips a folder that holds a manifest either at its top or one level below; `testdata/realworld` surveys as one project (`src`, 2 units) instead of two rows.
 - **the flag-order note suggested a command line that would not work**
