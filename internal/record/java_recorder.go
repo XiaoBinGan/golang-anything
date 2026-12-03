@@ -12,7 +12,7 @@ import (
 // be a second thing to get wrong; the literals come from values.go, which reads the same pool.
 //
 // The harness answers the same shape the other recorders do: {"fn":…,"ok":…} or {"fn":…,"error":…}.
-func javaRecorder(plan map[string]planEntry, className, classPackage string) string {
+func javaRecorder(plan map[string]planEntry, className, classPackage string, only map[string]bool) string {
 	var b strings.Builder
 	b.WriteString("import java.util.*;\n")
 	// A unit from a real project lives in a package, and the recorder is in the default one: without this line javac answers "找不到符号 CharUtils" for every call site.
@@ -60,7 +60,13 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string) str
 	b.WriteString("\t}\n")
 	b.WriteString("\tpublic static void main(String[] args) {\n")
 
+	// `--only` has to reach this loop: it is written as Go source here, not as a driver that could read an
+	// argument, so the filter belongs at generation time. Without it `record --only isAsciiPrintable` on a
+	// real class still recorded all 411 cases of all 16 functions.
 	for name, entry := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
 		types := entry.Types
 		calls := planCalls(types)
 		for _, args := range calls {

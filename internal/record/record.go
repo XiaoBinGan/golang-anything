@@ -363,7 +363,7 @@ func Run(opts Options) (Summary, error) {
 		// A JVM has no JSON in its standard library, so the calls are written out as source and compiled
 		// with the unit. javac is asked to put the classes in work/, and java runs the harness from there.
 		recorder := filepath.Join(work, "Recorder.java")
-		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]), javaPackage(unitPath))), 0o644); err != nil {
+		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]), javaPackage(unitPath), onlySet(opts.Only))), 0o644); err != nil {
 			return Summary{}, err
 		}
 		classes := filepath.Join(work, "classes")
@@ -942,4 +942,16 @@ func javaPackage(unitPath string) string {
 		return ""
 	}
 	return string(decl[1])
+}
+
+// onlySet turns the flag's list into the lookup the generated recorders need.
+func onlySet(only []string) map[string]bool {
+	if len(only) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(only))
+	for _, name := range only {
+		out[name] = true
+	}
+	return out
 }
