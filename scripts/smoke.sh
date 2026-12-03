@@ -629,11 +629,12 @@ try "the writing commands leave a committed crate clean" bash -c "
 mkdir -p "$WORK/ignored/testdata/sample/src"
 cp testdata/sample/src/text.ts "$WORK/ignored/testdata/sample/src/text.ts"
 DROPFN=$(grep -o '"name":"[A-Za-z0-9_]*"' testdata/sample/port-rs/golang-anything.json | head -1 | sed 's/.*:"//; s/"$//')
+# One `record` run, not two: the crate's committed `cases.jsonl` already carries the functions, and a hand-written case for a name the manifest does not know is enough to be the one that disappears.
 try "record names the functions it dropped" bash -c "
   set -e
   cd '$WORK/ignored/testdata/sample/port-rs'
-  $GO record --unit src/text.ts . >/dev/null 2>&1
-  $GO record --unit src/text.ts --only '$DROPFN' . 2>&1 | grep -q 'Recordings dropped for:'
+  printf '{\"fn\": \"ghost\", \"args\": [], \"ok\": 0}\n' >> cases.jsonl
+  $GO record --unit src/text.ts --only '$DROPFN' . 2>&1 | grep -q 'Recordings dropped for: ghost'
 "
 # The ignore rules are now `testdata/**/…`, which is easy to make too wide: a pattern that swallows `port.go` would keep the next generated file out of sight and nobody
 # would notice. Both slices are asserted: generated artefacts ignored, sources not. It runs in the checkout, because `git check-ignore` needs the repository's own rules.
