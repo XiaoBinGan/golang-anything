@@ -770,6 +770,35 @@ try "record --only says when the name is not an export" bash -c "
   cd '$WORK/ignored/testdata/sample/port-rs'
   $GO record --unit src/text.ts --only nosuchexport . 2>&1 | grep -q 'names none of this unit'
 "
+# A function whose every recorded call raised gives a gate that proves only that the port can repeat one
+# message; Pester's Write-TestResultSummary.ps1 did exactly that (14/14) and nothing said so.
+rm -rf "$WORK/ps3" && mkdir -p "$WORK/ps3/src" "$WORK/ps3/go-ports"
+cat > "$WORK/ps3/src/boom.ps1" <<'PS'
+function Boom ($a) {
+    throw 'always the same'
+}
+PS
+printf 'module ps3\n\ngo 1.24\n' > "$WORK/ps3/go.mod"
+( cd "$WORK/ps3" && "$GO" scaffold --unit src/boom.ps1 go-ports/boom-ps >/dev/null &&
+  "$GO" record --unit src/boom.ps1 go-ports/boom-ps >/dev/null 2>&1 &&
+  sed -i.bak 's|example.com/boom-ps|ps3/go-ports/boom-ps|g' go-ports/boom-ps/*.go go-ports/boom-ps/golang-anything.json go-ports/boom-ps/cmd/*/main.go &&
+  rm -f go-ports/boom-ps/*.bak go-ports/boom-ps/cmd/*/*.bak )
+python3 - "$WORK/ps3/go-ports/boom-ps/port.go" <<'PYFIX'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+i = s.index('func Boom(args []any) (any, error) {')
+j = s.index('\n}\n', i) + 3
+s = s[:i] + 'func Boom(args []any) (any, error) {\n\treturn nil, fmt.Errorf("RuntimeException: always the same")\n}\n' + s[j:]
+open(p, 'w').write(s)
+PYFIX
+try "gate says when every recorded case raised" bash -c "
+  set -e
+  cd '$WORK/ps3'
+  $GO bridge go-ports/boom-ps >/dev/null 2>&1
+  $GO build go-ports/boom-ps >/dev/null 2>&1
+  $GO gate go-ports/boom-ps 2>&1 | grep -q 'every recorded case for'
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"
