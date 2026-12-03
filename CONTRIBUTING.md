@@ -82,7 +82,7 @@ git fetch origin dev && git reset --hard origin/dev
 
 在本机（go1.26.2 darwin/arm64）这三条的耗时大致是：
 
-- `make check` **约 2–3 分钟**（实测 1m49s–3m00s）。其中冒烟单独跑 **1m24s–2m10s**（179 条用例）：贵的不是进程启动（每次约 3 ms），而是其中几十条用例**真的在编东西**——
+- `make check` **约 2–3 分钟**（实测 1m49s–3m00s；冒烟涨到 179 条后实测 2m10s）。其中冒烟单独跑 **1m24s–2m10s**（179 条用例）：贵的不是进程启动（每次约 3 ms），而是其中几十条用例**真的在编东西**——
   `scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次；连跑两次 `record` 的那条用例单独就占十几秒。
 - `make negative` **约 2.5–5 分钟**（实测 2m34s–4m48s）。对照从 36 条涨到 51 条，机器忙时会更久。
 - sweep 九语言 **约 1 分钟**。
