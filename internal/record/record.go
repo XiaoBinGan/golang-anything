@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -362,14 +363,21 @@ func Run(opts Options) (Summary, error) {
 		// A JVM has no JSON in its standard library, so the calls are written out as source and compiled
 		// with the unit. javac is asked to put the classes in work/, and java runs the harness from there.
 		recorder := filepath.Join(work, "Recorder.java")
-		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]))), 0o644); err != nil {
+		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]), javaPackage(unitPath))), 0o644); err != nil {
 			return Summary{}, err
 		}
 		classes := filepath.Join(work, "classes")
 		if err := os.MkdirAll(classes, 0o755); err != nil {
 			return Summary{}, err
 		}
-		build := exec.CommandContext(ctx, "javac", "-d", classes, unitPath, recorder)
+		// A unit copied out of a real project imports its siblings, and javac only ever saw the one file: `commons-lang` answered "找不到符号 ArrayUtils" on the first real unit tried. The source
+		// root is the unit's directory with its own package segments removed, so javac compiles what the file refers to, the way the project builds itself.
+		args := []string{"-d", classes}
+		if root := javaSourceRoot(unitPath); root != "" {
+			args = append(args, "-sourcepath", root)
+		}
+		args = append(args, unitPath, recorder)
+		build := exec.CommandContext(ctx, "javac", args...)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
@@ -897,4 +905,41 @@ func runtimeFor(file string) (string, error) {
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript, "+
 		"JavaScript, Python, Ruby and Java. analyze reads more than it can record, which is why the plan "+
 		"says which languages it found", file)
+}
+
+// javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the
+// file declares no package (the default package, where the unit's directory is already the root).
+func javaSourceRoot(unitPath string) string {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	decl := regexp.MustCompile(`(?m)^\s*package\s+([\w.]+)\s*;`).FindSubmatch(raw)
+	if decl == nil {
+		return ""
+	}
+	dir := filepath.Dir(unitPath)
+	for range strings.Split(string(decl[1]), ".") {
+		if dir == "" || dir == "/" || dir == "." {
+			return ""
+		}
+		dir = filepath.Dir(dir)
+	}
+	if dir == "" || dir == "." {
+		return ""
+	}
+	return dir
+}
+
+// javaPackage answers the file's `package` declaration, or "" for the default package.
+func javaPackage(unitPath string) string {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	decl := regexp.MustCompile(`(?m)^\s*package\s+([\w.]+)\s*;`).FindSubmatch(raw)
+	if decl == nil {
+		return ""
+	}
+	return string(decl[1])
 }

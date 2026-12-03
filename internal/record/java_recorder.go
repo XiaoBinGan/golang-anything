@@ -12,9 +12,14 @@ import (
 // be a second thing to get wrong; the literals come from values.go, which reads the same pool.
 //
 // The harness answers the same shape the other recorders do: {"fn":…,"ok":…} or {"fn":…,"error":…}.
-func javaRecorder(plan map[string]planEntry, className string) string {
+func javaRecorder(plan map[string]planEntry, className, classPackage string) string {
 	var b strings.Builder
-	b.WriteString("import java.util.*;\n\n")
+	b.WriteString("import java.util.*;\n")
+	// A unit from a real project lives in a package, and the recorder is in the default one: without this line javac answers "找不到符号 CharUtils" for every call site.
+	if classPackage != "" {
+		b.WriteString("import " + classPackage + "." + className + ";\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("public final class Recorder {\n")
 	b.WriteString("\tstatic void emit(String fn, String argsJson, Object value) {\n")
 	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"ok\\\":\" + json(value) + \"}\");\n")
