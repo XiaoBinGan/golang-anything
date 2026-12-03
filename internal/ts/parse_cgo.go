@@ -1013,6 +1013,16 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 		for i := 0; i < int(n.NamedChildCount()); i++ {
 			child := n.NamedChild(i)
 			switch child.Type() {
+			case "namespace_declaration", "file_scoped_namespace_declaration":
+				// Real C# libraries put their classes in a namespace and this walk never looked inside one:
+				// Newtonsoft.Json answered "0 units" over 22 MB while Pester's namespace-less Tracer.cs worked.
+				// The classes sit one level deeper still, in the namespace's `declaration_list` (the same node
+				// name a class body uses), so the walk enters that rather than the namespace node itself.
+				for j := 0; j < int(child.NamedChildCount()); j++ {
+					if b := child.NamedChild(j); b.Type() == "declaration_list" {
+						walk(b, className, hasProps, noArgCtor, countInstances)
+					}
+				}
 			case "function_declaration":
 				// Kotlin: name and parameters are fields, the return type is a field called "type".
 				name := kotlinName(child, text)
