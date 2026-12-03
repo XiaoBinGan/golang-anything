@@ -508,6 +508,18 @@ func runDiff(args []string, gate bool) error {
 	if reasons := checks.Failed(out.Matched, out.Cases); len(reasons) > 0 {
 		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
 	}
+	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
+	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
+	var allError []string
+	for fn, total := range out.PerFn {
+		if total > 0 && out.ErrorCases[fn] == total {
+			allError = append(allError, fmt.Sprintf("%s (%d/%d)", fn, total, total))
+		}
+	}
+	if len(allError) > 0 {
+		sort.Strings(allError)
+		fmt.Printf("note: every recorded case for %s raised, so the port only has to repeat that answer — see `cases.jsonl`\n", strings.Join(allError, ", "))
+	}
 	fmt.Println("\ngate: every case matches, every export is in the port, and every throw path has a failing case.")
 	return nil
 }
