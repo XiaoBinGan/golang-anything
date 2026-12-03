@@ -624,6 +624,33 @@ try "the writing commands leave a committed crate clean" bash -c "
   cd '$WORK/ignored'
   test -z \"\$(git status --porcelain)\"
 "
+# A Java unit copied out of a real project lives in a package and imports its siblings. Two things were missing
+# for that and nothing could catch their return: javac never got a `-sourcepath`, and the generated recorder
+# never imported the unit's package (`commons-lang` answered 找不到符号 twice). The crate below is the smallest
+# shape that exercises both.
+rm -rf "$WORK/pkg" && mkdir -p "$WORK/pkg/src/org/example" "$WORK/pkg/go-ports"
+cat > "$WORK/pkg/src/org/example/Helper.java" <<'JAVA'
+package org.example;
+
+public final class Helper {
+    public static int twice(int n) { return n * 2; }
+}
+JAVA
+cat > "$WORK/pkg/src/org/example/Thing.java" <<'JAVA'
+package org.example;
+
+public final class Thing {
+    public static int four(int n) { return Helper.twice(Helper.twice(n)); }
+}
+JAVA
+printf 'module pkg\n\ngo 1.24\n' > "$WORK/pkg/go.mod"
+try "a packaged Java unit records with its siblings" bash -c "
+  set -e
+  cd '$WORK/pkg'
+  $GO scaffold --unit src/org/example/Thing.java go-ports/thing-java >/dev/null
+  $GO record --unit src/org/example/Thing.java go-ports/thing-java >/dev/null 2>&1
+  test -s go-ports/thing-java/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

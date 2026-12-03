@@ -503,9 +503,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（130 条）
+## 四、让检查本身可信（131 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: the packaged-Java path has a case, and its two helpers have a test**
+  - The `-sourcepath` and the recorder's `import` line had **no test at all** — the committed Java crates are all in the default package, so removing either passed every gate. A two-file package in the sandbox (`Helper` used by `Thing`) goes red with either one removed, and `java_paths_test.go` pins `javaSourceRoot`/`javaPackage` directly. 173 smoke cases.
 - **a smoke case holds the "recordings dropped" line**
   - The case appends a hand-written case for a name the manifest does not know, records once with `--only`, and greps the sentence. 172 smoke cases.
 - **the "recordings dropped" case costs one record run, not two**
