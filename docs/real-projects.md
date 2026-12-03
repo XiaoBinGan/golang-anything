@@ -61,3 +61,16 @@ golang-anything bridge go-ports/x && golang-anything build go-ports/x && golang-
 ```
 
 `--only` 在 `scaffold` 与 `record` 上都要给：前者决定 crate 里有哪些导出，后者决定录哪些用例，两边不一致时 `gate` 会说「no recorded case for …」。
+
+## 这些单元为什么没进仓库
+
+试过一次：把 `escape-string-regexp` 的 crate（`cases.jsonl` + 端口，**不带上游源码**）拷进 `testdata/realworld6/`，
+`gate` 照样 **10/10** ——端口只依赖用例，不需要原文件。但 `./scripts/contract.sh` 拒绝：
+
+```
+FAIL  generated files: stale committed copies in testdata/realworld6/go-ports/esre-go (cannot refresh)
+```
+
+`contract` 要求**每个 crate 都能重新生成**，而重新生成要原始单元在那里。所以真实单元要入库，就得**连源文件与许可一起 vendoring**——
+那是许可与体积上的决定，不是技术上做不到。`testdata/sample` 里那几个单元能入库，正是因为它们由本仓自己写。
+
