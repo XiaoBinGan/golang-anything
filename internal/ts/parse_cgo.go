@@ -444,6 +444,12 @@ func rbExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, in
 				if child.Type() == "class" {
 					kind = "class"
 				}
+				// Nesting is part of the name: `module Rack; module Utils` is `Rack::Utils`, and the recorder
+				// wrote `Utils.parse_query` — a constant that does not exist (`uninitialized constant Utils`).
+				// Found on rack 2.2.8.
+				if owner != "" {
+					name = owner + "::" + name
+				}
 				moduleFunction := strings.Contains(text(child), "module_function")
 				for j := 0; j < int(child.NamedChildCount()); j++ {
 					if body := child.NamedChild(j); body.Type() == "body_statement" {
