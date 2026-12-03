@@ -503,9 +503,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（133 条）
+## 四、让检查本身可信（134 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: a namespaced PHP method is recorded under its full name**
+  - `symfony/console`'s `TreeStyle::default` recorded **0 cases** because the recorder called `Calc::twice`-style names without the namespace. The sandbox case (`namespace Outer\Inner;`) turns red when the walk stops reading the namespace (`ns := ""` → **175/1**) and is green with it (**176 smoke cases**). The first mutation I tried edited the wrong line and stayed green — a case is only worth keeping once it has been seen to fail.
 - **test: a Ruby module inside a module is recorded under its full name**
   - The nesting fix had no case behind it — the committed Ruby crate is a single module. A sandbox `module Outer; module Inner; def self.twice` turns red when the nesting is removed from the walk (**174/1**), and green with it (**175 smoke cases**).
 - **test: the C# namespace import and its sibling fallback have a case**

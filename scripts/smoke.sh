@@ -717,6 +717,31 @@ try "a Ruby module inside a module records under its full name" bash -c "
   $GO record --unit src/calc.rb go-ports/calc-rb >/dev/null 2>&1
   test -s go-ports/calc-rb/cases.jsonl
 "
+# PHP, same shape once more: a class in a namespace is called `Outer\Inner\Calc::twice`, and the recorder used
+# to write `Calc::twice`, which PHP answers with "not callable" and the run recorded nothing (found on
+# symfony/console). The committed PHP crates have no namespace.
+rm -rf "$WORK/phppkg" && mkdir -p "$WORK/phppkg/src" "$WORK/phppkg/go-ports"
+cat > "$WORK/phppkg/src/Calc.php" <<'PHP'
+<?php
+
+namespace Outer\Inner;
+
+final class Calc
+{
+    public static function twice(int $n): int
+    {
+        return $n * 2;
+    }
+}
+PHP
+printf 'module phppkg\n\ngo 1.24\n' > "$WORK/phppkg/go.mod"
+try "a namespaced PHP method records under its full name" bash -c "
+  set -e
+  cd '$WORK/phppkg'
+  $GO scaffold --unit src/Calc.php go-ports/calc-php >/dev/null
+  $GO record --unit src/Calc.php go-ports/calc-php >/dev/null 2>&1
+  test -s go-ports/calc-php/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"
