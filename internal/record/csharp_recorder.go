@@ -34,10 +34,16 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 		}
 		calls := planCalls(entry.Types)
 		for _, args := range calls {
+			// The coercion happens once, before both the literal and the wire: casting inside `CsLiteral`
+			// only made the compiled call numeric while `args.jsonl` still carried `-1`, `true` and `"a"`.
+			// A recorded case has to be the call the port will actually receive.
+			wire := make([]any, len(args))
 			lits := make([]string, len(args))
 			for i, v := range args {
-				lits[i] = CsLiteral(v, entry.Types[i])
+				wire[i] = csNumeric(v, entry.Types[i])
+				lits[i] = CsLiteral(wire[i], entry.Types[i])
 			}
+			args = wire
 			argsJSON := csString(wireArgsJSON(args, entry.Types))
 			invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(lits, ", "))
 			b.WriteString("\t\ttry { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + " + csString(name) +
@@ -124,4 +130,36 @@ func CsLiteral(v any, dialect string) string {
 		return csString(x)
 	}
 	return "null"
+}
+
+// csNumeric turns a table value into the number the C# literal will be: booleans become 0/1, strings their
+// rune sum, negatives their absolute value for the unsigned kinds. Everything else passes through.
+func csNumeric(v any, dialect string) any {
+	numeric := map[string]bool{"int": true, "long": true, "ulong": true, "uint": true, "short": true,
+		"ushort": true, "byte": true, "sbyte": true}
+	if !numeric[strings.TrimSuffix(dialect, "?")] {
+		return v
+	}
+	var n int64
+	switch x := v.(type) {
+	case int64:
+		n = x
+	case float64:
+		n = int64(x)
+	case bool:
+		if x {
+			n = 1
+		}
+	case string:
+		for _, r := range x {
+			n += int64(r)
+		}
+	}
+	switch strings.TrimSuffix(dialect, "?") {
+	case "ulong", "uint", "ushort", "byte":
+		if n < 0 {
+			n = -n
+		}
+	}
+	return n
 }

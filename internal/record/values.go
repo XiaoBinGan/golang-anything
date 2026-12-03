@@ -31,6 +31,20 @@ func LiteralValues(dialect string) []any {
 			3.0, math.SmallestNonzeroFloat64} {
 			out = append(out, f)
 		}
+	case "uint", "ushort", "byte", "sbyte":
+		// 32 bits and narrower: a value past the width is a literal the compiler refuses (CS0221 on
+		// `(uint)1099511627776`), so the big ones belong to `ulong` alone.
+		for _, n := range []int64{0, 1, 9, 10, 99, 100, 1000, 12345, 1 << 20, 4294967295} {
+			out = append(out, n)
+		}
+	case "ulong":
+		for _, n := range []int64{0, 1, 9, 10, 99, 100, 1000, 12345, 1 << 31, 1 << 40, 1 << 60} {
+			out = append(out, n)
+		}
+	case "long":
+		for _, n := range []int64{0, 1, -1, 2, 7, -13, 100, 12345, math.MinInt64, math.MaxInt64} {
+			out = append(out, n)
+		}
 	case "boolean":
 		out = append(out, true, false)
 	case "String":

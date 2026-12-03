@@ -55,6 +55,11 @@ const table = {
   // Magnitudes stay small on purpose: a times argument of 1e9 makes the original allocate a
   // gigabyte and the recording never returns. Big values are what --inputs is for.
   number: [0, 1, 2, -1, 7, 1.5, -0.5, 1e6, -1e6, 0.1 + 0.2, 3.14159, 1 / 3, -0],
+  // The unsigned kinds C# declares. Without an entry they fell back to any, and every case arrived as
+  // 0 or 1 once the literal was coerced: IntLength(ulong) recorded nineteen cases that were two shapes.
+  uint: [0, 1, 9, 10, 99, 100, 1000, 12345, 4294967295, 1e9, 1e10],
+  int: [0, 1, -1, 2, 7, -13, 100, 12345, -2147483648, 2147483647],
+  long: [0, 1, -1, 2, 7, -13, 100, 12345, -9223372036854775808, 9223372036854775807],
   boolean: [true, false],
   'string[]': [[], ['a'], ['a', 'b'], ['héllo', '😀😀'], ['$x', 'y']],
   'number[]': [[], [1], [1, 2, -1], [0.1, 0.2], [1e21]],
@@ -720,7 +725,10 @@ func dialectType(t string) string {
 	// A statically typed language has already decided the value's kind: Java's int/float/boolean/String/char
 	// and C's numeric kinds pass through, because the recorder writes literals the compiler will check.
 	switch t {
-	case "int", "float", "boolean", "String", "char", "long", "double", "size_t", "ssize_t":
+	// `uint` and friends are C#'s unsigned kinds: without them here the type fell through to "any", the
+	// literal lost its cast, and dotnet answered CS1503 for `IntLength(ulong)` on every case.
+	case "int", "float", "boolean", "String", "char", "long", "double", "size_t", "ssize_t",
+		"uint", "ulong", "ushort", "byte", "sbyte":
 		return t
 	}
 	switch {
