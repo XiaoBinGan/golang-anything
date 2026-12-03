@@ -53,19 +53,32 @@ type Fn func(args []any) (any, error)
 // Registry is what the driver dispatches on. The name is the original's export name.
 var Registry = map[string]Fn{
 `, opts.Unit.ID, "cases.jsonl")
-	for _, e := range opts.Unit.Exports {
-		fmt.Fprintf(&buf, "\t%q: %s,\n", e.Name, goName(e.Name))
+	names := goNames(opts.Unit.Exports)
+	// One key per name: the driver dispatches on the name the recording carries, and Java overloads share it.
+	// The later ones get a stub with a unique Go name and a note, rather than a duplicate map key that stops
+	// the crate compiling at all (`CharUtils` has three `toChar`).
+	seenName := map[string]bool{}
+	for i, e := range opts.Unit.Exports {
+		if seenName[e.Name] {
+			continue
+		}
+		seenName[e.Name] = true
+		fmt.Fprintf(&buf, "\t%q: %s,\n", e.Name, names[i])
 	}
 	buf.WriteString("}\n\n")
-	for _, e := range opts.Unit.Exports {
+	for i, e := range opts.Unit.Exports {
+		gname := names[i]
 		if e.Blocked != "" {
 			fmt.Fprintf(&buf, `// %s stays in the original (%s): this stub is here so the registry names every export.
 func %s(args []any) (any, error) {
 	return nil, fmt.Errorf("stays in the original: %s")
 }
 
-`, goName(e.Name), e.Blocked, goName(e.Name), e.Blocked)
+`, gname, e.Blocked, gname, e.Blocked)
 			continue
+		}
+		if seenTwice := !strings.HasSuffix(gname, goName(e.Name)) && gname != goName(e.Name); seenTwice {
+			fmt.Fprintf(&buf, "// %s is an overload of %s and is not reachable through the registry: the wire names a call by its bare name (%q), and Go allows one entry per key.\n", gname, e.Name, e.Name)
 		}
 		fmt.Fprintf(&buf, `// %s ports %s from %s (line %d, %d parameters).
 // Signature: %s
@@ -73,8 +86,8 @@ func %s(args []any) (any, error) {
 	return nil, fmt.Errorf("not implemented: port %s")
 }
 
-%s`, goName(e.Name), e.Name, opts.Unit.ID, e.Line, len(e.Params), signature(e), goName(e.Name), e.Name,
-			typedStub(e, opts.Unit.Files))
+%s`, gname, e.Name, opts.Unit.ID, e.Line, len(e.Params), signature(e), gname, e.Name,
+			typedStub(e, opts.Unit.Files, gname))
 	}
 	formatted, err := format.Source(buf.Bytes())
 	if err != nil {
@@ -403,9 +416,10 @@ func fileExists(path string) bool {
 //
 // The body delegates to the generic wrapper rather than panicking: `build`, `bench` and `check` prefer a typed
 // entry point the moment the port declares one, so a stub that panics turns every driver red.
-func typedStub(e analyze.Export, files []string) string {
+func typedStub(e analyze.Export, files []string, gname string) string {
 	// A C# method is already exported (`Twice`), so the wrapper next to it would be the same identifier.
-	if exported(e.Name) == goName(e.Name) {
+	// The unique name matters here too: three overloads of `toChar` produced three `IsChar`-style wrappers.
+	if exported(gname) == gname {
 		return ""
 	}
 	// A JVM `int` is 32 bits and wraps; the gate found that on a promoted Java method, where the port overflowed.
@@ -448,8 +462,8 @@ func %s(%s) (%s, error) {
 	return typed, nil
 }
 
-`, exported(e.Name), goName(e.Name), exported(e.Name), strings.Join(params, ", "), ret,
-		goName(e.Name), strings.Join(args, ", "), zeroOf(ret), ret, zeroOf(ret), e.Name, ret)
+`, exported(gname), gname, exported(gname), strings.Join(params, ", "), ret,
+		gname, strings.Join(args, ", "), zeroOf(ret), ret, zeroOf(ret), e.Name, ret)
 }
 
 // zeroOf is the zero value to return beside an error.
@@ -559,4 +573,37 @@ func isGoIdent(name string) bool {
 		}
 	}
 	return true
+}
+
+// goNames gives every export a Go identifier that is unique within the crate. Java overloads (`toChar(char)`,
+// `toChar(char, char)`, `toChar(String)`) used to become three Go functions with one name, and the scaffolded
+// crate did not compile at all — found on `commons-lang`'s `CharUtils`. The plain name is kept unless it is
+// taken; after that the parameter types are appended, and a number after that if even those collide.
+func goNames(exports []analyze.Export) []string {
+	base := make([]string, len(exports))
+	count := map[string]int{}
+	for i, e := range exports {
+		base[i] = goName(e.Name)
+		count[base[i]]++
+	}
+	names := make([]string, len(exports))
+	used := map[string]bool{}
+	for i, e := range exports {
+		name := base[i]
+		if count[name] > 1 {
+			parts := make([]string, 0, len(e.Params))
+			for _, p := range e.Params {
+				parts = append(parts, goName(strings.TrimSuffix(p.Type, "[]")))
+			}
+			if len(parts) > 0 {
+				name = base[i] + "_" + strings.Join(parts, "_")
+			}
+		}
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s_%d", base[i], n)
+		}
+		used[name] = true
+		names[i] = name
+	}
+	return names
 }

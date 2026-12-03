@@ -42,7 +42,7 @@ func TestTypedStubReturnsAValueAndAnError(t *testing.T) {
 
 // A C# method is already exported (`Twice`), so a wrapper next to it would be the same identifier.
 func TestTypedStubSkipsAnAlreadyExportedName(t *testing.T) {
-	got := typedStub(analyze.Export{Name: "Twice", Params: []ts.Param{{Name: "n", Type: "int"}}, Returns: "int"}, []string{"M.kt"})
+	got := typedStub(analyze.Export{Name: "Twice", Params: []ts.Param{{Name: "n", Type: "int"}}, Returns: "int"}, []string{"M.kt"}, goName("Twice"))
 	if got != "" {
 		t.Errorf("typedStub(%q) = %q, want empty", "Twice", got)
 	}
@@ -62,12 +62,12 @@ func TestJavaTypesMapToTheirWidth(t *testing.T) {
 			Returns: "int",
 		}},
 	}
-	got := typedStub(unit.Exports[0], unit.Files)
+	got := typedStub(unit.Exports[0], unit.Files, goName(unit.Exports[0].Name))
 	if !strings.Contains(got, "func Doubled(n int32) (int32, error)") {
 		t.Errorf("a Java int did not become int32:\n%s", got)
 	}
 	// The same export in TypeScript keeps the Go widths.
-	if kotlin := typedStub(unit.Exports[0], []string{"text.ts"}); !strings.Contains(kotlin, "func Doubled(n int) (int, error)") {
+	if kotlin := typedStub(unit.Exports[0], []string{"text.ts"}, goName(unit.Exports[0].Name)); !strings.Contains(kotlin, "func Doubled(n int) (int, error)") {
 		t.Errorf("a TypeScript int changed width:\n%s", kotlin)
 	}
 }

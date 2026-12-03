@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（110 条）
+## 一、修掉的错误（111 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **a Java class with overloads scaffolded to Go that does not compile**
+  - `commons-lang`'s `CharUtils` has three `toChar` and three `toIntValue`: the stubs became three Go functions of one name (and three typed wrappers), so the crate failed `go vet` with `redeclared in this block` before any port work began. Names are unique now (the parameter types are appended when a name repeats), and the registry keeps **one key per name** — the wire names a call by its bare name, so the other overloads get a stub with a note saying it is unreachable instead of a duplicate map key. `go vet ./go-ports/charutils-java/` is silent.
 - **record --only did nothing on Java**
   - The Java recorder is written as generated Go source, so the filter never reached the loop that emits the calls: `record --only isAsciiPrintable` on `commons-lang`'s `CharUtils` still recorded **411 cases across 16 functions**. It records **10 cases for 1 function** now, and the drop note lists the other fifteen.
 - **a Java unit from a real project could not be recorded at all**
