@@ -267,6 +267,25 @@ func Run(opts Options) (Summary, error) {
 	}
 
 	plan, throws := typePlan(opts.Unit)
+	if len(opts.Only) > 0 {
+		// `--only clamp` against a unit whose export is named `tpClamp` recorded **0 cases and said nothing**.
+		// A name that matches nothing is a typo, not an empty recording.
+		missing := make([]string, 0, len(opts.Only))
+		for _, name := range opts.Only {
+			if _, ok := plan[name]; !ok {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) == len(opts.Only) {
+			have := make([]string, 0, len(plan))
+			for name := range plan {
+				have = append(have, name)
+			}
+			sort.Strings(have)
+			return Summary{}, fmt.Errorf("--only names none of this unit's exports (%s); it has %s",
+				strings.Join(missing, ", "), strings.Join(have, ", "))
+		}
+	}
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
 		return Summary{}, err

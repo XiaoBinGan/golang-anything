@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（114 条）
+## 一、修掉的错误（115 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **record --only with a name that matches nothing recorded zero cases and said nothing**
+  - `--only clamp` against date-fns' `tpClamp` printed `Recorded 0 cases for 0 functions` and exited 0; a typo looked like a unit with nothing to record. It is an error now: `--only names none of this unit's exports (clamp); it has tpClamp`.
 - **the C# literal and the recorded call disagreed about the value**
   - With the four fixes in `5e8025b` the recording still compiled nothing, and once it did the cases read `-1`, `true`, `"a"` while the compiled call was `(uint)97`. Three more: `uint`/`ulong`/`ushort`/`byte`/`sbyte` now pass through `dialectType` (they fell to `any`), the coercion happens **once** in `csNumeric` so the literal and `cases.jsonl` carry the same value, and each width has its own table (`(uint)1099511627776` is CS0221). `Newtonsoft.Json`'s `MathUtils.IntLength(ulong)` now records **16 cases** — `[10] → 2`, `[99] → 2`, `[100] → 3` — and the Go port reaches `16/16 recorded cases match`.
 - **four walls between a real C# unit and its recording**
