@@ -815,6 +815,48 @@ try "record --inputs puts the call in cases.jsonl" bash -c "
   $GO record --unit src/mod.py --inputs in.jsonl go-ports/mod-py >/dev/null 2>&1
   grep -q '\[21\]' go-ports/mod-py/cases.jsonl
 "
+# A real PHP project's file expects composer's autoloader, and a supplied call needs a three-element extras
+# entry. Both were missing (symfony/console answered "Interface … not found" and "strpos(array)"). The unit
+# calls the sibling class with a leading backslash: without it PHP looks for `App\Twice` and every case is an
+# error, which is how the first version of this case failed to discriminate.
+rm -rf "$WORK/phpvendor" && mkdir -p "$WORK/phpvendor/src" "$WORK/phpvendor/vendor" "$WORK/phpvendor/go-ports"
+cat > "$WORK/phpvendor/src/Twice.php" <<'PHP'
+<?php
+
+final class Twice
+{
+    public static function go(int $n): int
+    {
+        return $n * 2;
+    }
+}
+PHP
+cat > "$WORK/phpvendor/vendor/autoload.php" <<'PHP'
+<?php
+require_once __DIR__ . '/../src/Twice.php';
+PHP
+cat > "$WORK/phpvendor/src/Calc.php" <<'PHP'
+<?php
+
+namespace App;
+
+final class Calc
+{
+    public static function four(int $n): int
+    {
+        return \Twice::go(\Twice::go($n));
+    }
+}
+PHP
+printf '{"fn":"four","args":[3]}\n' > "$WORK/phpvendor/in.jsonl"
+printf 'module phpvendor\n\ngo 1.24\n' > "$WORK/phpvendor/go.mod"
+try "a PHP unit records through the project's autoloader" bash -c "
+  set -e
+  cd '$WORK/phpvendor'
+  $GO scaffold --unit src/Calc.php go-ports/calc-php >/dev/null
+  $GO record --unit src/Calc.php --inputs in.jsonl go-ports/calc-php >/dev/null 2>&1
+  grep -q '\"ok\":12' go-ports/calc-php/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"
