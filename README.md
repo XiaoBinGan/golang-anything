@@ -66,6 +66,9 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 Python 单元的端口为什么一半是「模拟 CPython 的报错」、以及三个把它推到全绿的细节，见 [docs/python.md](docs/python.md)。
 
+拿真实开源项目实跑的结果——七个仓库逐语言的可搬率、六个跑到 `gate` 全绿的端口、以及它们改掉的工具缺陷——见
+[docs/real-projects.md](docs/real-projects.md)。
+
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。逐项证据见 [PARITY.md](PARITY.md) 与 [RECORD.md](RECORD.md)。
 
 ## 命令

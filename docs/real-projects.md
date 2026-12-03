@@ -1,0 +1,57 @@
+# 拿真实开源项目测：六个语言各一个单元，六个端口跑绿
+
+`analyze` 在任何仓库上都能出数；**能不能搬**要到 `record → gate` 才知道。下面这七个仓库是
+`git clone --depth 1`（SSH）拉到 `/tmp` 之后逐个跑出来的结果，日期 **2026-12-03**，本机 macOS arm64。
+
+## 一个仓库一句话
+
+| 语言 | 仓库 | 单元 | 导出 | 可搬 |
+| --- | --- | ---: | ---: | ---: |
+| Python | `pallets/flask` | 16 | 57 | 56 |
+| Ruby | `rack/rack`（2.2.8） | 20 | — | 20 |
+| Java | `apache/commons-lang` | 115 | 1947 | 1947 |
+| Kotlin + Java | `square/okio` | 189 | 2155 | 2066 |
+| PHP | `symfony/console` | 125 | 545 | 163 |
+| C# + PowerShell | `Pester/Pester` | 95 | 565 | 565 |
+| C# | `JamesNK/Newtonsoft.Json` | 36 | — | — |
+| TypeScript/JS | `date-fns/date-fns` | 554 | 590 | 414 |
+
+`lodash` 是 **0 单元**：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
+
+## 六个跑绿的端口
+
+每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿：
+
+| 语言 | 单元 | 用例 | 端口脚下踩到的语义 |
+| --- | --- | ---: | --- |
+| PowerShell | `Pester` 的 `Is-CollectionSubsequence` | 13/13 | `foreach ($x in "abc")` **只迭代一次**；`$true -eq "a b  c"` 为真 |
+| Python | `click` 的 `join_options` | 28/28 | `_split_opt` 的双字符前缀；数字参数抛 `TypeError` |
+| Java | `commons-lang` 的 `CharUtils.isAsciiPrintable` | 10/10 | `char >= 32 && < 127` |
+| C# | `Newtonsoft.Json` 的 `MathUtils.IntLength(ulong)` | 16/16 | `ulong` 的十进制位数 |
+| Ruby | `rack` 的 `Rack::Utils.parse_query` | 35/35 | `split('=', 2)` 单元素时值为 **`nil`**；`(qs \|\| '')` 里 `false` 变空串而 `true` 仍抛 |
+| JavaScript | `escape-string-regexp` 的默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
+
+## 这些测试改掉的东西
+
+真实项目不是「跑一遍就过」——它们一个接一个地把工具的**静默错误**照出来，全部已修并带负向验证：
+
+- **命名空间**：Java 缺 `-sourcepath` 与 `import`、C# 缺 `using` 且完全不进 `namespace` 块（22 MB 的库出 **0 单元**）、Ruby 的 `module A; module B` 丢了外层、PHP 的 `\` 前缀丢了——四门语言，同一种错。
+- **`--only`**：Java 与 C# 生成器完全忽略它；PHP/Ruby 的 `--inputs` 用裸名字被静默跳过。
+- **重载**：Java 三个 `toChar` 生成三个同名 Go 函数，crate **根本编不过**。
+- **空壳用例**：PowerShell 两个同类型参数永远拿到同一个值，`gate` 因此能被「忽略入参」的端口骗过；全部参数全是异常时也没有提示。
+- **关键字**：PHP 的 `default()` 生成 `func default(...)`，Go 不解析。
+- **默认导出**：`export default function f()` 在解析器里叫 `f`，在模块上是 `default`，一整个包的 API 录不到。
+
+## 怎么重跑
+
+```sh
+cd /tmp && git clone --depth 1 git@github.com:<repo>.git r && cd r
+printf 'module r\n\ngo 1.24\n' > go.mod
+golang-anything analyze .                                  # 单元、导出、可搬率
+golang-anything scaffold --unit <unit> --only <export> go-ports/x
+golang-anything record   --unit <unit> --only <export> go-ports/x
+# 写端口，然后：
+golang-anything bridge go-ports/x && golang-anything build go-ports/x && golang-anything gate go-ports/x
+```
+
+`--only` 在 `scaffold` 与 `record` 上都要给：前者决定 crate 里有哪些导出，后者决定录哪些用例，两边不一致时 `gate` 会说「no recorded case for …」。

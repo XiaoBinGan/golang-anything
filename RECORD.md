@@ -298,9 +298,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（92 条）
+## 三、能力（93 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **what seven real repositories answered, and the six ports that went green**
+  - One page with what each language actually answered on a real project (`flask` 56/57, `rack` 20 units, `commons-lang` 1947/1947, `okio` 2066/2155, `symfony/console` 163/545, `Pester` 565/565, `Newtonsoft.Json` 36 units, `date-fns` 414/590, `lodash` 0), the six units that reached `gate` (**13/13, 28/28, 10/10, 16/16, 35/35, 10/10**), the language facts each port had to reproduce, and the tool defects the run surfaced. Linked from the README.
 - **scaffold --only takes one function out of a big class**
   - Carrying one method out of a real class meant hand-editing the manifest **and** `port.go` three times in a row (Pester, click, `CharUtils`), because `scaffold` always emitted every sibling and `gate` then demanded cases for all of them. `scaffold --only a,b` keeps those exports and drops the rest, one entry per name (a Java overload shares its name and only the first is reachable). Made `commons-lang`'s `CharUtils.isAsciiPrintable` go green in three commands: **10/10 cases, gate clean**.
 - **gate says when every recorded case raised**
