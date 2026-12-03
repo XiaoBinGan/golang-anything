@@ -651,6 +651,52 @@ try "a packaged Java unit records with its siblings" bash -c "
   $GO record --unit src/org/example/Thing.java go-ports/thing-java >/dev/null 2>&1
   test -s go-ports/thing-java/cases.jsonl
 "
+# The same shape in C#: two files in a namespace, one calling the other. The generated recorder needs a
+# `using` for that namespace and the unit needs its sibling — `Newtonsoft.Json` answered CS0103 and CS0242 for
+# both, and no committed crate could catch their return (they are all namespace-less or single-file).
+rm -rf "$WORK/cspkg" && mkdir -p "$WORK/cspkg/src" "$WORK/cspkg/go-ports"
+cat > "$WORK/cspkg/src/Helper.cs" <<'CS'
+namespace Example
+{
+    public static class Helper
+    {
+        public static int Twice(int n) { return n * 2; }
+    }
+}
+CS
+# `Thing` is self-contained on purpose: the fallback compiles the unit **alone**, so a unit that needs a
+# sibling would not come back from it. What the case needs is a unit that survives without its siblings, plus a
+# sibling that cannot compile — which is the shape a real project's folder has.
+cat > "$WORK/cspkg/src/Thing.cs" <<'CS'
+namespace Example
+{
+    public static class Thing
+    {
+        public static int Four(int n) { return n * 4; }
+    }
+}
+CS
+# A sibling that does not compile on its own: real projects have these (`Newtonsoft.Json`'s own `Func<>` shim
+# against `System.Func<>`), and the recorder has to fall back to the unit alone instead of failing the run.
+cat > "$WORK/cspkg/src/Broken.cs" <<'CS'
+using Nowhere.At.All;
+
+namespace Example
+{
+    public static class Broken
+    {
+        public static int Nope() { return 1; }
+    }
+}
+CS
+printf 'module cspkg\n\ngo 1.24\n' > "$WORK/cspkg/go.mod"
+try "a namespaced C# unit records past a sibling that does not compile" bash -c "
+  set -e
+  cd '$WORK/cspkg'
+  $GO scaffold --unit src/Thing.cs go-ports/thing-cs >/dev/null
+  $GO record --unit src/Thing.cs go-ports/thing-cs >/dev/null 2>&1
+  test -s go-ports/thing-cs/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"
