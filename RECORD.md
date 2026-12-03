@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（112 条）
+## 一、修掉的错误（113 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **four walls between a real C# unit and its recording**
+  - On `Newtonsoft.Json`'s `MathUtils.IntLength(ulong)`: the recorder had no `using` for the unit's namespace (CS0103 `MathUtils`), it ignored `--only` and emitted calls for other exports (CS1503 with `bool` for `int?`), it copied **46 sibling files** that only compile inside their own project (CS0104: the library's own `Func<>` shim against `System.Func<>`), and `ulong` was not in the C# type table, so the parameter came out as `any`. Four changes: `using <namespace>;` in the generated recorder, `--only` filtering at generation time, a retry with the unit alone when the siblings do not compile together, and `ulong`/`uint`/`ushort`/`byte`/`sbyte` mapped as numeric (`"params":["uint"]` in the manifest now). The recording still fails on a fifth wall the next round starts from: `CsLiteral` sees the normalised type, not `uint`.
 - **C# classes inside a namespace were invisible**
   - `Newtonsoft.Json` analysed to **0 units** while Pester's namespace-less `Tracer.cs` worked. The same class, wrapped in `namespace A.B { … }`, went from 1 export to 0; the class sits in the namespace's `declaration_list`, and the walk only looked at the root's children. It now enters that list: the same repository reports **36 units**, and the toy file answers 1 either way (pinned by `csharp_namespace_test.go`).
 - **a Java class with overloads scaffolded to Go that does not compile**

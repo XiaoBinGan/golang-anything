@@ -1424,8 +1424,12 @@ func ktDialect(t string) string {
 // csDialect narrows a C# type.
 func csDialect(t string) string {
 	switch strings.TrimSpace(t) {
+	// `ulong` was missing, so `MathUtils.IntLength(ulong)` came out with the type "any" and the recorder handed
+	// it `1`, `-1` and `true` — dotnet answered CS1503 for every case. Found on `Newtonsoft.Json`.
 	case "int", "long", "short", "Int32", "Int64":
 		return "int"
+	case "ulong", "uint", "ushort", "byte", "sbyte", "UInt32", "UInt64", "UInt16", "Byte", "SByte":
+		return "uint"
 	case "double", "float", "decimal", "Double", "Single":
 		return "float"
 	case "bool", "Boolean":

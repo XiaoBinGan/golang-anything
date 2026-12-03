@@ -442,7 +442,7 @@ func Run(opts Options) (Summary, error) {
 				}
 			}
 		}
-		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClassName(opts.Unit.Files[0]))), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClassName(opts.Unit.Files[0]), csNamespace(unitPath), onlySet(opts.Only))), 0o644); err != nil {
 			return Summary{}, err
 		}
 		proj := `<Project Sdk="Microsoft.NET.Sdk">
@@ -464,11 +464,25 @@ func Run(opts Options) (Summary, error) {
 		if absErr != nil {
 			return Summary{}, absErr
 		}
-		build := exec.CommandContext(ctx, "dotnet", "build", "--nologo", "-c", "Release", "-o", outDir)
-		build.Dir = dir
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+		build := func() error {
+			cmd := exec.CommandContext(ctx, "dotnet", "build", "--nologo", "-c", "Release", "-o", outDir)
+			cmd.Dir = dir
+			cmd.Stderr = os.Stderr
+			return cmd.Run()
+		}
+		if err := build(); err != nil {
+			// Siblings are there for a promoted unit that instantiates one, but a real project's folder holds
+			// files that only compile inside their own project — `Newtonsoft.Json` answers CS0104 (its own
+			// Func<> shim against System.Func<>) and CS0246 for types defined two folders away. Retry with the
+			// unit alone: `MathUtils.IntLength` needs nothing else, and the first error is what gets reported
+			// if the retry fails too.
+			for _, f := range siblingFiles(dir) {
+				_ = os.Remove(f)
+			}
+			fmt.Fprintf(os.Stderr, "golang-anything: the unit's siblings do not compile together; retrying with the unit alone\n")
+			if err2 := build(); err2 != nil {
+				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+			}
 		}
 		// The binary has to be named by an absolute path: work/ is relative to where the tool was started,
 		// and exec resolves against the process's own directory.
@@ -954,4 +968,29 @@ func onlySet(only []string) map[string]bool {
 		out[name] = true
 	}
 	return out
+}
+
+// siblingFiles lists the Sibling_*.cs copies the C# branch wrote next to the unit.
+func siblingFiles(dir string) []string {
+	files, err := filepath.Glob(filepath.Join(dir, "Sibling_*.cs"))
+	if err != nil {
+		return nil
+	}
+	return files
+}
+
+// csNamespace answers the file's namespace declaration (the block form real libraries use), or "".
+func csNamespace(unitPath string) string {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	decl := regexp.MustCompile(`(?m)^\s*namespace\s+([\w.]+)\s*$`).FindSubmatch(raw)
+	if decl == nil {
+		decl = regexp.MustCompile(`(?m)^\s*namespace\s+([\w.]+)\s*\{`).FindSubmatch(raw)
+	}
+	if decl == nil {
+		return ""
+	}
+	return string(decl[1])
 }

@@ -8,9 +8,16 @@ import (
 // csharpRecorder writes a Program.cs that calls every planned function with literal arguments and prints one
 // line per call. dotnet has System.Text.Json in its standard library, but the case's own arguments still
 // have to be written out: the harness is generated source, so the compiler checks every literal.
-func csharpRecorder(plan map[string]planEntry, className string) string {
+func csharpRecorder(plan map[string]planEntry, className, classNamespace string, only map[string]bool) string {
 	var b strings.Builder
-	b.WriteString("using System;\nusing System.Globalization;\nusing System.Text.Json;\n\n")
+	b.WriteString("using System;\nusing System.Globalization;\nusing System.Text.Json;\n")
+	// A unit from a real project lives in a namespace and the recorder does not: without this line every call
+	// site fails with CS0103 ("MathUtils does not exist in the current context"), which is what `Newtonsoft.Json`
+	// answered once its siblings stopped being copied.
+	if classNamespace != "" {
+		b.WriteString("using " + classNamespace + ";\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("public static class Recorder\n{\n")
 	b.WriteString("\tstatic string Json(object? v) => v switch\n\t{\n")
 	b.WriteString("\t\tnull => \"null\",\n")
@@ -22,6 +29,9 @@ func csharpRecorder(plan map[string]planEntry, className string) string {
 	b.WriteString("\t\t_ => JsonSerializer.Serialize(v),\n\t};\n\n")
 	b.WriteString("\tpublic static void Main()\n\t{\n")
 	for name, entry := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
 		calls := planCalls(entry.Types)
 		for _, args := range calls {
 			lits := make([]string, len(args))
@@ -60,6 +70,38 @@ func csString(s string) string {
 
 // csLiteral writes one Go value as a C# expression.
 func CsLiteral(v any, dialect string) string {
+	// A numeric parameter must get a numeric literal, and `ulong`/`uint` need the cast: the value table is
+	// shared across types, so `IntLength(ulong)` was handed `1` and `true` and dotnet answered CS1503.
+	numeric := map[string]bool{"int": true, "long": true, "ulong": true, "uint": true, "short": true,
+		"ushort": true, "byte": true, "sbyte": true}
+	if numeric[strings.TrimSuffix(dialect, "?")] {
+		var n int64
+		switch x := v.(type) {
+		case int64:
+			n = x
+		case float64:
+			n = int64(x)
+		case bool:
+			if x {
+				n = 1
+			}
+		case string:
+			d := 0
+			for _, r := range x {
+				d += int(r)
+			}
+			n = int64(d)
+		}
+		if dialect == "ulong" || dialect == "uint" || dialect == "ushort" || dialect == "byte" {
+			if n < 0 {
+				n = -n
+			}
+		}
+		if strings.TrimSuffix(dialect, "?") != "int" {
+			return fmt.Sprintf("(%s)%d", strings.TrimSuffix(dialect, "?"), n)
+		}
+		return fmt.Sprintf("%d", n)
+	}
 	switch x := v.(type) {
 	case int64:
 		return fmt.Sprintf("%d", x)
