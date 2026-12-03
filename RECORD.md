@@ -5,12 +5,14 @@
 两条规则由 `scripts/doccheck.sh` 守着：每节标题上的条数等于该节实际条数；每个标题都必须对应一个真实存在的提交。
 数字都在对应的文档里（[PERF.md](PERF.md)、[EVAL.md](EVAL.md)、[PARITY.md](PARITY.md)、[CONTRACT.md](CONTRACT.md)）。
 
-## 一、修掉的错误（116 条）
+## 一、修掉的错误（117 条）
 - **rule 20 compares README's takeover column with the code, and it found a row that had been wrong for two rounds**
   - The PowerShell block landed two rounds ago, the ROADMAP and docs tables got their row, and README's first table kept `—` in the 接管 column. Rule 20 compares that column with the switch and said so at once: `README: 7 language(s) marked as taking over, the code has 8`. The row now reads 「有（重新定义同名函数）」.
 
 每一条都是**工具说了假话**或**产物不对**，被一次具体实验抓到：
 
+- **--inputs recorded nothing when the call named an export instead of a dotted path**
+  - Extras were appended with the bare name, the Ruby driver resolved that against `Object`, the visibility check said no, and the line was skipped without a word. The plan's dotted path is used now, and rack's `parse_query` gained the calls that make it a parser: `a=1&a=2 → {'a': ['1','2']}`, `x=%20&y=a+b → {'x': ' ', 'y': 'a b'}`, `a=1;b=2 → …` — **35 cases** instead of the 28 shape-only ones.
 - **a Ruby module inside a module lost its nesting**
   - `rack 2.2.8`'s `lib/rack/utils.rb` opens `module Rack` and then `module Utils`; the walk replaced the outer name instead of joining it, so the recorder wrote `Utils.parse_query` and Ruby answered `uninitialized constant Utils (NameError)`. Nesting is part of the name now (`Rack::Utils`), and the same unit records **28 cases**.
 - **record --only with a name that matches nothing recorded zero cases and said nothing**

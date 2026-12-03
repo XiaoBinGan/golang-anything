@@ -91,7 +91,12 @@ unless extra_path.empty?
   File.readlines(extra_path).each do |line|
     next if line.strip.empty?
     c = JSON.parse(line)
-    calls << [c['fn'], c['fn'], c['args'] || []]
+    # The plan knows the dotted path (Rack::Utils.parse_query); a bare name resolves to Object and the
+    # case is skipped by the visibility check below, so --inputs with the plain export name recorded
+    # nothing and said nothing. Found on rack 2.2.8.
+    entry = plan[c['fn']]
+    path = entry.is_a?(Hash) ? (entry['path'] || c['fn']) : c['fn']
+    calls << [c['fn'], path, c['args'] || []]
   end
 end
 
