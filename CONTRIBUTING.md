@@ -17,7 +17,7 @@
 
 ```sh
 export GOROOT=$(brew --prefix go)/libexec && export PATH="$GOROOT/bin:$PATH"
-make gate           # 三条门禁按顺序一次跑完；这是合并决定，本机约 8–10 分钟
+make gate           # 三条门禁按顺序一次跑完；这是合并决定，本机约 6–10 分钟（实测 6m13s–9m46s）
 ```
 
 `make clean` 把 `testdata` 恢复到**克隆后的样子**（本机实测 **129 MB → 4.1 MB**）：先对每个 crate 跑 `golang-anything clean`，再删 `bin`，最后 `git clean -Xdfq testdata`（**只删被忽略的文件**，手工放进去的未跟踪文件不动）带走 `port.wasm`、`libport.dylib`、`package/`、`__pycache__` 这些忽略文件——tracked 文件一个不动。
@@ -86,7 +86,7 @@ git fetch origin dev && git reset --hard origin/dev
   `scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次；连跑两次 `record` 的那条用例单独就占十几秒。
 - `make negative` **约 2.5–5 分钟**（实测 2m34s–4m48s）。对照从 36 条涨到 51 条，机器忙时会更久。
 - sweep 九语言 **约 1 分钟**。
-所以一次完整的合并决定大约 **8–10 分钟**——这个数字写在这里，是因为「要不要跑一遍」这个问题每次都会出现，而答案取决于它有多贵。
+所以一次完整的合并决定大约 **6–10 分钟**（实测 6m13s–9m46s）——这个数字写在这里，是因为「要不要跑一遍」这个问题每次都会出现，而答案取决于它有多贵。
 
 ## 一条提交要说清什么
 

@@ -22,7 +22,7 @@
 
 ### 工具与文档
 
-- `make gate`：三条合并门禁（`check` → `negative` → sweep）一条命令跑完，本机约 8–10 分钟；分开跑也仍然可以。
+- `make gate`：三条合并门禁（`check` → `negative` → sweep）一条命令跑完，本机约 6–10 分钟；分开跑也仍然可以。
 - `docs/install.md`（装、验证、卸载、升级、给 agent 装）、`docs/enable.md`（每种语言的接管机制、为什么 C/C++ 没有、怎么核对）、
   `docs/python.md`（移植一个 Python 单元的真实成本：1428 例里 1368 例是异常，端口 = 公式 + 一个 CPython 运算符层）。
 - `testdata/sample` 里除了 TypeScript 还有 **Python 与 Ruby 两个单元**（`src/strings.py`、`src/strings.rb`，各 116 例），于是 `matrix`/`contract` 会真的走过这两条路（十一个 crate）。
