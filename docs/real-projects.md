@@ -8,13 +8,15 @@
 | 语言 | 仓库 | 单元 | 导出 | 可搬 |
 | --- | --- | ---: | ---: | ---: |
 | Python | `pallets/flask` | 16 | 57 | 56 |
-| Ruby | `rack/rack`（2.2.8） | 20 | — | 20 |
+| Ruby | `rack/rack`（2.2.8） | 22 | 77 | 65 |
 | Java | `apache/commons-lang` | 115 | 1947 | 1947 |
 | Kotlin + Java | `square/okio` | 189 | 2155 | 2066 |
-| PHP | `symfony/console` | 125 | 545 | 163 |
-| C# + PowerShell | `Pester/Pester` | 95 | 565 | 565 |
-| C# | `JamesNK/Newtonsoft.Json` | 36 | — | — |
-| TypeScript/JS | `date-fns/date-fns` | 554 | 590 | 414 |
+| PHP | `symfony/console` | 126 | 546 | 163 |
+| C# + PowerShell | `Pester/Pester` | 122 | 616 | 616 |
+| C# | `JamesNK/Newtonsoft.Json` | 37 | 285 | 282 |
+| TypeScript/JS | `date-fns/date-fns` | 555 | 591 | 414 |
+
+这几个数字是**修完本轮那些缺陷之后**重测的：`Pester` 从 95 单元涨到 **122**、`Newtonsoft.Json` 从 36 涨到 **37**（C# 命名空间）、`rack` 从 20 涨到 **22**（Ruby 嵌套名）、`symfony/console` 从 125 涨到 **126**（PHP 命名空间）——同一个仓库，工具看清了以前看不见的东西。
 
 `lodash` 是 **0 单元**：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
 
