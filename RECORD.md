@@ -282,9 +282,11 @@
 - **measure both bridges head to head and report where we lose**
   - Built rust-anything 4.0.0 here, bridged the same unit with both tools, filled both ports and timed one call alternately in blocks so a load spike hits both sides. rust-anything's napi bridge answers in 0.073 us, ours in 0.294 us after the one-string fast path (no JSON, no malloc, quote written straight into the caller's buffer). The gap is structural: cgo costs 40-60 ns per call.
 
-## 三、能力（91 条）
+## 三、能力（92 条）
 
 功能与语言支持，每条都在提交里说明了如何验证：
+- **scaffold --only takes one function out of a big class**
+  - Carrying one method out of a real class meant hand-editing the manifest **and** `port.go` three times in a row (Pester, click, `CharUtils`), because `scaffold` always emitted every sibling and `gate` then demanded cases for all of them. `scaffold --only a,b` keeps those exports and drops the rest, one entry per name (a Java overload shares its name and only the first is reachable). Made `commons-lang`'s `CharUtils.isAsciiPrintable` go green in three commands: **10/10 cases, gate clean**.
 - **gate says when every recorded case raised**
   - Found by testing a real open-source project: Pester's `Write-TestResultSummary.ps1` appends to `$env:GITHUB_STEP_SUMMARY`, so all **14/14** recorded calls raised the same `MethodInvocationException`. A port that returns that one error passes `gate` — correctly, by the rules — but nothing said what had been proven. `gate` now prints `note: every recorded case for Append-Summary (14/14) raised, so the port only has to repeat that answer`, verified against exactly that hollow port.
 - **record says which functions it just dropped**

@@ -26,10 +26,34 @@ type Options struct {
 	Force    bool
 	// SkipPort leaves port.go alone: `refresh` regenerates the binding, never the work.
 	SkipPort bool
+	// Only narrows the crate to these exports. A real class has dozens of methods and one of them is the
+	// one worth carrying; without this the crate scaffolds every sibling and `gate` then asks for cases
+	// for all of them. Found by hand-narrowing three crates in a row.
+	Only []string
 }
 
 // Run writes <crate>/port.go, <crate>/cmd/godriver/main.go and <crate>/golang-anything.json.
 func Run(opts Options) ([]string, error) {
+	if len(opts.Only) > 0 {
+		want := map[string]bool{}
+		for _, n := range opts.Only {
+			want[n] = true
+		}
+		// One entry per name: a Java overload shares its name, the manifest and the registry are keyed by
+		// name, and only the first can be reached through the wire.
+		seen := map[string]bool{}
+		kept := make([]analyze.Export, 0, len(opts.Only))
+		for _, e := range opts.Unit.Exports {
+			if want[e.Name] && !seen[e.Name] {
+				seen[e.Name] = true
+				kept = append(kept, e)
+			}
+		}
+		if len(kept) == 0 {
+			return nil, fmt.Errorf("none of %v is an export of %s", opts.Only, opts.Unit.ID)
+		}
+		opts.Unit.Exports = kept
+	}
 	if err := os.MkdirAll(filepath.Join(opts.CrateDir, "cmd", "godriver"), 0o755); err != nil {
 		return nil, err
 	}

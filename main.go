@@ -442,6 +442,7 @@ func runScaffold(args []string) error {
 	fs := flag.NewFlagSet("scaffold", flag.ExitOnError)
 	unit := fs.String("unit", "", "unit id from analyze")
 	crate := fs.String("crate", "", "Go import path of the crate")
+	only := fs.String("only", "", "comma-separated export names to scaffold; the rest stay in the original")
 	force := fs.Bool("force", false, "overwrite the stubs")
 	fs.Parse(args)
 	if fs.NArg() != 1 || *unit == "" {
@@ -456,7 +457,15 @@ func runScaffold(args []string) error {
 	if path == "" {
 		path = "example.com/" + filepath.Base(dir)
 	}
-	files, err := scaffold.Run(scaffold.Options{CrateDir: dir, Unit: u, Crate: path, Force: *force})
+	var onlyList []string
+	if *only != "" {
+		for _, n := range strings.Split(*only, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				onlyList = append(onlyList, n)
+			}
+		}
+	}
+	files, err := scaffold.Run(scaffold.Options{CrateDir: dir, Unit: u, Crate: path, Force: *force, Only: onlyList})
 	if err != nil {
 		return err
 	}
