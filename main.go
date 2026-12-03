@@ -378,7 +378,7 @@ func runRecord(args []string) error {
 	fs := flag.NewFlagSet("record", flag.ExitOnError)
 	unit := fs.String("unit", "", "unit id from analyze")
 	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
-	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}")
+	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; java and c# warn that they are not wired yet")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	fs.Parse(args)
 	if fs.NArg() != 1 || *unit == "" {
