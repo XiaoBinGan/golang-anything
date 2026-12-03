@@ -253,5 +253,10 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 里的**各一个真实单元**移植到 gate 绿，作为「真实代码能过」的证据，而不是只有玩具函数。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
-`jadx-go`、`jp-go`——五个 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。所以「真实代码能过」已经有证据，但**五份全是 TypeScript**。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
-语言与单元（手写的那一版就写成过「TS/Java/JS」，而实际全是 `.ts`）。第五节要补的是**另外八门语言各一份**，不是「有没有真实项目」。
+`jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
+语言与单元（手写的那一版就写成过「TS/Java/JS」，而实际全是 `.ts`）。
+
+**2026-12-03 补记：另外五门语言各有真实单元跑到了 `gate` 绿**，但它们**留在 `/tmp`，没有入库**（入库要连带源文件与许可，是另一个决定）。
+仓库、单元与用例数见 [docs/real-projects.md](docs/real-projects.md)：PowerShell（Pester）、Python（click，两个）、Java（commons-lang，两个）、
+C#（Newtonsoft.Json，两个）、Ruby（rack 2.2.8，两个）、JavaScript（escape-string-regexp）。**PHP 没有**：`symfony/console` 里能搬的单元
+多半返回 `self` 或依赖闭包，只录到 1 例。
