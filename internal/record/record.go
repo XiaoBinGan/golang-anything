@@ -392,6 +392,11 @@ func Run(opts Options) (Summary, error) {
 		}
 		return summarise(list, unitPath, opts, work, throws)
 	case "java":
+		if extra != "" {
+			// The Java and C# recorders are generated source, not drivers, so they cannot read the file at run
+			// time: `--inputs` was accepted and silently dropped. Say so rather than pretend.
+			fmt.Fprintf(os.Stderr, "golang-anything: --inputs is not wired into the %s recorder yet; those calls are not recorded\n", runtime)
+		}
 		// A JVM has no JSON in its standard library, so the calls are written out as source and compiled
 		// with the unit. javac is asked to put the classes in work/, and java runs the harness from there.
 		recorder := filepath.Join(work, "Recorder.java")
@@ -446,6 +451,9 @@ func Run(opts Options) (Summary, error) {
 		cmd = exec.CommandContext(ctx, "pwsh", "-NoLogo", "-NoProfile", "-File", script,
 			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","))
 	case "csharp":
+		if extra != "" {
+			fmt.Fprintf(os.Stderr, "golang-anything: --inputs is not wired into the %s recorder yet; those calls are not recorded\n", runtime)
+		}
 		// C# needs a project file as well as the sources: dotnet will not compile a bare .cs pair.
 		dir := filepath.Join(work, "csproj")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
