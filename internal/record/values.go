@@ -46,7 +46,10 @@ func LiteralValues(dialect string) []any {
 			out = append(out, n)
 		}
 	case "boolean":
-		out = append(out, true, false)
+		// nil is a boolean's third value wherever the declaration is nullable (`Boolean` in Java, every
+		// parameter in JS): without it `BooleanUtils.negate` answered only true/false and its null branch —
+		// the one that matters — was never called.
+		out = append(out, true, false, nil)
 	case "String":
 		for _, s := range strings {
 			out = append(out, s)

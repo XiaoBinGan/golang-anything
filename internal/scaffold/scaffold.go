@@ -462,7 +462,9 @@ func typedStub(e analyze.Export, files []string, gname string) string {
 			return ""
 		}
 		name := p.Name
-		if name == "" || !isGoIdent(name) {
+		if name == "" || !isGoIdent(name) || goShadowed(name) {
+			// `BooleanUtils.negate(final Boolean bool)` produced `func Negate(bool bool)` — the parameter is
+			// named after a Go type and the file does not compile.
 			name = fmt.Sprintf("arg%d", i)
 		}
 		params[i] = name + " " + t
@@ -642,4 +644,17 @@ func goNames(exports []analyze.Export) []string {
 		names[i] = name
 	}
 	return names
+}
+
+// goShadowed reports a name that Go will not accept as a parameter: the predeclared identifiers, which shadow
+// a type in the same position.
+func goShadowed(name string) bool {
+	switch name {
+	case "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
+		"uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128", "error",
+		"any", "make", "new", "len", "cap", "append", "copy", "delete", "panic", "recover", "print",
+		"println", "close", "nil", "true", "false", "iota":
+		return true
+	}
+	return false
 }
