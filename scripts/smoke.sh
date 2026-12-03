@@ -742,6 +742,28 @@ try "a namespaced PHP method records under its full name" bash -c "
   $GO record --unit src/Calc.php go-ports/calc-php >/dev/null 2>&1
   test -s go-ports/calc-php/cases.jsonl
 "
+# Two parameters of one type must not be handed the same value on every call: Pester's
+# Is-CollectionSubsequence($Expected, $Actual) recorded thirteen "x, x" cases, and a port that ignored its
+# arguments passed. The driver indexes each position with the same offset, so this asserts the pairs differ.
+rm -rf "$WORK/ps2" && mkdir -p "$WORK/ps2/src" "$WORK/ps2/go-ports"
+cat > "$WORK/ps2/src/pair.ps1" <<'PS'
+function Join-Two ($a, $b) {
+    return "$a|$b"
+}
+PS
+printf 'module ps2\n\ngo 1.24\n' > "$WORK/ps2/go.mod"
+try "two PowerShell parameters are not asked the same value" bash -c "
+  set -e
+  cd '$WORK/ps2'
+  $GO scaffold --unit src/pair.ps1 go-ports/pair-ps >/dev/null
+  $GO record --unit src/pair.ps1 go-ports/pair-ps >/dev/null 2>&1
+  python3 - go-ports/pair-ps/cases.jsonl <<'PYCHK'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1])]
+pairs = [r['args'] for r in rows if not r.get('error')]
+sys.exit(0 if any(a != b for a, b in pairs) else 1)
+PYCHK
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

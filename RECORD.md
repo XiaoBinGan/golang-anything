@@ -503,9 +503,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（134 条）
+## 四、让检查本身可信（135 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: two PowerShell parameters are not asked the same value**
+  - The offset in the PowerShell driver (`($i + $j * 7) % count`) had nothing behind it; the committed PowerShell crate is one function with one argument. A sandbox `Join-Two ($a, $b)` fails the case when the offset is removed (**176/1**) and passes with it (**177 smoke cases**).
 - **test: a namespaced PHP method is recorded under its full name**
   - `symfony/console`'s `TreeStyle::default` recorded **0 cases** because the recorder called `Calc::twice`-style names without the namespace. The sandbox case (`namespace Outer\Inner;`) turns red when the walk stops reading the namespace (`ns := ""` → **175/1**) and is green with it (**176 smoke cases**). The first mutation I tried edited the wrong line and stayed green — a case is only worth keeping once it has been seen to fail.
 - **test: a Ruby module inside a module is recorded under its full name**
