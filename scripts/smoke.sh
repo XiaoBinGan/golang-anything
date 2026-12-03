@@ -697,6 +697,26 @@ try "a namespaced C# unit records past a sibling that does not compile" bash -c 
   $GO record --unit src/Thing.cs go-ports/thing-cs >/dev/null 2>&1
   test -s go-ports/thing-cs/cases.jsonl
 "
+# Ruby, same shape: a module inside a module is `Outer::Inner`, and the recorder used to call `Inner.method`
+# (`uninitialized constant Inner`, found on rack 2.2.8). The committed Ruby crate is a single module.
+rm -rf "$WORK/rbpkg" && mkdir -p "$WORK/rbpkg/src" "$WORK/rbpkg/go-ports"
+cat > "$WORK/rbpkg/src/calc.rb" <<'RB'
+module Outer
+  module Inner
+    def self.twice(n)
+      n * 2
+    end
+  end
+end
+RB
+printf 'module rbpkg\n\ngo 1.24\n' > "$WORK/rbpkg/go.mod"
+try "a Ruby module inside a module records under its full name" bash -c "
+  set -e
+  cd '$WORK/rbpkg'
+  $GO scaffold --unit src/calc.rb go-ports/calc-rb >/dev/null
+  $GO record --unit src/calc.rb go-ports/calc-rb >/dev/null 2>&1
+  test -s go-ports/calc-rb/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

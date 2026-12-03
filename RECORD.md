@@ -503,9 +503,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（132 条）
+## 四、让检查本身可信（133 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: a Ruby module inside a module is recorded under its full name**
+  - The nesting fix had no case behind it — the committed Ruby crate is a single module. A sandbox `module Outer; module Inner; def self.twice` turns red when the nesting is removed from the walk (**174/1**), and green with it (**175 smoke cases**).
 - **test: the C# namespace import and its sibling fallback have a case**
   - Both were untested, and the committed C# crates are single-file or namespace-less. A sandbox with a namespaced unit, an unused sibling and a sibling that cannot compile turns red when the `using` line is removed (**173/1**) and when the fallback is disabled (**173/1**); the unit has to be self-contained, because the fallback compiles it alone. 174 smoke cases.
 - **test: the packaged-Java path has a case, and its two helpers have a test**
