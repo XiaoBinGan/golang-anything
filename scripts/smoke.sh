@@ -799,6 +799,22 @@ try "gate says when every recorded case raised" bash -c "
   $GO build go-ports/boom-ps >/dev/null 2>&1
   $GO gate go-ports/boom-ps 2>&1 | grep -q 'every recorded case for'
 "
+# `--inputs` is read by the Python, Ruby and JavaScript drivers at run time and by nobody else; Java and C# warn.
+# A supplied call has to land in cases.jsonl, not merely be accepted.
+rm -rf "$WORK/pyin" && mkdir -p "$WORK/pyin/src" "$WORK/pyin/go-ports"
+cat > "$WORK/pyin/src/mod.py" <<'PYSRC'
+def twice(n):
+    return n * 2
+PYSRC
+printf '{"fn":"twice","args":[21]}\n' > "$WORK/pyin/in.jsonl"
+printf 'module pyin\n\ngo 1.24\n' > "$WORK/pyin/go.mod"
+try "record --inputs puts the call in cases.jsonl" bash -c "
+  set -e
+  cd '$WORK/pyin'
+  $GO scaffold --unit src/mod.py go-ports/mod-py >/dev/null
+  $GO record --unit src/mod.py --inputs in.jsonl go-ports/mod-py >/dev/null 2>&1
+  grep -q '\[21\]' go-ports/mod-py/cases.jsonl
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

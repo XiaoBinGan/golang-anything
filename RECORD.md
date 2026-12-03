@@ -505,9 +505,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（138 条）
+## 四、让检查本身可信（139 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: record --inputs puts the supplied call in cases.jsonl**
+  - The flag was verified by hand on Python and nowhere by the suite; the Java and C# recorders are the only two that cannot read it, and they warn instead. A sandbox `twice` with `{"fn":"twice","args":[21]}` fails the case when the extras file is not passed through (`178/1` on a 179-case suite) and passes with it (**180 smoke cases**).
 - **test: gate says when every recorded case raised**
   - A PowerShell function that always throws records 13 identical failures; a port that repeats the message gets a green gate, and the note is the only thing that says what was proven. Disabling it (`&& false`) turns the case red (**178/1**), so it holds (**179 smoke cases**). The sandbox port has to repeat the recorded text exactly (`RuntimeException: always the same`), which is how the first version of this case failed.
 - **test: record --only with a name that is not an export**
