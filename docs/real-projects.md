@@ -20,9 +20,9 @@
 
 `lodash` 是 **0 单元**：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
 
-## 十个跑绿的端口
+## 十一个跑绿的端口
 
-每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿。Python、C#、Ruby、Java 各两个：
+每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿。Python、C#、Ruby、Java 各两个，PHP 一个：
 
 | 语言 | 单元 | 用例 | 端口脚下踩到的语义 |
 | --- | --- | ---: | --- |
@@ -36,6 +36,7 @@
 | C#（第二个） | `Newtonsoft.Json` 的 `MathUtils.IntToHex` | 17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
 | Ruby（第二个） | `rack` 的 `Rack::Utils.escape_html` | 30/30 | `to_s` 的拼法：`-1000000` 不带指数、`["a"]` 带引号 → `[&quot;a&quot;]` |
 | Java（第二个） | `commons-lang` 的 `BooleanUtils.negate` | 6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null，而布尔参数表原先只有 true/false |
+| PHP | `symfony/console` 的 `OutputFormatter::escapeTrailingBackslash` | 29/29 | 尾部的反斜杠变成**等量的 NUL 字节**：`"x\" → "x\0"` |
 
 ## 这些测试改掉的东西
 

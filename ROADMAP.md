@@ -256,9 +256,11 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
 语言与单元（手写的那一版就写成过「TS/Java/JS」，而实际全是 `.ts`）。
 
-**2026-12-03 补记：另外五门语言各有真实单元跑到了 `gate` 绿**，但它们**留在 `/tmp`，没有入库**（入库要连带源文件与许可，是另一个决定）。
+**2026-12-03 补记：六门语言都已有真实单元跑到了 `gate` 绿**，但它们**留在 `/tmp`，没有入库**（入库要连带源文件与许可，是另一个决定）。
 仓库、单元与用例数见 [docs/real-projects.md](docs/real-projects.md)：PowerShell（Pester）、Python（click，两个）、Java（commons-lang，两个）、
-C#（Newtonsoft.Json，两个）、Ruby（rack 2.2.8，两个）、JavaScript（escape-string-regexp）。**PHP 没有**：`symfony/console` 里能搬的单元
-多半返回 `self` 或依赖闭包，只录到 1 例。还有一种形状也没用：`GithubActionReporter::isGithubActionEnvironment()` 是无参静态方法、命名空间也带全了，
-但答案取决于 `GITHUB_ACTIONS`——录下来只有 1 例，而这一例编码的是**本机环境**，端口写 `return true` 就能过。
-三种形状（返回 `self`、依赖闭包、读环境）合起来说明：PHP 要挑**有参数、有返回值、不读环境**的单元。
+C#（Newtonsoft.Json，两个）、Ruby（rack 2.2.8，两个）、JavaScript（escape-string-regexp）、**PHP（`symfony/console`）**。
+
+PHP 一度被判「找不到能搬的单元」，其中两个判断后来被推翻：`OutputFormatter::escapeTrailingBackslash` 有参数、有返回值、不读环境，
+**29 例、端口 29/29**。真正挡住它的是驱动器里的两个 bug——从不加载项目的 `vendor/autoload.php`，以及 `--inputs` 的条目少了一个字段。
+仍然不能用的形状留下了记录：返回 `self` 的（`TreeStyle::default`）、依赖闭包的，以及答案取决于 `GITHUB_ACTIONS` 的
+`isGithubActionEnvironment()`（1 例，且这一例编码的是本机环境）。
