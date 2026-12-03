@@ -764,6 +764,12 @@ pairs = [r['args'] for r in rows if not r.get('error')]
 sys.exit(0 if any(a != b for a, b in pairs) else 1)
 PYCHK
 "
+# A name that matches nothing is a typo, not an empty recording: `--only clamp` against date-fns' tpClamp wrote
+# "0 cases for 0 functions" and exited 0.
+try "record --only says when the name is not an export" bash -c "
+  cd '$WORK/ignored/testdata/sample/port-rs'
+  $GO record --unit src/text.ts --only nosuchexport . 2>&1 | grep -q 'names none of this unit'
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

@@ -503,9 +503,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（136 条）
+## 四、让检查本身可信（137 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: record --only with a name that is not an export**
+  - The error itself was new and unguarded; the sandboxed crate is asked for `--only nosuchexport` and the case greps the sentence. Disabling the check (`&& false`) turns it red (**177/1**), so it holds (**178 smoke cases**).
 - **test: the generated Java and C# recorders honour --only**
   - Their filter runs when the source is written, not at run time, and both ignored it once (411 cases of 16 functions for `--only isAsciiPrintable`). `only_filter_test.go` builds a two-export plan and asserts the unwanted name is absent from both generated files; removing either filter turns it red.
 - **test: two PowerShell parameters are not asked the same value**
