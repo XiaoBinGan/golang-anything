@@ -896,6 +896,9 @@ func phpExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, i
 	var out []Fn
 	instances, free := 0, 0
 	var promotableNames []Promotable
+	// A namespaced class is only callable under its full name: the recorder wrote `TreeStyle::default`, PHP
+	// answered "not callable", the call was skipped and the recording said "0 cases". Found on symfony/console.
+	ns := phpNamespace(root, text)
 	var walk func(n *sitter.Node, inside string)
 	walk = func(n *sitter.Node, owner string) {
 		for i := 0; i < int(n.NamedChildCount()); i++ {
@@ -940,7 +943,7 @@ func phpExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, i
 				if name == "" || strings.HasPrefix(name, "__") {
 					continue
 				}
-				fn := Fn{Name: name, Method: true, Receiver: owner,
+				fn := Fn{Name: name, Method: true, Receiver: phpQualified(ns, owner),
 					Line: int(child.StartPoint().Row) + 1, EndLine: int(child.EndPoint().Row) + 1, Params: []Param{}}
 				if typ := child.ChildByFieldName("return_type"); typ != nil {
 					fn.Returns = cDialect(text(typ))
@@ -1534,4 +1537,28 @@ func rbBody(n *sitter.Node, text func(*sitter.Node) string) string {
 		return text(n.NamedChild(int(n.NamedChildCount()) - 1))
 	}
 	return ""
+}
+
+// phpNamespace is the file's namespace, or "" when it declares none.
+func phpNamespace(root *sitter.Node, text func(*sitter.Node) string) string {
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		n := root.NamedChild(i)
+		if n.Type() != "namespace_definition" && n.Type() != "namespace_declaration" {
+			continue
+		}
+		for j := 0; j < int(n.NamedChildCount()); j++ {
+			if c := n.NamedChild(j); c.Type() == "namespace_name" {
+				return strings.TrimSpace(text(c))
+			}
+		}
+	}
+	return ""
+}
+
+// phpQualified joins a namespace and a class the way PHP spells a callable name.
+func phpQualified(ns, class string) string {
+	if ns == "" || class == "" {
+		return class
+	}
+	return ns + "\\" + class
 }

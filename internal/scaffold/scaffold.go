@@ -544,7 +544,19 @@ func goType(t string, javaLike bool) string {
 	return ""
 }
 
+// goKeywords are the words a Go function cannot be called. `symfony/console`'s `TreeStyle::default()` produced
+// `func default(args []any)` and the generated port did not parse at all.
+var goKeywords = map[string]bool{
+	"break": true, "case": true, "chan": true, "const": true, "continue": true, "default": true,
+	"defer": true, "else": true, "fallthrough": true, "for": true, "func": true, "go": true, "goto": true,
+	"if": true, "import": true, "interface": true, "map": true, "package": true, "range": true,
+	"return": true, "select": true, "struct": true, "switch": true, "type": true, "var": true,
+}
+
 func goName(name string) string {
+	if goKeywords[name] {
+		return name + "_"
+	}
 	// A name that is already a Go identifier stays as it is: `count` is called by that name from every
 	// generated wrapper, and capitalising it produced `Count` in the stub and `count` at the call site.
 	if isGoIdent(name) {
