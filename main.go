@@ -24,6 +24,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/buildinfo"
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
@@ -397,16 +398,12 @@ func runRecord(args []string) error {
 		command = strings.Fields(*tests)
 	}
 	// Before the run: which functions the crate's recording has today. `--only` rewrites the file, and a function that disappears is worth one line rather than a surprise in `diff`.
-	before := map[string]bool{}
-	if raw, err := os.ReadFile(filepath.Join(crate, "cases.jsonl")); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
-			var c struct {
-				Fn string `json:"fn"`
-			}
-			// No substring pre-filter: the encoder writes `{"fn": "pad"` with a space, and a guard on `"fn":` silently found nothing.
-			if json.Unmarshal([]byte(line), &c) == nil && c.Fn != "" {
-				before[c.Fn] = true
-			}
+	// The parsing is `cases.Read`, the same reader `diff` uses — one place that knows the format.
+	file := filepath.Join(crate, "cases.jsonl")
+	fnsBefore := map[string]bool{}
+	if list, err := cases.Read(file); err == nil {
+		for _, c := range list {
+			fnsBefore[c.Fn] = true
 		}
 	}
 	sum, err := record.Run(record.Options{
@@ -415,21 +412,16 @@ func runRecord(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(before) > 0 {
-		after := map[string]bool{}
-		if raw, err := os.ReadFile(filepath.Join(crate, "cases.jsonl")); err == nil {
-			for _, line := range strings.Split(string(raw), "\n") {
-				var c struct {
-					Fn string `json:"fn"`
-				}
-				if json.Unmarshal([]byte(line), &c) == nil && c.Fn != "" {
-					after[c.Fn] = true
-				}
+	if len(fnsBefore) > 0 {
+		fnsAfter := map[string]bool{}
+		if list, err := cases.Read(file); err == nil {
+			for _, c := range list {
+				fnsAfter[c.Fn] = true
 			}
 		}
 		var gone []string
-		for fn := range before {
-			if !after[fn] {
+		for fn := range fnsBefore {
+			if !fnsAfter[fn] {
 				gone = append(gone, fn)
 			}
 		}
