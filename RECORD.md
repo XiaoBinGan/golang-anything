@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（151 条）
+## 四、让检查本身可信（152 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: PARITY's language section separates "behind today" from "out of reach"**
+  - 那一节的标题只说「十种 / rust-anything 十一种」，读者会以为做不到；现在标题写明另有五种在路线图上，正文点出缺的是导出提取、录制器、接管三样活（ROADMAP §6），并说明 README 把它们标 `Planned`、没接线不进表。
 - **docs: the log says which way it is ordered**
   - `docs/rounds.md` 的开头写着「从新到旧」，而文件其实是**从旧到新**（第 31 轮 → 第 63 轮，单调递增）。数字是数出来的，不是估的；文件末尾几节也说明它们不按轮记。
 - **feat: a map with no units explains itself, like analyze does**
