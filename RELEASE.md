@@ -24,7 +24,7 @@ gh api repos/XiaoBinGan/golang-anything/compare/main...dev -q '.ahead_by, .behin
 ```
 
 **`behind_by 0` 才是关键**——那说明 `main` 上没有 `dev` 缺的提交，于是 `git push origin dev:main` 会是一次**快进**，没有合并提交，也不会冲突。
-`ahead_by` 只是「要跨过多少个提交」。（写这份文档时读到的是 `491 / 0`。）这一步之后才打标签。
+`ahead_by` 只是「要跨过多少个提交」。（写这份文档时读到的是 `491 / 0`；2026-12-05 再读是 `581 / 0`——**关键永远是后面那个 0**。）这一步之后才打标签。
 
 顺序不能颠倒：**先**把日期提交进 `dev`，**再**合并，**最后**打标签——否则 `main` 上那个提交的 CHANGELOG 仍写着「未发布」。
 
