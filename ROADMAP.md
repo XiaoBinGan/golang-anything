@@ -318,5 +318,18 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 倾向**甲**：表描述的是「工具现在能对它做什么」，不是「离完成还有多远」。但**决定前不要动代码**，
 因为两种走法对规则 37 的要求相反。
 
+**开工清单**（照这个顺序做，每步都能在本机验）：
+
+| # | 动哪个文件 | 做什么 | 做完怎么验 |
+| ---: | --- | --- | --- |
+| 1 | `internal/ts/types.go` | `Swift` 常量、`LangOf` 加 `.swift` | `analyze` 对 `.swift` 不再报「读不了」 |
+| 2 | `internal/ts/parse_cgo.go` | `language()` 返回 `swift.GetLanguage()` | 同一文件能出单元 |
+| 3 | 提取器（同文件或新文件） | 顶层 `function_declaration` + `class_body` 里的 `static func`；参数取 `parameter` 子节点、跳过默认值兄弟节点；返回取 `function_body` 前最后一个类型节点 | 单测：三条函数 → 三个导出，参数名与类型对 |
+| 4 | `internal/record/` | Swift 驱动器：生成 harness（外部标签！）、`swiftc` 编、跑、读 JSONL | 一个 fixture 录出 ≥3 例 |
+| 5 | `internal/analyze/planned.go` | 删掉 `.swift` 那一行 | 规则 36 会因此要求 README 与 ROADMAP 同步改 |
+| 6 | `README.md` + `ROADMAP.md` §6 | 语言表把 Swift 从 `Planned` 挪到已接线（状态按上面定的口径） | 规则 36/37 绿 |
+| 7 | `scripts/smoke.sh` | 沙箱加一个 `.swift`，断言路线图那句不再列 Swift | 冒烟绿；把 5 步回退会红 |
+| 8 | `docs/real-projects.md` | 找一个真实 Swift 库跑一个单元到 `gate` | 只有这一步做完才能叫 `Verified` |
+
 **没接线之前不写进 [README](README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
 多写一行就整条门禁红；这也是它该红的原因。
