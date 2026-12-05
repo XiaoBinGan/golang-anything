@@ -281,6 +281,13 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
+**探过的第四步（录制器这一层）**：这台机器有 `swiftc`（Apple Swift 6.1.2，`/usr/bin/swiftc`），一个「读计划、调原式、
+打印 JSONL」的 harness **编译 + 运行只要 0.5 s**，三条调用一次跑完，输出与工具要求的形状一致：
+`{"fn":"twice","ok":6}` / `{"fn":"twice","ok":-26}` / `{"fn":"pad","ok":"ab  "}`。
+踩到的一个真实细节：`pad(text s: String, width w: Int = 3)` 的**调用点写 `text:` 与 `width:`**（外部标签），
+不是 `width w:`——写成内部名字会得到 `extra argument 'w' in call`。录制器生成调用时要用外部标签，这是 Swift 版的
+「参数名」问题，和 Java 的形参名、C# 的命名实参是同一类坑。
+
 **探过的第三步**：默认参数会**把默认值提到 `function_declaration` 的子节点里**——`pad(text s: String, width w: Int = 3)`
 的树是 `parameter "text s: String"` / `parameter "width w: Int"` / **`integer_literal "3"`** 平铺在同一个父节点下，
 所以「参数 = 所有 `parameter` 子节点」这个写法在带默认值时**会漏掉一个默认值也不能算参数**——它确实不是参数，

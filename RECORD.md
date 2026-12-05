@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（162 条）
+## 四、让检查本身可信（163 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the fourth Swift probe covers the recorder layer, and the call site wants the external label**
+  - 本机 `swiftc` 是 Apple Swift 6.1.2；一个「读计划 → 调原式 → 打印 JSONL」的 harness **编译 + 运行 0.508 s**，输出形状与工具要求一致（`{"fn":"twice","ok":6}` 等）。踩到的细节：`pad(text s: String, width w: Int)` 的**调用点写 `text:` 与 `width:`**（外部标签），写成 `width w:` 会得到 `extra argument 'w' in call`——录制器生成调用时要用外部标签。三条探针合起来把 Swift 的三层（接线 / 提取 / 录制）都钉住了。
 - **docs: the third Swift probe puts a default value between two parameters**
   - `pad(text s: String, width w: Int = 3)` 的树里，`integer_literal "3"` 和两个 `parameter` 平铺在同一个父节点下；标签形式第一段是外部标签、第二段才是名字；`async`/`throws` 不产生参数节点。写进 ROADMAP §6——**「参数 = 所有 parameter 子节点」这个直觉在带默认值时最容易写错**。
 - **docs: the second Swift probe says static methods sit inside class_body**
