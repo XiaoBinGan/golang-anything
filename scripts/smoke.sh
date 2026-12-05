@@ -863,7 +863,7 @@ rm -rf "$WORK/planned" && mkdir -p "$WORK/planned/src"
 printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > "$WORK/planned/src/lib.swift"
 printf 'print("hi")\n' > "$WORK/planned/src/run.lua"
 printf 'module planned\n\ngo 1.24\n' > "$WORK/planned/go.mod"
-try "analyze names the languages on the roadmap" bash -c "
+try "analyze and map name the languages on the roadmap" bash -c "
   set -e
   cd '$WORK/planned'
   out=\$($GO analyze . 2>&1)
@@ -872,6 +872,9 @@ try "analyze names the languages on the roadmap" bash -c "
   # The same fact has to reach an agent that reads --json, not only a person reading the text.
   $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
   $GO analyze --json . 2>/dev/null | grep -q '\"Swift\"'
+  # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
+  $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
+  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Lua, Swift'
 "
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.

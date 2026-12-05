@@ -67,6 +67,21 @@ func Render(root string) (string, error) {
 	} else {
 		fmt.Fprintf(&b, "%d of %d units have a Go port.\n", len(byUnit), len(rep.Units))
 	}
+	// A map with no units reads as "there is nothing here". `analyze` already explains that some of it is work not done
+	// yet rather than out of reach; a page a reader keeps has to say the same thing, or the empty table is the answer.
+	if len(rep.Unsupported) > 0 {
+		exts := make([]string, 0, len(rep.Unsupported))
+		total := 0
+		for ext, n := range rep.Unsupported {
+			exts = append(exts, ext)
+			total += n
+		}
+		sort.Strings(exts)
+		fmt.Fprintf(&b, "\n%d source file(s) this build reads nothing for: %s.\n", total, strings.Join(exts, ", "))
+		if planned := analyze.Planned(exts); len(planned) > 0 {
+			fmt.Fprintf(&b, "On the roadmap, grammar already in the parser: %s.\n", strings.Join(planned, ", "))
+		}
+	}
 	fmt.Fprintf(&b, "\n")
 	b.WriteString("| Unit | Wave | Status | Exports | Crate | Cases | Last diff | Built |\n")
 	b.WriteString("| --- | ---: | --- | ---: | --- | ---: | --- | --- |\n")
