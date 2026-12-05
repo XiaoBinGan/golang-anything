@@ -771,6 +771,40 @@ else
   fail "$skeleton_bad"
 fi
 
+# 36. The languages on the roadmap are one list in three places: the map in internal/analyze/planned.go (what `analyze`
+#     prints), ROADMAP §6 (what the plan says it will wire), and the README table's Planned rows (what a reader is told).
+#     Wiring a language means deleting it from all three in the same commit; the first two are compared here, because
+#     the README rows are already counted by rule 20's neighbour and the map is what the code actually answers with.
+planned_bad=$(python3 - <<'PYX'
+import re
+src = open('internal/analyze/planned.go', encoding='utf-8').read()
+body = src[src.index('var planned = map[string]string{'):]
+body = body[:body.index('\n}')]
+code = sorted({name for name in re.findall(r'"[^"]+"\s*:\s*"([^"]+)"', body)})
+road = open('ROADMAP.md', encoding='utf-8').read()
+m = re.search(r'候选是([^。]+)。', road[road.index('## 六、'):])
+bad = []
+if not code:
+    bad.append('internal/analyze/planned.go: the map was not found')
+if not m:
+    bad.append('ROADMAP.md: section 六 does not name the candidate languages')
+if not bad:
+    road_names = sorted({n.strip() for n in m.group(1).split('、') if n.strip()})
+    if code != road_names:
+        bad.append('planned.go has %s, ROADMAP §6 says %s' % (', '.join(code), ', '.join(road_names)))
+    text = open('README.md', encoding='utf-8').read()
+    rows = len(re.findall(r'^\| [^|]+ \| Planned \|', text, flags=re.M))
+    if rows != len(code):
+        bad.append('README has %d Planned row(s), planned.go has %d' % (rows, len(code)))
+print('; '.join(bad))
+PYX
+)
+if [ -z "$planned_bad" ]; then
+  pass "the roadmap languages are the same list in the code, the roadmap and the README"
+else
+  fail "the roadmap language list disagrees: $planned_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

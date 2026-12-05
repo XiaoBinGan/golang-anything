@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（147 条）
+## 四、让检查本身可信（148 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: the languages on the roadmap are one list in the code, the roadmap and the README**
+  - 这份清单此前有三处（`internal/analyze/planned.go`、ROADMAP §6、README 的 Planned 行），接线一种语言要三处一起改。规则 36 把三者对齐：从代码里删掉 `".lua": "Lua"`，它同时报出「planned.go 少了 Lua」与「README 有 5 行 Planned、代码只有 4 个」。`doccheck` **34 → 35 行 ok**。
 - **docs: the analyze tool's description names the two fields that say what is not there**
   - agent 读的是工具描述，不是输出样例：`analyze` 的 `unsupported` 与 `planned` 现在写在描述里，且**不复制那份语言清单**（清单在 `internal/analyze/planned.go`、README 与 ROADMAP §6 已有三处，描述只指过去）。
 - **feat: analyze --json carries the languages on the roadmap, not only the text output**
