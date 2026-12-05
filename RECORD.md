@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（158 条）
+## 四、让检查本身可信（159 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: an empty plan answers with empty lists, not with null**
+  - `analyze --json` 在没有任何可读单元的仓库上给出 `"units": null`、`"start_here": null`——读这份 JSON 的一半语言会把它当成类型错误，而 `null` 与「没有这个字段」表达的是同一件事。现在两者都初始化为空切片。**这条先写在冒烟里，但那条断言对着回答 `null` 的二进制仍然是绿的**（试了三次、两次变异没落地、一次落地了仍然绿），所以按本仓的规矩**撤掉冒烟那条，改成 `internal/analyze/empty_test.go` 里的单测**：删掉初始化两行，单测立刻报 `units is nil`，恢复即过。
 - **test: the smoke sandbox holds an Elixir file too, so the Elixir claim is checked**
   - 换掉 Go 之后，冒烟只覆盖 `.swift`/`.lua`；现在沙箱多一个 `.ex`，断言要求 `Elixir, Lua, Swift`（排序固定）。删掉 `".ex": "Elixir"` 并**确认二进制已重建**（`--version` 带 `+dirty` 与新时间戳）后 → **181/1 红**，恢复即绿。
   - 顺带记一次自己的误判：手验时用 `head -4` 截掉了那句，差点把「没有输出」当成 bug——**输出被截断不等于没有**。

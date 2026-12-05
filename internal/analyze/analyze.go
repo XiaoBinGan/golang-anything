@@ -211,6 +211,10 @@ func Run(root string) (*Report, error) {
 		exts = append(exts, ext)
 	}
 	rep.Planned = Planned(exts)
+	// A JSON consumer asks `units` whether it is empty; `null` answers that question with a type error in half the
+	// languages reading it, and means the same thing as throwing the field away. Empty list, always present.
+	rep.Units = []Unit{}
+	rep.StartHere = []string{}
 	if len(units) == 0 {
 		return rep, nil
 	}
