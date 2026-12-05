@@ -10,7 +10,7 @@
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
-<p align="center"><b>十条语言 · 十一个真实端口跑到 <code>gate</code> 绿 · 181 条冒烟用例 · 62 行负向对照（2026-12-05 读）</b></p>
+<p align="center"><b>十条语言 · 十一个来自真实仓库的端口跑到 <code>gate</code> 绿 · 每一步都有可复现的命令（2026-12-05 读）</b></p>
 
 > golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](docs/install.md)
