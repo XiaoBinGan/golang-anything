@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（160 条）
+## 四、让检查本身可信（161 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the second Swift probe says static methods sit inside class_body**
+  - `public struct Math { public static func twice(...) }` 的树是 `class_declaration` → `modifiers` / `type_identifier` / `class_body`；方法要下钻一层找（跟 Java/C# 一样），可选返回是 `optional_type`，数组参数的类型在 `parameter` 的子节点上。三条都写进 ROADMAP §6——**接线时少一个「以为它平铺」的错**。
 - **docs: ROADMAP records the choice a language needs before it can be wired**
   - 只做「接线 + 导出提取」时 `analyze` 能列出单元、`record` 跑不了；README 该给 `analyze only` 还是继续 `Planned`，直接决定规则 37 怎么改（甲：三种状态都算已接线；乙：规则不动）。两种走法要求相反，**先把问题写下来**，免得下次开工做到一半卡在门禁上。
 - **fix: an empty plan answers with empty lists, not with null**

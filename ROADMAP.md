@@ -281,6 +281,12 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
+**探过的第二步**（同样是一支几十行的探针，不是猜）：`public struct Math { public static func twice(...) }` 在树里是
+`class_declaration` → `modifiers` / `type_identifier`（类型名）/ `class_body`，**方法不提到顶层**——所以「静态方法」
+要像 Java/C# 那样下钻到 `class_body` 里找 `function_declaration`，并用 `modifiers` 里的 `static` 判断是否无实例。
+返回可选值是 `optional_type`（`String?`），数组参数写成 `parameter "_ xs: [String]"`（类型在 `parameter` 的
+`user_type`/`array_type` 子节点上）。这三条决定了提取器要不要「像 Java 一样深一层」，答案是**要**。
+
 **已经探过的一步**：Swift 的 grammar 在 `smacker/go-tree-sitter/swift` 里，`ParseCtx` 对
 `public func twice(_ n: Int) -> Int { n * 2 }` 给出的树是 `function_declaration` → `modifiers`（`public`）、
 `simple_identifier`（名字）、`parameter`（`_ n: Int` 或 `a: String`）、`user_type`（返回类型）、`function_body`。
