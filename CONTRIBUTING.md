@@ -82,7 +82,7 @@ git fetch origin dev && git reset --hard origin/dev
 
 在本机（go1.26.2 darwin/arm64）这三条的耗时大致是：
 
-- `make check` **约 2–3 分钟**（实测 1m49s–3m00s；冒烟涨到 179 条后实测 2m10s）。其中冒烟单独跑 **1m24s–2m10s**（181 条用例）：贵的不是进程启动（每次约 3 ms），而是其中几十条用例**真的在编东西**——
+- `make check` **约 2–3 分钟**（实测 1m49s–3m00s；冒烟 182 条后实测 2m09s）。其中冒烟单独跑 **1m24s–2m10s**（182 条用例）：贵的不是进程启动（每次约 3 ms），而是其中几十条用例**真的在编东西**——
   `scaffold` 出一个 crate、`record` 跑原式、`build` 编 Go，再让 `javac`/`kotlinc`/`dotnet`/`pwsh` 各编一次；连跑两次 `record` 的那条用例单独就占十几秒。
 - **做变异验证之前，先确认新二进制真的写出来了**：`./bin/golang-anything --version` 必须出现**本次**的时间戳与 `+dirty`。今天有三次「变异后冒烟仍然绿」，三次都是 `go build … && build.sh` 短路或失败，跑的是旧二进制——那时的绿是假的，比没有验证更糟。
 - `make negative` **约 2.5–5 分钟**（实测 2m34s–4m48s）。对照从 36 条涨到 **52 条**（65 行 ok），机器忙时会更久。
