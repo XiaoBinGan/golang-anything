@@ -69,6 +69,7 @@ shadow  → 真实调用，原式与端口并排
 | 13 | 用「快路径已死」的工具生成 wasm | `bridge-ab.mjs`（探针必须拒绝算它赢） |
 | 14 | 缺 rust-anything 一侧的 rig | `perf`（拒绝测量） |
 | 15 | loader 返回写死的错答案 | `npm-install-check` |
+| 16 | 路线图语言只从代码里删掉一处 | `doccheck`（规则 36，报出两边的清单） |
 
 **用法**：改完任何一处共享逻辑，先跑 `make negative`——它比 `make check` 更能说明你没改坏东西。
 
