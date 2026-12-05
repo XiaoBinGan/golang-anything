@@ -288,5 +288,16 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 `user_type` 子节点上，返回类型是 `function_body` 之前最后一个 `user_type`。接线时要写的正是把
 `Int` / `String` / `Bool` / `Double` 映射到本工具的 dialect 名，其余照 Java 那一套（静态方法形状最接近）。
 
+**接一个语言前要先定的口径**（今天没定，写在这里免得下次卡住）：只做「接线 + 导出提取」时，
+`analyze` 能列出单元但 `record` 跑不了（没有该语言的驱动器）。这时 README 那张表该给什么状态？
+
+- **甲：`analyze only` 也算已接线。** 规则 37 认三种状态（`Verified` / `Tested` / `analyze only`）。
+  好处是如实反映「能看不能搬」；代价是要改规则 37 与它的负向对照，否则表一改就红。
+- **乙：留在 `Planned`，直到 `record → gate` 能跑。** 规则不用动；代价是那段时间里 `analyze` 明明能看见
+  Swift 的导出，README 却说它「未接线」——读者会以为看不到。
+
+倾向**甲**：表描述的是「工具现在能对它做什么」，不是「离完成还有多远」。但**决定前不要动代码**，
+因为两种走法对规则 37 的要求相反。
+
 **没接线之前不写进 [README](README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
 多写一行就整条门禁红；这也是它该红的原因。
