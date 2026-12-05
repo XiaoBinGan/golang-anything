@@ -805,6 +805,40 @@ else
   fail "the roadmap language list disagrees: $planned_bad"
 fi
 
+# 37. README's roadmap table says how many languages are wired; that has to be the number `LangOf` accepts. Rule 20 counts
+#     the takeover rows (9) and rule 36 the planned rows (5); neither notices a language that is readable but missing from
+#     the roadmap, which is how a table stops describing the tool.
+wired_bad=$(python3 - <<'PYY'
+import re
+src = open('internal/ts/types.go', encoding='utf-8').read()
+body = src[src.index('func LangOf('):]
+body = body[:body.index('\n}')]
+langs = sorted(set(re.findall(r'return (\w+), true', body)))
+# Three JS-family languages are one row for a reader; two C-family languages are two rows, because `enable` differs.
+family = {'TSX': 'js', 'TypeScript': 'js', 'JavaScript': 'js', 'Python': 'python', 'Ruby': 'ruby', 'Java': 'java',
+          'C': 'c', 'Cpp': 'cpp', 'Php': 'php', 'Kotlin': 'kotlin', 'CSharp': 'csharp', 'PowerShell': 'powershell'}
+groups = {family.get(l, l) for l in langs}
+readme = open('README.md', encoding='utf-8').read()
+# Only the roadmap table: it is the one whose header says 核对在什么上. The takeover table below it marks the same
+# languages again, with `**Verified**` and a different header, and counting both is how the first attempt got 17.
+start = readme.index('| 语言 | 状态 | 核对在什么上 |')
+section = readme[start:]
+section = section[:section.index('\n\n')]
+rows = re.findall(r'^\| [^|]+ \| \*{0,2}(Verified|Tested)\*{0,2} \|', section, flags=re.M)
+bad = []
+if not langs:
+    bad.append('internal/ts/types.go: LangOf was not found')
+elif len(rows) != len(groups):
+    bad.append('README lists %d wired language(s), LangOf accepts %d (%s)' % (len(rows), len(groups), ', '.join(sorted(groups))))
+print('; '.join(bad))
+PYY
+)
+if [ -z "$wired_bad" ]; then
+  pass "README's wired languages are the ones LangOf accepts"
+else
+  fail "the wired language count disagrees: $wired_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"
