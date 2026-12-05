@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（164 条）
+## 四、让检查本身可信（165 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the repository's size numbers get today's byte count beside the old clone measurement**
+  - `RELEASE.md` 写着「新克隆实测 `.git` 7.3 MB、tracked 5.7 MB（`testdata` 4.1 MB）」；今天按字节重量 tracked 是 **5.21 MB**（`testdata` **3.81 MB**），差额来自搬进 `docs/rounds.md` 的 1440 行。旧数字保留（它描述的是当时那次克隆），新数字标注日期——**两个实测值并列，比改成一个更诚实**。
 - **docs: wiring a language has a runbook now, eight steps that each verify locally**
   - ROADMAP §6 原来只有散文（接线 → 提取 → 录制）；现在是一张表：动哪个文件、做什么、**做完怎么验**。第 5 步（从 `planned.go` 删掉一行）会强制第 6 步（README + ROADMAP 同步），这是规则 36 的设计意图；第 8 步之前任何语言都不能叫 `Verified`。
 - **docs: the fourth Swift probe covers the recorder layer, and the call site wants the external label**

@@ -78,7 +78,7 @@ go build -o golang-anything .
 ./golang-anything doctor                        # 所有检查 ok 才继续
 ```
 
-这三条就是 README 首屏给出的命令。在本机新克隆一次实测：`.git` **7.3 MB**、tracked 全仓 **5.7 MB**（其中 `testdata` **4.1 MB**），合计约 **13 MB**，且不需要任何未跟踪文件；`go build` 出来的二进制另算。
+这三条就是 README 首屏给出的命令。在新克隆上实测过一次：`.git` **7.3 MB**、tracked 全仓 **5.7 MB**（其中 `testdata` **4.1 MB**），合计约 **13 MB**；2026-12-05 在本工作树上按字节重量一次 tracked 是 **5.21 MB**（`testdata` **3.81 MB**），增量来自 `docs/rounds.md` 那 1440 行，且不需要任何未跟踪文件；`go build` 出来的二进制另算。
 
 **读者路径复跑（在干净克隆上，`2aa5c50`）**：
 
