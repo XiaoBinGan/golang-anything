@@ -65,7 +65,9 @@ func tools() []tool {
 			Name: "analyze",
 			Description: "Map a repository into units a Go port could take: waves, readiness, priority, " +
 				"risks with file:line, and the exports a bridge can carry. Answers JSON; the plan is the " +
-				"same one the CLI prints.",
+				"same one the CLI prints. Two fields say what is not here: `unsupported` counts files by " +
+				"extension this build reads nothing for, and `planned` names the languages on the roadmap " +
+				"whose grammar already ships in the parser; see ROADMAP §6.",
 			InputSchema: obj(map[string]any{
 				"repo": str("repository root"),
 			}, "repo"),

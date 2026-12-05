@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（146 条）
+## 四、让检查本身可信（147 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the analyze tool's description names the two fields that say what is not there**
+  - agent 读的是工具描述，不是输出样例：`analyze` 的 `unsupported` 与 `planned` 现在写在描述里，且**不复制那份语言清单**（清单在 `internal/analyze/planned.go`、README 与 ROADMAP §6 已有三处，描述只指过去）。
 - **feat: analyze --json carries the languages on the roadmap, not only the text output**
   - 上一条只改了文本输出；读 `--json` 的 agent 根本看不到这件事。报告里加了 `planned` 字段（`analyze.Planned` 的结果），冒烟用例同时断言文本那句与 JSON 里的 `"planned"` / `"Swift"`。把 `rep.Planned = Planned(exts)` 去掉，用例红（**181/1**）。
 - **feat: analyze names the languages that are on the roadmap, not only the ones it cannot read**
