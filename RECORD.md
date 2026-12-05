@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（145 条）
+## 四、让检查本身可信（146 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: analyze --json carries the languages on the roadmap, not only the text output**
+  - 上一条只改了文本输出；读 `--json` 的 agent 根本看不到这件事。报告里加了 `planned` 字段（`analyze.Planned` 的结果），冒烟用例同时断言文本那句与 JSON 里的 `"planned"` / `"Swift"`。把 `rep.Planned = Planned(exts)` 去掉，用例红（**181/1**）。
 - **feat: analyze names the languages that are on the roadmap, not only the ones it cannot read**
   - A `.swift` file used to produce "languages this tool does not read", which reads as *cannot*. Those five languages are work not done yet: their grammar already ships in the parser dependency. `analyze` now adds `on the roadmap, grammar already in the parser: Lua, Swift — see ROADMAP 第六节`. Dropping one line from the map turns the case red (**181/1**), so the list is checked, and wiring a language means deleting its row in the same commit.
 - **docs: the README shows the fifteen-language roadmap and what this port does that the Rust one does not**

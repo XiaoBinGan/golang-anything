@@ -869,6 +869,9 @@ try "analyze names the languages on the roadmap" bash -c "
   out=\$($GO analyze . 2>&1)
   printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Lua, Swift'
   printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
+  # The same fact has to reach an agent that reads --json, not only a person reading the text.
+  $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
+  $GO analyze --json . 2>/dev/null | grep -q '\"Swift\"'
 "
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.

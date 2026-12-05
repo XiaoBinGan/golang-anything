@@ -74,6 +74,9 @@ type Report struct {
 	// Unsupported counts the source files here that this tool cannot read, by extension. A plan that
 	// silently reports zero units for a Java repository has told the reader nothing.
 	Unsupported map[string]int `json:"unsupported,omitempty"`
+	// Planned names the languages behind those extensions whose grammar already ships in the parser: work not done
+	// yet, not out of reach. The text output says it in a sentence; this field is what an agent reading --json needs.
+	Planned []string `json:"planned,omitempty"`
 }
 
 // riskWeights follows rust-anything's severity table, so the two tools agree on what is dangerous.
@@ -203,6 +206,11 @@ func Run(root string) (*Report, error) {
 	// nothing was found — that is exactly the case where a reader needs to know why.
 	rep.Language = languageName(seenLang)
 	rep.Unsupported = unsupportedSeen
+	exts := make([]string, 0, len(unsupportedSeen))
+	for ext := range unsupportedSeen {
+		exts = append(exts, ext)
+	}
+	rep.Planned = Planned(exts)
 	if len(units) == 0 {
 		return rep, nil
 	}
