@@ -1090,3 +1090,351 @@ bench    → 32.76x 慢：原式 0 ns（编译器把纯函数算成了常量）�
 ## License
 
 MIT，见 [LICENSE](../LICENSE)。生成的端口与你仓库里的代码归你。
+
+## 附：从旧 README 保留下来的细节
+
+README 重写成产品页时，这 343 行是原「下半部分」里仍然有信息量的部分——四条负向对照、六条命令的实现要点、
+与上游的差异表、开发中撞到的真实问题、目录与下一步。日志按时间倒序，这一节不是日志，是**当时写下的说明**。
+
+## 端口真的被用起来：enable / shadow
+
+```sh
+golang-anything enable testdata/sample/port-rs     # 原式末尾插入一段标记块
+# 现在 import 来的 count 走 Go：count("a b  c") === 3，String(count) 里是 callSync 包装
+golang-anything disable testdata/sample/port-rs    # 移除该块，文件回到字节一致
+```
+
+```
+$ node -e 'import("./src/text.ts").then(m => console.log(m.count("a b  c")))'
+3                                     # 已切到 Go（sync 模式，签名不变）
+$ golang-anything disable port-rs && cmp src/text.ts 原件   # 字节一致 ✅
+```
+
+`shadow` 是切换前的保险：同一调用跑原式与端口，**返回原式的答案**，差异写进 `shadow.jsonl`。
+
+```
+$ golang-anything shadow testdata/sample/port-rs
+$ node -e 'require("./port-rs/shadow.cjs").count("pad  ")'
+golang-anything shadow: count differs (the answers differ)
+2                                     # 调用方拿到的仍是原式的答案
+$ golang-anything shadow-report testdata/sample/port-rs
+1 mismatch(es) recorded: count ×1
+| `count` | `["pad  "]` | `2` | `1` | the answers differ |
+```
+
+（上面这组是真发生的：我把端口改成 `i+1 < len(units)` 制造 off-by-one，shadow 立刻抓到。）
+
+## fuzz：新种子找录不到的分歧
+
+```sh
+$ golang-anything fuzz --count 25 --seed 3 testdata/sample/port-rs
+100/100 fresh calls match (seed 3).
+
+# 端口被我改成 off-by-one（末尾空格少算）之后：
+$ golang-anything fuzz --count 30 --seed 7 testdata/sample/port-rs
+116/120 fresh calls match (seed 7).
+- `count("_	$ 😀 ")`: expected 2, got 1 (the answer differs)
+$ golang-anything fuzz --count 30 --seed 7 --keep testdata/sample/port-rs
+kept 4 failing call(s) in cases.jsonl: `diff` and `gate` now check them.
+$ golang-anything gate testdata/sample/port-rs
+golang-anything: gate: 7 of 640 cases do not match      ← 从此这条分歧是常驻用例
+```
+
+`--seed` 固定就能重放同一次运行；`--keep` 把失败调用变成正式用例。
+
+## report：给 PR 和 README 的结果
+
+```sh
+$ golang-anything report testdata/sample/port-rs
+## `src/text.ts` ported to Go
+| Recorded cases matched | 609 / 609 (100.0%) |
+| Speedup, call included | 1.91x (geometric mean) |
+| Throw paths with a recorded failing case | 1 of 1 |
+| Bridge | in-process addon |
+| Measured | 2026-11-25 20:56 on darwin/arm64, 10 CPUs |
+```
+
+同时写 `card.svg`（840×240，README 可嵌）；用例不全会自动换成另一种主色，不会假装通过。
+
+## 无扩展名 import 的单元也能录
+
+真实源码写 `import { pad } from './util'`，Node 的 ESM 解析器要扩展名。`record` 现在写一个加载钩子
+（`work/resolve.mjs`）依次试 `.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`，所以这样的单元照样能录：
+
+```sh
+$ golang-anything record --unit src/format.ts testdata/waves/rust/format-go
+Recorded 7 cases for 1 functions (74d57a3e64c9d0aa) from src/format.ts
+$ golang-anything gate testdata/waves/rust/format-go
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+## app：整程序黑盒录制与回放
+
+```sh
+$ golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
+6/6 cases replay identically in 0.12s.
+Wrote 6 case(s) to /tmp/appcli/golang-anything-cases
+
+$ golang-anything app replay --command /tmp/textcli /tmp/appcli
+6/6 cases replay identically in 0.01s.
+
+# 换了版本的构建：
+$ golang-anything app replay --command /tmp/textcli2 /tmp/appcli
+5/6 cases replay identically; 1 differ:
+- --version: stdout differs
+```
+
+每个用例跑两次：输出在两次之间不同（时间戳、pid）就标成 `noisy`，回放只比对退出码并说明原因。
+程序路径会规范成 `<prog>`——否则换个构建路径就会被误判成行为变化（这条是实测撞出来的）。
+
+## package：让别人能装上
+
+```sh
+$ golang-anything package --name port-rs --version 1.2.3 <crate>
+port-rs 1.2.3 (library) → <crate>/package
+  .github/workflows/release.yml
+  README.md
+  go.mod
+  index.cjs
+  package.json
+```
+
+三种形态：`library`（npm 主包 + 每平台子包 + `go.mod`）、`cli`（每平台二进制 + 回落到原包）、
+`service`（Dockerfile）。工作流**不会替你发布**；换形态重跑会删掉上次写、这次不写的文件（有测试）。
+
+## profile / go：按真实负载决定先移植什么
+
+```
+$ golang-anything profile --command workload.mjs --top 5 testdata/sample
+| Function | Where | Share | Unit | Port? |
+| `words` | `src/text.ts:8` | 15.7% | `src/text.ts` | yes |
+| `(top level)` | `workload.mjs:1` | 13.7% | — | not part of a unit |
+| `count` | `src/text.ts:14` | 2.0% | `src/text.ts` | yes |
+
+$ golang-anything go --command workload.mjs .
+Hottest portable unit: `src/text.ts`
+Scaffolded 4 file(s), recorded 609 cases, wrote 4 wrapper file(s) for `src/text.ts`.
+Next: fill in go-ports/text-go/port.go, then `golang-anything gate go-ports/text-go`.
+```
+
+`profile` 按**自身耗时**排（不是总耗时），剔除 runtime 帧与 `node_modules`；`go` 把
+profile → 选单元 → scaffold → record → 包装器串成一条。刚生成的那个 crate 直接 `gate` 通过 609/609、
+`build --fast` 后 `check` 609/609 经进程内 addon——这条链在本轮实测过。
+
+## mcp / setup：给 agent 用
+
+```sh
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | golang-anything mcp
+initialize → {'name': 'golang-anything', 'version': '0.5.0'}
+tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
+
+$ golang-anything setup --print          # 只打印，不写
+$ golang-anything setup                  # 注册进已安装 agent 的配置
+Registered golang-anything with claude (~/.claude.json)
+```
+
+协议行为都按规范：通知不回包（客户端按位置读流）、未知方法回 `-32601`、非 JSON 回 `-32700`、
+**工具自己出错**回 `isError` 内容而不是协议错误（agent 能读到原因）。`setup` 只增删自己的键，
+重复执行幂等。
+
+## front-door / wire / lift：让 Go 接管入口
+
+```sh
+$ golang-anything front-door new --name textcli <repo>      # 6 条录制命令
+$ golang-anything front-door wire --command "--count a b  c" --call count go-app
+$ cd go-app && go build -o frontdoor .
+
+$ GOLANG_ANYTHING_TRACE=/tmp/t.txt ./frontdoor "--count a b  c"
+3                                    # 走 Go
+$ GOLANG_ANYTHING_TRACE=/tmp/t.txt ./frontdoor --version
+textcli 0.3.1                        # 转给原程序
+{"command":"--count a b  c","fallback":false}
+{"command":"--version","fallback":true}
+
+$ golang-anything front-door lift go-app
+golang-anything: 1 of 6 commands are wired: wire the rest, or keep the fallback   ← 不许提前收工
+# 全部接管后：
+$ golang-anything front-door lift go-app && cd go-app && go build -o frontdoor .
+$ ./frontdoor --version
+{"args":[],"port":"echo"}            # 纯 Go，原程序已不在
+```
+
+`lift` 会连 `os/exec` 的 import 一起删掉——否则编不过（这条是实测撞出来的）。
+
+## 与 rust-anything 的能力对齐
+
+见 [PARITY.md](../PARITY.md)：26 条上游命令的逐项状态，**26 条全部对齐**（`analyze` `bridge` `record` `build` `diff` `bench` `clean` `gate` `map` `doctor` `enable` `disable` `shadow` `fuzz` `refresh` `report` `package` `app record` `app replay` `front-door` `app wire` `app lift` `profile` `go` `setup` `mcp`），另有 **6 条自创**：`check` `fast` `scaffold` `shadow-report` `wasm` `promote`（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，`--revert` 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
+
+## 性能：一句话与出处
+
+**同进程桥**：`wasm` 这一路比 Rust 的 napi 快 27%；`cgo addon` 这一路每调用慢 2.9 倍——ABI 决定的，Rust 直接调用，
+Go 每次要付 40–60 ns 再加两次 napi 取串。**批处理**（`record`/`diff` 的墙钟）这边更快，但 `record` 的**每例成本**更慢，
+而 `cases/s` 会因为生成更多用例而偏向一方。**启动** `--help` 两边的 95% 区间跨零，分辨不出；`analyze` 小样本慢 1.7 倍（要起解析子进程），
+**真实仓库快 5.0 倍**。
+
+数字、区间与复测规则只写在 [PERF.md](../PERF.md)——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（`record` "快 65%" vs "每例慢 3 倍"；
+启动 "慢 0.1 ms" vs "分辨不出"）。一份数字一个出处。
+
+四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs → 单字符串入口 0.21–0.23 µs →
+**类型化 wasm 直调 0.051 µs**。
+
+## 两个构建：快的那个不带 cgo
+
+```sh
+./scripts/build.sh bin      # bin/golang-anything（无 cgo）+ bin/golang-anything-cgo（解析器）
+```
+
+cgo 有 1.2 ms 的固定启动成本（一个只 `import "C"` 的最小程序就要 3.19 ms，空程序 2.0 ms）。
+所以工具本体不带 cgo（2.42 ms 启动），解析器是**同一个程序的 cgo 构建**，只在需要 parse 的命令里
+以 `golang-anything __parse` 子进程启动，JSON 行协议交接。`--help`/`gate`/`diff`/`check` 全部走快路径。
+
+## 三条架构的下界（实测，见 PERF.md）
+
+| 方案 | 每次调用下界 |
+| --- | ---: |
+| rust-anything napi（对照） | 73 ns |
+| 共享内存 ring（JS↔JS 最好情况） | 182 ns → **赢不了，没写** |
+| **wasip1 reactor（`-buildmode=c-shared`）** | **18 ns 叶子 / 121 ns 带分配 / 780 ns 带 JSON 信封** |
+| js/wasm 回调（Go 调度器） | 10,260 ns → 慢 140 倍，弃 |
+| cgo + napi（现在） | 215 ns |
+
+复现：`node scripts/floor/ring-floor.mjs`、`node scripts/floor/wasm-floor.mjs`。
+真实端口：`golang-anything wasm <crate>` 生成 `port.wasm` + `index.wasm.mjs`，Node 里直接调用。
+
+## 批量接口：`callNumbers`
+
+```js
+const port = require('./rust/text-go/index.cjs')
+port.callNumbers('count', ['a b  c', 'pad  ', '', 'x y z'])   // Float64Array [3, 2, 0, 2]
+```
+
+参数打包成一个 UTF-8 blob + 长度表，答案直接写进 `Float64Array`：不逐条 JSON、不逐条建字符串。
+出错的那条是 `NaN`（数字返回值里没有更好的表示），调用方自己判断。
+
+## 旧记录：进程内桥 0.73 µs/次
+
+| 路径 | 每次调用 | 每秒 |
+| --- | ---: | ---: |
+| 原式（TS，被 V8 内联） | 0.05 µs | 20,500,000 |
+| **golang-anything 进程内（c-shared + N-API）** | **0.73 µs** | **1,360,000** |
+| golang-anything stdio | 12.02 µs | 83,000 |
+| rust-anything 宣称（napi-rs） | ~1 µs | ~1,000,000 |
+
+进程内桥比 rust-anything 宣称的快约 27%；三口是同一台机器、同一个函数 `count("a b  c")`、每组 2 万次。
+
+`bench` 逐函数对比（每侧至少 100 ms，现在也是默认值；下表是当年的 60 ms 一次跑出来的数）：
+
+```
+| `count`   |  20 | 27 ns |  45 ns | 1.68x slower |
+| `rangeOf` | 400 | 13 ns | 196 ns | 15.28x slower |
+| `ratio`   | 196 | 595 ns |   8 ns | 78.09x faster |
+| `words`   |  20 | 71 ns |  40 ns | 1.76x faster |
+Geometric mean: 1.52x faster
+```
+
+> 这张表是**旧 harness** 的读数：那时计时循环里每次都做一次参数转换（`toInt(args[0])`），写完的端口并不付这笔钱。
+> 2026-11-29 把转换提到循环外之后，同一批九语言玩具 crate 上 C/C++ 从「慢 1.7–2.1x」变成 1.03–1.17x（打平），
+> kt/java/php 也明显变快（细节与前后对照见 [PERF.md](../PERF.md)）。上面这张逐函数表的**方向**（谁快谁慢）不变，
+> 但偏慢的那几行会读得比现在的 bench 更慢。
+
+微函数（`count`/`rangeOf`）原式更快——V8 把它们内联成几条指令，而每次跨语言调用都要分配几个值；带异常路径的 `ratio` 端口快 78 倍。平均值领先，短板也照实写。
+
+## 真跑出来的输出
+
+```
+$ ./golang-anything analyze testdata/sample
+| Unit | Lines | Exports | Wave | Readiness | Priority |
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+## Exports in `src/text.ts`
+- `rangeOf(text: string, word: string): any`
+- `words(text: string): string[]`
+- `count(text: string): number`
+- `ratio(part: number, whole: number): number` — 1 throw path(s) at 23
+
+$ ./golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ ./golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+跨语言调用真的通：
+
+```
+$ node -e 'const p=require("./testdata/sample/port-rs/index.cjs"); p.count("a b  c").then(console.log)'
+3
+$ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import port; print(port.count("a b  c"))'
+3
+```
+
+## 四个负向对照（每一条都实测会红）
+
+| 破坏 | 工具的反应 |
+| --- | --- |
+| `count` 遇到第一个空格就 return | `308/312 match`，逐例指出 `count("a b  c"): expected 3, got 1` |
+| 删掉 `ratio` 的错误用例 | 用例全绿，`gate: no recorded failing case for ratio (1 throw path(s))` |
+| 端口少一个导出 | `gate: 20 of 636 cases do not match; no port for count` |
+| 移植时按 rune 切 emoji | `rangeOf("😀😀","a")` 期望 `$utf16:[56832]`，得到 `"�"` |
+
+## 六条命令在做什么
+
+| 命令 | 实现要点 |
+| --- | --- |
+| `analyze` | tree-sitter（TS/TSX/JS）解析出导出、参数与返回类型、`throw` 行、导入；按导入排波次；readiness/priority 与 rust-anything 同一套公式 |
+| `record` | 从**声明的类型**生成边界值（字符串含 emoji/代理对/组合字符，数字含 `-0`/`1/3`），可选 `--inputs` 回放真实调用，可选 `--test-coverage` 跑原式测试看哪些导出没人碰 |
+| `scaffold` | 写 `port.go` 骨架（带 TS 签名注释）、`wire.go`（编解码）、`cmd/godriver`、`golang-anything.json` |
+| `diff` | 按**调用**而非行号配对；键序无关、浮点容差、错误**类型**必须一致、Go panic 可对应原式的异常 |
+| `gate` | 每条 `throw` 必须有录到的失败用例；导出不能缺；出现 panic 即失败 |
+| `bridge`/`build` | 长驻 stdio 进程 + `index.cjs`/`port.py` 薄包装，每次调用约几十微秒 |
+
+## 与 rust-anything 的差异（设计上最要紧的部分）
+
+| 环节 | rust-anything | golang-anything |
+| --- | --- | --- |
+| 解析 | 每种语言一棵 tree-sitter 树 | TS/TSX/JS 用 tree-sitter（`smacker/go-tree-sitter`）；其他语言待接 |
+| 跨语言 | napi-rs / PyO3 / JNI / FFI 插件 | **Go 没有对等物**：先给长驻 stdio 桥（任何 runtime 都能 spawn），c-shared 快路径留给热点函数 |
+| 线上格式 | JSON 起步 + 二进制 wire | JSON + 标记 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
+| 用例生成 | 按类型生成 + 原式测试 | 按类型生成（不交叉）+ `--inputs` 真实调用 + `--test-coverage` |
+| 端口实现 | Rust | Go，`[]uint16` 承载 JS 的 UTF-16 语义 |
+
+## 开发中撞到的真实问题（都写进了代码注释）
+
+1. **正则读不出类型**：原型按参数位置生成，把数字喂给字符串参数，产出 440 条噪声用例。改成 tree-sitter 后同类用例降到 636 条**有意义**的用例。
+2. **`repeat('a', 1e9)` 会把录制挂死**：现在数字表上限 1e6，单次调用超 250ms 即停该函数，单条答案超 64KB 即跳过，整个录制 120s 硬超时。
+3. **按行号配对会错位**：驱动漏答一行，后面全部比错。改成按「函数名 + 参数」配对。
+4. **孤立代理项过不了 JSON**：JS 的 `slice` 能切出半个 emoji，Go 的 string 不能。现在答案以 `$utf16` 码元传输，比较时再按需还原。
+5. **`i < 1.5` 会跑两次**：原式是循环而非 `String.repeat`，小数次数的语义不同——这条正是工具自己抓出来的。
+6. **GOROOT 与 goenv 不一致**：`go build` 报 `compile: version "go1.22.5" does not match go tool version "go1.26.2"`，需 `export GOROOT=$(brew --prefix go)/libexec`。
+
+## 目录
+
+```
+main.go                 CLI：analyze / record / scaffold / diff / gate / bridge / build
+internal/ts             tree-sitter 解析：导出、类型、throw 行、导入、风险
+internal/analyze        单元、波次、readiness/priority、start_here、blocked 原因
+internal/record         类型定向生成、--inputs 回放、--test-coverage、指纹
+internal/scaffold       port.go / wire.go / cmd/godriver / golang-anything.json
+internal/diff           逐例比对 + gate 的附加条件
+internal/bridge         stdio 桥与 index.cjs / port.py
+internal/wire           NaN / ±Inf / -0 / 孤立代理项 的编解码
+testdata/sample         单文件单元，636 例全绿，含手写 Go 端口
+testdata/waves          多文件（波次、泛型拒绝、UI 组件拒绝、throw 路径），27 例全绿
+```
+
+## 测试
+
+```sh
+CGO_ENABLED=1 go test ./...     # analyze / diff / ts / wire 四套
+```
+
+## 下一步（按价值）
+
+1. **错误路径全覆盖**：现在只要求「每个 `throw` 有一条失败用例」，下一步要能**生成**能触发它的输入（变异参数搜索）。
+2. **c-shared 快路径**：热函数走 `-buildmode=c-shared`，其余走 stdio。
+3. **更多语言**：Python（tree-sitter-python）、Java、C#。桥接各自不同，方法论可复用。
+4. **`--from-tests` 录制**：跑原式测试时把调用参数拦截下来录成用例（现在只有覆盖率）。
+5. **副作用录制**：出站 HTTP、邮件、SQL 行。
