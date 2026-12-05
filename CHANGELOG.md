@@ -42,6 +42,7 @@
 - 参数顺序放错时（`bench <crate> --count 5`）会多一行提示「flags 放在路径之前，看 `--help`」，不再把「flag 放错位置」报成「你给了两个路径」。
 - `record --only` 的帮助写明它会**重写** `cases.jsonl`（其它函数的用例会消失）。
 - `refresh` 会说明字节有没有变。
+- README 变成产品页（为什么、安装、上手、结果、语言、命令），1543 行开发日志原文搬进 `docs/rounds.md`；新规则 35 守着「README 是产品页」这件事（九个读者要的标题齐全、不超过 400 行），并有对应的负向对照。
 - `scaffold --only a,b`：只把选中的导出生成到 crate 里，其余留在原处——从真实类里拎一个方法不再需要手改 manifest 与 `port.go`。
 - 三门语言的**命名空间**此前是丢的：Java 缺 `-sourcepath` 与 `import`、C# 完全不进 `namespace` 块（22 MB 的库报 0 单元）、Ruby 的 `module A; module B` 与 PHP 的 `\` 前缀。修好后同一个仓库分别从 0 涨到 36 单元、从 95 涨到 122 单元。
 - `record --only` 在 Java/C# 上此前被**忽略**（411 例照录 16 个函数）；`--inputs` 在 Java/C# 上收下就丢，现在会明说没接线。
