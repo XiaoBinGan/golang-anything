@@ -14,6 +14,9 @@
 
 > golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](docs/install.md)
+>
+> 它和 [rust-anything](https://github.com/erkamyaman/rust-anything) 是同一套方法：录行为、证明端口。目标语言是 Go，
+> 逐项能力对照见 [PARITY.md](PARITY.md)。
 
 **Contents:** [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [命令](#命令) · [安全与隐私](#安全与隐私) · [更多](#更多) · [License](#license) · [社区](#社区)
 
