@@ -15,10 +15,11 @@
 > golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](docs/install.md)
 >
-> 它和 [rust-anything](https://github.com/erkamyaman/rust-anything) 是同一套方法：录行为、证明端口。目标语言是 Go，
-> 逐项能力对照见 [PARITY.md](PARITY.md)。
+> 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二号任务**：同一套方法——录行为、证明端口——
+> 目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，
+> 见 [我们比一号任务多做的](#我们比一号任务多做的)。逐项能力对照：[PARITY.md](PARITY.md)。
 
-**Contents:** [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [命令](#命令) · [安全与隐私](#安全与隐私) · [更多](#更多) · [License](#license) · [社区](#社区)
+**Contents:** [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [我们比一号任务多做的](#我们比一号任务多做的) · [命令](#命令) · [安全与隐私](#安全与隐私) · [更多](#更多) · [License](#license) · [社区](#社区)
 
 ## 为什么
 
@@ -116,6 +117,32 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
+**十五种语言在这个工具的路线图上**：十种已经接线（parse → record → gate 能跑），五种 grammar 已在依赖里、接线未做。
+下面第一张表是路线图，第二张表是**已经能接管调用方**的那九种——`enable` 会改动原式，那张表的每一行都能被代码核对。
+
+| 语言 | 状态 | 核对在什么上 |
+| --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
+| Python | Tested | 本仓 fixture；`record` 19 例；启用答 7、关闭答 6 |
+| Ruby | Tested | 本仓 fixture；`promote` 重开类 |
+| PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
+| Java | Tested | 本仓 fixture；代理过 `javac`；`enable` 后答 7 |
+| Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
+| C# | Tested | 本仓 fixture；代理过 `dotnet build`；`enable` 后答 7 |
+| PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
+| C | Tested | 本仓 fixture；sweep 每轮跑一次 |
+| C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
+| Swift | Planned | grammar 在依赖里；接线的三步见 [ROADMAP](ROADMAP.md) 第六节 |
+| Scala | Planned | 同上 |
+| Lua | Planned | 同上 |
+| Bash | Planned | 同上 |
+| Go | Planned | 同上（自举：用 Go 写 Go 端口） |
+
+**Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
+**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
+
+### 已经能接管调用方的九种
+
 | 语言 | 状态 | 接管（`enable`） | 核对方式 |
 | --- | --- | --- | --- |
 | TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
@@ -131,6 +158,24 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。
 每一种语言的块长什么样、为什么那四种要先重命名、各自的限制：[docs/enable.md](docs/enable.md)。
 Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.md](docs/python.md)。
+
+## 我们比一号任务多做的
+
+同一套方法，Go 这一侧有六件东西是 [rust-anything](https://github.com/erkamyaman/rust-anything) 里没有的——
+前四条是「Go 没有 napi/PyO3 对等物」逼出来的设计，后两条是把「证明」再往前推一步。
+
+| 我们多做的 | 为什么需要 | 证据 |
+| --- | --- | --- |
+| **三套桥**：stdio / `c-shared` / wasm | Rust 用 napi-rs 直接进进程；Go 没有对等物，所以桥本身成了设计对象 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
+| **`wasm` 的类型化直调 0.051 µs/次** | 每调用一次要付 ABI；把参数从 JSON 改成类型化直调是唯一能压下去的路 | 四步实测：1.4–2.0 µs → 0.73 → 0.21–0.23 → **0.051**（口径见 [PERF.md](PERF.md)） |
+| **`jswire` 保住 JSON 装不下的语义** | `-0`、UTF-16 代理对、`undefined` 在 JSON 里会变成 `0`、乱码、`null` | 线上格式带 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
+| **`promote`：不碰状态的实例方法也能进端口** | 库里的方法常常是实例方法，而桥只搬函数 | Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；`--revert` 字节一致 |
+| **`check`：从真 wrapper 复核** | `diff` 走的是替身；替身对了不等于真调用链对了 | 端口还是脚手架时逐例报 `want <nil>, got not implemented`；wrapper 自己退出才退化成「still the scaffold」 |
+| **`shadow` / `shadow-report`：切之前先并行跑** | `enable` 是有风险的最后一米，Rust 那边没有这一步 | 并行跑两边、返回**原式**答案并记录差异，报告按函数汇总 |
+
+另外三件是门禁形状上的差别：`scaffold` 直接生成**带类型化入口**的 Go 桩（`args []any` → `func(string) int`），
+`--test-coverage` 用原式的测试找出「没人碰的导出」，`analyze` 对闭包/Promise/Map/Set/迭代器**直接拒绝**并说明理由。
+自创命令共六条（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`），与上游 26 条命令的逐项状态在 [PARITY.md](PARITY.md)。
 
 ## 命令
 

@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（143 条）
+## 四、让检查本身可信（144 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the README shows the fifteen-language roadmap and what this port does that the Rust one does not**
+  - 姊妹项目的 README 是产品页，语言表就是路线图；这份 README 的语言表只有九行、且只讲已接管的。现在先给十五行（十种已接线、五种 `Planned`），再保留那张九行的接管表——规则 20 仍然对着 `internal/switched` 核它，多写一行就红。另加一节「我们比一号任务多做的」：三套桥、`wasm` 类型化直调 0.051 µs、`jswire` 的三个标记、`promote`、`check`、`shadow`，每条带证据。
 - **fix: the negative suite prints the control count it owns**
   - CONTRACT claimed "脚本末尾会把行数与结论打印出来" and the script printed only a verdict; the document claimed **33 条** while the suite had **50**. The footer now prints `50 controls` before the verdict, and CONTRACT points at that number instead of carrying a stale one. The ok-line count stays what the output shows (63 lines starting with `ok`) — a counter inside the script was wrong by ten, because ten controls print `ok` without going through `expect_fail`.
 - **test: README 丢一个读者要的标题必须被抓住**

@@ -264,3 +264,22 @@ PHP 一度被判「找不到能搬的单元」，其中两个判断后来被推�
 **29 例、端口 29/29**。真正挡住它的是驱动器里的两个 bug——从不加载项目的 `vendor/autoload.php`，以及 `--inputs` 的条目少了一个字段。
 仍然不能用的形状留下了记录：返回 `self` 的（`TreeStyle::default`）、依赖闭包的，以及答案取决于 `GITHUB_ACTIONS` 的
 `isGithubActionEnvironment()`（1 例，且这一例编码的是本机环境）。
+## 六、从十种到十五种：grammar 已经有了，缺的是三样东西
+
+`smacker/go-tree-sitter` 这个依赖**自带**下面这些 grammar（`ls $(go env GOMODCACHE)/github.com/smacker/go-tree-sitter@*/`）：
+bash、c、cpp、csharp、css、cue、dockerfile、elixir、elm、golang、groovy、hcl、html、java、javascript、kotlin、lua、
+markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte、swift、toml、typescript、yaml。
+
+所以「再多种语言」不是等谁写出 parser，而是三门活，按语言各做一遍：
+
+1. **接线**（约 10 行/语言）：`Lang` 常量、`LangOf` 的扩展名、`language()` 的 switch。做完这步，`analyze` 就能**看见**这种文件。
+2. **导出与参数**（真正的活）：每种 grammar 的节点名都不一样——`export_statement`、`function_declaration`、`function_item`、
+   `method_declaration` 各有各的形状，参数与返回类型也要逐个对齐。今天的 Java / C# / Ruby / PHP 就是这样一项项对出来的。
+3. **录制器**（跑原式）：一个能 spawn 该语言运行时的 driver，加一张把记录值变成该语言字面量的表。JS / Python / Ruby 是 driver 式，
+   Java / C# / PHP / PowerShell 是生成源码式——两种骨架都已存在，新语言二选一。
+
+按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Go。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
+预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
+
+**没接线之前不写进 [README](README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
+多写一行就整条门禁红；这也是它该红的原因。
