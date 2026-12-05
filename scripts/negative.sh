@@ -266,6 +266,22 @@ grep -q "README is missing: 结果" ${NEG}/negative-skeleton.txt ||
   { printf 'FAIL  the refusal does not name 结果: %s\n' "$(grep -m1 FAIL ${NEG}/negative-skeleton.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-readme-skeleton.md README.md
 
+# 8f. Rule 36 exists because the roadmap language list lives in three places (the map behind `analyze`, ROADMAP §6 and
+#     the README's Planned rows) and wiring one means editing all three. The control deletes one entry from the map and
+#     expects the refusal to name both halves of the disagreement.
+cp internal/analyze/planned.go ${NEG}/negative-planned.go
+python3 - internal/analyze/planned.go <<'PYR'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, 'w').write(s.replace('\t".lua":   "Lua",\n', ''))
+PYR
+./scripts/doccheck.sh >${NEG}/negative-planned.txt 2>&1
+expect_fail "doccheck notices a roadmap language removed from the code only" $?
+grep -q "ROADMAP §6 says" ${NEG}/negative-planned.txt ||
+  { printf 'FAIL  the refusal does not compare both lists: %s\n' "$(grep -m1 FAIL ${NEG}/negative-planned.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-planned.go internal/analyze/planned.go
+
 # 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
 cp PARITY.md ${NEG}/negative-parity.md
 python3 - PARITY.md <<'PYV'
