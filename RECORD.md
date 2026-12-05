@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（161 条）
+## 四、让检查本身可信（162 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the third Swift probe puts a default value between two parameters**
+  - `pad(text s: String, width w: Int = 3)` 的树里，`integer_literal "3"` 和两个 `parameter` 平铺在同一个父节点下；标签形式第一段是外部标签、第二段才是名字；`async`/`throws` 不产生参数节点。写进 ROADMAP §6——**「参数 = 所有 parameter 子节点」这个直觉在带默认值时最容易写错**。
 - **docs: the second Swift probe says static methods sit inside class_body**
   - `public struct Math { public static func twice(...) }` 的树是 `class_declaration` → `modifiers` / `type_identifier` / `class_body`；方法要下钻一层找（跟 Java/C# 一样），可选返回是 `optional_type`，数组参数的类型在 `parameter` 的子节点上。三条都写进 ROADMAP §6——**接线时少一个「以为它平铺」的错**。
 - **docs: ROADMAP records the choice a language needs before it can be wired**

@@ -281,6 +281,12 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
+**探过的第三步**：默认参数会**把默认值提到 `function_declaration` 的子节点里**——`pad(text s: String, width w: Int = 3)`
+的树是 `parameter "text s: String"` / `parameter "width w: Int"` / **`integer_literal "3"`** 平铺在同一个父节点下，
+所以「参数 = 所有 `parameter` 子节点」这个写法在带默认值时**会漏掉一个默认值也不能算参数**——它确实不是参数，
+但顺序上夹在两个 `parameter` 之间，写提取器的人要么按子节点顺序配对，要么直接忽略非 `parameter` 的子节点。
+标签形式（`text s: String`）第一段是外部标签、第二段才是名字；`async`/`throws` 不产生参数节点。
+
 **探过的第二步**（同样是一支几十行的探针，不是猜）：`public struct Math { public static func twice(...) }` 在树里是
 `class_declaration` → `modifiers` / `type_identifier`（类型名）/ `class_body`，**方法不提到顶层**——所以「静态方法」
 要像 Java/C# 那样下钻到 `class_body` 里找 `function_declaration`，并用 `modifiers` 里的 `static` 判断是否无实例。
