@@ -201,14 +201,24 @@ func runAnalyze(args []string) error {
 	// as an empty repository.
 	if len(rep.Unsupported) > 0 {
 		kinds := make([]string, 0, len(rep.Unsupported))
+		exts := make([]string, 0, len(rep.Unsupported))
 		total := 0
 		for ext, n := range rep.Unsupported {
 			kinds = append(kinds, fmt.Sprintf("%s ×%d", ext, n))
+			exts = append(exts, ext)
 			total += n
 		}
 		sort.Strings(kinds)
 		fmt.Printf("%d source file(s) in languages this tool does not read: %s\n"+
-			"  it reads %s.\n\n", total, strings.Join(kinds, ", "), strings.Join(analyze.ReadableExtensions, " "))
+			"  it reads %s.\n", total, strings.Join(kinds, ", "), strings.Join(analyze.ReadableExtensions, " "))
+		// A language whose grammar already ships in the parser dependency is not a dead end, it is work not done yet:
+		// saying so is the difference between "this tool cannot" and "this tool has not". The list is the one ROADMAP's
+		// sixth section names, and it is checked against nothing but that section — wiring one of them has to delete
+		// the row here in the same commit, which is exactly the reminder this line exists for.
+		if pending := analyze.Planned(exts); len(pending) > 0 {
+			fmt.Printf("  on the roadmap, grammar already in the parser: %s — see ROADMAP 第六节.\n", strings.Join(pending, ", "))
+		}
+		fmt.Println()
 	}
 	// `rep.Units` holds units with at least one export, blocked ones included: counting them as "carryable" would call a
 	// companion object's member carryable, so the sentence names both.

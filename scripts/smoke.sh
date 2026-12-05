@@ -857,6 +857,19 @@ try "a PHP unit records through the project's autoloader" bash -c "
   $GO record --unit src/Calc.php --inputs in.jsonl go-ports/calc-php >/dev/null 2>&1
   grep -q '\"ok\":12' go-ports/calc-php/cases.jsonl
 "
+# A language whose grammar already ships in the parser is work not done yet, not a dead end. Analyze used to print only
+# "languages this tool does not read", which reads as "cannot" for Swift/Scala/Lua/Bash/Go.
+rm -rf "$WORK/planned" && mkdir -p "$WORK/planned/src"
+printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > "$WORK/planned/src/lib.swift"
+printf 'print("hi")\n' > "$WORK/planned/src/run.lua"
+printf 'module planned\n\ngo 1.24\n' > "$WORK/planned/go.mod"
+try "analyze names the languages on the roadmap" bash -c "
+  set -e
+  cd '$WORK/planned'
+  out=\$($GO analyze . 2>&1)
+  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Lua, Swift'
+  printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
+"
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
 mkdir -p "$WORK/ignored/testdata/sample/src"

@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（144 条）
+## 四、让检查本身可信（145 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: analyze names the languages that are on the roadmap, not only the ones it cannot read**
+  - A `.swift` file used to produce "languages this tool does not read", which reads as *cannot*. Those five languages are work not done yet: their grammar already ships in the parser dependency. `analyze` now adds `on the roadmap, grammar already in the parser: Lua, Swift — see ROADMAP 第六节`. Dropping one line from the map turns the case red (**181/1**), so the list is checked, and wiring a language means deleting its row in the same commit.
 - **docs: the README shows the fifteen-language roadmap and what this port does that the Rust one does not**
   - 姊妹项目的 README 是产品页，语言表就是路线图；这份 README 的语言表只有九行、且只讲已接管的。现在先给十五行（十种已接线、五种 `Planned`），再保留那张九行的接管表——规则 20 仍然对着 `internal/switched` 核它，多写一行就红。另加一节「我们比一号任务多做的」：三套桥、`wasm` 类型化直调 0.051 µs、`jswire` 的三个标记、`promote`、`check`、`shadow`，每条带证据。
 - **fix: the negative suite prints the control count it owns**
