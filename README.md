@@ -137,7 +137,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Scala | Planned | 同上 |
 | Lua | Planned | 同上 |
 | Bash | Planned | 同上 |
-| Go | Planned | 同上（自举：用 Go 写 Go 端口） |
+| Elixir | Planned | 同上 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
 **Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。

@@ -15,7 +15,8 @@ var planned = map[string]string{
 	".lua":   "Lua",
 	".sh":    "Bash",
 	".bash":  "Bash",
-	".go":    "Go",
+	".ex":    "Elixir",
+	".exs":   "Elixir",
 }
 
 // Planned names the languages behind these extensions that are on the roadmap rather than out of reach, in a stable

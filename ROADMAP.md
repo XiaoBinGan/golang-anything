@@ -278,7 +278,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 3. **录制器**（跑原式）：一个能 spawn 该语言运行时的 driver，加一张把记录值变成该语言字面量的表。JS / Python / Ruby 是 driver 式，
    Java / C# / PHP / PowerShell 是生成源码式——两种骨架都已存在，新语言二选一。
 
-按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Go。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
+按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
 **已经探过的一步**：Swift 的 grammar 在 `smacker/go-tree-sitter/swift` 里，`ParseCtx` 对
