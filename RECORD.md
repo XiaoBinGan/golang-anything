@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（150 条）
+## 四、让检查本身可信（151 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the log says which way it is ordered**
+  - `docs/rounds.md` 的开头写着「从新到旧」，而文件其实是**从旧到新**（第 31 轮 → 第 63 轮，单调递增）。数字是数出来的，不是估的；文件末尾几节也说明它们不按轮记。
 - **feat: a map with no units explains itself, like analyze does**
   - `map` 在只有 `.swift`/`.lua` 的仓库上只印「0 of 0 units have a Go port」，读者会当成「这里没东西」；`analyze` 早已会解释。现在 map 也印 `this build reads nothing for: .swift` 与 `grammar already in the parser: Swift`（多语言时排序）。冒烟用例扩到 map 的两行断言；把那一块改成永不成立，手跑该断言退出 1——**注意**：我第一次的变异没能编译，`go build ./... && build.sh` 短路，冒烟用的是旧二进制，所以「绿」毫无意义。
 - **test: a roadmap language removed from the code only must be caught**
