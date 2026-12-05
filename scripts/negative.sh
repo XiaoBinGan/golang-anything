@@ -31,6 +31,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 1
 
 failures=0
+controls=0
 # expect_ok is for a line that asserts a refusal: it passes when the check fires. Written this way because
 # "the rule still refuses this" is itself a claim that can stop being true.
 expect_ok() {
@@ -47,6 +48,7 @@ expect_ok() {
 expect_fail() {
   local what="$1"
   local status="$2"
+  controls=$((controls + 1))
   if [ "$status" -ne 0 ]; then
     printf 'ok    %s (exit %s)\n' "$what" "$status"
   else
@@ -888,6 +890,10 @@ GO=${NEG}/negative-go-badloader ./scripts/npm-install-check.sh >/dev/null 2>&1
 expect_fail "npm-install-check notices a loader that answers wrongly" $?
 
 echo
+# CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
+# had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what
+# the output shows (every line that starts with ok), so it is read from the output rather than guessed at.
+printf '%d controls\n' "$controls"
 if [ "$failures" -eq 0 ]; then
   echo "every check in this folder fails when it should"
 else
