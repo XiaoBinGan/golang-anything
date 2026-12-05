@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（152 条）
+## 四、让检查本身可信（153 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: the sentence that explains a hole must not swallow the plan**
+  - 一个仓库里既有 `.ts` 又有 `.swift` 时，`analyze` 必须**同时**印出「路线图」那句与「1 units with something a bridge can carry」。把「有 planned 就提前 return」的变异放进去，手跑该断言匹配数为 **0**（恢复后 **1**）。**今天第三次踩同一个坑**：变异后如果 `build.sh` 没把新二进制写出去，冒烟跑的是旧的，绿得毫无意义——判定方法已写进 CONTRIBUTING。
 - **docs: PARITY's language section separates "behind today" from "out of reach"**
   - 那一节的标题只说「十种 / rust-anything 十一种」，读者会以为做不到；现在标题写明另有五种在路线图上，正文点出缺的是导出提取、录制器、接管三样活（ROADMAP §6），并说明 README 把它们标 `Planned`、没接线不进表。
 - **docs: the log says which way it is ordered**

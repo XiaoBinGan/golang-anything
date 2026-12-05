@@ -875,6 +875,16 @@ try "analyze and map name the languages on the roadmap" bash -c "
   # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
   $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
   $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Lua, Swift'
+  # The note explains a hole; it must not become the plan. A repository with one readable and one unread source file has
+  # to print both the note and the unit it can carry.
+  rm -rf '$WORK/mixed' && mkdir -p '$WORK/mixed/src'
+  printf 'export const twice = (n: number): number => n * 2\n' > '$WORK/mixed/src/text.ts'
+  printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > '$WORK/mixed/src/lib.swift'
+  printf 'module mixed\n\ngo 1.24\n' > '$WORK/mixed/go.mod'
+  cd '$WORK/mixed'
+  out=\$($GO analyze . 2>&1)
+  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Swift'
+  printf '%s' \"\$out\" | grep -q '1 units with something a bridge can carry'
 "
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
