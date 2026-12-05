@@ -249,6 +249,21 @@ grep -q "does not name: analyze" ${NEG}/negative-cmdtable.txt ||
   { printf 'FAIL  the refusal does not name analyze: %s\n' "$(grep -m1 FAIL ${NEG}/negative-cmdtable.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-readme-cmds.md README.md
 
+# 8e. Rule 35 exists because a README can quietly stop being a product page: the 1543-line log left 343 lines on the
+#     floor when it moved, and nothing noticed. The control renames one section heading and expects rule 35 to name it.
+cp README.md ${NEG}/negative-readme-skeleton.md
+python3 - README.md <<'PYV'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, 'w').write(s.replace('## 结果', '## 结果（原）', 1))
+PYV
+./scripts/doccheck.sh >${NEG}/negative-skeleton.txt 2>&1
+expect_fail "doccheck notices README losing a section a reader arrives for" $?
+grep -q "README is missing: 结果" ${NEG}/negative-skeleton.txt ||
+  { printf 'FAIL  the refusal does not name 结果: %s\n' "$(grep -m1 FAIL ${NEG}/negative-skeleton.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-readme-skeleton.md README.md
+
 # 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
 cp PARITY.md ${NEG}/negative-parity.md
 python3 - PARITY.md <<'PYV'

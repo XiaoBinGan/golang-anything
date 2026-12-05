@@ -58,7 +58,7 @@
 - **map --dry-run printed one more line than map writes**
   - Its notice went to stdout after a blank line, so `map --dry-run ROOT | diff - ROOT/PORT-MAP.md` — the obvious way to check a map by hand — always showed a difference that was not there. The notice is on stderr now, and the same diff leaves only the two machine-dependent columns (`Last diff`, `Built`), which is what the README says those are.
 - **two controls had hard-coded the strings they break, and went stale when a crate was added**
-  - `8o` replaced `2 of 2 units` in the sample port map and `8p` replaced `十个 crate` in CONTRACT.md. Adding the Ruby crate made those `3 of 3` and `十一个`, so both controls edited nothing, doccheck stayed green and the negative suite reported them as "exited 0 on a known break". Both now derive the break from the file: the count is parsed, decremented and written back. 62 ok lines again.
+  - `8o` replaced `2 of 2 units` in the sample port map and `8p` replaced `十个 crate` in CONTRACT.md. Adding the Ruby crate made those `3 of 3` and `十一个`, so both controls edited nothing, doccheck stayed green and the negative suite reported them as "exited 0 on a known break". Both now derive the break from the file: the count is parsed, decremented and written back. 63 ok lines again.
 - **the Java recorder wrote a doubly escaped char literal, and javac refused it**
   - Found by pointing the tool at a real JDK unit: the generated recorder held `Objects.toString("x y z", '\\')`, which `javac` rejects with 未结束的字符文字. `javaCharOrString` escaped the rune twice for `'` and for `\`; both now produce the five- and four-character literals Java actually wants, and `values_test.go` pins all four shapes (`\\`, `'`, `a`, control byte).
 - **push-api.sh built its tree on a base it could not read, and that is how the repository lost five directories**
@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（141 条）
+## 四、让检查本身可信（142 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: README 丢一个读者要的标题必须被抓住**
+  - 规则 35 的第一版是子串比较，`## 结果` → `## 结果（原）` 仍然命中；改成逐行精确比较后，控制把同一个改名放回去，`doccheck` 退出 1 并点名 `README is missing: 结果`，恢复后绿。**63 ok 行 / 52 条对照**。
 - **test: README is a product page, and the rule says so**
   - 1543 行的日志搬走时，切分只对了一边，343 行凭空消失。新规则点名读者要的那九个标题，且 README 不得超过 400 行。第一版用子串比较，把 `## 结果` 改成 `## 结果（原）` 仍然命中——改成**逐行精确比较标题**后，同样的变异会红（`README is missing: 结果`），恢复后绿。
 - **test: a PHP unit records through the project's autoloader**
