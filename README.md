@@ -105,7 +105,8 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 **桥有两种，快的那个不带 cgo。** 长驻 stdio 进程（任何 runtime 都能 spawn，每次调用几十微秒）与 `c-shared`
 进程内桥（`fast`）；`wasm` 是第三种产物。四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs →
-单字符串入口 0.21–0.23 µs → **类型化 wasm 直调 0.051 µs**。
+单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。要说清楚的是：**单次调用我们落后 rust-anything 约 3 倍**
+（0.215 µs 对 napi 的 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）。
 
 **整程序：CLI 与服务。** `app record` 录整个进程（退出码、stdout、stderr、写了哪些文件）或 `--http` 录服务的应答；
 `front-door new` 生成接管入口的二进制，`front-door wire` 一次搬一个请求，`front-door lift` 在回落率为零后留下纯 Go 程序。
@@ -167,7 +168,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 | 我们多做的 | 为什么需要 | 证据 |
 | --- | --- | --- |
 | **三套桥**：stdio / `c-shared` / wasm | Rust 用 napi-rs 直接进进程；Go 没有对等物，所以桥本身成了设计对象 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
-| **`wasm` 的类型化直调 0.051 µs/次** | 每调用一次要付 ABI；把参数从 JSON 改成类型化直调是唯一能压下去的路 | 四步实测：1.4–2.0 µs → 0.73 → 0.21–0.23 → **0.051**（口径见 [PERF.md](PERF.md)） |
+| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用我们落后约 3 倍（0.215 对 0.073，cgo + 两次 napi 取串）；批量是唯一能压到它以下的形态 | 四步实测：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**；批量 0.051 对 napi 0.073（口径见 [PERF.md](PERF.md)） |
 | **`jswire` 保住 JSON 装不下的语义** | `-0`、UTF-16 代理对、`undefined` 在 JSON 里会变成 `0`、乱码、`null` | 线上格式带 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
 | **`promote`：不碰状态的实例方法也能进端口** | 库里的方法常常是实例方法，而桥只搬函数 | Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；`--revert` 字节一致 |
 | **`check`：从真 wrapper 复核** | `diff` 走的是替身；替身对了不等于真调用链对了 | 端口还是脚手架时逐例报 `want <nil>, got not implemented`；wrapper 自己退出才退化成「still the scaffold」 |
