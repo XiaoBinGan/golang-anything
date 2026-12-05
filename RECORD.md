@@ -507,11 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（155 条）
+## 四、让检查本身可信（156 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
 - **docs: the 0.051 µs figure is the batch path, and the README said it was the single call**
   - `PERF.md` 说得很清楚：单次类型化直调 **0.215 µs**，比 napi 的 0.073 **落后约 3 倍**；0.051 是**批量**那条形态。README 两处把它当成单次性能来吹，已改成分开写（单次落后 3 倍、批量才压到它以下），并顺手修了表格里嵌套的 `**`。
+- **test: a wired language missing from the README must be caught**
+  - 规则 37 的负向对照：把 README 路线图里的 `C++` 行删掉，`doccheck` 退出 1，且报错**同时打印两个数**（`README lists 9 … LangOf accepts 10`）。恢复后绿。**52 条对照 / 65 行 ok**。
 - **test: README's wired languages are the ones LangOf accepts**
   - 规则 20 数的是接管行（9），规则 36 数的是路线图里的 `Planned`（5），两者都看不见「能读但没写进路线图」的语言。规则 37 把它补上：从 `LangOf` 的 `return X, true` 取出语言集（JS 家族三个算一行、C 与 C++ 两行），与 README 路线图里 `Verified|Tested` 的行数比。删掉 README 的 C++ 行 → 报 `README lists 9 … LangOf accepts 10`；恢复即绿。第一版把两张表一起数成了 17，加粗的 `**Verified**` 也没匹配——两处都修了。`doccheck` **35 → 36 行 ok**。
 - **test: the sentence that explains a hole must not swallow the plan**
@@ -537,7 +539,7 @@
 - **fix: the negative suite prints the control count it owns**
   - CONTRACT claimed "脚本末尾会把行数与结论打印出来" and the script printed only a verdict; the document claimed **33 条** while the suite had **50**. The footer now prints `50 controls` before the verdict, and CONTRACT points at that number instead of carrying a stale one. The ok-line count stays what the output shows (63 lines starting with `ok`) — a counter inside the script was wrong by ten, because ten controls print `ok` without going through `expect_fail`.
 - **test: README 丢一个读者要的标题必须被抓住**
-  - 规则 35 的第一版是子串比较，`## 结果` → `## 结果（原）` 仍然命中；改成逐行精确比较后，控制把同一个改名放回去，`doccheck` 退出 1 并点名 `README is missing: 结果`，恢复后绿。**64 ok 行 / 51 条对照**。
+  - 规则 35 的第一版是子串比较，`## 结果` → `## 结果（原）` 仍然命中；改成逐行精确比较后，控制把同一个改名放回去，`doccheck` 退出 1 并点名 `README is missing: 结果`，恢复后绿。**65 ok 行 / 52 条对照**。
 - **test: README is a product page, and the rule says so**
   - 1543 行的日志搬走时，切分只对了一边，343 行凭空消失。新规则点名读者要的那九个标题，且 README 不得超过 400 行。第一版用子串比较，把 `## 结果` 改成 `## 结果（原）` 仍然命中——改成**逐行精确比较标题**后，同样的变异会红（`README is missing: 结果`），恢复后绿。
 - **test: a PHP unit records through the project's autoloader**
@@ -570,7 +572,7 @@
 - **rule 33 no longer strips a line that is not there**
   - `map --dry-run` writes its notice to stderr, so the `sed` that removed it from the render had nothing left to do and its comment described the old behaviour. Removed; the rule compares the render with the file directly.
 - **rule 34 holds the live crate counts to matrix.sh**
-  - The count has been re-written by hand four times ("六个", "七个", "九个", "十个") and each time one sentence lagged a round behind the list. The rule compares the two live claims — `CONTRACT.md`'s coverage row and `docs/python.md` — with `scripts/matrix.sh`, and deliberately skips `ROADMAP.md`, which is a log: "九个 crate 全部 fuzz 通过" was true of the round it describes. A control puts `九个` back and expects the refusal to show both numbers. 64 ok lines for 51 controls.
+  - The count has been re-written by hand four times ("六个", "七个", "九个", "十个") and each time one sentence lagged a round behind the list. The rule compares the two live claims — `CONTRACT.md`'s coverage row and `docs/python.md` — with `scripts/matrix.sh`, and deliberately skips `ROADMAP.md`, which is a log: "九个 crate 全部 fuzz 通过" was true of the round it describes. A control puts `九个` back and expects the refusal to show both numbers. 65 ok lines for 52 controls.
 - **rule 33 keeps every committed port map in step**
   - Nothing regenerated `testdata/**/PORT-MAP.md`, so a new crate left one claiming "1 of 1 units"; the rule renders each map with `map --dry-run` and compares. Two columns are excluded on purpose: `Last diff` and `Built` come from files a local `diff`/`build` leaves behind, so a clean clone reads "not run"/"no" — comparing them would make the rule depend on the machine that runs it. The control restores the old count and expects the refusal to name the map. 61 ok lines for 50 controls.
 - **rule 32 makes the Python page's exception table add up**

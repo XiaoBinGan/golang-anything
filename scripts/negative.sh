@@ -282,6 +282,21 @@ grep -q "ROADMAP §6 says" ${NEG}/negative-planned.txt ||
   { printf 'FAIL  the refusal does not compare both lists: %s\n' "$(grep -m1 FAIL ${NEG}/negative-planned.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-planned.go internal/analyze/planned.go
 
+# 8g. Rule 37 ties README's wired-language rows to what `LangOf` accepts. The control removes one row from the roadmap
+#     table and expects the refusal to print both counts.
+cp README.md ${NEG}/negative-readme-wired.md
+python3 - README.md <<'PYW'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, 'w').write(s.replace('| C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |\n', ''))
+PYW
+./scripts/doccheck.sh >${NEG}/negative-wired.txt 2>&1
+expect_fail "doccheck notices a wired language missing from the README" $?
+grep -q "LangOf accepts" ${NEG}/negative-wired.txt ||
+  { printf 'FAIL  the refusal does not print both counts: %s\n' "$(grep -m1 FAIL ${NEG}/negative-wired.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-readme-wired.md README.md
+
 # 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
 cp PARITY.md ${NEG}/negative-parity.md
 python3 - PARITY.md <<'PYV'
