@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（157 条）
+## 四、让检查本身可信（158 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: the smoke sandbox holds an Elixir file too, so the Elixir claim is checked**
+  - 换掉 Go 之后，冒烟只覆盖 `.swift`/`.lua`；现在沙箱多一个 `.ex`，断言要求 `Elixir, Lua, Swift`（排序固定）。删掉 `".ex": "Elixir"` 并**确认二进制已重建**（`--version` 带 `+dirty` 与新时间戳）后 → **181/1 红**，恢复即绿。
+  - 顺带记一次自己的误判：手验时用 `head -4` 截掉了那句，差点把「没有输出」当成 bug——**输出被截断不等于没有**。
 - **docs: the fifth roadmap language is Elixir, not Go**
   - 「把 Go 源码移植成 Go」不是一次移植；同样的 grammar 依赖里还有 Elixir，所以候选改成 Swift / Scala / Lua / Bash / **Elixir**。三处一起改（`internal/analyze/planned.go`、ROADMAP §6、README 路线图），规则 36 因此仍然绿；`analyze` 对 `.ex` / `.exs` 会报 Elixir。
 - **docs: the 0.051 µs figure is the batch path, and the README said it was the single call**
