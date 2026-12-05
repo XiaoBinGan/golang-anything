@@ -281,5 +281,12 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Go。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
+**已经探过的一步**：Swift 的 grammar 在 `smacker/go-tree-sitter/swift` 里，`ParseCtx` 对
+`public func twice(_ n: Int) -> Int { n * 2 }` 给出的树是 `function_declaration` → `modifiers`（`public`）、
+`simple_identifier`（名字）、`parameter`（`_ n: Int` 或 `a: String`）、`user_type`（返回类型）、`function_body`。
+也就是说「导出提取」这一层对 Swift 是**看得见、取得出**的：可见性在 `modifiers`，参数类型在 `parameter` 的
+`user_type` 子节点上，返回类型是 `function_body` 之前最后一个 `user_type`。接线时要写的正是把
+`Int` / `String` / `Bool` / `Double` 映射到本工具的 dialect 名，其余照 Java 那一套（静态方法形状最接近）。
+
 **没接线之前不写进 [README](README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
 多写一行就整条门禁红；这也是它该红的原因。
