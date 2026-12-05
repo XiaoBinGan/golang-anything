@@ -743,6 +743,34 @@ else
   fail "crate counts are stale: $count_bad"
 fi
 
+# 35. README is a product page: the sections a reader arrives for, and a length that stays a page. It was 1543 lines of
+#     round-by-round log, and the split that moved the log to docs/rounds.md left 343 lines on the floor because nobody
+#     counted both sides. A rule that names the skeleton keeps the next rewrite honest about what a README is for.
+#     The first version compared substrings, so renaming 结果 to 结果（原） still matched; it compares heading titles now,
+#     and that mutation is what the negative run of this rule looks like.
+skeleton_bad=$(python3 - <<'PYV'
+import re
+text = open('README.md', encoding='utf-8').read()
+# Exact heading titles, not substrings: renaming 结果 to 结果（原） kept a substring match and the first version of this
+# rule stayed green through that mutation.
+headings = {m.strip() for m in re.findall(r'^## (.+)$', text, flags=re.M)}
+want = ['为什么', '安装', '上手', '结果', '它怎么工作', '语言', '命令', '安全与隐私', '更多']
+missing = [h for h in want if h not in headings]
+bad = []
+if missing:
+    bad.append('README is missing: %s' % ', '.join(missing))
+lines = len(text.splitlines())
+if lines > 400:
+    bad.append('README is %d lines, a product page is under 400 (the log belongs in docs/rounds.md)' % lines)
+print('; '.join(bad))
+PYV
+)
+if [ -z "$skeleton_bad" ]; then
+  pass "README is a product page: every section a reader arrives for, under 400 lines"
+else
+  fail "$skeleton_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

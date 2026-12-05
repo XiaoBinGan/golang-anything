@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（140 条）
+## 四、让检查本身可信（141 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: README is a product page, and the rule says so**
+  - 1543 行的日志搬走时，切分只对了一边，343 行凭空消失。新规则点名读者要的那九个标题，且 README 不得超过 400 行。第一版用子串比较，把 `## 结果` 改成 `## 结果（原）` 仍然命中——改成**逐行精确比较标题**后，同样的变异会红（`README is missing: 结果`），恢复后绿。
 - **test: a PHP unit records through the project's autoloader**
   - The first version of this case could never fail: `Twice::go` inside `namespace App;` resolves to `App\Twice`, so every call was an error and no assertion on the answer could discriminate. With the class written `\Twice::go` the case turns red when the driver stops requiring `vendor/autoload.php` (**180/1**) and red again when the extras entry loses its path (**180/1**); green with both (**181 smoke cases**).
 
