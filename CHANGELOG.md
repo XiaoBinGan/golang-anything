@@ -42,6 +42,7 @@
 - 参数顺序放错时（`bench <crate> --count 5`）会多一行提示「flags 放在路径之前，看 `--help`」，不再把「flag 放错位置」报成「你给了两个路径」。
 - `record --only` 的帮助写明它会**重写** `cases.jsonl`（其它函数的用例会消失）。
 - `refresh` 会说明字节有没有变。
+- `analyze --json` 在没有可读单元的仓库上返回 `"units": []` 与 `"start_here": []`，不再是 `null`——一半的语言读这份 JSON 会把 `null` 当类型错误。
 - `analyze` 与 `map` 在遇到「路线图上但还没接线」的语言（Swift / Scala / Lua / Bash / Go）时不再只说「读不了」：`analyze` 印 `on the roadmap, grammar already in the parser: Swift`，`--json` 里多一个 `planned` 字段给 agent 用，`map` 那张会被留下来的页也会解释空的单元表。
 - README 按姊妹项目 rust-anything 的排版给出**十五种语言的路线图**（十种已接线、五种 grammar 已有但未接线，逐行标 `Verified` / `Tested` / `Planned`），并把「我们比一号任务多做的」单列一节：三套桥、`wasm` 类型化直调、`jswire` 的 `-0`/`$utf16`/`$undefined`、`promote`、`check`、`shadow`——每条都给出证据。
 - README 变成产品页（为什么、安装、上手、结果、语言、命令），1543 行开发日志原文搬进 `docs/rounds.md`；新规则 35 守着「README 是产品页」这件事（九个读者要的标题齐全、不超过 400 行），并有对应的负向对照。
