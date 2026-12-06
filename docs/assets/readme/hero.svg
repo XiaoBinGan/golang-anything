@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="424" viewBox="0 0 1080 424" role="img" aria-label="golang-anything: analyze, record and gate on the sample crate">
+  <style>
+    .bg { fill: #0d1117; }
+    .bar { fill: #161b22; }
+    .frame { fill: none; stroke: #30363d; stroke-width: 1; }
+    .title { fill: #8b949e; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    text { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .cmd { fill: #58a6ff; }
+    .ok { fill: #3fb950; }
+    .dim { fill: #c9d1d9; }
+  </style>
+  <rect class="bg" width="1080" height="424" rx="10"/>
+  <rect class="bar" width="1080" height="46" rx="10"/>
+  <rect class="bar" y="36" width="1080" height="10"/>
+  <circle cx="20" cy="23" r="6" fill="#ff5f57"/>
+  <circle cx="40" cy="23" r="6" fill="#febc2e"/>
+  <circle cx="60" cy="23" r="6" fill="#28c840"/>
+  <text class="title" x="540" y="27" text-anchor="middle">golang-anything — testdata/sample</text>
+  <rect class="frame" x="0.5" y="0.5" width="1079" height="423" rx="10"/>
+  
+<text class="cmd" x="24" y="85">$ golang-anything analyze testdata/sample</text>  <text class="dim" x="24" y="107"># Port plan: sample (javascript+python+ruby+typescript)</text>  <text class="dim" x="24" y="129"></text>  <text class="dim" x="24" y="151">3 units with something a bridge can carry.</text>  <text class="dim" x="24" y="173"></text>  <text class="dim" x="24" y="195">| Unit | Lines | Exports | Wave | Readiness | Priority |</text>  <text class="dim" x="24" y="217">| --- | ---: | ---: | ---: | ---: | ---: |</text>  <text class="dim" x="24" y="239">| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |</text>  <text class="dim" x="24" y="261"></text>  <text class="cmd" x="24" y="283">$ golang-anything record --unit src/text.ts testdata/sample/port-rs</text>  <text class="ok" x="24" y="305">Recorded 328 cases for 4 functions (bbf9da2b11e3a136) from src/text.ts; 1 throw paths need a failing case each.</text>  <text class="dim" x="24" y="327"></text>  <text class="cmd" x="24" y="349">$ golang-anything gate testdata/sample/port-rs</text>  <text class="dim" x="24" y="371"></text>  <text class="ok" x="24" y="393">gate: every case matches, every export is in the port, and every throw path has a failing case.</text>
+</svg>

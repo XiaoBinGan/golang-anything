@@ -19,18 +19,7 @@
 
 <br />
 
-```text
-$ golang-anything analyze testdata/sample
-| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
-Start here: src/text.ts
-
-$ golang-anything record --unit src/text.ts testdata/sample/port-rs
-Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
-
-$ golang-anything gate testdata/sample/port-rs
-636/636 recorded cases match.
-gate: every case matches, every export is in the port, and every throw path has a failing case.
-```
+<img src="../assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
 
 <p align="center"><sub>Tiga perintah pada crate contoh: sebuah port selesai ketika jawaban kode asli direproduksi, bukan ketika ia terkompilasi.</sub></p>
 

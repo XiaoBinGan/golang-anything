@@ -21,6 +21,13 @@ so **done means the same behaviour** — not "it compiles". Free and open source
 
 </div>
 
+<img src="../assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+
+<p align="center"><sub>Three commands on the sample crate: a port is done when the original's answers are reproduced, not when it compiles.</sub></p>
+
+<details>
+<summary>同一段会话的文本（可复制、可复现）</summary>
+
 ```text
 $ golang-anything analyze testdata/sample
 | `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
@@ -34,7 +41,7 @@ $ golang-anything gate testdata/sample/port-rs
 gate: every case matches, every export is in the port, and every throw path has a failing case.
 ```
 
-<p align="center"><sub>Three commands on the sample crate: a port is done when the original's answers are reproduced, not when it compiles.</sub></p>
+</details>
 
 > There is no translator inside golang-anything. Your coding agent writes the Go. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](../install.md)
 >

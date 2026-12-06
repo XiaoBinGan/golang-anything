@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（168 条）
+## 四、让检查本身可信（169 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the hero is a screenshot of a real session, drawn from the tool's own output**
+  - `scripts/hero-svg.sh` 跑 `analyze` / `record` / `gate`，把**真实输出**画成终端卡片 SVG（`docs/assets/readme/hero.svg`，1080×424，2.3 KB）。选 SVG 不选 PNG：PNG 是一台机器某一天的图片，没人能核对；SVG 是文本，`git diff` 可读，重跑就会随工具更新。15 个 README 都指向它；根 README 另把同一段会话留在 `<details>` 里，可复制。
+  - 规则 39 守两件事：文件在、每份 README 都显示它；以及**重跑脚本不改变文件**（手改过的 SVG 会被抓：把 `Recorded 328 cases` 改成 `999` 立刻报 stale）。
 - **docs: the first screen follows morluto/rea's format, with a real transcript instead of a screenshot**
   - 根 README 与英文版改成 rea 的结构：`<div align="center">` 里放 `# 名字: 一句话定位`、加粗主张、两行说明（`<br />`）、
     flat-square 徽章、15 语言切换器、**for-the-badge 的 CTA 三连**（开始使用 / 操作手册 / Issues），关掉 div 后是**真跑出来的

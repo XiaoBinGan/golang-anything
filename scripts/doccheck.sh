@@ -874,6 +874,28 @@ else
   fail "the language switcher disagrees: $switcher_bad"
 fi
 
+# 39. The hero picture is generated from the tool's own output, so two things can go wrong silently: the file is missing
+#     (a broken image on the front page) or it was drawn by hand and no longer matches what `record`/`gate` print. This
+#     checks the file exists, that every README shows it, and that regenerating it changes nothing — the same rule
+#     `contract` applies to the crates.
+hero_bad=""
+if [ ! -f docs/assets/readme/hero.svg ]; then
+  hero_bad="docs/assets/readme/hero.svg is missing"
+else
+  for f in README.md docs/readme/README_*.md; do
+    grep -q 'assets/readme/hero.svg' "$f" || hero_bad="$hero_bad $f(no hero)"
+  done
+  before=$(md5 -q docs/assets/readme/hero.svg 2>/dev/null || shasum docs/assets/readme/hero.svg | cut -d' ' -f1)
+  ./scripts/hero-svg.sh >/dev/null 2>&1 || hero_bad="$hero_bad hero-svg.sh(failed)"
+  after=$(md5 -q docs/assets/readme/hero.svg 2>/dev/null || shasum docs/assets/readme/hero.svg | cut -d' ' -f1)
+  [ "$before" = "$after" ] || hero_bad="$hero_bad hero.svg(stale: regenerate with ./scripts/hero-svg.sh)"
+fi
+if [ -z "$hero_bad" ]; then
+  pass "the hero picture is generated from the tool and every README shows it"
+else
+  fail "the hero picture: $hero_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

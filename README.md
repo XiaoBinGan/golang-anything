@@ -21,6 +21,13 @@
 
 </div>
 
+<img src="docs/assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+
+<p align="center"><sub>在样例 crate 上跑这三条：端口「完成」的标准是原式的答案都被复现，而不是它能编译。</sub></p>
+
+<details>
+<summary>同一段会话的文本（可复制、可复现）</summary>
+
 ```text
 $ golang-anything analyze testdata/sample
 | `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
@@ -34,7 +41,7 @@ $ golang-anything gate testdata/sample/port-rs
 gate: every case matches, every export is in the port, and every throw path has a failing case.
 ```
 
-<p align="center"><sub>在样例 crate 上跑这三条：端口「完成」的标准是原式的答案都被复现，而不是它能编译。</sub></p>
+</details>
 
 > golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](docs/install.md)
