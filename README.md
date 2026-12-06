@@ -12,6 +12,9 @@
 
 <p align="center"><b>十条语言 · 十一个来自真实仓库的端口跑到 <code>gate</code> 绿 · 每一步都有可复现的命令（2026-12-05 读）</b></p>
 
+<sub>**简体中文** · [English](docs/readme/README_en.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md) · [Deutsch](docs/readme/README_de.md) · [Español](docs/readme/README_es.md) · [Français](docs/readme/README_fr.md) · [Русский](docs/readme/README_ru.md) · [Português (Brasil)](docs/readme/README_pt-BR.md) · [Italiano](docs/readme/README_it.md) · [Türkçe](docs/readme/README_tr.md) · [Tiếng Việt](docs/readme/README_vi.md) · [ไทย](docs/readme/README_th.md) · [Bahasa Indonesia](docs/readme/README_id.md)</sub>
+
+
 > golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](docs/install.md)
 >

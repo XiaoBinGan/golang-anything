@@ -839,6 +839,41 @@ else
   fail "the wired language count disagrees: $wired_bad"
 fi
 
+# 38. The language switcher is a promise: every language it names has a file, every file exists, and every translated
+#     page carries the same switcher back. Adding a language by linking it and forgetting the file is the failure this
+#     rule is for — the link would be dead on GitHub and no other rule reads docs/readme/.
+switcher_bad=$(python3 - <<'PYZ'
+import glob, os, re
+root = 'README.md'
+text = open(root, encoding='utf-8').read()
+line = re.search(r'^<sub>.*?</sub>$', text, flags=re.M)
+bad = []
+if not line:
+    bad.append('README has no switcher line')
+else:
+    links = re.findall(r'\]\((docs/readme/README_[^)]+\.md)\)', line.group(0))
+    if len(links) < 2:
+        bad.append('the switcher names %d translation(s)' % len(links))
+    for link in links:
+        if not os.path.exists(link):
+            bad.append('missing %s' % link)
+    files = sorted(glob.glob('docs/readme/README_*.md'))
+    extra = [f for f in files if f not in links]
+    if extra:
+        bad.append('files with no switcher link: %s' % ', '.join(extra))
+    for f in files:
+        body = open(f, encoding='utf-8').read()
+        if not re.search(r'^<sub>.*?</sub>$', body, flags=re.M):
+            bad.append('%s has no switcher line' % f)
+print('; '.join(bad))
+PYZ
+)
+if [ -z "$switcher_bad" ]; then
+  pass "the language switcher names files that exist, and every translation carries it"
+else
+  fail "the language switcher disagrees: $switcher_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

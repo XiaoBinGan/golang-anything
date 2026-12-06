@@ -1,0 +1,187 @@
+<h1 align="center">golang-anything</h1>
+
+<p align="center"><b>Port a codebase into Go, one piece at a time, with every step checked against what the original really does. Free and open source, runs on your machine, no account.</b></p>
+
+<p align="center">
+<a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
+</p>
+
+<p align="center"><b>Ten languages · eleven ports from real repositories at <code>gate</code> green · every step has a command you can re-run (read 2026-12-05)</b></p>
+
+<sub>**English** · [简体中文](../../README.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Русский](README_ru.md) · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
+
+> There is no translator inside golang-anything. Your coding agent writes the Go. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](../install.md)
+>
+> It is the **second project** of [rust-anything](https://github.com/erkamyaman/rust-anything): the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot). [PARITY.md](../../PARITY.md)
+
+**Contents:** [Why](#why) · [Install](#install) · [Try it](#try-it) · [Results](#results) · [How it works](#how-it-works) · [Languages](#languages) · [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot) · [Commands](#commands) · [Security and privacy](#security-and-privacy) · [More](#more) · [License](#license) · [Community](#community)
+
+## Why
+
+Coding agents made rewriting cheap. The hard part is the question after: is the Go version the same thing? Same output, same errors, same edge cases.
+
+- **Done means behaviour, not your test suite.** `gate` passes only when four things hold: every case matches, every export has at least one case, every throw path has a failing case, and every export left in the original carries a reason.
+- **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
+- **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
+- **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
+- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29. See [Results](#results).
+
+## Install
+
+```sh
+go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # writes the MCP config of the agents you have; codex prints TOML to paste
+golang-anything doctor     # checks the runtimes the original needs, with the fix for each
+```
+
+Installing, the nine `doctor` checks, agent setup, removal and upgrade: [docs/install.md](../install.md).
+**Every command, its arguments and the traps: [docs/manual.md](../manual.md).**
+
+## Try it
+
+Paste this into your coding agent, once:
+
+```text
+Install golang-anything with `go install github.com/XiaoBinGan/golang-anything@latest`, run `golang-anything setup`,
+then `golang-anything analyze .`, pick one unit, `record` → `scaffold` → fill in port.go → `gate`,
+and only `enable` once gate passes.
+```
+
+Or by hand:
+
+```sh
+golang-anything analyze testdata/sample                    # a ranked plan: units, exports, readiness, risks
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # the definition of done
+```
+
+`go` runs “pick the hottest unit → bridge → record → hand the port to your agent → build, diff, gate” in one command and **only prints the next step**; it does not write the port for you.
+
+## Results
+
+Real code someone else wrote, through the whole chain (`record` → hand-written port → `gate`). Every row links to the run with dates, commands and the semantics that had to be matched: [docs/real-projects.md](../real-projects.md).
+
+| Project | What was ported | Behaviour | Semantics the port had to match |
+| --- | --- | --- | --- |
+| [Pester](../real-projects.md) | PowerShell `Is-CollectionSubsequence` | 13/13 | `foreach ($x in "abc")` iterates **once**; `$true -eq "a b  c"` is true |
+| [click](../real-projects.md) | `join_options` / `measure_table` | 28/28, 31/31 | two-character prefixes; a **zero-width** column still appears (`[['','']] → (0, 0)`) |
+| [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10, 6/6 | `Boolean` can be **null**: `negate(null)` is null |
+| [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16, 17/17 | `(char)` is a **16-bit unsigned** cast: `-13 → '#'`, `1048576 → 'W'` |
+| [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35, 30/30 | `split('=', 2)` yields **`nil`** for a single element; how `to_s` spells numbers |
+| [escape-string-regexp](../real-projects.md) | the default export | 10/10 | `-` must be written `\x2d`; the rest escape with a backslash |
+| [symfony/console](../real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | trailing backslashes become **the same number of NUL bytes**: `"x\" → "x\0"` |
+
+The same repositories' **portability** numbers (`analyze`, not port counts): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. `lodash` is **0 units** — a UMD single file with no ESM exports.
+
+Cross-language calls really work:
+
+```
+$ node -e 'const p=require("./testdata/sample/port-rs/index.cjs"); p.count("a b  c").then(console.log)'
+3
+$ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import port; print(port.count("a b  c"))'
+3
+```
+
+## How it works
+
+**Done is behaviour, not your tests.** `record` runs the original on generated and given inputs and saves what each call returns, throws and prints into `cases.jsonl`. `gate` wants four things; `check` is the other road: it replays the cases through the **real wrapper** (`index.cjs` or `portctl`) instead of `diff`'s stand-in.
+
+**What it does not do:** `gate` does not run your tests and does not run gofmt/vet — that is this repository's own `make check`.
+
+**One unit at a time.** `analyze` only reports; `go` does pick → scaffold → record → bridge → build and then **only prints the next step**; you run `gate` yourself, and `enable` only after every case matches. `disable` rolls back byte for byte.
+
+**Three bridges; the fast one has no cgo.** A long-lived stdio process (any runtime can spawn it, tens of microseconds per call), a `c-shared` in-process bridge (`fast`), and `wasm`. Four measured steps: JSON both ways 1.4–2.0 µs → separate arguments 0.73 µs → single-string entry 0.21–0.23 µs → **batched typed call 0.051 µs**. To be clear about the other half: **a single call is about 3x slower than rust-anything** (0.215 µs vs napi's 0.073 µs, structural), and only the **batched** form gets below it (0.051 vs 0.073).
+
+**Whole apps: CLIs and servers.** `app record` records a process (exit code, stdout, stderr, files written) or, with `--http`, a server's answers; `front-door new` scaffolds the takeover binary, `front-door wire` moves one request at a time, `front-door lift` leaves a pure Go program once the fallback rate is zero.
+
+**The original keeps changing?** `fuzz` uses fresh seeds for what the recording missed; `refresh` regenerates the bindings and says whether the bytes changed; `map` lists every unit, its crate, its case count and its last diff.
+
+## Languages
+
+**Fifteen languages are on this tool's roadmap**: ten are wired (parse → record → gate runs), five have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+
+| Language | Status | Checked on |
+| --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
+| Python | Tested | this repository's fixture; `record` 19 cases; 7 when enabled, 6 when disabled |
+| Ruby | Tested | this repository's fixture; `promote` reopens the class |
+| PHP | Tested | this repository's fixture; the proxy passes `php -l`; `enable` byte-identical |
+| Java | Tested | this repository's fixture; the proxy passes `javac`; answers 7 when enabled |
+| Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
+| C# | Tested | this repository's fixture; the proxy passes `dotnet build`; answers 7 when enabled |
+| PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
+| C | Tested | this repository's fixture; the sweep runs it every round |
+| C++ | Tested | this repository's fixture; the sweep runs it every round |
+| Swift | Planned | grammar in the dependency; the three wiring steps are ROADMAP §6 |
+| Scala | Planned | same |
+| Lua | Planned | same |
+| Bash | Planned | same |
+| Elixir | Planned | same |
+
+**Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the nine-language sweep; **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](../enable.md) explains each language's block and its limits; [docs/python.md](../python.md) explains why half a dynamic port is “reproduce the original's error”.
+
+## What this port does that the Rust one cannot
+
+Same method, six things on the Go side that [rust-anything](https://github.com/erkamyaman/rust-anything) does not have. The first four exist because Go has no napi-rs/PyO3 counterpart; the last two push “proof” one step further.
+
+| What we added | Why it is needed | Evidence |
+| --- | --- | --- |
+| **Three bridges**: stdio / `c-shared` / wasm | Rust calls into the process with napi-rs; Go has no counterpart, so the bridge itself became a design object | `bridge` writes the long-lived process, `fast` builds only the in-process bridge, `wasm` a third artifact |
+| **Batched typed call at 0.051 µs** | a single call is ~3x slower (0.215 vs 0.073, cgo plus two napi string reads); batching is the only shape that gets below it | four measured steps: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073 ([PERF.md](../../PERF.md)) |
+| **`jswire` keeps what JSON cannot carry** | `-0`, UTF-16 surrogate pairs and `undefined` become `0`, mojibake and `null` in JSON | the wire format carries `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
+| **`promote`: a state-free instance method can be ported** | library methods are often instance methods; a bridge moves functions | Ruby reopens the class; PHP/Java/Kotlin/C# generate a proxy that passes its compiler; `--revert` is byte-identical |
+| **`check`: replay through the real wrapper** | `diff` uses a stand-in; a stand-in matching does not mean the real call chain does | a scaffolded port reports `want <nil>, got not implemented` per case; only a wrapper that exits without speaking degrades to “still the scaffold” |
+| **`shadow` / `shadow-report`: run both sides before you switch** | `enable` is the risky last metre and the Rust side has no such step | both sides run, the **original's** answer is returned, differences are recorded and summarised per function |
+
+Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Six commands are ours (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); the item-by-item status against the 26 upstream commands is in [PARITY.md](../../PARITY.md).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `golang-anything analyze <repo>` | Ranked migration plan: units, exports, readiness, risks |
+| `golang-anything profile <repo> -- <workload>` | What is hot under a real workload, and what to port first |
+| `golang-anything scaffold --unit U <crate>` | Writes the crate skeleton and `port.go` stubs, with a typed entry point |
+| `golang-anything record --unit U <crate>` | Records what each call returns, throws and prints (`--inputs` replays real calls) |
+| `golang-anything bridge` / `build` / `fast <crate>` | Writes `answer.go` / builds the stdio and in-process bridges / only the in-process one |
+| `golang-anything diff` / `bench` / `fuzz <crate>` | Compare case by case / time both sides / fresh seeds |
+| `golang-anything gate <crate>` | The definition of done |
+| `golang-anything enable` / `disable <crate>` | Switch callers to Go, or roll back byte for byte |
+| `golang-anything shadow` / `shadow-report <crate>` | Run both sides before switching, return the original's answers, record differences |
+| `golang-anything promote --unit U [--revert] <repo>` | An entry point for a state-free instance method (Ruby/PHP/Java/Kotlin/C#) |
+| `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md` + card / `PORT-MAP.md` / regenerate bindings / lay out a package |
+| `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | Record and replay a whole program; take over its entry point |
+| `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
+| `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
+| `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
+
+`map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
+
+Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../../PARITY.md) — **all 26 upstream commands are aligned**, plus **6 of our own**.
+
+## Security and privacy
+
+`record` runs the original's real code. Work on a copy and point services at a test database. `record` and `app record` only write under `<repo>/<crate>/`; `clean` removes them.
+
+golang-anything runs on your machine: the CLI and the MCP server send no code, recordings or results anywhere, collect no telemetry and need no account. What reaches the network is what you or your agent run — `go install`, and the package managers your original needs.
+
+## More
+
+- [docs/manual.md](../manual.md): the manual — a unit's whole lifecycle, taking over callers, whole apps, performance, delivery, agents, and the traps.
+- [docs/rounds.md](../rounds.md): the development log, oldest first — what each round changed and the command that checked it.
+- [RECORD.md](../../RECORD.md): what was fixed and how it was found, every entry seen to fail first.
+- [PARITY.md](../../PARITY.md) against rust-anything; [PERF.md](../../PERF.md) for performance, the only place numbers live.
+- [docs/real-projects.md](../real-projects.md) for real repositories; [docs/enable.md](../enable.md) for takeover; [docs/install.md](../install.md); [docs/python.md](../python.md).
+- [ROADMAP.md](../../ROADMAP.md) (what is not done and why), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+
+## License
+
+MIT, see [LICENSE](../../LICENSE). The ports and generated code in your repository are yours.
+
+## Community
+
+Questions and ideas in [issues](https://github.com/XiaoBinGan/golang-anything/issues). Starting out? Read one round of [docs/rounds.md](../rounds.md) that matches what you are doing.

@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（166 条）
+## 四、让检查本身可信（167 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the README in fifteen languages, with a switcher and a rule that keeps it honest**
+  - 按 rust-anything 的做法：根 README 顶部一行 `<sub>**简体中文** · [English](…) · …</sub>` 切换器，译文放在 `docs/readme/README_<lang>.md`（en、zh-TW、ja、ko、de、es、fr、ru、pt-BR、it、tr、vi、th、id，加简体中文共 **15 种**）。十四条链接、每份文件的相对路径与锚点都核过（0 死链、0 缺锚）。规则 38：切换器点名的每个文件必须存在、`docs/readme/` 下每个文件都必须在切换器里、每份译文自己也要有切换器——删掉 `README_th.md` 会同时触发死链与规则 38 两条红。
 - **docs: the usage sections move out of the log appendix into docs/manual.md**
   - README 重写时把 `enable`/`shadow`/`fuzz`/`report`/`app`/`package`/`profile`/`mcp`/`front-door` 的**用法**段落留在了 `docs/rounds.md` 的附录里——**读者不会去日志附录找手册**。现在有 `docs/manual.md`（171 行，按任务分七节：一个单元的完整生命周期 / 接管调用方 / 整程序 / 性能 / 交付 / 给 agent 用 / 常见坑），README 两处链过去，rounds.md 的附录换成一行指针。锚点用 GitHub 的 slug 规则核过（把两个带全角标点的标题改成纯中文，避免 `：`/`、` 被保留与否的分歧）。
 - **docs: the repository's size numbers get today's byte count beside the old clone measurement**
