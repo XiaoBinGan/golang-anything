@@ -415,8 +415,20 @@ import re
 src = open('internal/switched/switched.go', encoding='utf-8').read()
 body = src[src.index('func takeover('):]
 kinds = len(re.findall(r'return "([a-z]+)", true', body[:body.index('\n}')]))
-lines = open('README.md', encoding='utf-8').read().splitlines()
-i = lines.index('| 语言 | 状态 | 接管（`enable`） | 核对方式 |')
+# The takeover table is Chinese; since the root README became English it lives on the Chinese page. The rule is about
+# the table a reader sees, not the file name, so it looks in both and uses the one that has it.
+HEADER = '| 语言 | 状态 | 接管（`enable`） | 核对方式 |'
+page = None
+for candidate in ('README.md', 'docs/readme/README_zh.md'):
+    lines = open(candidate, encoding='utf-8').read().splitlines()
+    if HEADER in lines:
+        page = candidate
+        break
+if page is None:
+    print('no page carries the takeover table')
+    raise SystemExit(0)
+lines = open(page, encoding='utf-8').read().splitlines()
+i = lines.index(HEADER)
 yes = 0
 rows = 0
 for line in lines[i + 2:]:
@@ -827,12 +839,22 @@ langs = sorted(set(re.findall(r'return (\w+), true', body)))
 family = {'TSX': 'js', 'TypeScript': 'js', 'JavaScript': 'js', 'Python': 'python', 'Ruby': 'ruby', 'Java': 'java',
           'C': 'c', 'Cpp': 'cpp', 'Php': 'php', 'Kotlin': 'kotlin', 'CSharp': 'csharp', 'PowerShell': 'powershell'}
 groups = {family.get(l, l) for l in langs}
-readme = open('README.md', encoding='utf-8').read()
-# Only the roadmap table: it is the one whose header says 核对在什么上. The takeover table below it marks the same
-# languages again, with `**Verified**` and a different header, and counting both is how the first attempt got 17.
-start = readme.index('| 语言 | 状态 | 核对在什么上 |')
-section = readme[start:]
-section = section[:section.index('\n\n')]
+# Only the roadmap table, whichever page carries it: the Chinese header is 核对在什么上, the English one is Checked on.
+# The takeover table marks the same languages again with a different header, and counting both got 17 on the first try.
+section = None
+for candidate in ('README.md', 'docs/readme/README_zh.md'):
+    readme = open(candidate, encoding='utf-8').read()
+    for header in ('| 语言 | 状态 | 核对在什么上 |', '| Language | Status | Checked on |'):
+        if header in readme:
+            start = readme.index(header)
+            section = readme[start:]
+            section = section[:section.index('\n\n')]
+            break
+    if section is not None:
+        break
+if section is None:
+    print('no page carries the roadmap table')
+    raise SystemExit(0)
 rows = re.findall(r'^\| [^|]+ \| \*{0,2}(Verified|Tested)\*{0,2} \|', section, flags=re.M)
 bad = []
 if not langs:

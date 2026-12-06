@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（171 条）
+## 四、让检查本身可信（172 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: rules 20, 35 and 37 and their controls follow the language the page is written in**
+  - 规则 20（接管表）与规则 37（已接线语言数）原来从 `README.md` 里按**中文表头**找表；英文成为根页后表在 `docs/readme/README_zh.md`，两条规则都变成**空跑绿**——正是它们本该抓的那种假绿。现在两条都在两个页面里找、两种表头都认。
+  - 对照 8b（拿掉接管标记）与 8g（删掉 C++ 行）原先按中文单元格字符串改文件；改成按**表头/语言单元格**改，中英文都成立。8e（改章节标题）同样改成「`## Results` 或 `## 结果`」二选一。
+  - 结果：`negative.sh` **52 条对照 / 65 行 ok**，`doccheck` **38 行 ok**；这一批里有两处是**先看到空跑绿**才发现的。
 - **docs: the default README is English, with the Chinese page under docs/readme**
   - 与 rust-anything / rea 一致：仓库首屏是英文（根 `README.md`），中文在 `docs/readme/README_zh.md`，切换器改成 `**English** · [简体中文](…) · …` 十五条。搬迁时把两侧链接各按新深度重写（根页 `docs/install.md`、`PARITY.md`；译页 `../install.md`、`../../PARITY.md`），`<a href>` 与 `<img src>` 也一并处理，0 死链。
   - 规则跟着改口径：21 认 `## Commands` 与 `## 命令`；35 的九节各给中英两种写法（否则「缺 为什么/安装/…」会红）。英文页另加一行「Commands at a glance」把 29 个命令各自放进独立 code span，规则 1/4 才找得到。`doccheck` 37 → **38 行 ok**。

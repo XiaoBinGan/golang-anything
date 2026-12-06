@@ -206,10 +206,12 @@ PY
 expect_fail "doccheck notices a command missing from README" $?
 cp ${NEG}/negative-readme.md README.md
 
-# 8b. Rules 19 and 20 watch the tables against the code, and a control that only deletes a backtick does not prove them: take the takeover mark off one
-#     language in README and expect doccheck to name that table.
-cp README.md ${NEG}/negative-readme-table.md
-python3 - README.md <<'PYT'
+# 8b. Rules 19 and 20 watch the tables against the code, and a control that only deletes a backtick does not prove them:
+#     take the takeover mark off one language and expect doccheck to name that table. The Chinese table lives on the
+#     Chinese page since the root README became English, so the control edits the file that holds it.
+TABLE_PAGE=docs/readme/README_zh.md
+cp "$TABLE_PAGE" ${NEG}/negative-readme-table.md
+python3 - "$TABLE_PAGE" <<'PYT'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -220,7 +222,7 @@ PYT
 expect_fail "doccheck notices a takeover mark removed from README's table" $?
 grep -q "marked as taking over" ${NEG}/negative-table.txt ||
   { printf 'FAIL  the refusal does not say what changed: %s\n' "$(grep -m1 FAIL ${NEG}/negative-table.txt)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-readme-table.md README.md
+cp ${NEG}/negative-readme-table.md "$TABLE_PAGE"
 
 # 8c. Rule 18 exists because the same gofmt line lived in three places; the control puts a copy back and expects doccheck to name the file.
 cp scripts/hooks/pre-push ${NEG}/negative-hook.sh
@@ -236,14 +238,21 @@ chmod +x scripts/hooks/pre-push
 #     half-updated table looks like, and expects the refusal to name it.
 cp README.md ${NEG}/negative-readme-cmds.md
 STATS_KEEP=1 python3 - README.md <<'PYU'
-import sys
+import sys, re
 p = sys.argv[1]
 s = open(p).read()
-i = s.index('## 命令')
-j = s.index('\n## ', i + 1)
-import re
-sec = re.sub(r'(?<![a-z-])analyze(?![a-z-])', 'plumb', s[i:j])
-open(p, 'w').write(s[:i] + sec + s[j:])
+# The section heading is `## Commands` in the English root README and `## 命令` in the Chinese page; the control
+# follows whichever the file has, so the check still proves the table rule after the swap.
+for head in ('## Commands', '## 命令'):
+    if head in s:
+        i = s.index(head)
+        j = s.index('\n## ', i + 1)
+        sec = re.sub(r'(?<![a-z-])analyze(?![a-z-])', 'plumb', s[i:j])
+        s = s[:i] + sec + s[j:]
+        break
+else:
+    raise SystemExit('no command section')
+open(p, 'w').write(s)
 PYU
 ./scripts/doccheck.sh >${NEG}/negative-cmdtable.txt 2>&1
 expect_fail "doccheck notices a command renamed out of README's table" $?
@@ -258,7 +267,13 @@ python3 - README.md <<'PYV'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-open(p, 'w').write(s.replace('## 结果', '## 结果（原）', 1))
+# The root README is English since the swap; the Chinese page keeps `## 结果`. Rename whichever heading the file has,
+# and keep the expected message in step with it (rule 35 reports the Chinese name of the missing section).
+for head, broken in (('## Results', '## Results（old）'), ('## 结果', '## 结果（原）')):
+    if head in s:
+        s = s.replace(head, broken, 1)
+        break
+open(p, 'w').write(s)
 PYV
 ./scripts/doccheck.sh >${NEG}/negative-skeleton.txt 2>&1
 expect_fail "doccheck notices README losing a section a reader arrives for" $?
@@ -289,7 +304,10 @@ python3 - README.md <<'PYW'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-open(p, 'w').write(s.replace('| C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |\n', ''))
+import re
+# Match the row by its language cell: the wording after it differs between the Chinese page and the English one.
+s = re.sub(r'^\| C\+\+ \|[^\n]*\n', '', s, count=1, flags=re.M)
+open(p, 'w').write(s)
 PYW
 ./scripts/doccheck.sh >${NEG}/negative-wired.txt 2>&1
 expect_fail "doccheck notices a wired language missing from the README" $?
