@@ -14,6 +14,26 @@
 
 <sub>[English](README_en.md) · [简体中文](../../README.md) · **繁體中文** · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Русский](README_ru.md) · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
 
+
+<a href="../install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="../manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+
+<br />
+
+```text
+$ golang-anything analyze testdata/sample
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+<p align="center"><sub>在範例 crate 上跑這三條：埠「完成」的標準是原式的答案都被重現，而不是它能編譯。</sub></p>
+
 > golang-anything 裡沒有轉譯器。你的編碼助手寫 Go。golang-anything 記錄原式做什麼，把每條錄下來的用例重放到埠上，全對上才算完成。[文件](../install.md)
 >
 > 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二號專案**：同一套方法——錄行為、證明埠——目標語言換成 Go；Go 與 Rust 不能一一對應的地方給了自己的答案，見 [我們比一號任務多做的](#我們比一號任務多做的)。[PARITY.md](../../PARITY.md)

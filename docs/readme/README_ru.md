@@ -14,6 +14,26 @@
 
 <sub>[English](README_en.md) · [简体中文](../../README.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · **Русский** · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
 
+
+<a href="../install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="../manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+
+<br />
+
+```text
+$ golang-anything analyze testdata/sample
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+<p align="center"><sub>Три команды на примере crate: порт готов, когда воспроизведены ответы оригинала, а не когда он компилируется.</sub></p>
+
 > Внутри golang-anything переводчика нет. Go пишет ваш кодовый агент. golang-anything записывает, что делает оригинал, проигрывает каждый записанный случай против порта и называет работу законченной только когда всё совпало. [Документация](../install.md)
 >
 > Это **второй проект** [rust-anything](https://github.com/erkamyaman/rust-anything): тот же метод — записать поведение, доказать порт — с Go в качестве цели. Там, где у Go нет аналога, ответ свой. [PARITY.md](../../PARITY.md)

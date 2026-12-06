@@ -1,24 +1,60 @@
-<h1 align="center">golang-anything</h1>
+<div align="center">
 
-<p align="center"><b>Port a codebase into Go, one piece at a time, with every step checked against what the original really does. Free and open source, runs on your machine, no account.</b></p>
+# golang-anything: port anything to Go
+
+**Port a codebase into Go one piece at a time, with every step checked against what the original really does.**
+
+Your coding agent writes the Go. golang-anything records what the original does and replays every case against the port,<br />
+so **done means the same behaviour** — not "it compiles". Free and open source, runs on your machine, no account.
 
 <p align="center">
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
-<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
-<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
-<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
-<p align="center"><b>Ten languages · eleven ports from real repositories at <code>gate</code> green · every step has a command you can re-run (read 2026-12-05)</b></p>
-
 <sub>**English** · [简体中文](../../README.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Русский](README_ru.md) · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
+
+<a href="../install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="../manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+
+</div>
+
+```text
+$ golang-anything analyze testdata/sample
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+<p align="center"><sub>Three commands on the sample crate: a port is done when the original's answers are reproduced, not when it compiles.</sub></p>
 
 > There is no translator inside golang-anything. Your coding agent writes the Go. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](../install.md)
 >
 > It is the **second project** of [rust-anything](https://github.com/erkamyaman/rust-anything): the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot). [PARITY.md](../../PARITY.md)
 
-**Contents:** [Why](#why) · [Install](#install) · [Try it](#try-it) · [Results](#results) · [How it works](#how-it-works) · [Languages](#languages) · [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot) · [Commands](#commands) · [Security and privacy](#security-and-privacy) · [More](#more) · [License](#license) · [Community](#community)
+**Contents:** [What it does](#what-it-does) · [Why](#why) · [Install](#install) · [Try it](#try-it) · [Results](#results) · [How it works](#how-it-works) · [Languages](#languages) · [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot) · [Commands](#commands) · [Security and privacy](#security-and-privacy) · [Questions](#questions) · [More](#more) · [License](#license) · [Community](#community)
+
+## What it does
+
+See a function in a library, a CLI or a service that you want in your own Go code? Point your coding agent at golang-anything:
+it **records** what the original does, runs the port against the same inputs, and judges it by **the original's answers** —
+listing every case that differs.
+
+It wires together a few concrete things: `analyze` breaks a repository into portable units and ranks them; `record` stores
+real behaviour in `cases.jsonl`; `gate` is the definition of done (every case matches, every export has at least one case,
+every throw path has a failing case); `enable` is what actually routes callers to Go, and `disable` rolls back byte for byte.
+**Analysis runs on your machine**, and every conclusion carries its evidence and its limits.
+
+It is **not** a translator: your agent writes the Go, and golang-anything proves it behaves the same — or says exactly what
+is still unproven.
 
 ## Why
 
@@ -168,6 +204,27 @@ Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-any
 `record` runs the original's real code. Work on a copy and point services at a test database. `record` and `app record` only write under `<repo>/<crate>/`; `clean` removes them.
 
 golang-anything runs on your machine: the CLI and the MCP server send no code, recordings or results anywhere, collect no telemetry and need no account. What reaches the network is what you or your agent run — `go install`, and the package managers your original needs.
+
+## Questions
+
+**Can it rewrite my code into Go automatically?** No, and it does not try. The Go is written by your coding agent;
+golang-anything records behaviour and proves the port — and **says out loud** what is unproven (languages whose `--inputs`
+is not wired, units that return objects).
+
+**What does "done" mean for a port?** Four things at once: every case matches, every export has at least one case, every
+throw path has a failing case, every export left in the original carries a reason. `gate` prints exactly those four.
+
+**Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
+account; the only things that reach the network are the `go install` you run and the package managers your original needs.
+
+**Which languages?** Ten wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++), plus five
+whose grammar already ships in the dependency and are not wired yet (Swift, Scala, Lua, Bash, Elixir) — see [Languages](#languages).
+
+**How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
+answers differently, item by item in [PARITY.md](../../PARITY.md).
+
+**Does recording run my code?** Yes — `record` really executes the original. Work on a copy and point services at a test
+database.
 
 ## More
 

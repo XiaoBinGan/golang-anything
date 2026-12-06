@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（167 条）
+## 四、让检查本身可信（168 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the first screen follows morluto/rea's format, with a real transcript instead of a screenshot**
+  - 根 README 与英文版改成 rea 的结构：`<div align="center">` 里放 `# 名字: 一句话定位`、加粗主张、两行说明（`<br />`）、
+    flat-square 徽章、15 语言切换器、**for-the-badge 的 CTA 三连**（开始使用 / 操作手册 / Issues），关掉 div 后是**真跑出来的
+    终端片段**加一行居中小字说明；**没有伪造截图**（rea 的 hero 是图片，我们的是三条命令的真实输出）。其余 13 份译文在切换器
+    后插入同一组 CTA 与片段（说明文字各自翻译）。另加两节：`## 它做什么`（它连起哪几件事、它不是什么）与 `## 常见问题`
+    （六个问答，含「会不会上传我的代码」「哪些语言已接线」）。
+  - 数字：README 291 行、译文合计 3226 行、0 死链、0 缺锚；`doccheck` 36 行 ok、`make check` 182/0。
 - **docs: the README in fifteen languages, with a switcher and a rule that keeps it honest**
   - 按 rust-anything 的做法：根 README 顶部一行 `<sub>**简体中文** · [English](…) · …</sub>` 切换器，译文放在 `docs/readme/README_<lang>.md`（en、zh-TW、ja、ko、de、es、fr、ru、pt-BR、it、tr、vi、th、id，加简体中文共 **15 种**）。十四条链接、每份文件的相对路径与锚点都核过（0 死链、0 缺锚）。规则 38：切换器点名的每个文件必须存在、`docs/readme/` 下每个文件都必须在切换器里、每份译文自己也要有切换器——删掉 `README_th.md` 会同时触发死链与规则 38 两条红。
 - **docs: the usage sections move out of the log appendix into docs/manual.md**
