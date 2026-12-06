@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（165 条）
+## 四、让检查本身可信（166 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the usage sections move out of the log appendix into docs/manual.md**
+  - README 重写时把 `enable`/`shadow`/`fuzz`/`report`/`app`/`package`/`profile`/`mcp`/`front-door` 的**用法**段落留在了 `docs/rounds.md` 的附录里——**读者不会去日志附录找手册**。现在有 `docs/manual.md`（171 行，按任务分七节：一个单元的完整生命周期 / 接管调用方 / 整程序 / 性能 / 交付 / 给 agent 用 / 常见坑），README 两处链过去，rounds.md 的附录换成一行指针。锚点用 GitHub 的 slug 规则核过（把两个带全角标点的标题改成纯中文，避免 `：`/`、` 被保留与否的分歧）。
 - **docs: the repository's size numbers get today's byte count beside the old clone measurement**
   - `RELEASE.md` 写着「新克隆实测 `.git` 7.3 MB、tracked 5.7 MB（`testdata` 4.1 MB）」；今天按字节重量 tracked 是 **5.21 MB**（`testdata` **3.81 MB**），差额来自搬进 `docs/rounds.md` 的 1440 行。旧数字保留（它描述的是当时那次克隆），新数字标注日期——**两个实测值并列，比改成一个更诚实**。
 - **docs: wiring a language has a runbook now, eight steps that each verify locally**

@@ -1,0 +1,175 @@
+# 操作手册
+
+README 说「它是什么、跑出什么结果」；这一页说「每条命令怎么用」。按任务分节，每节都给能直接粘的命令，
+以及**实测过**的输出片段（括号里注明是在什么上测的）。
+
+先读 [README](../README.md) 的「一分钟看懂」与 [安装](install.md)，再按这里做。
+
+**Contents:** [一个单元的完整生命周期](#一个单元的完整生命周期) · [接管调用方](#接管调用方) · [整程序](#整程序) ·
+[性能](#性能) · [交付](#交付) · [给 agent 用](#给-agent-用) · [常见坑](#常见坑)
+
+## 一个单元的完整生命周期
+
+```sh
+golang-anything analyze .                            # 排序后的计划：单元、导出、可移植度、风险
+golang-anything scaffold --unit src/text.ts go-ports/text-go
+golang-anything record  --unit src/text.ts go-ports/text-go
+#   填 go-ports/text-go/port.go
+golang-anything gate    go-ports/text-go             # 完成的定义
+```
+
+| 命令 | 你要给它的 | 它会说什么 |
+| --- | --- | --- |
+| `analyze <repo>` | 仓库根 | 波次、readiness、priority、风险（带 `file:line`）、`start_here` |
+| `scaffold --unit U <crate>` | 单元 id + crate 目录 | 写 `port.go` 桩、`wire.go`、`cmd/godriver`、`golang-anything.json` |
+| `record --unit U <crate>` | 同上；可选 `--inputs f.jsonl`、`--test-coverage "npx jest"`、`--only a,b` | `Recorded N cases for M functions (fingerprint) from U` |
+| `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
+| `gate <crate>` | crate 目录 | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由 |
+| `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
+| `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放 |
+
+```
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+**`fuzz` 的 `--keep`** 把失败调用写进 `cases.jsonl`，从此它是一条常驻用例：
+
+```
+$ golang-anything fuzz --count 30 --seed 7 --keep testdata/sample/port-rs
+116/120 fresh calls match (seed 7).
+kept 4 failing call(s) in cases.jsonl: `diff` and `gate` now check them.
+```
+
+## 接管调用方
+
+`enable` 在原式里插一段**有标记**的块，调用方拿到的签名不变；`disable` 删掉它，文件**按字节**回到原样。
+切之前想先观察，用 `shadow`：同一调用跑两边，**返回原式的答案**，差异记进 `shadow.jsonl`。
+
+```sh
+golang-anything shadow testdata/sample/port-rs        # 切之前：并行跑，返回原式答案
+golang-anything shadow-report testdata/sample/port-rs # 差异按函数汇总
+golang-anything enable  testdata/sample/port-rs       # 切：原式末尾插入标记块
+golang-anything disable testdata/sample/port-rs       # 切回来：字节一致
+```
+
+```
+$ golang-anything shadow-report testdata/sample/port-rs
+1 mismatch(es) recorded: count ×1
+| `count` | `["pad  "]` | `2` | `1` | the answers differ |
+```
+
+**实例方法**（不碰状态的那种）用 `promote`：Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器，
+`--revert` 后字节一致。
+
+```sh
+golang-anything promote --unit f go-ports/x-go        # 写入口
+golang-anything promote --unit f --revert go-ports/x-go
+```
+
+各语言的块长什么样、为什么四种语言要先重命名、各自的限制：[enable.md](enable.md)。
+
+## 整程序
+
+```sh
+# 黑盒录制整个 CLI：退出码、stdout、stderr、写了哪些文件
+golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
+golang-anything app replay --command /tmp/textcli /tmp/appcli
+
+# 服务：--http 录每个请求的应答
+golang-anything app record --http --command "./server --port 8080" /tmp/appsrv
+```
+
+每个用例跑两次；两次之间输出不同（时间戳、pid）就标 `noisy`，回放只比退出码并说明原因。程序路径规范成
+`<prog>`，否则换个构建路径会被误判成行为变化。
+
+接管入口：
+
+```sh
+golang-anything front-door new  /tmp/appcli --command /tmp/textcli
+golang-anything front-door wire /tmp/appcli --command /tmp/textcli --call count
+golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go 程序
+```
+
+## 性能
+
+按真实负载决定先移植谁：
+
+```sh
+golang-anything profile --command workload.mjs --top 5 .   # 按自身耗时排（不是总耗时）
+golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
+golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍
+```
+
+```
+$ golang-anything profile --command workload.mjs --top 5 testdata/sample
+| Function | Where | Share | Unit | Port? |
+| `words` | `src/text.ts:8` | 15.7% | `src/text.ts` | yes |
+| `count` | `src/text.ts:14` | 2.0% | `src/text.ts` | yes |
+
+$ golang-anything go --command workload.mjs .
+Hottest portable unit: `src/text.ts`
+Scaffolded 4 file(s), recorded 609 cases, wrote 4 wrapper file(s) for `src/text.ts`.
+Next: fill in go-ports/text-go/port.go, then `golang-anything gate go-ports/text-go`.
+```
+
+三种桥：默认 stdio 长驻进程；`build --fast` 额外编 c-shared 与 addon（进程内）；`wasm` 出第三种产物。
+口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 [PERF](../PERF.md)。
+
+## 交付
+
+报告、打包、地图：
+
+```sh
+golang-anything report  go-ports/text-go            # REPORT.md + PR 卡片
+golang-anything package --name port-rs --version 1.2.3 go-ports/text-go   # library | cli | service
+golang-anything map     .                            # PORT-MAP.md：每个单元、crate、用例数、上次 diff
+golang-anything refresh go-ports/text-go             # 重生成绑定，并说明字节有没有变
+golang-anything clean   go-ports/text-go             # 清掉它写下的东西
+```
+
+`package` 三种形态：`library`（npm 主包 + 每平台子包 + `go.mod`）、`cli`（每平台二进制 + 回落到原包）、
+`service`（Dockerfile）。**工作流不会替你发布**；换形态重跑会删掉上次写、这次不写的文件。
+
+`map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的报告，所以跑过 `diff`/`build` 之后重跑 `map` 会让
+这两个提交过的文件变脏；干净克隆读到的是 `not run` 与 `no`。
+
+## 给 agent 用
+
+```sh
+golang-anything setup            # 注册进已安装 agent 的配置（只碰自己的键，重复执行幂等）
+golang-anything setup --print    # 只打印，不写
+golang-anything mcp              # stdio 上的 Model Context Protocol 服务器
+golang-anything doctor           # 九项：go、node、python3、clang、node 两问、能否编出程序、解析器、cgo
+```
+
+```
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | golang-anything mcp
+initialize → {'name': 'golang-anything', 'version': '…'}
+tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
+```
+
+协议按规范：通知不回包、未知方法回 `-32601`、非 JSON 回 `-32700`、**工具自己出错**回 `isError` 内容
+（agent 读得到原因，而不是一个协议错误）。
+
+## 常见坑
+
+- **`record` 会真跑原式**：在副本上工作，服务指向测试库。它只写 `<repo>/<crate>/`，`clean` 负责清掉。
+- **`--inputs` 不是每种语言都读**：Python / Ruby / JavaScript 的驱动器在运行时读它；**Java 与 C# 的记录器还没接线，会明说**。
+- **`--only` 拼错名字会报错**并列出真实导出名（`record --only` 会**重写** `cases.jsonl`，其他函数的用例会消失）。
+- **PHP 单元要先装依赖**：记录器从单元目录向上找第一个 `vendor/autoload.php`；没有它，`symfony/console` 这种库连加载都过不去。
+- **Java 单元要能解析兄弟类**：记录器用 `-sourcepath` 加 `import <pkg>.<Class>;`；C# 会先试兄弟文件。
+- **`gate` 不跑你的测试、不跑 gofmt/vet**：那是这个仓库自己的 `make check`。
+- **端口是脚手架时 `check` 会逐例报错**（`want <nil>, got not implemented`），只有 wrapper 连话都没说就退出时才退化成
+  「the port is still the scaffold」。
+- **动态语言的端口一半是「模拟原语言的报错」**：为什么、以及三个把它推到全绿的细节见 [python.md](python.md)。
+- **`analyze` 只报告，不动代码**；`go` 也不替你写端口，它只打印下一步。
+
+---
+
+想看真实项目跑到 `gate` 绿的样子、以及它们改掉了工具的哪些缺陷：[real-projects.md](real-projects.md)。
+想看每一轮做过什么、拿什么验的：[rounds.md](rounds.md)。与上游 rust-anything 的逐项对照：[PARITY](../PARITY.md)。

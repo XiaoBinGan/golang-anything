@@ -42,6 +42,7 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 ```
 
 安装、`doctor` 的九项、给 agent 装、卸载与升级：[docs/install.md](docs/install.md)。
+**每条命令怎么用、参数、常见坑：[docs/manual.md](docs/manual.md)。**
 
 ## 上手
 
@@ -219,6 +220,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 - [docs/rounds.md](docs/rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
 - [RECORD.md](RECORD.md)：修过什么、怎么发现的，每一条都见过红。
 - [PARITY.md](PARITY.md)：与 rust-anything 的逐项对照；[PERF.md](PERF.md)：性能口径，数字只写在那里。
+- [docs/manual.md](docs/manual.md)：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。
 - [docs/real-projects.md](docs/real-projects.md)：真实仓库的逐语言结果；[docs/enable.md](docs/enable.md)：接管机制；
   [docs/install.md](docs/install.md)：安装与卸载；[docs/python.md](docs/python.md)：动态语言的端口。
 - [ROADMAP.md](ROADMAP.md)：还没做的与为什么；[CONTRACT.md](CONTRACT.md)：对外承诺；
