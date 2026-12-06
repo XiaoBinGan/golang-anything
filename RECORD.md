@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（170 条）
+## 四、让检查本身可信（171 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the default README is English, with the Chinese page under docs/readme**
+  - 与 rust-anything / rea 一致：仓库首屏是英文（根 `README.md`），中文在 `docs/readme/README_zh.md`，切换器改成 `**English** · [简体中文](…) · …` 十五条。搬迁时把两侧链接各按新深度重写（根页 `docs/install.md`、`PARITY.md`；译页 `../install.md`、`../../PARITY.md`），`<a href>` 与 `<img src>` 也一并处理，0 死链。
+  - 规则跟着改口径：21 认 `## Commands` 与 `## 命令`；35 的九节各给中英两种写法（否则「缺 为什么/安装/…」会红）。英文页另加一行「Commands at a glance」把 29 个命令各自放进独立 code span，规则 1/4 才找得到。`doccheck` 37 → **38 行 ok**。
 - **docs: date the 0.1.0 entry**
   - `CHANGELOG.md` 第 5 行的「未发布（发版时把这行改成当天日期）」改成 **2026-12-07**。这一步必须在合并之前：`main` 上那个提交的版本说明就是这一行，改晚了就只能重开一次合并。
 - **docs: the hero is a screenshot of a real session, drawn from the tool's own output**

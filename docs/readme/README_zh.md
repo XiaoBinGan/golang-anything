@@ -1,0 +1,298 @@
+<div align="center">
+
+# golang-anything: 把任何代码移植成 Go
+
+**把代码一块一块移植到 Go，每一步都被原式的真实行为核对过。**
+
+你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，<br />
+**全对上才算完成**——不是「编译过了」，是「行为一样」。免费开源，跑在你自己的机器上，不需要账号。
+
+<p align="center">
+<a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
+</p>
+
+<sub>[English](../../README.md) · **简体中文** · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Русский](README_ru.md) · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
+
+<a href="docs/install.md"><img alt="开始使用" src="https://img.shields.io/badge/%E5%BC%80%E5%A7%8B%E4%BD%BF%E7%94%A8-4493F8?style=for-the-badge" height="40"></a> <a href="docs/manual.md"><img alt="操作手册" src="https://img.shields.io/badge/%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+
+</div>
+
+<img src="../assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+
+<p align="center"><sub>在样例 crate 上跑这三条：端口「完成」的标准是原式的答案都被复现，而不是它能编译。</sub></p>
+
+<details>
+<summary>同一段会话的文本（可复制、可复现）</summary>
+
+```text
+$ golang-anything analyze testdata/sample
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.
+```
+
+</details>
+
+> golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
+> 全对上才算完成。[文档](../install.md)
+>
+> 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二号任务**：同一套方法——录行为、证明端口——
+> 目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，
+> 见 [我们比一号任务多做的](#我们比一号任务多做的)。逐项能力对照：[PARITY.md](../../PARITY.md)。
+
+**Contents:** [它做什么](#它做什么) · [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [我们比一号任务多做的](#我们比一号任务多做的) · [命令](#命令) · [安全与隐私](#安全与隐私) · [常见问题](#常见问题) · [更多](#更多) · [License](#license) · [社区](#社区)
+
+## 它做什么
+
+看见一个库、一个 CLI、一个服务里你想要的函数，想把它搬到 Go 里？让编码助手用 golang-anything 去做：它把原式的行为**录下来**，
+把端口接到同一批输入上，用**原式的答案**判断端口对不对；对不上就把差异逐条列出来。
+
+它连接的是几件具体的事：`analyze` 把仓库拆成可移植的单元并排序；`record` 用真实调用把行为存进 `cases.jsonl`；
+`gate` 是「完成」的定义（每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例）；
+`enable` 才让调用方真的走 Go，`disable` 按字节回滚。**分析在你自己的机器上跑**，每条结论都带得出证据与限制。
+
+它**不是**翻译器：Go 由你的助手写，golang-anything 负责证明它和原式一样——或者明确告诉你哪里还没证明。
+
+## 为什么
+
+编码助手让「重写」变便宜了。难的是它之后那个问题：Go 版本是同一个东西吗？同样的输出、同样的报错、同样的边界？
+
+- **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+- **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
+- **整程序也行。** `front-door` 让 Go 接管入口，没移植的请求回落到原式，程序在每一步都能跑。
+- **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
+- **在别人写的真实代码上核过。** `Pester` 13/13、`click` 28/28 与 31/31、`commons-lang` 10/10 与 6/6、
+  `Newtonsoft.Json` 16/16 与 17/17、`rack` 35/35 与 30/30、`escape-string-regexp` 10/10、`symfony/console` 29/29。
+  见 [结果](#结果)。
+
+## 安装
+
+```sh
+go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # 写 claude / cursor 的 MCP 配置（只碰已装的）；codex 打印 TOML 自己贴，见 docs/install.md
+golang-anything doctor     # 检查原式需要的运行时，每条都给修法
+```
+
+安装、`doctor` 的九项、给 agent 装、卸载与升级：[docs/install.md](../install.md)。
+**每条命令怎么用、参数、常见坑：[docs/manual.md](../manual.md)。**
+
+## 上手
+
+把下面这句丢给编码助手，就这一次：
+
+```text
+用 `go install github.com/XiaoBinGan/golang-anything@latest` 装好，跑 `golang-anything setup`，
+然后 `golang-anything analyze .` 选一个单元，`record` → `scaffold` → 填 `port.go` → `gate`，
+直到 gate 通过再 `enable`。
+```
+
+想自己一步步来：
+
+```sh
+golang-anything analyze testdata/sample                    # 排序后的计划：单元、导出、可移植度、风险
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # 完成的定义
+```
+
+`go` 把「挑最热的单元 → `bridge` → `record` → 交给你的助手端口 → `build`/`diff`/`gate`」一条命令跑完，
+**只打印下一步**；它不会替你写端口，也不会替你把端口递给谁。
+
+## 结果
+
+别人写的真实代码，跑完整条链（`record` → 手写端口 → `gate`）。每一行都有日期、命令与踩到的语义，
+全部记录在 [docs/real-projects.md](../real-projects.md)。
+
+| 项目 | 移植了什么 | 行为 | 端口脚下踩到的语义 |
+| --- | --- | --- | --- |
+| [Pester](../real-projects.md) | PowerShell 的 `Is-CollectionSubsequence` | 13/13 | `foreach ($x in "abc")` **只迭代一次**；`$true -eq "a b  c"` 为真 |
+| [click](../real-projects.md) | `join_options` / `measure_table` | 28/28、31/31 | 双字符前缀；宽为 **0** 的列也要出现（`[['','']] → (0, 0)`） |
+| [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10、6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null |
+| [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16、17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
+| [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
+| [escape-string-regexp](../real-projects.md) | 默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
+| [symfony/console](../real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | 尾部的反斜杠变成**等量的 NUL 字节**：`"x\" → "x\0"` |
+
+同一批仓库的**可搬率**（`analyze` 的数字，不是端口数）：`commons-lang` 1947/1947、`Pester` 616/616、
+`date-fns` 414/591、`okio` 2066/2155、`Newtonsoft.Json` 282/285、`symfony/console` 163/546、`rack` 65/77、`flask` 56/57。
+`lodash` 是 **0 单元**——UMD 单文件，没有 ESM 导出。
+
+跨语言调用真的通：
+
+```
+$ node -e 'const p=require("./testdata/sample/port-rs/index.cjs"); p.count("a b  c").then(console.log)'
+3
+$ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import port; print(port.count("a b  c"))'
+3
+```
+
+## 它怎么工作
+
+**完成的定义是行为，不是你的测试。** `record` 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进
+`cases.jsonl`。`gate` 要四件事：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+`check` 是另一条路：把用例从**真正的 wrapper**（`index.cjs` 或 `portctl`）走一遍，而不是走 `diff` 的替身。
+
+**它不做什么**：`gate` 不跑你的测试、不跑 gofmt/vet——那是这个仓库自己的 `make check`。
+
+**一次只动一个单元。** `analyze` 只报告（排序后的计划）；`go` 把「挑单元 → scaffold → 录制 → 建桥 → build」一次做完，
+然后**只打印下一步**；端口写完自己跑 `gate`，全对上才 `enable`；`disable` 按字节回滚。
+
+**桥有两种，快的那个不带 cgo。** 长驻 stdio 进程（任何 runtime 都能 spawn，每次调用几十微秒）与 `c-shared`
+进程内桥（`fast`）；`wasm` 是第三种产物。四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs →
+单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。要说清楚的是：**单次调用我们落后 rust-anything 约 3 倍**
+（0.215 µs 对 napi 的 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）。
+
+**整程序：CLI 与服务。** `app record` 录整个进程（退出码、stdout、stderr、写了哪些文件）或 `--http` 录服务的应答；
+`front-door new` 生成接管入口的二进制，`front-door wire` 一次搬一个请求，`front-door lift` 在回落率为零后留下纯 Go 程序。
+
+**原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
+
+**你把关。** 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都在 [RECORD.md](../../RECORD.md) 与
+[docs/rounds.md](../rounds.md) 里。
+
+## 语言
+
+**十五种语言在这个工具的路线图上**：十种已经接线（parse → record → gate 能跑），五种 grammar 已在依赖里、接线未做。
+下面第一张表是路线图，第二张表是**已经能接管调用方**的那九种——`enable` 会改动原式，那张表的每一行都能被代码核对。
+
+| 语言 | 状态 | 核对在什么上 |
+| --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
+| Python | Tested | 本仓 fixture；`record` 19 例；启用答 7、关闭答 6 |
+| Ruby | Tested | 本仓 fixture；`promote` 重开类 |
+| PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
+| Java | Tested | 本仓 fixture；代理过 `javac`；`enable` 后答 7 |
+| Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
+| C# | Tested | 本仓 fixture；代理过 `dotnet build`；`enable` 后答 7 |
+| PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
+| C | Tested | 本仓 fixture；sweep 每轮跑一次 |
+| C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
+| Swift | Planned | grammar 在依赖里；接线的三步见 [ROADMAP](../../ROADMAP.md) 第六节 |
+| Scala | Planned | 同上 |
+| Lua | Planned | 同上 |
+| Bash | Planned | 同上 |
+| Elixir | Planned | 同上 |
+
+**Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
+**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
+
+### 已经能接管调用方的九种
+
+| 语言 | 状态 | 接管（`enable`） | 核对方式 |
+| --- | --- | --- | --- |
+| TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
+| Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
+| Ruby | Tested | 有（重开类） | 本仓 fixture；`promote` 重开类原地加实例入口 |
+| PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
+| Java | Tested | 有（保持原返回类型） | 本仓 fixture；`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
+| Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
+| C# | Tested | 有（类内块） | 本仓 fixture；`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
+| C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
+| PowerShell | Tested | 有（重新定义同名函数） | 本仓 fixture（sweep 里最快的一行）；`enable` 后 `Get-Twice 3` 答 7 |
+
+**Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。
+每一种语言的块长什么样、为什么那四种要先重命名、各自的限制：[docs/enable.md](../enable.md)。
+Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.md](../python.md)。
+
+## 我们比一号任务多做的
+
+同一套方法，Go 这一侧有六件东西是 [rust-anything](https://github.com/erkamyaman/rust-anything) 里没有的——
+前四条是「Go 没有 napi/PyO3 对等物」逼出来的设计，后两条是把「证明」再往前推一步。
+
+| 我们多做的 | 为什么需要 | 证据 |
+| --- | --- | --- |
+| **三套桥**：stdio / `c-shared` / wasm | Rust 用 napi-rs 直接进进程；Go 没有对等物，所以桥本身成了设计对象 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
+| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用我们落后约 3 倍（0.215 对 0.073，cgo + 两次 napi 取串）；批量是唯一能压到它以下的形态 | 四步实测：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**；批量 0.051 对 napi 0.073（口径见 [PERF.md](../../PERF.md)） |
+| **`jswire` 保住 JSON 装不下的语义** | `-0`、UTF-16 代理对、`undefined` 在 JSON 里会变成 `0`、乱码、`null` | 线上格式带 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
+| **`promote`：不碰状态的实例方法也能进端口** | 库里的方法常常是实例方法，而桥只搬函数 | Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；`--revert` 字节一致 |
+| **`check`：从真 wrapper 复核** | `diff` 走的是替身；替身对了不等于真调用链对了 | 端口还是脚手架时逐例报 `want <nil>, got not implemented`；wrapper 自己退出才退化成「still the scaffold」 |
+| **`shadow` / `shadow-report`：切之前先并行跑** | `enable` 是有风险的最后一米，Rust 那边没有这一步 | 并行跑两边、返回**原式**答案并记录差异，报告按函数汇总 |
+
+另外三件是门禁形状上的差别：`scaffold` 直接生成**带类型化入口**的 Go 桩（`args []any` → `func(string) int`），
+`--test-coverage` 用原式的测试找出「没人碰的导出」，`analyze` 对闭包/Promise/Map/Set/迭代器**直接拒绝**并说明理由。
+自创命令共六条（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`），与上游 26 条命令的逐项状态在 [PARITY.md](../../PARITY.md)。
+
+## 命令
+
+| 命令 | 做什么 |
+| --- | --- |
+| `golang-anything analyze <repo>` | 排序后的移植计划：单元、导出、可移植度、风险 |
+| `golang-anything profile <repo> -- <workload>` | 真实负载下哪些函数热，该先移植谁 |
+| `golang-anything scaffold --unit U <crate>` | 生成 crate 骨架与 `port.go` 桩（含类型化入口） |
+| `golang-anything record --unit U <crate>` | 录制原式每一例的返回、异常、输出（`--inputs` 回放真实调用） |
+| `golang-anything bridge <crate>` / `build <crate>` / `fast <crate>` | 写 `answer.go` / 编出 stdio 桥与进程内桥 / 只建进程内桥 |
+| `golang-anything diff <crate>` / `bench <crate>` / `fuzz <crate>` | 逐例比对 / 计时 / 新种子找分歧 |
+| `golang-anything gate <crate>` | 完成的定义 |
+| `golang-anything enable` / `disable <crate>` | 把调用方切到 Go，或按字节回滚 |
+| `golang-anything shadow` / `shadow-report <crate>` | 切之前先并行跑，返回原式答案并记差异 |
+| `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
+| `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
+| `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
+| `golang-anything go <repo> -- <workload>` | 一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」 |
+| `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
+| `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |
+
+> `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的 diff 报告与 `portctl`，所以在跑过 `diff`/`build` 的机器上重跑 `map`
+> 会让这两个提交过的文件变脏；干净的克隆读到的是 `not run` 与 `no`。判「过期」只比其余列（`doccheck` 规则 33 就是这么做的）。
+
+全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
+`enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
+`mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
+**26 条上游命令全部对齐**，另有 **6 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`）。
+
+## 安全与隐私
+
+`record` 会**真跑原式的代码**。请在副本上工作，把服务指向测试库。`record` 与 `app record` 都只会写到
+`<repo>/<crate>/`，`clean` 负责清掉它们。
+
+golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录制或结果发到任何地方，不收集遥测，也不需要账号。
+会联网的是你自己或你的助手跑的东西——`go install`、原式需要的包管理器。
+
+## 常见问题
+
+**它能自动把我的代码改成 Go 吗？** 不能，也不打算。Go 由你的编码助手写；golang-anything 负责「录行为、证明端口」，
+并把没证明的部分（`--inputs` 未接线的语言、返回对象的单元）**明确说出来**。
+
+**端口「完成」是什么意思？** 四条同时成立：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、
+每个「留在原式」的导出都带理由。`gate` 打印的就是这四条。
+
+**我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
+`go install` 与原式需要的包管理器。
+
+**支持哪些语言？** 十种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++），
+另有五种 grammar 已在依赖里、接线未做（Swift、Scala、Lua、Bash、Elixir），见 [语言](#语言)。
+
+**和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
+逐项对照见 [PARITY.md](../../PARITY.md)。
+
+**记录会跑我的代码吗？** 会——`record` 真的执行原式。请在副本上工作，把服务指向测试库。
+
+## 更多
+
+- [docs/rounds.md](../rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
+- [RECORD.md](../../RECORD.md)：修过什么、怎么发现的，每一条都见过红。
+- [PARITY.md](../../PARITY.md)：与 rust-anything 的逐项对照；[PERF.md](../../PERF.md)：性能口径，数字只写在那里。
+- [docs/manual.md](../manual.md)：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。
+- [docs/real-projects.md](../real-projects.md)：真实仓库的逐语言结果；[docs/enable.md](../enable.md)：接管机制；
+  [docs/install.md](../install.md)：安装与卸载；[docs/python.md](../python.md)：动态语言的端口。
+- [ROADMAP.md](../../ROADMAP.md)：还没做的与为什么；[CONTRACT.md](../../CONTRACT.md)：对外承诺；
+  [CHANGELOG.md](../../CHANGELOG.md)：改了哪些用户看得见的东西；[EVAL.md](../../EVAL.md) 与 [FINAL.md](../../FINAL.md)：评测与结项材料。
+- [CONTRIBUTING.md](../../CONTRIBUTING.md)：怎么跑门禁；[RELEASE.md](../../RELEASE.md)：怎么发版。
+
+## License
+
+MIT，见 [LICENSE](../../LICENSE)。你仓库里生成的端口与代码是你的。
+
+## 社区
+
+问题与想法走 [issues](https://github.com/XiaoBinGan/golang-anything/issues)；想先看别人的用法，
+从 [docs/rounds.md](../rounds.md) 里挑一轮你关心的读。

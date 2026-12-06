@@ -448,7 +448,12 @@ readme_missing=$(HELP_TEXT="$help_text" python3 - <<'PYC'
 import os, re
 text = open('README.md', encoding='utf-8').read()
 cmds = sorted(set(re.findall(r'^  golang-anything ([a-z][a-z-]*)', os.environ.get('HELP_TEXT', ''), flags=re.M)))
-sec = text.split('## 命令')[1].split('\n## ')[0] if '## 命令' in text else ''
+# The heading is 命令 in Chinese and Commands in English; the rule is about the table, not the language.
+sec = ''
+for head in ('## 命令', '## Commands'):
+    if head in text:
+        sec = text.split(head)[1].split('\n## ')[0]
+        break
 # The section writes commands inside rows like "`golang-anything diff <crate>` / `bench <crate>` / `fuzz <crate>`", so a command is present when it
 # appears as a word, not only as "golang-anything cmd" or "`cmd`".
 missing = [c for c in cmds if not re.search(r'(?<![a-z-])' + re.escape(c) + r'(?![a-z-])', sec)]
@@ -754,8 +759,12 @@ text = open('README.md', encoding='utf-8').read()
 # Exact heading titles, not substrings: renaming 结果 to 结果（原） kept a substring match and the first version of this
 # rule stayed green through that mutation.
 headings = {m.strip() for m in re.findall(r'^## (.+)$', text, flags=re.M)}
-want = ['为什么', '安装', '上手', '结果', '它怎么工作', '语言', '命令', '安全与隐私', '更多']
-missing = [h for h in want if h not in headings]
+# Each required section may appear under either name: the root README is English now and docs/readme/README_zh.md
+# carries the Chinese page — both are the same product page, and a rewrite of one must not pass by emptying the other.
+want = [('为什么', 'Why'), ('安装', 'Install'), ('上手', 'Try it'), ('结果', 'Results'),
+        ('它怎么工作', 'How it works'), ('语言', 'Languages'), ('命令', 'Commands'),
+        ('安全与隐私', 'Security and privacy'), ('更多', 'More')]
+missing = [zh for zh, en in want if zh not in headings and en not in headings]
 bad = []
 if missing:
     bad.append('README is missing: %s' % ', '.join(missing))
