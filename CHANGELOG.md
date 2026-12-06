@@ -2,7 +2,7 @@
 
 按照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的形式记录；版本按 [SemVer](https://semver.org/lang/zh-CN/)。
 
-## [0.1.0] — 未发布（发版时把这行改成当天日期）
+## [0.1.0] — 2026-12-07
 
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
