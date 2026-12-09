@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（174 条）
+## 四、让检查本身可信（175 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: the language switcher is a dropdown in the header, not fifteen pills in a row**
+  - 15 个胶囊平铺在页面顶部会把内容推下去、看起来像导航；改成一个 `<details>` 下拉（标题栏右侧，显示当前语言，展开是 15 项，当前项高亮），**仍然没有一行 JS**。同时把标题栏修成单行（`nowrap`），并把导航项指向站内 HTML 页而不是 `.md`。
 - **feat: the site is generated from the fifteen READMEs, one page each**
   - `scripts/build-site.py` 把 `README.md` 编成 `docs/index.html`、把 14 份译文编成 `docs/<lang>.html`，再把六个 docs 页编成
     `<name>.html`：**21 个页面，零 JS、零依赖**，同一个 shell（吸顶语言条 + 深色配色）。站点与 README 因此不可能漂移。

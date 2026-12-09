@@ -341,9 +341,9 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 code,pre{font-family:var(--mono)}
 .wrap{max-width:960px;margin:0 auto;padding:0 22px}
 header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
-header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:nowrap;white-space:nowrap}
 header.nav b{font-family:var(--mono);font-size:15px}
-header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav{display:flex;align-items:center;gap:16px;margin-left:auto;font-size:14px}
 header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
 main{padding:26px 0 40px}
 [align="center"]{text-align:center}div[align="center"]{text-align:center}
@@ -372,10 +372,18 @@ hr{border:0;border-top:1px solid var(--line);margin:28px 0}
 details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
 summary{cursor:pointer;color:var(--dim)}
 .hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
-.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
-.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
-.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
-.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+header.nav nav{margin-left:auto}
+details.langpick{position:relative;margin-left:14px;font-size:14px}
+details.langpick>summary{list-style:none;cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);white-space:nowrap}
+details.langpick>summary::-webkit-details-marker{display:none}
+details.langpick>summary:after{content:"▾";margin-left:8px;color:var(--dim)}
+details.langpick[open]>summary{border-color:var(--dim)}
+details.langpick .menu{position:absolute;right:0;top:calc(100% + 8px);min-width:230px;max-height:70vh;overflow:auto;
+background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;z-index:30;
+box-shadow:0 18px 40px rgba(0,0,0,.5)}
+details.langpick .menu a,details.langpick .menu span{display:block;padding:7px 10px;border-radius:7px;color:var(--text);font-size:14px}
+details.langpick .menu a:hover{background:#21262d;text-decoration:none}
+details.langpick .menu span.cur{background:var(--accent);color:var(--bg);font-weight:600}
 footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
 footer nav{display:flex;flex-wrap:wrap;gap:14px}
@@ -384,10 +392,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 </head>
 <body>
 <header class="nav"><div class="wrap">
-<b>golang-anything</b>
-<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+<b><a href="index.html" style="color:var(--text)">golang-anything</a></b>
+<nav><a href="install.html">Install</a><a href="manual.html">Manual</a><a href="real-projects.html">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a>$langs</nav>
 </div></header>
-<div class="wrap"><div class="langs">$langs</div></div>
 <main><div class="wrap">
 $body
 </div></main>
@@ -434,13 +441,21 @@ TITLES = {
 
 
 def build_langs_bar(current):
-    parts = []
-    for code, label, _ in LANGS:
+    """A dropdown in the header, not a row of fifteen pills.
+
+    Fifteen pills across the top pushed the page down and read like navigation; one control that names the current
+    language is what every documentation site does. It is a `<details>` element, so it opens without a line of
+    JavaScript — the site still ships none.
+    """
+    label = dict((code, name) for code, name, _ in LANGS).get(current, 'English')
+    items = []
+    for code, name, _ in LANGS:
         if code == current:
-            parts.append('<span class="cur">%s</span>' % html.escape(label))
+            items.append('<span class="cur">%s</span>' % html.escape(name))
         else:
-            parts.append('<a href="%s">%s</a>' % (page_name(code), html.escape(label)))
-    return ''.join(parts)
+            items.append('<a href="%s">%s</a>' % (page_name(code), html.escape(name)))
+    return ('<details class="langpick"><summary>%s</summary><div class="menu">%s</div></details>'
+            % (html.escape(label), ''.join(items)))
 
 
 def build_page(code, path):
