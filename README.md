@@ -238,6 +238,8 @@ database.
 
 ## More
 
+- **The site**: [xiaobingan.github.io/golang-anything](https://xiaobingan.github.io/golang-anything/) — the same product page, as a page.
+
 - [docs/manual.md](docs/manual.md): the manual — a unit's whole lifecycle, taking over callers, whole apps, performance, delivery, agents, and the traps.
 - [docs/rounds.md](docs/rounds.md): the development log, oldest first — what each round changed and the command that checked it.
 - [RECORD.md](RECORD.md): what was fixed and how it was found, every entry seen to fail first.

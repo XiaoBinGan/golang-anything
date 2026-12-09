@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（172 条）
+## 四、让检查本身可信（173 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: a static site under docs/, served by GitHub Pages**
+  - `docs/index.html`（17 KB、纯静态、无 JS）：首屏用同一张 `assets/readme/hero.svg`、四个数字（10 / 11 / 182 / 52）、
+    「done means behaviour」三张卡、真实端口结果表、15 种语言 chip（10 已接线 / 5 排期）、可粘贴的快速开始、
+    「它不是什么」，页脚指向所有文档与 15 种 README。`docs/.nojekyll` 让 Pages 不跑 Jekyll。
+  - 用 headless Chrome 渲成 PNG 看过版式（首屏标题原本把 `Go` 挤到第二行，已拆成名字 + 副标题）；两个 README 都链到站点，避免孤儿页。
 - **test: rules 20, 35 and 37 and their controls follow the language the page is written in**
   - 规则 20（接管表）与规则 37（已接线语言数）原来从 `README.md` 里按**中文表头**找表；英文成为根页后表在 `docs/readme/README_zh.md`，两条规则都变成**空跑绿**——正是它们本该抓的那种假绿。现在两条都在两个页面里找、两种表头都认。
   - 对照 8b（拿掉接管标记）与 8g（删掉 C++ 行）原先按中文单元格字符串改文件；改成按**表头/语言单元格**改，中英文都成立。8e（改章节标题）同样改成「`## Results` 或 `## 结果`」二选一。

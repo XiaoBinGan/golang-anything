@@ -278,6 +278,8 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 ## 更多
 
+- **官网**：[xiaobingan.github.io/golang-anything](https://xiaobingan.github.io/golang-anything/) —— 同一份产品页，做成了网页。
+
 - [docs/rounds.md](../rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
 - [RECORD.md](../../RECORD.md)：修过什么、怎么发现的，每一条都见过红。
 - [PARITY.md](../../PARITY.md)：与 rust-anything 的逐项对照；[PERF.md](../../PERF.md)：性能口径，数字只写在那里。

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — port anything to Go, proven case by case</title>
+<meta name="description" content="Port a codebase into Go one piece at a time: record what the original does, write the Go, and let gate prove the port behaves the same. Free, open source, runs on your machine.">
+<meta property="og:title" content="golang-anything">
+<meta property="og:description" content="Record what the original does, write the Go, prove the port behaves the same.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="assets/readme/hero.svg">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐹</text></svg>">
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --line: #30363d;
+    --text: #e6edf3;
+    --dim: #8b949e;
+    --accent: #58a6ff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --brand: #b34a1a;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: var(--mono); }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 22px; }
+
+  header.nav { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(13,17,23,.86); backdrop-filter: blur(8px); z-index: 20; }
+  header.nav .wrap { display: flex; align-items: center; gap: 20px; height: 58px; }
+  header.nav b { font-family: var(--mono); font-size: 15px; letter-spacing: .2px; }
+  header.nav nav { display: flex; gap: 18px; margin-left: auto; font-size: 14px; }
+  header.nav nav a { color: var(--dim); }
+  header.nav nav a:hover { color: var(--text); }
+
+  .hero { padding: 72px 0 34px; text-align: center; }
+  .hero h1 { font-family: var(--mono); font-size: 54px; line-height: 1.05; margin: 0 0 6px; letter-spacing: -1.2px; }
+  .hero .tagline { font-family: var(--mono); font-size: 22px; color: var(--brand); margin: 0 0 22px; letter-spacing: -.2px; }
+  @media (max-width: 820px) { .hero h1 { font-size: 38px; } .hero .tagline { font-size: 17px; } }
+  .hero p.claim { font-size: 20px; max-width: 760px; margin: 0 auto 10px; }
+  .hero p.sub { color: var(--dim); max-width: 720px; margin: 0 auto 26px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 34px; }
+  .btn { display: inline-block; padding: 11px 20px; border-radius: 8px; font-weight: 600; font-size: 15px; border: 1px solid var(--line); }
+  .btn.primary { background: #4493f8; border-color: #4493f8; color: #fff; }
+  .btn.primary:hover { background: #3b82e0; text-decoration: none; }
+  .btn.ghost { color: var(--text); }
+  .btn.ghost:hover { border-color: var(--dim); text-decoration: none; }
+  .hero .shot { width: 100%; max-width: 980px; margin: 0 auto; display: block; border-radius: 10px; }
+  .hero .caption { color: var(--dim); font-size: 13px; margin-top: 10px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 46px 0 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; text-align: center; }
+  .stat b { display: block; font-family: var(--mono); font-size: 26px; }
+  .stat span { color: var(--dim); font-size: 13px; }
+
+  section { padding: 46px 0; border-top: 1px solid var(--line); }
+  section h2 { font-size: 26px; margin: 0 0 8px; letter-spacing: -.2px; }
+  section p.lead { color: var(--dim); margin: 0 0 26px; max-width: 760px; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  .card h3 { margin: 0 0 8px; font-family: var(--mono); font-size: 15px; }
+  .card p { margin: 0; color: var(--dim); font-size: 14.5px; }
+  .card p b { color: var(--text); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; }
+  td.n { font-family: var(--mono); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; font-size: 14px; color: var(--text); background: var(--panel); }
+  .chip.planned { color: var(--dim); border-style: dashed; }
+  .chip small { color: var(--dim); font-size: 11.5px; margin-left: 6px; }
+
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; font-size: 14px; line-height: 1.6; }
+  pre .c { color: var(--accent); }
+  pre .g { color: var(--ok); }
+  pre .d { color: var(--dim); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  ul.plain { margin: 0; padding-left: 20px; color: var(--dim); }
+  ul.plain li { margin: 7px 0; }
+  ul.plain b { color: var(--text); }
+
+  footer { border-top: 1px solid var(--line); padding: 34px 0 60px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 22px; align-items: center; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 14px; }
+  footer .langs { width: 100%; font-size: 13px; }
+  footer .langs a { color: var(--dim); }
+
+  @media (max-width: 820px) {
+    .stats, .cards, .grid2 { grid-template-columns: 1fr 1fr; }
+    header.nav nav { display: none; }
+  }
+  @media (max-width: 560px) {
+    .stats, .cards, .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <b>golang-anything</b>
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#results">Results</a>
+      <a href="#languages">Languages</a>
+      <a href="#start">Get started</a>
+      <a href="manual.md">Manual</a>
+      <a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+
+    <div class="hero">
+      <h1>golang-anything</h1>
+      <p class="tagline">port anything to Go</p>
+      <p class="claim"><b>Every step checked against what the original really does.</b></p>
+      <p class="sub">Your coding agent writes the Go. golang-anything records what the original does and replays every case
+        against the port — so done means the same behaviour, not “it compiles”. Free, open source, runs on your machine.</p>
+      <div class="cta">
+        <a class="btn primary" href="#start">Get started</a>
+        <a class="btn ghost" href="manual.md">Read the manual</a>
+        <a class="btn ghost" href="https://github.com/XiaoBinGan/golang-anything">Star on GitHub</a>
+      </div>
+      <img class="shot" src="assets/readme/hero.svg" alt="A terminal running golang-anything analyze, record and gate on the sample crate: 3 units, 328 recorded cases, every case matches.">
+      <div class="caption">Three commands on the sample crate — a port is done when the original’s answers are reproduced.</div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b>10</b><span>languages wired</span></div>
+      <div class="stat"><b>11</b><span>real ports at gate</span></div>
+      <div class="stat"><b>182</b><span>smoke cases</span></div>
+      <div class="stat"><b>52</b><span>negative controls</span></div>
+    </div>
+
+    <section id="how">
+      <h2>Done means behaviour</h2>
+      <p class="lead">Four things have to hold at once before a port counts as finished — and each of them can be re-run by hand.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>record</h3>
+          <p>Runs the <b>original</b> on generated and given inputs and stores what every call returns, throws and prints in <code>cases.jsonl</code>.</p>
+        </div>
+        <div class="card">
+          <h3>gate</h3>
+          <p>Every case matches, every export has at least one case, every throw path has a failing case, every export left in the original carries a reason.</p>
+        </div>
+        <div class="card">
+          <h3>check</h3>
+          <p>Replays the cases through the <b>real wrapper</b> — <code>index.cjs</code> or <code>portctl</code> — instead of <code>diff</code>’s stand-in.</p>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:26px">
+        <div>
+          <h3 style="font-family:var(--mono);font-size:15px">One unit at a time</h3>
+          <ul class="plain">
+            <li><b>analyze</b> only reports: a ranked plan of units, exports, readiness and risks.</li>
+            <li><b>enable</b> is what actually routes callers to Go; <b>disable</b> rolls back byte for byte.</li>
+            <li><b>shadow</b> runs both sides before you switch and returns the original’s answer.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="font-family:var(--mono);font-size:15px">Three bridges, the fast one without cgo</h3>
+          <ul class="plain">
+            <li>A long-lived stdio process any runtime can spawn.</li>
+            <li>A <code>c-shared</code> in-process bridge (<b>fast</b>) and a <b>wasm</b> artifact.</li>
+            <li>Measured: JSON both ways 1.4–2.0 µs → typed arguments 0.73 → 0.21–0.23 → <b>batched 0.051 µs</b>. Single calls are ~3x slower than Rust’s napi — said plainly.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="results">
+      <h2>Checked on code someone else wrote</h2>
+      <p class="lead">Real repositories, through the whole chain: <code>record</code> → hand-written port → <code>gate</code>. Each row links to its run with dates, commands, and the semantics that had to be matched.</p>
+      <table>
+        <thead><tr><th>Project</th><th>What was ported</th><th>Behaviour</th><th>Semantics that had to match</th></tr></thead>
+        <tbody>
+          <tr><td><a href="real-projects.md">Pester</a></td><td>PowerShell <code>Is-CollectionSubsequence</code></td><td class="n">13/13</td><td><code>foreach ($x in "abc")</code> iterates <b>once</b>; <code>$true -eq "a b  c"</code> is true</td></tr>
+          <tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td class="n">28/28, 31/31</td><td>two-character prefixes; a zero-width column still appears</td></tr>
+          <tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td class="n">10/10, 6/6</td><td><code>Boolean</code> can be <b>null</b>: <code>negate(null)</code> is null</td></tr>
+          <tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>IntLength(ulong)</code> / <code>IntToHex</code></td><td class="n">16/16, 17/17</td><td><code>(char)</code> is a 16-bit unsigned cast: <code>-13 → '#'</code></td></tr>
+          <tr><td><a href="real-projects.md">rack</a></td><td><code>parse_query</code> / <code>escape_html</code></td><td class="n">35/35, 30/30</td><td><code>split('=', 2)</code> yields <b>nil</b> for a single element</td></tr>
+          <tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>the default export</td><td class="n">10/10</td><td><code>-</code> must be written <code>\x2d</code></td></tr>
+          <tr><td><a href="real-projects.md">symfony/console</a></td><td><code>escapeTrailingBackslash</code></td><td class="n">29/29</td><td>trailing backslashes become the same number of NUL bytes</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="languages">
+      <h2>Ten languages wired, five on the roadmap</h2>
+      <p class="lead">Wired means <code>parse → record → gate</code> runs. The other five already have their grammar inside the parser dependency — export extraction, a recorder and takeover are the work left.</p>
+      <div class="chips">
+        <span class="chip">TypeScript / JavaScript <small>verified</small></span>
+        <span class="chip">Python <small>tested</small></span>
+        <span class="chip">Ruby <small>tested</small></span>
+        <span class="chip">PHP <small>tested</small></span>
+        <span class="chip">Java <small>tested</small></span>
+        <span class="chip">Kotlin <small>tested</small></span>
+        <span class="chip">C# <small>tested</small></span>
+        <span class="chip">PowerShell <small>tested</small></span>
+        <span class="chip">C <small>tested</small></span>
+        <span class="chip">C++ <small>tested</small></span>
+        <span class="chip planned">Swift <small>planned</small></span>
+        <span class="chip planned">Scala <small>planned</small></span>
+        <span class="chip planned">Lua <small>planned</small></span>
+        <span class="chip planned">Bash <small>planned</small></span>
+        <span class="chip planned">Elixir <small>planned</small></span>
+      </div>
+    </section>
+
+    <section id="start">
+      <h2>Get started</h2>
+      <p class="lead">Install it, ask your agent to port one unit, and only switch callers over once <code>gate</code> passes.</p>
+      <pre><span class="c">$</span> go install github.com/XiaoBinGan/golang-anything@latest
+<span class="c">$</span> golang-anything setup                <span class="d"># writes the MCP config of the agents you have</span>
+<span class="c">$</span> golang-anything doctor               <span class="d"># checks the runtimes the original needs, with the fix</span>
+
+<span class="c">$</span> golang-anything analyze .            <span class="d"># a ranked plan: units, exports, readiness, risks</span>
+<span class="c">$</span> golang-anything record --unit src/text.ts go-ports/text-go
+<span class="c">$</span> golang-anything gate go-ports/text-go
+<span class="g">gate: every case matches, every export is in the port, and every throw path has a failing case.</span></pre>
+      <p class="lead" style="margin-top:22px">Paste this into your agent once:</p>
+      <pre>Install golang-anything with <span class="c">`go install github.com/XiaoBinGan/golang-anything@latest`</span>, run <span class="c">`golang-anything setup`</span>,
+then <span class="c">`golang-anything analyze .`</span>, pick one unit, <span class="c">`record`</span> → <span class="c">`scaffold`</span> → fill in port.go → <span class="c">`gate`</span>,
+and only <span class="c">`enable`</span> once gate passes.</pre>
+    </section>
+
+    <section>
+      <h2>What it is not</h2>
+      <div class="grid2">
+        <div>
+          <ul class="plain">
+            <li><b>Not a translator.</b> Your agent writes the Go; golang-anything proves it behaves the same — or says exactly what is still unproven.</li>
+            <li><b>Not a test runner.</b> <code>gate</code> does not run your suite; it runs the original’s recorded answers.</li>
+            <li><b>Not a service.</b> The CLI and the MCP server send nothing anywhere: no telemetry, no account.</li>
+          </ul>
+        </div>
+        <div>
+          <ul class="plain">
+            <li><b>Recording runs real code.</b> Work on a copy and point services at a test database.</li>
+            <li><b>Known limits, written down:</b> <code>--inputs</code> is not wired for Java/C#; units returning objects stay unproven; five languages are not wired yet.</li>
+            <li><b>Second project</b> of <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> — same method, Go as the target, with <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY</a> tracking all 26 upstream commands.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+    <nav>
+      <a href="install.md">Install</a>
+      <a href="manual.md">Manual</a>
+      <a href="enable.md">enable</a>
+      <a href="python.md">Python</a>
+      <a href="real-projects.md">Real projects</a>
+      <a href="rounds.md">Dev log</a>
+      <a href="https://github.com/XiaoBinGan/golang-anything/issues">Issues</a>
+    </nav>
+    <div class="langs">
+      README: <a href="https://github.com/XiaoBinGan/golang-anything#readme">English</a> ·
+      <a href="readme/README_zh.md">简体中文</a> · <a href="readme/README_zh-TW.md">繁體中文</a> · <a href="readme/README_ja.md">日本語</a> ·
+      <a href="readme/README_ko.md">한국어</a> · <a href="readme/README_de.md">Deutsch</a> · <a href="readme/README_es.md">Español</a> ·
+      <a href="readme/README_fr.md">Français</a> · <a href="readme/README_ru.md">Русский</a> · <a href="readme/README_pt-BR.md">Português</a> ·
+      <a href="readme/README_it.md">Italiano</a> · <a href="readme/README_tr.md">Türkçe</a> · <a href="readme/README_vi.md">Tiếng Việt</a> ·
+      <a href="readme/README_th.md">ไทย</a> · <a href="readme/README_id.md">Bahasa Indonesia</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
