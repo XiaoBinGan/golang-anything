@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taking over callers: the enable block, per language — golang-anything</title>
+<meta name="description" content="Taking over callers: the enable block, per language">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><span class="cur">English</span><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1><code>enable</code>：把调用切到 Go，再按字节切回来</h1>
+<p>
+<code>enable</code> 在单元文件里写一段<strong>块</strong>，把原来的函数/方法接到 Go 端口上；<code>disable</code> 按标记删掉块，文件<strong>逐字节</strong>回到原样。
+八种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
+</p>
+<table><thead><tr><th>语言</th><th>动作</th><th>谁在帮忙</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td>重绑定导出（<code>export const</code> 先放开成 <code>let</code>）</td><td><code>index.cjs</code> + 进程内 addon</td></tr><tr><td>Python</td><td>重绑模块属性，原名存进 <code>_go_anything_original_*</code></td><td><code>port.py</code> + <code>portctl</code>（JSON）</td></tr><tr><td>Ruby</td><td>重开类，<code>class &lt;&lt; self</code> 覆盖</td><td><code>port.rb</code> + <code>portctl</code>（JSON）</td></tr><tr><td>PHP</td><td><strong>重命名原声明</strong>再定义同名包装</td><td><code>port.php</code> + <code>portctl</code>（JSON）</td></tr><tr><td>C#</td><td>同上，块必须写在<strong>类里面</strong></td><td><code>Port.cs</code> + <code>portctl</code>（JSON）</td></tr><tr><td>Java</td><td>同上，包装<strong>保持原返回类型</strong>（由 manifest 的 <code>returns</code> 生成）</td><td><code>Port.java</code> + <code>portctl</code>（tab）</td></tr><tr><td>Kotlin</td><td>顶层函数与 <code>object</code> 成员都覆盖；对象里要把块插在<strong>对象的括号内</strong></td><td><code>Port.kt</code> + <code>portctl</code>（tab）</td></tr><tr><td>PowerShell</td><td><strong>重新定义同名函数</strong>（后定义的生效，所以不需要改名）</td><td><code>port.ps1</code> + <code>portctl</code>（tab）</td></tr></tbody></table>
+<p>
+Java / Kotlin / PowerShell 走 <strong>tab 协议</strong>（<code>name\targ</code> 进、<code>ok\tvalue</code> 出）：前两门的标准库没有 JSON 解析器，PowerShell 用同一条线是
+为了让这三个包装共用一套实现（它本来有 <code>ConvertFrom-Json</code>，多写一份解析器只会多一处漂移）。其余五种（TS/JS、Python、Ruby、PHP、C#）走 JSON。
+</p>
+<h2>为什么「重命名」这条对四种语言都成立</h2>
+<p>
+它们都不能把一个已存在的函数/方法原地改指向：名字被绑死在声明上。所以块先把声明改名（<code>twice</code> → <code>__go_anything_original_twice</code>），
+再定义同名的新函数/方法去调端口。改名清单写在块里（<code>// golang-anything renamed: twice</code>），<code>disable</code> 读它、把名字改回去——
+这也是为什么手工删掉那一行会让 <code>disable</code> <strong>拒绝执行</strong>而不是假装成功（对照 38）。
+</p>
+<h2>怎么验证（每条都是一条 smoke 链）</h2>
+<pre><code>./scripts/smoke.sh | grep -E &#x27;takes over through its own block|takes over too&#x27;</code></pre>
+<p>
+那一行会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell——<strong>七条</strong>。第八种（TypeScript/JavaScript）的链在别处，名字不同：
+</p>
+<pre><code>./scripts/smoke.sh | grep -E &#x27;^ok +enable|^ok +disable \(byte for byte\)&#x27;</code></pre>
+<p>
+每条链都证明<strong>可区分的答案</strong>，而不是「两边都等于 6」：
+</p>
+<ol><li>把端口的实现改成答 <code>n*2+1</code>；</li><li><code>enable</code> 之后调用必须答 <strong>7</strong>（说明真的走了 Go）；</li><li><code>disable</code> 之后必须答 <strong>6</strong>，且 <code>cmp</code> 与原文件<strong>逐字节一致</strong>。</li></ol>
+<h2>为什么 C/C++ 没有</h2>
+<p>
+C 里一个函数名在链接时就被绑死了：既不能重定义（同一翻译单元里两个 <code>twice</code> 是编译错误），也没有「模块属性」可以重绑。
+能被改的只有<strong>调用方</strong>（把 <code>twice(...)</code> 改成 <code>port_twice(...)</code>），而那不是「在单元里写一块」，是逐个改调用点——
+<code>enable</code> 的模型（只动单元、<code>disable</code> 逐字节回滚）在这里不成立。所以 C/C++ 只做移植与 <code>gate</code>，不做接管。
+</p>
+<h2>限制（写出来，不藏）</h2>
+<ul><li>Kotlin 的块覆盖顶层函数、<code>object</code>/<code>class</code> 的成员，<strong>以及嵌套对象</strong>：块插在函数所在的那个括号里，<code>receiver</code> 现在带外层名字 （<code>Outer.Inner</code>）。早期版本用文件最后一个括号、且 receiver 只有 <code>Inner</code>，会把包装写在错的层级——编译通过却什么也不做，比拒绝更糟。</li><li>Java/Kotlin 的包装对<strong>无法命名</strong>的返回类型（例如 <code>tuple</code>）不会生成，该导出保持原样，不会被半吊子包装污染。</li><li>C#/Java 的类型若把<strong>右花括号写在有代码的那一行末尾</strong>（<code>public class A { … }</code> 一行写完），<code>enable</code> <strong>直接拒绝</strong>并说明原因： 块的起始标记会落在行中间，而 <code>disable</code> 只在行首找它——写进去就再也拿不出来。</li><li><code>enable</code> 只改单元所在的文件，不改调用方；调用方通过同名入口自然走到 Go。</li><li>动态语言的端口<strong>一半是模拟 CPython 的报错</strong>：<code>record</code> 会造字符串、<code>None</code>、布尔，Python 用 <code>TypeError</code> 拒绝它们，端口必须答同一句话。真实数字与三个决定性细节见 <a href="python.html">python.md</a>。</li></ul>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

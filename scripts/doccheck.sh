@@ -927,6 +927,15 @@ else
   fail "the hero picture: $hero_bad"
 fi
 
+# 40. The site is generated from the READMEs, so it cannot drift from them — as long as nobody edits a page by hand. This
+#     runs the generator in check mode: any page that would change means the site and the READMEs disagree.
+site_bad=$(python3 scripts/build-site.py --check 2>&1)
+if [ $? -eq 0 ]; then
+  pass "the site's fifteen pages are built from the fifteen READMEs"
+else
+  fail "the site is stale: $site_bad"
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
   echo "the documents match the tool"

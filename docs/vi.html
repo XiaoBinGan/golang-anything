@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — chuyển mọi mã nguồn sang Go, chứng minh từng ca</title>
+<meta name="description" content="Chuyển mã sang Go từng phần: ghi lại hành vi của bản gốc, viết Go và để gate chứng minh hành vi khớp.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><span class="cur">Tiếng Việt</span><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1 align="center">golang-anything</h1>
+<p class="center"><b>Chuyển một cơ sở mã sang Go từng phần một, mỗi bước đều được đối chiếu với điều mã gốc thực sự làm. Miễn phí, mã nguồn mở, chạy trên máy bạn, không cần tài khoản.</b></p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<p class="center"><b>Mười ngôn ngữ · mười một cổng từ kho thật đạt <code>gate</code> xanh · mỗi bước có một lệnh bạn chạy lại được (đọc ngày 2026-12-05)</b></p>
+<a href="install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+<br />
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>Ba lệnh trên crate mẫu: một cổng xong khi câu trả lời của mã gốc được tái hiện, không phải khi nó biên dịch được.</sub></p>
+<blockquote><p>Bên trong golang-anything không có trình dịch. Go do agent lập trình của bạn viết. golang-anything ghi lại mã gốc làm gì, phát lại từng ca đã ghi lên cổng, và chỉ gọi là xong khi mọi ca khớp. <a href="install.md">Tài liệu</a></p><p>Đây là <strong>dự án thứ hai</strong> của <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: cùng phương pháp — ghi hành vi, chứng minh cổng — với Go là đích. Chỗ Go không có tương đương, nó tự trả lời. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<p>
+<strong>Mục lục:</strong> <a href="#why">Vì sao</a> · <a href="#install">Cài đặt</a> · <a href="#try-it">Thử</a> · <a href="#results">Kết quả</a> · <a href="#how-it-works">Cách hoạt động</a> · <a href="#languages">Ngôn ngữ</a> · <a href="#this-port-does-what-the-rust-one-cannot">Điều bản Go làm được mà bản Rust không</a> · <a href="#commands">Lệnh</a> · <a href="#security-and-privacy">An toàn và riêng tư</a> · <a href="#more">Thêm</a> · <a href="#license">Giấy phép</a> · <a href="#community">Cộng đồng</a>
+</p>
+<h2>Why</h2>
+<p>
+Agent lập trình làm việc viết lại trở nên rẻ. Khó là câu hỏi sau đó: bản Go có là cùng một thứ? Cùng đầu ra, cùng lỗi, cùng biên.
+</p>
+<ul><li><strong>Xong là hành vi, không phải bộ test của bạn.</strong> <code>gate</code> chỉ qua khi bốn điều đúng: mọi ca khớp, mọi export có ít nhất một ca, mọi nhánh ném lỗi có một ca thất bại, mọi export để lại trong mã gốc đều có lý do.</li><li><strong>Mỗi lần một đơn vị.</strong> Nơi gọi giữ nguyên API, phần còn lại đứng yên, <code>disable</code> hoàn nguyên từng byte.</li><li><strong>Cả ứng dụng cũng được.</strong> Một cửa trước bằng Go giữ điểm vào và đẩy phần chưa chuyển sang mã gốc: chương trình chạy ở mọi bước.</li><li><strong>Chạy trên máy bạn.</strong> Không telemetry, không tài khoản; <code>analyze</code> không cần mô hình và không tốn token.</li><li><strong>Đã kiểm trên mã người khác viết.</strong> Pester 13/13, click 28/28 và 31/31, commons-lang 10/10 và 6/6, Newtonsoft.Json 16/16 và 17/17, rack 35/35 và 30/30, escape-string-regexp 10/10, symfony/console 29/29.</li></ul>
+<h2>Install</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # ghi cấu hình MCP của các agent đã cài; codex in TOML để bạn dán
+golang-anything doctor     # kiểm môi trường mã gốc cần, kèm cách sửa cho từng mục</code></pre>
+<p>
+Cài đặt, chín mục của <code>doctor</code>, đăng ký với agent, gỡ và nâng cấp: <a href="install.md">docs/install.md</a>.
+<strong>Từng lệnh, tham số và các cạm bẫy: <a href="manual.md">docs/manual.md</a>.</strong>
+</p>
+<h2>Try it</h2>
+<p>
+Dán đoạn này vào agent một lần:
+</p>
+<pre><code>Cài golang-anything bằng `go install github.com/XiaoBinGan/golang-anything@latest`, chạy `golang-anything setup`,
+rồi `golang-anything analyze .`, chọn một đơn vị, `record` → `scaffold` → điền port.go → `gate`,
+và chỉ `enable` khi gate qua.</code></pre>
+<p>
+Hoặc tự làm:
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # kế hoạch đã sắp: đơn vị, export, độ chín, rủi ro
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # định nghĩa của xong</code></pre>
+<p>
+<code>go</code> làm “chọn đơn vị nóng nhất → cầu → ghi → giao cổng cho agent → build, so, gate” trong một lệnh và <strong>chỉ in bước tiếp theo</strong>; nó không viết cổng thay bạn.
+</p>
+<h2>Results</h2>
+<p>
+Mã người khác viết, qua cả chuỗi (<code>record</code> → cổng viết tay → <code>gate</code>). Mỗi dòng dẫn tới lần chạy với ngày, lệnh và ngữ nghĩa phải khớp: <a href="real-projects.md">docs/real-projects.md</a>.
+</p>
+<table><thead><tr><th>Dự án</th><th>Đã chuyển</th><th>Hành vi</th><th>Ngữ nghĩa phải khớp</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td><code>Is-CollectionSubsequence</code> của PowerShell</td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> lặp <strong>một lần</strong>; <code>$true -eq &quot;a b  c&quot;</code> là đúng</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28, 31/31</td><td>tiền tố hai ký tự; cột rộng <strong>0</strong> vẫn xuất hiện</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10, 6/6</td><td><code>Boolean</code> có thể <strong>null</strong>: <code>negate(null)</code> là null</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16, 17/17</td><td><code>(char)</code> là ép <strong>16 bit không dấu</strong>: <code>-13 → &#x27;#&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35, 30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> cho <strong><code>nil</code></strong> khi chỉ một phần tử</td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>export mặc định</td><td>10/10</td><td><code>-</code> phải viết <code>\x2d</code></td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>dấu gạch chéo ngược cuối thành <strong>đúng số byte NUL</strong>: <code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+Khả năng chuyển của cùng các kho đó (<code>analyze</code>, không phải số cổng): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. <code>lodash</code> có <strong>0 đơn vị</strong> (một tệp UMD, không có export ESM).
+</p>
+<p>
+Gọi xuyên ngôn ngữ thật sự chạy:
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>How it works</h2>
+<p>
+<strong>Xong là hành vi.</strong> <code>record</code> chạy mã gốc trên đầu vào sinh ra và đầu vào bạn đưa, lưu vào <code>cases.jsonl</code> những gì mỗi lần gọi trả về, ném ra và in ra. <code>gate</code> đòi bốn điều; <code>check</code> là đường khác: phát lại các ca qua <strong>wrapper thật</strong> (<code>index.cjs</code>, <code>portctl</code>) chứ không qua bản thay thế của <code>diff</code>.
+</p>
+<p>
+<strong>Điều nó không làm:</strong> <code>gate</code> không chạy test của bạn và không chạy gofmt/vet — đó là <code>make check</code> của chính kho này.
+</p>
+<p>
+<strong>Mỗi lần một đơn vị.</strong> <code>analyze</code> chỉ báo cáo; <code>go</code> làm chọn → scaffold → ghi → cầu → build rồi <strong>chỉ in bước tiếp theo</strong>; <code>gate</code> bạn tự chạy, và <code>enable</code> chỉ khi mọi ca khớp. <code>disable</code> hoàn nguyên từng byte.
+</p>
+<p>
+<strong>Ba cầu, bản nhanh không cgo.</strong> Tiến trình stdio thường trú, cầu <code>c-shared</code> trong tiến trình (<code>fast</code>) và <code>wasm</code>. Bốn mốc đo được: JSON hai chiều 1.4–2.0 µs → tham số tách rời 0.73 µs → một chuỗi 0.21–0.23 µs → <strong>gọi có kiểu theo lô 0.051 µs</strong>. Nói rõ nửa còn lại: <strong>một lần gọi đơn chậm hơn rust-anything khoảng 3 lần</strong> (0.215 so với 0.073 µs, do cấu trúc); chỉ dạng <strong>theo lô</strong> mới xuống dưới.
+</p>
+<p>
+<strong>Cả ứng dụng: CLI và máy chủ.</strong> <code>app record</code> ghi cả tiến trình (mã thoát, stdout, stderr, tệp đã ghi) hoặc với <code>--http</code> ghi câu trả lời của máy chủ; <code>front-door new</code> tạo tệp nhị phân tiếp quản điểm vào, <code>wire</code> chuyển từng yêu cầu một, <code>lift</code> để lại chương trình Go thuần khi tỉ lệ dự phòng bằng không.
+</p>
+<p>
+<strong>Mã gốc vẫn đổi?</strong> <code>fuzz</code> tìm bằng hạt mới những gì bản ghi bỏ sót; <code>refresh</code> tạo lại ràng buộc và nói byte có đổi không; <code>map</code> liệt kê từng đơn vị, crate của nó, số ca và lần diff gần nhất.
+</p>
+<h2>Languages</h2>
+<p>
+<strong>Mười lăm ngôn ngữ trên lộ trình</strong>: mười đã nối (parse → record → gate chạy), năm có ngữ pháp trong phụ thuộc nhưng chưa nối. Bảng đầu là lộ trình, bảng thứ hai là chín ngôn ngữ đã <strong>tiếp quản</strong> được nơi gọi — <code>enable</code> sửa mã gốc, và mỗi dòng của bảng đó được đối chiếu với mã.
+</p>
+<table><thead><tr><th>Ngôn ngữ</th><th>Trạng thái</th><th>Kiểm trên</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>kho thật <code>port-rs</code>, <code>gate</code> 328/328; <code>enable</code>/<code>disable</code> giống từng byte</td></tr><tr><td>Python</td><td>Tested</td><td>fixture của kho; <code>record</code> 19 ca</td></tr><tr><td>Ruby</td><td>Tested</td><td>cùng fixture; <code>promote</code> mở lại lớp</td></tr><tr><td>PHP</td><td>Tested</td><td>cùng fixture; lớp uỷ nhiệm qua <code>php -l</code></td></tr><tr><td>Java</td><td>Tested</td><td>cùng fixture; uỷ nhiệm qua <code>javac</code></td></tr><tr><td>Kotlin</td><td>Tested</td><td>cùng fixture; gồm <code>object</code>/companion/<code>@JvmStatic</code></td></tr><tr><td>C#</td><td>Tested</td><td>cùng fixture; uỷ nhiệm qua <code>dotnet build</code></td></tr><tr><td>PowerShell</td><td>Tested</td><td>cùng fixture; sau <code>enable</code>, <code>Get-Twice 3</code> trả 7</td></tr><tr><td>C</td><td>Tested</td><td>cùng fixture; sweep chạy mỗi vòng</td></tr><tr><td>C++</td><td>Tested</td><td>cùng fixture; sweep chạy mỗi vòng</td></tr><tr><td>Swift</td><td>Planned</td><td>ngữ pháp có trong phụ thuộc; ba bước ở <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> §6</td></tr><tr><td>Scala</td><td>Planned</td><td>như trên</td></tr><tr><td>Lua</td><td>Planned</td><td>như trên</td></tr><tr><td>Bash</td><td>Planned</td><td>như trên</td></tr><tr><td>Elixir</td><td>Planned</td><td>như trên</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = chạy đầu-cuối trên mã thật của người khác; <strong>Tested</strong> = do test của kho và sweep chín ngôn ngữ phủ; <strong>Planned</strong> = ngữ pháp đã có trong <code>smacker/go-tree-sitter</code>, phần trích export, bộ ghi và tiếp quản chưa làm — <strong>chưa nối thì không vào bảng dưới</strong>. <a href="enable.md">docs/enable.md</a>, <a href="python.md">docs/python.md</a>.
+</p>
+<h2>This port does what the Rust one cannot</h2>
+<p>
+Cùng phương pháp, sáu thứ ở phía Go mà <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> không có:
+</p>
+<table><thead><tr><th>Đã thêm</th><th>Vì sao cần</th><th>Bằng chứng</th></tr></thead><tbody><tr><td><strong>Ba cầu</strong>: stdio / <code>c-shared</code> / wasm</td><td>Rust vào tiến trình bằng napi-rs; Go không có tương đương, nên bản thân cầu thành đối tượng thiết kế</td><td><code>bridge</code> viết tiến trình thường trú, <code>fast</code> chỉ cầu trong tiến trình, <code>wasm</code> sản phẩm thứ ba</td></tr><tr><td><strong>Gọi có kiểu theo lô 0.051 µs</strong></td><td>gọi đơn chậm ~3 lần (0.215 so với 0.073); chỉ lô mới xuống dưới</td><td>bốn mốc đo: 1.4–2.0 → 0.73 → 0.21–0.23 → <strong>0.051</strong> (<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>)</td></tr><tr><td><strong><code>jswire</code> giữ điều JSON không mang được</strong></td><td><code>-0</code>, cặp thay thế UTF-16 và <code>undefined</code> thành <code>0</code>, chữ hỏng và <code>null</code> trong JSON</td><td>định dạng có <code>{&quot;$number&quot;:&quot;-0&quot;}</code>, <code>{&quot;$utf16&quot;:[…]}</code>, <code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><strong><code>promote</code>: phương thức thực thể không giữ trạng thái cũng chuyển được</strong></td><td>phương thức thư viện thường là thực thể, cầu chỉ chuyển hàm</td><td>Ruby mở lại lớp; PHP/Java/Kotlin/C# sinh uỷ nhiệm qua trình biên dịch; <code>--revert</code> giống từng byte</td></tr><tr><td><strong><code>check</code>: phát lại qua wrapper thật</strong></td><td><code>diff</code> dùng bản thay thế; bản thay thế khớp không có nghĩa chuỗi gọi thật khớp</td><td>khi cổng còn là bộ khung, mỗi ca báo <code>want &lt;nil&gt;, got not implemented</code></td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>: chạy cả hai bên trước khi chuyển</strong></td><td><code>enable</code> là mét cuối có rủi ro</td><td>hai bên cùng chạy, trả lời của <strong>mã gốc</strong>, khác biệt được tổng hợp theo hàm</td></tr></tbody></table>
+<p>
+Ba khác biệt nữa về hình dạng gate: <code>scaffold</code> viết khung Go <strong>có điểm vào có kiểu</strong>, <code>--test-coverage</code> dùng test của mã gốc để tìm export không ai chạm, và <code>analyze</code> <strong>từ chối</strong> closure/Promise/Map/Set/iterator kèm lý do. Sáu lệnh là của chúng tôi (<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>); trạng thái so với 26 lệnh thượng nguồn ở <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>.
+</p>
+<h2>Commands</h2>
+<table><thead><tr><th>Lệnh</th><th>Làm gì</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>Kế hoạch chuyển đã sắp: đơn vị, export, độ chín, rủi ro</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Thứ gì nóng dưới tải thật</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>Khung crate và stub <code>port.go</code>, có điểm vào có kiểu</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>Ghi điều mỗi lần gọi trả về, ném ra, in ra (<code>--inputs</code> phát lại lời gọi thật)</td></tr><tr><td><code>golang-anything bridge</code> / <code>build</code> / <code>fast &lt;crate&gt;</code></td><td>Viết <code>answer.go</code> / dựng cầu stdio và trong tiến trình / chỉ trong tiến trình</td></tr><tr><td><code>golang-anything diff</code> / <code>bench</code> / <code>fuzz &lt;crate&gt;</code></td><td>So từng ca / đo thời gian / hạt mới</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>Định nghĩa của xong</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>Chuyển nơi gọi sang Go, hoặc hoàn nguyên từng byte</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>Chạy hai bên trước khi chuyển, trả lời của mã gốc, ghi khác biệt</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>Điểm vào cho phương thức thực thể không trạng thái (Ruby/PHP/Java/Kotlin/C#)</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code> + thẻ / <code>PORT-MAP.md</code> / tạo lại ràng buộc / đóng gói</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>Ghi và phát lại cả chương trình; tiếp quản điểm vào</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Chọn → cầu → ghi → giao cổng → build, so, gate</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>Tự kiểm qua wrapper thật / sản phẩm wasm / xoá đầu ra build</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>Đăng ký với agent / kiểm môi trường / máy chủ MCP</td></tr></tbody></table>
+<p>
+Cột <code>Last diff</code> và <code>Built</code> của <code>map</code> đọc thứ <strong>máy này</strong> để lại: chạy lại <code>map</code> sau <code>diff</code>/<code>build</code> làm bẩn hai tệp đã commit; bản clone sạch đọc <code>not run</code> và <code>no</code>.
+</p>
+<p>
+Đầy đủ tham số: <code>golang-anything --help</code>. So với <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a> — <strong>26 lệnh thượng nguồn đều khớp</strong>, thêm <strong>6 lệnh của chúng tôi</strong>.
+</p>
+<h2>Security and privacy</h2>
+<p>
+<code>record</code> <strong>chạy mã thật của bản gốc</strong>. Hãy làm việc trên bản sao và trỏ dịch vụ vào cơ sở dữ liệu thử. <code>record</code> và <code>app record</code> chỉ ghi dưới <code>&lt;repo&gt;/&lt;crate&gt;/</code>; <code>clean</code> xoá chúng.
+</p>
+<p>
+golang-anything chạy trên máy bạn: CLI và máy chủ MCP không gửi mã, bản ghi hay kết quả đi đâu, không thu telemetry và không cần tài khoản. Chỉ những gì bạn hoặc agent chạy mới ra mạng.
+</p>
+<h2>More</h2>
+<ul><li><a href="manual.md">docs/manual.md</a>: sổ tay — vòng đời một đơn vị, tiếp quản, cả ứng dụng, hiệu năng, giao hàng, agent, cạm bẫy.</li><li><a href="rounds.md">docs/rounds.md</a>: nhật ký phát triển, cũ đến mới.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a>: đã sửa gì và tìm ra thế nào.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a> (số hiệu năng chỉ ở đó).</li><li><a href="real-projects.md">docs/real-projects.md</a>, <a href="enable.md">docs/enable.md</a>, <a href="install.md">docs/install.md</a>, <a href="python.md">docs/python.md</a>.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>.</li></ul>
+<h2>License</h2>
+<p>
+MIT, xem <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>. Cổng và mã sinh ra trong kho của bạn là của bạn.
+</p>
+<h2>Community</h2>
+<p>
+Câu hỏi và ý tưởng ở <a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a>. Để bắt đầu, đọc một vòng trong <a href="rounds.md">docs/rounds.md</a> gần với việc bạn đang làm.
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

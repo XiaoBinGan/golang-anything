@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — her kodu Go’ya taşı, durum durum kanıtla</title>
+<meta name="description" content="Kodu parça parça Go’ya taşı: özgün davranışı kaydet, Go’yu yaz ve gate aynı davranışı kanıtlasın.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><span class="cur">Türkçe</span><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1 align="center">golang-anything</h1>
+<p class="center"><b>Kodu parça parça Go'ya taşıyın; her adım, özgün kodun gerçekte ne yaptığına karşı doğrulanır. Ücretsiz ve açık kaynak, kendi makinenizde çalışır, hesap gerekmez.</b></p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<p class="center"><b>On dil · gerçek depolardan on bir port <code>gate</code> yeşil · her adımda yeniden çalıştırılabilir bir komut var (2026-12-05 itibarıyla)</b></p>
+<a href="install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+<br />
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>Örnek crate üzerinde üç komut: bir port, derlendiğinde değil, özgün kodun cevapları yeniden üretildiğinde biter.</sub></p>
+<blockquote><p>golang-anything'in içinde çevirici yok. Go'yu sizin kod ajanınız yazar. golang-anything özgün kodun ne yaptığını kaydeder, kaydedilen her durumu porta karşı yeniden oynatır ve ancak hepsi tutunca bitmiş sayar. <a href="install.md">Belgeler</a></p><p><a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> projesinin <strong>ikinci görevi</strong>: aynı yöntem — davranışı kaydet, portu kanıtla — hedef dil Go. Go'nun karşılığı olmayan yerlerde kendi cevabını verir. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<p>
+<strong>İçindekiler:</strong> <a href="#why">Neden</a> · <a href="#install">Kurulum</a> · <a href="#try-it">Deneyin</a> · <a href="#results">Sonuçlar</a> · <a href="#how-it-works">Nasıl çalışır</a> · <a href="#languages">Diller</a> · <a href="#this-port-does-what-the-rust-one-cannot">Bu portun Rust'ta olmayan yanı</a> · <a href="#commands">Komutlar</a> · <a href="#security-and-privacy">Güvenlik ve gizlilik</a> · <a href="#more">Daha fazla</a> · <a href="#license">Lisans</a> · <a href="#community">Topluluk</a>
+</p>
+<h2>Why</h2>
+<p>
+Kod ajanları yeniden yazmayı ucuzlattı. Zor olan sonraki soru: Go sürümü aynı şey mi? Aynı çıktı, aynı hatalar, aynı sınır durumları.
+</p>
+<ul><li><strong>Bitmiş, davranıştır; testleriniz değil.</strong> <code>gate</code> ancak dört şey sağlanınca geçer: her durum tutar, her dışa aktarımın en az bir durumu vardır, her istisna yolunun başarısız bir durumu vardır, özgün kodda bırakılan her dışa aktarımın bir gerekçesi vardır.</li><li><strong>Tek seferde tek birim.</strong> Çağıranlar aynı API'yi görür, gerisi yerinde kalır, <code>disable</code> bayt bayt geri alır.</li><li><strong>Bütün uygulamalar da.</strong> Go'dan bir ön kapı girişi tutar, taşınmayan istekler özgün koda gider; program her adımda çalışır.</li><li><strong>Kendi makinenizde çalışır.</strong> Telemetri yok, hesap yok; <code>analyze</code> model kullanmaz, token harcamaz.</li><li><strong>Başkasının yazdığı gerçek kodda doğrulandı.</strong> Pester 13/13, click 28/28 ve 31/31, commons-lang 10/10 ve 6/6, Newtonsoft.Json 16/16 ve 17/17, rack 35/35 ve 30/30, escape-string-regexp 10/10, symfony/console 29/29.</li></ul>
+<h2>Install</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # kurulu ajanların MCP ayarını yazar; codex TOML yazdırır
+golang-anything doctor     # özgün kodun gerektirdiği çalışma ortamlarını, her biri için çözümle denetler</code></pre>
+<p>
+Kurulum, <code>doctor</code>'ın dokuz denetimi, ajanlara kayıt, kaldırma ve güncelleme: <a href="install.md">docs/install.md</a>.
+<strong>Her komut, argümanları ve tuzaklar: <a href="manual.md">docs/manual.md</a>.</strong>
+</p>
+<h2>Try it</h2>
+<p>
+Bunu ajana bir kez yapıştırın:
+</p>
+<pre><code>golang-anything&#x27;i `go install github.com/XiaoBinGan/golang-anything@latest` ile kur, `golang-anything setup` çalıştır,
+sonra `golang-anything analyze .` ile bir birim seç, `record` → `scaffold` → port.go doldur → `gate`,
+ve ancak gate geçince `enable` yap.</code></pre>
+<p>
+Ya da elle:
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # sıralı plan: birimler, dışa aktarımlar, olgunluk, riskler
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # bitmiş tanımı</code></pre>
+<p>
+<code>go</code>, "en sıcak birimi seç → köprü → kaydet → portu ajana ver → derle, karşılaştır, gate" zincirini tek komutta yapar ve <strong>yalnızca sıradaki adımı yazdırır</strong>; portu sizin yerinize yazmaz.
+</p>
+<h2>Results</h2>
+<p>
+Başkasının kodu, zincirin tamamından geçti (<code>record</code> → elle yazılan port → <code>gate</code>). Her satır tarih, komut ve eşleştirilmesi gereken anlamla birlikte çalıştırmaya bağlanır: <a href="real-projects.md">docs/real-projects.md</a>.
+</p>
+<table><thead><tr><th>Proje</th><th>Taşınan</th><th>Davranış</th><th>Eşleştirilen anlam</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td>PowerShell <code>Is-CollectionSubsequence</code></td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> <strong>bir kez</strong> döner; <code>$true -eq &quot;a b  c&quot;</code> doğrudur</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28, 31/31</td><td>iki karakterli önekler; genişliği <strong>0</strong> olan sütun da sonuçta görünür</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10, 6/6</td><td><code>Boolean</code> <strong>null</strong> olabilir: <code>negate(null)</code> null'dır</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16, 17/17</td><td><code>(char)</code> <strong>16 bit işaretsiz</strong> dönüşümdür: <code>-13 → &#x27;#&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35, 30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> tek öğede <strong><code>nil</code></strong> verir</td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>varsayılan dışa aktarım</td><td>10/10</td><td><code>-</code> için <code>\x2d</code> yazılmalı</td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>sondaki ters eğik çizgiler <strong>aynı sayıda NUL baytına</strong> dönüşür: <code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+Aynı depoların <strong>taşınabilirlik</strong> sayıları (<code>analyze</code>, port sayısı değil): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. <code>lodash</code> <strong>0 birim</strong> (ESM dışa aktarımı olmayan tek UMD dosyası).
+</p>
+<p>
+Diller arası çağrılar gerçekten çalışıyor:
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>How it works</h2>
+<p>
+<strong>Bitmiş, davranıştır.</strong> <code>record</code> özgün kodu üretilmiş ve verilmiş girdilerle çalıştırır; her çağrının döndürdüğü, fırlattığı ve yazdırdığı şeyi <code>cases.jsonl</code> içine kaydeder. <code>gate</code> dört şey ister; <code>check</code> öteki yol: durumları <code>diff</code>'in vekili yerine <strong>gerçek sarmalayıcıdan</strong> (<code>index.cjs</code>, <code>portctl</code>) geçirir.
+</p>
+<p>
+<strong>Yapmadığı şey:</strong> <code>gate</code> sizin testlerinizi de gofmt/vet'i de çalıştırmaz — o, bu deponun kendi <code>make check</code>'idir.
+</p>
+<p>
+<strong>Tek seferde tek birim.</strong> <code>analyze</code> yalnızca rapor eder; <code>go</code> seç → scaffold → kaydet → köprü → derle yapar ve <strong>yalnızca sıradaki adımı</strong> yazdırır; <code>gate</code>'i siz çalıştırırsınız, <code>enable</code> ancak hepsi tutunca. <code>disable</code> bayt bayt geri alır.
+</p>
+<p>
+<strong>Üç köprü, hızlısı cgo'suz.</strong> Uzun ömürlü stdio süreci, <code>c-shared</code> süreç içi köprü (<code>fast</code>) ve <code>wasm</code>. Ölçülen dört adım: JSON iki yönlü 1.4–2.0 µs → ayrı argümanlar 0.73 µs → tek dizge girişi 0.21–0.23 µs → <strong>toplu tipli çağrı 0.051 µs</strong>. Diğer yarısı da açık: <strong>tek çağrı rust-anything'den yaklaşık 3 kat yavaş</strong> (0.215'a karşı 0.073 µs, yapısal); aşağı inen tek biçim <strong>toplu</strong> olan.
+</p>
+<p>
+<strong>Bütün uygulamalar: CLI ve sunucular.</strong> <code>app record</code> bir süreci (çıkış kodu, stdout, stderr, yazılan dosyalar) ya da <code>--http</code> ile sunucunun yanıtlarını kaydeder; <code>front-door new</code> girişi devralan ikiliyi üretir, <code>wire</code> istekleri tek tek taşır, <code>lift</code> geri düşme oranı sıfırlanınca saf Go programı bırakır.
+</p>
+<p>
+<strong>Özgün kod değişmeye devam mı ediyor?</strong> <code>fuzz</code> yeni tohumlarla kaydın kaçırdığını arar; <code>refresh</code> bağları yeniden üretir ve baytların değişip değişmediğini söyler; <code>map</code> her birimi, crate'ini, durum sayısını ve son diff'i listeler.
+</p>
+<h2>Languages</h2>
+<p>
+<strong>Yol haritasında on beş dil var</strong>: onu bağlı (parse → record → gate çalışıyor), beşinin dilbilgisi bağımlılıkta ama bağlanmadı. İlk tablo yol haritası, ikincisi çağıranları <strong>devralabilen</strong> dokuz dil; <code>enable</code> özgün kodu değiştirir ve o tablonun her satırı kodla denetlenir.
+</p>
+<table><thead><tr><th>Dil</th><th>Durum</th><th>Nerede doğrulandı</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>gerçek depo <code>port-rs</code>, <code>gate</code> 328/328; <code>enable</code>/<code>disable</code> bayt bayt aynı</td></tr><tr><td>Python</td><td>Tested</td><td>bu deponun fixture'ı; <code>record</code> 19 durum</td></tr><tr><td>Ruby</td><td>Tested</td><td>aynı fixture; <code>promote</code> sınıfı yeniden açar</td></tr><tr><td>PHP</td><td>Tested</td><td>aynı fixture; vekil <code>php -l</code> geçer</td></tr><tr><td>Java</td><td>Tested</td><td>aynı fixture; vekil <code>javac</code> geçer</td></tr><tr><td>Kotlin</td><td>Tested</td><td>aynı fixture; <code>object</code>/companion/<code>@JvmStatic</code> dahil</td></tr><tr><td>C#</td><td>Tested</td><td>aynı fixture; vekil <code>dotnet build</code> geçer</td></tr><tr><td>PowerShell</td><td>Tested</td><td>aynı fixture; <code>enable</code> sonrası <code>Get-Twice 3</code> 7 döner</td></tr><tr><td>C</td><td>Tested</td><td>aynı fixture; sweep her turda çalıştırır</td></tr><tr><td>C++</td><td>Tested</td><td>aynı fixture; sweep her turda çalıştırır</td></tr><tr><td>Swift</td><td>Planned</td><td>dilbilgisi bağımlılıkta; üç adım <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> §6'da</td></tr><tr><td>Scala</td><td>Planned</td><td>aynı</td></tr><tr><td>Lua</td><td>Planned</td><td>aynı</td></tr><tr><td>Bash</td><td>Planned</td><td>aynı</td></tr><tr><td>Elixir</td><td>Planned</td><td>aynı</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = başkasının gerçek kodunda uçtan uca geçti; <strong>Tested</strong> = bu deponun testleri ve dokuz dilli sweep kapsıyor; <strong>Planned</strong> = dilbilgisi <code>smacker/go-tree-sitter</code> içinde, dışa aktarım çıkarımı, kaydedici ve devralma henüz yok — <strong>bağlanmadan aşağıdaki tabloya yazılmaz</strong>. <a href="enable.md">docs/enable.md</a>, <a href="python.md">docs/python.md</a>.
+</p>
+<h2>This port does what the Rust one cannot</h2>
+<p>
+Aynı yöntem, Go tarafında <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>'de olmayan altı şey:
+</p>
+<table><thead><tr><th>Eklediğimiz</th><th>Neden gerekli</th><th>Kanıt</th></tr></thead><tbody><tr><td><strong>Üç köprü</strong>: stdio / <code>c-shared</code> / wasm</td><td>Rust napi-rs ile sürece girer; Go'nun karşılığı yok, bu yüzden köprünün kendisi tasarım nesnesi oldu</td><td><code>bridge</code> uzun ömürlü süreci yazar, <code>fast</code> yalnızca süreç içi köprüyü, <code>wasm</code> üçüncü ürünü</td></tr><tr><td><strong>Toplu tipli çağrı 0.051 µs</strong></td><td>tek çağrı ~3 kat yavaş (0.215'a karşı 0.073); aşağı inen tek biçim toplu olan</td><td>ölçülen dört adım: 1.4–2.0 → 0.73 → 0.21–0.23 → <strong>0.051</strong> (<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>)</td></tr><tr><td><strong><code>jswire</code> JSON'un taşıyamadığını korur</strong></td><td><code>-0</code>, UTF-16 vekil çiftleri ve <code>undefined</code> JSON'da <code>0</code>, bozuk metin ve <code>null</code> olur</td><td>tel biçiminde <code>{&quot;$number&quot;:&quot;-0&quot;}</code>, <code>{&quot;$utf16&quot;:[…]}</code>, <code>{&quot;$undefined&quot;:true}</code> var</td></tr><tr><td><strong><code>promote</code>: durum tutmayan örnek yöntemi de taşınır</strong></td><td>kütüphane yöntemleri çoğunlukla örnek yöntemi, köprü ise işlev taşır</td><td>Ruby sınıfı yeniden açar; PHP/Java/Kotlin/C# vekil üretip kendi derleyicisinden geçirir; <code>--revert</code> bayt bayt aynı</td></tr><tr><td><strong><code>check</code>: gerçek sarmalayıcıdan yeniden oynatma</strong></td><td><code>diff</code> vekil kullanır; vekilin tutması gerçek çağrı zincirinin tutması değildir</td><td>port iskeletken her durum <code>want &lt;nil&gt;, got not implemented</code> der</td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>: geçişten önce iki tarafı çalıştır</strong></td><td><code>enable</code> son metrenin riski</td><td>iki taraf çalışır, <strong>özgün kodun</strong> cevabı döner, farklar işlev bazında özetlenir</td></tr></tbody></table>
+<p>
+Üç fark daha gate biçiminde: <code>scaffold</code> <strong>tipli girişi olan</strong> Go iskeleti yazar, <code>--test-coverage</code> özgün testlerle kimsenin dokunmadığı dışa aktarımları bulur, <code>analyze</code> closure/Promise/Map/Set/yineleyicileri <strong>gerekçesiyle reddeder</strong>. Altı komut bizim (<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>); yukarı akıştaki 26 komutla durum <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>.
+</p>
+<h2>Commands</h2>
+<table><thead><tr><th>Komut</th><th>Ne yapar</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>Sıralı taşıma planı: birimler, dışa aktarımlar, olgunluk, riskler</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Gerçek yük altında ne sıcak</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>crate iskeleti ve <code>port.go</code> taslakları, tipli girişle</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>Her çağrının döndürdüğünü, fırlattığını ve yazdırdığını kaydeder (<code>--inputs</code> gerçek çağrıları oynatır)</td></tr><tr><td><code>golang-anything bridge</code> / <code>build</code> / <code>fast &lt;crate&gt;</code></td><td><code>answer.go</code> yazar / stdio ve süreç içi köprüyü derler / yalnızca süreç içi</td></tr><tr><td><code>golang-anything diff</code> / <code>bench</code> / <code>fuzz &lt;crate&gt;</code></td><td>Durum durum karşılaştırma / süre ölçümü / yeni tohumlar</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>Bitmiş tanımı</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>Çağıranları Go'ya geçirir ya da bayt bayt geri alır</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>Geçişten önce iki tarafı çalıştırır, özgün cevabı döndürür, farkları kaydeder</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>Durum tutmayan örnek yöntem için giriş (Ruby/PHP/Java/Kotlin/C#)</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code> + kart / <code>PORT-MAP.md</code> / bağları yenile / paketle</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>Bütün programı kaydet ve oynat; girişi devral</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Seç → köprü → kaydet → portu devret → derle, karşılaştır, gate</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>Gerçek sarmalayıcıdan öz denetim / wasm ürünü / derleme çıktısını sil</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>Ajanlara kaydet / ortamları denetle / MCP sunucusu</td></tr></tbody></table>
+<p>
+<code>map</code>'in <code>Last diff</code> ve <code>Built</code> sütunları <strong>bu makinenin</strong> bıraktığını okur: <code>diff</code>/<code>build</code> sonrası <code>map</code>'i yeniden çalıştırmak sürümdeki iki dosyayı kirletir; temiz bir klon <code>not run</code> ve <code>no</code> okur.
+</p>
+<p>
+Tüm argümanlar: <code>golang-anything --help</code>. <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> ile karşılaştırma: <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a> — <strong>yukarı akıştaki 26 komutun tamamı hizalı</strong>, artı <strong>6 kendi komutumuz</strong>.
+</p>
+<h2>Security and privacy</h2>
+<p>
+<code>record</code> <strong>özgün kodun gerçek kodunu çalıştırır</strong>. Bir kopya üzerinde çalışın, servisleri test veritabanına yönlendirin. <code>record</code> ve <code>app record</code> yalnızca <code>&lt;repo&gt;/&lt;crate&gt;/</code> altına yazar; <code>clean</code> temizler.
+</p>
+<p>
+golang-anything kendi makinenizde çalışır: CLI ve MCP sunucusu kodu, kaydı ve sonucu hiçbir yere göndermez, telemetri toplamaz, hesap istemez. Ağa yalnızca sizin ya da ajanınızın çalıştırdığı şey çıkar.
+</p>
+<h2>More</h2>
+<ul><li><a href="manual.md">docs/manual.md</a>: kılavuz — bir birimin yaşam döngüsü, devralma, bütün uygulamalar, başarım, teslim, ajanlar, tuzaklar.</li><li><a href="rounds.md">docs/rounds.md</a>: geliştirme günlüğü, eskiden yeniye.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a>: ne düzeltildi, nasıl bulundu.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a> (başarım sayıları yalnızca orada).</li><li><a href="real-projects.md">docs/real-projects.md</a>, <a href="enable.md">docs/enable.md</a>, <a href="install.md">docs/install.md</a>, <a href="python.md">docs/python.md</a>.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>.</li></ul>
+<h2>License</h2>
+<p>
+MIT, bkz. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>. Deponuzdaki portlar ve üretilen kod sizindir.
+</p>
+<h2>Community</h2>
+<p>
+Sorular ve fikirler <a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a> üzerinden. Başlarken, yaptığınız işe yakın bir turu <a href="rounds.md">docs/rounds.md</a> içinde okuyun.
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

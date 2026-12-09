@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — перенос любого кода на Go, с доказательством по кейсам</title>
+<meta name="description" content="Переносите код на Go по частям: запишите поведение оригинала, напишите Go, а gate докажет совпадение.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><span class="cur">Русский</span><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1 align="center">golang-anything</h1>
+<p class="center"><b>Перенос кодовой базы на Go по частям, и каждый шаг проверяется по тому, что оригинал делает на самом деле. Бесплатно, открытый код, работает на вашей машине, без аккаунта.</b></p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<p class="center"><b>Десять языков · одиннадцать портов из настоящих репозиториев прошли <code>gate</code> · на каждом шаге есть команда, которую можно повторить (данные на 2026-12-05)</b></p>
+<a href="install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+<br />
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>Три команды на примере crate: порт готов, когда воспроизведены ответы оригинала, а не когда он компилируется.</sub></p>
+<blockquote><p>Внутри golang-anything переводчика нет. Go пишет ваш кодовый агент. golang-anything записывает, что делает оригинал, проигрывает каждый записанный случай против порта и называет работу законченной только когда всё совпало. <a href="install.md">Документация</a></p><p>Это <strong>второй проект</strong> <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: тот же метод — записать поведение, доказать порт — с Go в качестве цели. Там, где у Go нет аналога, ответ свой. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<p>
+<strong>Содержание:</strong> <a href="#why">Зачем</a> · <a href="#install">Установка</a> · <a href="#try-it">Попробовать</a> · <a href="#results">Результаты</a> · <a href="#how-it-works">Как это работает</a> · <a href="#languages">Языки</a> · <a href="#this-port-does-what-the-rust-one-cannot">Что этот порт умеет, а порт на Rust — нет</a> · <a href="#commands">Команды</a> · <a href="#security-and-privacy">Безопасность и приватность</a> · <a href="#more">Дальше</a> · <a href="#license">Лицензия</a> · <a href="#community">Сообщество</a>
+</p>
+<h2>Why</h2>
+<p>
+Кодовые агенты удешевили переписывание. Трудный вопрос — следующий: версия на Go это то же самое? Тот же вывод, те же ошибки, те же граничные случаи.
+</p>
+<ul><li><strong>Готово — это поведение, а не ваши тесты.</strong> <code>gate</code> проходит, только если верны четыре вещи: каждый случай совпал, у каждого экспорта есть хотя бы один случай, у каждого пути с исключением есть падающий случай, у каждого оставленного в оригинале экспорта есть причина.</li><li><strong>По одной единице.</strong> Вызывающий код сохраняет тот же API, остальное не двигается, <code>disable</code> откатывает байт в байт.</li><li><strong>И целые приложения.</strong> Входная точка на Go забирает вход, всё неперенесённое уходит в оригинал — программа работает на каждом шаге.</li><li><strong>Работает на вашей машине.</strong> Без телеметрии и аккаунта; <code>analyze</code> не требует модели и не тратит токены.</li><li><strong>Проверено на чужом коде.</strong> Pester 13/13, click 28/28 и 31/31, commons-lang 10/10 и 6/6, Newtonsoft.Json 16/16 и 17/17, rack 35/35 и 30/30, escape-string-regexp 10/10, symfony/console 29/29.</li></ul>
+<h2>Install</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # пишет MCP-конфиг установленных агентов; codex печатает TOML
+golang-anything doctor     # проверяет среды, нужные оригиналу, с рецептом для каждой</code></pre>
+<p>
+Установка, девять проверок <code>doctor</code>, подключение к агентам, удаление и обновление: <a href="install.md">docs/install.md</a>.
+<strong>Каждая команда, её аргументы и подводные камни: <a href="manual.md">docs/manual.md</a>.</strong>
+</p>
+<h2>Try it</h2>
+<p>
+Вставьте это агенту один раз:
+</p>
+<pre><code>Установи golang-anything через `go install github.com/XiaoBinGan/golang-anything@latest`, выполни `golang-anything setup`,
+затем `golang-anything analyze .`, выбери одну единицу, `record` → `scaffold` → заполни port.go → `gate`,
+и делай `enable` только когда gate пройдёт.</code></pre>
+<p>
+Или вручную:
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # план по приоритету: единицы, экспорты, готовность, риски
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # определение «готово»</code></pre>
+<p>
+<code>go</code> выполняет «выбрать самую горячую единицу → мост → запись → передать порт агенту → сборка, сравнение, gate» одной командой и <strong>печатает только следующий шаг</strong>; порт он не пишет.
+</p>
+<h2>Results</h2>
+<p>
+Чужой код, прошедший всю цепочку (<code>record</code> → порт, написанный руками → <code>gate</code>). Каждая строка ведёт к запуску с датами, командами и семантикой, которую пришлось повторить: <a href="real-projects.md">docs/real-projects.md</a>.
+</p>
+<table><thead><tr><th>Проект</th><th>Что перенесено</th><th>Поведение</th><th>Семантика, которую пришлось повторить</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td><code>Is-CollectionSubsequence</code> из PowerShell</td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> перебирает <strong>один раз</strong>; <code>$true -eq &quot;a b  c&quot;</code> истинно</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28, 31/31</td><td>двухсимвольные префиксы; столбец ширины <strong>0</strong> тоже попадает в результат</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10, 6/6</td><td><code>Boolean</code> может быть <strong>null</strong>: <code>negate(null)</code> равен null</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16, 17/17</td><td><code>(char)</code> — <strong>16-битное беззнаковое</strong> приведение: <code>-13 → &#x27;#&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35, 30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> при одном элементе даёт <strong><code>nil</code></strong></td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>экспорт по умолчанию</td><td>10/10</td><td><code>-</code> нужно писать как <code>\x2d</code></td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>завершающие обратные слэши становятся <strong>столькими же NUL-байтами</strong>: <code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+Переносимость тех же репозиториев (<code>analyze</code>, не число портов): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. У <code>lodash</code> <strong>0 единиц</strong> (один UMD-файл без ESM-экспортов).
+</p>
+<p>
+Межъязыковые вызовы действительно работают:
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>How it works</h2>
+<p>
+<strong>Готово — это поведение.</strong> <code>record</code> запускает оригинал на сгенерированных и заданных входах и сохраняет в <code>cases.jsonl</code> то, что каждый вызов вернул, выбросил и напечатал. <code>gate</code> требует четырёх вещей; <code>check</code> — другой путь: он проигрывает случаи через <strong>настоящую обёртку</strong> (<code>index.cjs</code>, <code>portctl</code>), а не через подставку из <code>diff</code>.
+</p>
+<p>
+<strong>Чего он не делает:</strong> <code>gate</code> не запускает ваши тесты и не запускает gofmt/vet — это <code>make check</code> самого репозитория.
+</p>
+<p>
+<strong>По одной единице.</strong> <code>analyze</code> только отчитывается; <code>go</code> делает выбор → scaffold → запись → мост → сборку и <strong>печатает только следующий шаг</strong>; <code>gate</code> вы запускаете сами, <code>enable</code> — только когда всё совпало. <code>disable</code> откатывает байт в байт.
+</p>
+<p>
+<strong>Три моста, быстрый без cgo.</strong> Долгоживущий stdio-процесс, мост <code>c-shared</code> внутри процесса (<code>fast</code>) и <code>wasm</code>. Четыре измеренных шага: JSON в обе стороны 1.4–2.0 µs → раздельные аргументы 0.73 µs → одна строка 0.21–0.23 µs → <strong>пакетный типизированный вызов 0.051 µs</strong>. Честно про вторую половину: <strong>одиночный вызов примерно в 3 раза медленнее, чем в rust-anything</strong> (0.215 против 0.073 µs, это структурно), и только <strong>пакет</strong> уходит ниже.
+</p>
+<p>
+<strong>Целые приложения: CLI и серверы.</strong> <code>app record</code> записывает процесс (код выхода, stdout, stderr, записанные файлы) или, с <code>--http</code>, ответы сервера; <code>front-door new</code> создаёт бинарь, забирающий вход, <code>wire</code> переносит по одному запросу, <code>lift</code> оставляет чистую Go-программу, когда доля откатов стала нулевой.
+</p>
+<p>
+<strong>Оригинал продолжает меняться?</strong> <code>fuzz</code> ищет новыми сидами то, что запись пропустила; <code>refresh</code> пересоздаёт привязки и говорит, изменились ли байты; <code>map</code> перечисляет каждую единицу, её crate, число случаев и последний diff.
+</p>
+<h2>Languages</h2>
+<p>
+<strong>В дорожной карте пятнадцать языков</strong>: десять подключены (parse → record → gate работает), у пяти грамматика уже в зависимости, подключение не сделано. Первая таблица — карта, вторая — девять языков, которые уже могут <strong>забрать вызовы</strong>; <code>enable</code> правит оригинал, и каждая строка этой таблицы сверяется с кодом.
+</p>
+<table><thead><tr><th>Язык</th><th>Статус</th><th>На чём проверено</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>настоящий репозиторий <code>port-rs</code>, <code>gate</code> 328/328; <code>enable</code>/<code>disable</code> байт в байт</td></tr><tr><td>Python</td><td>Tested</td><td>фикстура репозитория; <code>record</code> 19 случаев</td></tr><tr><td>Ruby</td><td>Tested</td><td>та же фикстура; <code>promote</code> переоткрывает класс</td></tr><tr><td>PHP</td><td>Tested</td><td>та же фикстура; прокси проходит <code>php -l</code></td></tr><tr><td>Java</td><td>Tested</td><td>та же фикстура; прокси проходит <code>javac</code></td></tr><tr><td>Kotlin</td><td>Tested</td><td>та же фикстура; включая <code>object</code>/companion/<code>@JvmStatic</code></td></tr><tr><td>C#</td><td>Tested</td><td>та же фикстура; прокси проходит <code>dotnet build</code></td></tr><tr><td>PowerShell</td><td>Tested</td><td>та же фикстура; после <code>enable</code> <code>Get-Twice 3</code> даёт 7</td></tr><tr><td>C</td><td>Tested</td><td>та же фикстура; sweep гоняет каждый раунд</td></tr><tr><td>C++</td><td>Tested</td><td>та же фикстура; sweep гоняет каждый раунд</td></tr><tr><td>Swift</td><td>Planned</td><td>грамматика в зависимости; три шага — в <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> §6</td></tr><tr><td>Scala</td><td>Planned</td><td>так же</td></tr><tr><td>Lua</td><td>Planned</td><td>так же</td></tr><tr><td>Bash</td><td>Planned</td><td>так же</td></tr><tr><td>Elixir</td><td>Planned</td><td>так же</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = от начала до конца на чужом реальном коде; <strong>Tested</strong> = покрыто тестами репозитория и sweep по девяти языкам; <strong>Planned</strong> = грамматика есть в <code>smacker/go-tree-sitter</code>, а извлечение экспортов, рекордер и перехват вызовов ещё не написаны — <strong>неподключённое в таблицу ниже не попадает</strong>. <a href="enable.md">docs/enable.md</a>, <a href="python.md">docs/python.md</a>.
+</p>
+<h2>This port does what the Rust one cannot</h2>
+<p>
+Тот же метод, шесть вещей на стороне Go, которых у <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> нет:
+</p>
+<table><thead><tr><th>Что добавлено</th><th>Зачем нужно</th><th>Доказательство</th></tr></thead><tbody><tr><td><strong>Три моста</strong>: stdio / <code>c-shared</code> / wasm</td><td>Rust заходит в процесс через napi-rs; у Go аналога нет, поэтому мост сам стал предметом проектирования</td><td><code>bridge</code> пишет долгоживущий процесс, <code>fast</code> собирает только внутрипроцессный мост, <code>wasm</code> — третий артефакт</td></tr><tr><td><strong>Пакетный типизированный вызов 0.051 µs</strong></td><td>одиночный примерно в 3 раза медленнее (0.215 против 0.073); ниже уходит только пакет</td><td>четыре измеренных шага: 1.4–2.0 → 0.73 → 0.21–0.23 → <strong>0.051</strong> (<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>)</td></tr><tr><td><strong><code>jswire</code> сохраняет то, что JSON не несёт</strong></td><td><code>-0</code>, суррогатные пары UTF-16 и <code>undefined</code> в JSON становятся <code>0</code>, «кракозябрами» и <code>null</code></td><td>в формате есть <code>{&quot;$number&quot;:&quot;-0&quot;}</code>, <code>{&quot;$utf16&quot;:[…]}</code>, <code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><strong><code>promote</code>: метод экземпляра без состояния тоже переносим</strong></td><td>методы библиотек часто методы экземпляра, а мост переносит функции</td><td>Ruby переоткрывает класс; PHP/Java/Kotlin/C# генерируют прокси, проходящий свой компилятор; <code>--revert</code> байт в байт</td></tr><tr><td><strong><code>check</code>: проигрывание через настоящую обёртку</strong></td><td><code>diff</code> использует подставку; совпадение подставки не значит совпадение реальной цепочки</td><td>пока порт — заготовка, каждый случай пишет <code>want &lt;nil&gt;, got not implemented</code></td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>: прогнать обе стороны до переключения</strong></td><td><code>enable</code> — рискованный последний метр</td><td>обе стороны работают, ответ возвращает <strong>оригинал</strong>, расхождения сводятся по функциям</td></tr></tbody></table>
+<p>
+Ещё три отличия — в форме гейта: <code>scaffold</code> пишет заготовки Go <strong>с типизированной точкой входа</strong>, <code>--test-coverage</code> ищет тестами оригинала экспорты, которых никто не касается, а <code>analyze</code> <strong>отказывает</strong> замыканиям/Promise/Map/Set/итераторам с объяснением. Шесть команд наши (<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>); состояние против 26 вышестоящих команд — в <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>.
+</p>
+<h2>Commands</h2>
+<table><thead><tr><th>Команда</th><th>Что делает</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>План миграции по приоритету: единицы, экспорты, готовность, риски</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Что горячо под реальной нагрузкой</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>Скелет crate и заготовки <code>port.go</code> с типизированной точкой входа</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>Записывает, что каждый вызов вернул, выбросил и напечатал (<code>--inputs</code> проигрывает реальные вызовы)</td></tr><tr><td><code>golang-anything bridge</code> / <code>build</code> / <code>fast &lt;crate&gt;</code></td><td>Пишет <code>answer.go</code> / собирает stdio- и внутрипроцессный мосты / только внутрипроцессный</td></tr><tr><td><code>golang-anything diff</code> / <code>bench</code> / <code>fuzz &lt;crate&gt;</code></td><td>Сравнение по случаям / замер времени / новые сиды</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>Определение «готово»</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>Перевести вызывающих на Go или откатить байт в байт</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>Прогнать обе стороны до переключения, вернуть ответ оригинала, записать расхождения</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>Точка входа для метода экземпляра без состояния (Ruby/PHP/Java/Kotlin/C#)</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code> + карточка / <code>PORT-MAP.md</code> / пересоздать привязки / собрать пакет</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>Запись и проигрывание целой программы; перехват входа</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Выбор → мост → запись → передать порт → сборка, сравнение, gate</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>Самопроверка через настоящую обёртку / артефакт wasm / удалить результат сборки</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>Подключить к агентам / проверить среды / MCP-сервер</td></tr></tbody></table>
+<p>
+Столбцы <code>Last diff</code> и <code>Built</code> в <code>map</code> читают то, что оставила <strong>эта машина</strong>: повторный <code>map</code> после <code>diff</code>/<code>build</code> пачкает два файла под контролем версий, а чистый клон читает <code>not run</code> и <code>no</code>.
+</p>
+<p>
+Полные аргументы: <code>golang-anything --help</code>. Сравнение с <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a> — <strong>все 26 команд вышестоящего проекта согласованы</strong>, плюс <strong>6 наших</strong>.
+</p>
+<h2>Security and privacy</h2>
+<p>
+<code>record</code> запускает <strong>настоящий код оригинала</strong>. Работайте на копии, сервисы направляйте в тестовую базу. <code>record</code> и <code>app record</code> пишут только под <code>&lt;repo&gt;/&lt;crate&gt;/</code>; <code>clean</code> это удаляет.
+</p>
+<p>
+golang-anything работает на вашей машине: CLI и MCP-сервер никуда не отправляют код, записи и результаты, не собирают телеметрию и не требуют аккаунта. В сеть уходит только то, что запускаете вы или ваш агент.
+</p>
+<h2>More</h2>
+<ul><li><a href="manual.md">docs/manual.md</a> — руководство: жизненный цикл единицы, перехват вызовов, целые приложения, производительность, поставка, агенты, подводные камни.</li><li><a href="rounds.md">docs/rounds.md</a> — журнал разработки, от старых к новым.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a> — что исправлено и как найдено.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a> (цифры производительности живут только там).</li><li><a href="real-projects.md">docs/real-projects.md</a>, <a href="enable.md">docs/enable.md</a>, <a href="install.md">docs/install.md</a>, <a href="python.md">docs/python.md</a>.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>.</li></ul>
+<h2>License</h2>
+<p>
+MIT, см. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>. Порты и сгенерированный код в вашем репозитории принадлежат вам.
+</p>
+<h2>Community</h2>
+<p>
+Вопросы и идеи — в <a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a>. Для начала прочитайте в <a href="rounds.md">docs/rounds.md</a> раунд, близкий к вашей задаче.
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

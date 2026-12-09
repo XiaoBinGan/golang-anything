@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — porta qualsiasi codice in Go, provato caso per caso</title>
+<meta name="description" content="Porta un codice in Go un pezzo alla volta: registra cosa fa l’originale, scrivi il Go e lascia che gate provi il comportamento.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><span class="cur">Italiano</span><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1 align="center">golang-anything</h1>
+<p class="center"><b>Porta un codice verso Go un pezzo alla volta, ogni passo verificato contro ciò che l'originale fa davvero. Libero e open source, gira sulla tua macchina, senza account.</b></p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<p class="center"><b>Dieci linguaggi · undici porte da repository reali verdi su <code>gate</code> · ogni passo ha un comando che puoi ripetere (letto il 2026-12-05)</b></p>
+<a href="install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+<br />
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>Tre comandi sul crate di esempio: una porta è finita quando le risposte dell’originale sono riprodotte, non quando compila.</sub></p>
+<blockquote><p>Dentro golang-anything non c'è nessun traduttore. Il Go lo scrive il tuo agente di codice. golang-anything registra cosa fa l'originale, riproduce ogni caso registrato contro la porta e la dichiara finita solo quando tutto combacia. <a href="install.md">Documentazione</a></p><p>È il <strong>secondo progetto</strong> di <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: stesso metodo — registrare il comportamento, dimostrare la porta — con Go come bersaglio. Dove Go non ha un equivalente, risponde a modo suo. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<p>
+<strong>Contenuto:</strong> <a href="#why">Perché</a> · <a href="#install">Installazione</a> · <a href="#try-it">Provare</a> · <a href="#results">Risultati</a> · <a href="#how-it-works">Come funziona</a> · <a href="#languages">Linguaggi</a> · <a href="#this-port-does-what-the-rust-one-cannot">Cosa fa questa porta e non quella in Rust</a> · <a href="#commands">Comandi</a> · <a href="#security-and-privacy">Sicurezza e privacy</a> · <a href="#more">Altro</a> · <a href="#license">Licenza</a> · <a href="#community">Comunità</a>
+</p>
+<h2>Why</h2>
+<p>
+Gli agenti di codice hanno reso economico riscrivere. Difficile è la domanda dopo: la versione Go è la stessa cosa? Stesso output, stessi errori, stessi casi limite.
+</p>
+<ul><li><strong>Finito è il comportamento, non i tuoi test.</strong> <code>gate</code> passa solo se valgono quattro cose: ogni caso combacia, ogni export ha almeno un caso, ogni percorso di eccezione ha un caso che fallisce, ogni export lasciato nell'originale porta una ragione.</li><li><strong>Un'unità alla volta.</strong> Chi chiama tiene la stessa API, il resto non si muove, <code>disable</code> torna indietro byte per byte.</li><li><strong>Anche applicazioni intere.</strong> Una porta d'ingresso in Go prende il punto d'ingresso e passa all'originale ciò che non è ancora portato: il programma funziona a ogni passo.</li><li><strong>Gira sulla tua macchina.</strong> Niente telemetria, niente account; <code>analyze</code> non usa modelli né consuma token.</li><li><strong>Verificato su codice altrui.</strong> Pester 13/13, click 28/28 e 31/31, commons-lang 10/10 e 6/6, Newtonsoft.Json 16/16 e 17/17, rack 35/35 e 30/30, escape-string-regexp 10/10, symfony/console 29/29.</li></ul>
+<h2>Install</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # scrive la configurazione MCP degli agenti installati; codex stampa TOML
+golang-anything doctor     # controlla i runtime che servono all&#x27;originale, con la correzione</code></pre>
+<p>
+Installazione, i nove controlli di <code>doctor</code>, registrazione negli agenti, rimozione e aggiornamento: <a href="install.md">docs/install.md</a>.
+<strong>Ogni comando, i suoi argomenti e le trappole: <a href="manual.md">docs/manual.md</a>.</strong>
+</p>
+<h2>Try it</h2>
+<p>
+Incolla questo nell'agente una volta:
+</p>
+<pre><code>Installa golang-anything con `go install github.com/XiaoBinGan/golang-anything@latest`, esegui `golang-anything setup`,
+poi `golang-anything analyze .`, scegli un&#x27;unità, `record` → `scaffold` → riempi port.go → `gate`,
+e fai `enable` solo quando gate passa.</code></pre>
+<p>
+O a mano:
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # piano ordinato: unità, export, maturità, rischi
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # la definizione di finito</code></pre>
+<p>
+<code>go</code> fa «scegli l'unità più calda → ponte → registra → consegna la porta all'agente → build, confronto, gate» in un comando e <strong>stampa solo il passo successivo</strong>; la porta non la scrive.
+</p>
+<h2>Results</h2>
+<p>
+Codice altrui per tutta la catena (<code>record</code> → porta scritta a mano → <code>gate</code>). Ogni riga rimanda all'esecuzione con date, comandi e la semantica da eguagliare: <a href="real-projects.md">docs/real-projects.md</a>.
+</p>
+<table><thead><tr><th>Progetto</th><th>Cosa è stato portato</th><th>Comportamento</th><th>Semantica eguagliata</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td><code>Is-CollectionSubsequence</code> di PowerShell</td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> itera <strong>una volta</strong>; <code>$true -eq &quot;a b  c&quot;</code> è vero</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28, 31/31</td><td>prefissi di due caratteri; una colonna di larghezza <strong>0</strong> compare comunque</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10, 6/6</td><td><code>Boolean</code> può essere <strong>null</strong>: <code>negate(null)</code> è null</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16, 17/17</td><td><code>(char)</code> è un cast <strong>a 16 bit senza segno</strong>: <code>-13 → &#x27;#&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35, 30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> dà <strong><code>nil</code></strong> con un solo elemento</td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>l'export predefinito</td><td>10/10</td><td><code>-</code> va scritto <code>\x2d</code></td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>le barre rovesciate finali diventano <strong>altrettanti byte NUL</strong>: <code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+Portabilità degli stessi repository (<code>analyze</code>, non numero di porte): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. <code>lodash</code> ha <strong>0 unità</strong> (file UMD unico, senza export ESM).
+</p>
+<p>
+Le chiamate tra linguaggi funzionano davvero:
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>How it works</h2>
+<p>
+<strong>Finito è il comportamento.</strong> <code>record</code> esegue l'originale su input generati e forniti e salva in <code>cases.jsonl</code> cosa ogni chiamata restituisce, lancia e stampa. <code>gate</code> pretende quattro cose; <code>check</code> è l'altra strada: riproduce i casi attraverso il <strong>wrapper vero</strong> (<code>index.cjs</code>, <code>portctl</code>) e non il sostituto di <code>diff</code>.
+</p>
+<p>
+<strong>Cosa non fa:</strong> <code>gate</code> non esegue i tuoi test né gofmt/vet — quello è il <code>make check</code> di questo repository.
+</p>
+<p>
+<strong>Un'unità alla volta.</strong> <code>analyze</code> riporta soltanto; <code>go</code> fa scelta → scaffold → registrazione → ponte → build e <strong>stampa solo il passo successivo</strong>; <code>gate</code> lo lanci tu, e <code>enable</code> solo quando tutto combacia. <code>disable</code> torna indietro byte per byte.
+</p>
+<p>
+<strong>Tre ponti, quello veloce senza cgo.</strong> Un processo stdio residente, un ponte <code>c-shared</code> in-process (<code>fast</code>) e <code>wasm</code>. Quattro gradini misurati: JSON nei due sensi 1,4–2,0 µs → argomenti separati 0,73 µs → ingresso a stringa singola 0,21–0,23 µs → <strong>chiamata tipizzata a lotti 0,051 µs</strong>. E l'altra metà, detta chiara: <strong>una chiamata singola è circa 3 volte più lenta di rust-anything</strong> (0,215 contro 0,073 µs, strutturale); solo il <strong>lotto</strong> scende sotto.
+</p>
+<p>
+<strong>Applicazioni intere: CLI e server.</strong> <code>app record</code> registra un processo (codice di uscita, stdout, stderr, file scritti) o, con <code>--http</code>, le risposte di un server; <code>front-door new</code> genera il binario che prende il punto d'ingresso, <code>wire</code> sposta una richiesta alla volta, <code>lift</code> lascia un programma Go puro quando la quota di fallback è zero.
+</p>
+<p>
+<strong>L'originale continua a cambiare?</strong> <code>fuzz</code> cerca con semi nuovi ciò che la registrazione ha perso; <code>refresh</code> rigenera i binding e dice se i byte sono cambiati; <code>map</code> elenca ogni unità, il suo crate, i casi e l'ultimo diff.
+</p>
+<h2>Languages</h2>
+<p>
+<strong>Quindici linguaggi nella roadmap</strong>: dieci sono cablati (parse → record → gate funziona), cinque hanno la grammatica nella dipendenza e non sono cablati. La prima tabella è la roadmap, la seconda i nove che possono già <strong>prendere in carico</strong> chi chiama — <code>enable</code> modifica l'originale e ogni riga di quella tabella è verificata contro il codice.
+</p>
+<table><thead><tr><th>Linguaggio</th><th>Stato</th><th>Verificato su</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>repository reale <code>port-rs</code>, <code>gate</code> 328/328; <code>enable</code>/<code>disable</code> identici byte per byte</td></tr><tr><td>Python</td><td>Tested</td><td>fixture del repository; <code>record</code> 19 casi</td></tr><tr><td>Ruby</td><td>Tested</td><td>stessa fixture; <code>promote</code> riapre la classe</td></tr><tr><td>PHP</td><td>Tested</td><td>stessa fixture; il proxy passa <code>php -l</code></td></tr><tr><td>Java</td><td>Tested</td><td>stessa fixture; il proxy passa <code>javac</code></td></tr><tr><td>Kotlin</td><td>Tested</td><td>stessa fixture; include <code>object</code>/companion/<code>@JvmStatic</code></td></tr><tr><td>C#</td><td>Tested</td><td>stessa fixture; il proxy passa <code>dotnet build</code></td></tr><tr><td>PowerShell</td><td>Tested</td><td>stessa fixture; <code>Get-Twice 3</code> risponde 7 dopo <code>enable</code></td></tr><tr><td>C</td><td>Tested</td><td>stessa fixture; lo sweep lo esegue ogni giro</td></tr><tr><td>C++</td><td>Tested</td><td>stessa fixture; lo sweep lo esegue ogni giro</td></tr><tr><td>Swift</td><td>Planned</td><td>grammatica nella dipendenza; i tre passi sono in <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> §6</td></tr><tr><td>Scala</td><td>Planned</td><td>idem</td></tr><tr><td>Lua</td><td>Planned</td><td>idem</td></tr><tr><td>Bash</td><td>Planned</td><td>idem</td></tr><tr><td>Elixir</td><td>Planned</td><td>idem</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = da un capo all'altro su codice reale altrui; <strong>Tested</strong> = coperto dai test del repository e dallo sweep a nove linguaggi; <strong>Planned</strong> = la grammatica è in <code>smacker/go-tree-sitter</code> e mancano estrazione degli export, registratore e presa in carico — <strong>niente di non cablato entra nella tabella qui sotto</strong>. <a href="enable.md">docs/enable.md</a>, <a href="python.md">docs/python.md</a>.
+</p>
+<h2>This port does what the Rust one cannot</h2>
+<p>
+Stesso metodo, sei cose sul lato Go che <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> non ha:
+</p>
+<table><thead><tr><th>Cosa abbiamo aggiunto</th><th>Perché serve</th><th>Prova</th></tr></thead><tbody><tr><td><strong>Tre ponti</strong>: stdio / <code>c-shared</code> / wasm</td><td>Rust entra nel processo con napi-rs; Go non ha equivalente, quindi il ponte è diventato oggetto di progetto</td><td><code>bridge</code> scrive il processo residente, <code>fast</code> solo il ponte in-process, <code>wasm</code> un terzo artefatto</td></tr><tr><td><strong>Chiamata tipizzata a lotti 0,051 µs</strong></td><td>una chiamata singola è ~3x più lenta (0,215 contro 0,073); solo il lotto scende sotto</td><td>quattro gradini misurati: 1,4–2,0 → 0,73 → 0,21–0,23 → <strong>0,051</strong> (<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>)</td></tr><tr><td><strong><code>jswire</code> conserva ciò che JSON non porta</strong></td><td><code>-0</code>, coppie surrogato UTF-16 e <code>undefined</code> diventano <code>0</code>, testo rotto e <code>null</code></td><td>il formato porta <code>{&quot;$number&quot;:&quot;-0&quot;}</code>, <code>{&quot;$utf16&quot;:[…]}</code>, <code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><strong><code>promote</code>: anche un metodo d'istanza senza stato è portabile</strong></td><td>i metodi di libreria sono spesso d'istanza e il ponte sposta funzioni</td><td>Ruby riapre la classe; PHP/Java/Kotlin/C# generano un proxy che passa il compilatore; <code>--revert</code> identico byte per byte</td></tr><tr><td><strong><code>check</code>: riproduzione dal wrapper vero</strong></td><td><code>diff</code> usa un sostituto; che il sostituto combaci non dice nulla della catena reale</td><td>con la porta ancora impalata ogni caso dice <code>want &lt;nil&gt;, got not implemented</code></td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>: entrambi i lati prima di commutare</strong></td><td><code>enable</code> è l'ultimo metro rischioso</td><td>girano entrambi i lati, torna la risposta dell'<strong>originale</strong>, le differenze sono riassunte per funzione</td></tr></tbody></table>
+<p>
+Altre tre sono differenze nella forma del gate: <code>scaffold</code> scrive stub Go <strong>con ingresso tipizzato</strong>, <code>--test-coverage</code> usa i test dell'originale per trovare export che nessuno tocca, e <code>analyze</code> <strong>rifiuta</strong> closure/Promise/Map/Set/iteratori con una ragione. Sei comandi sono nostri (<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>); lo stato contro i 26 comandi a monte è in <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>.
+</p>
+<h2>Commands</h2>
+<table><thead><tr><th>Comando</th><th>Cosa fa</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>Piano di migrazione ordinato: unità, export, maturità, rischi</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Cosa è caldo sotto carico reale</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>Scheletro del crate e stub di <code>port.go</code>, con ingresso tipizzato</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>Registra cosa ogni chiamata restituisce, lancia e stampa (<code>--inputs</code> riproduce chiamate reali)</td></tr><tr><td><code>golang-anything bridge</code> / <code>build</code> / <code>fast &lt;crate&gt;</code></td><td>Scrive <code>answer.go</code> / compila i ponti stdio e in-process / solo in-process</td></tr><tr><td><code>golang-anything diff</code> / <code>bench</code> / <code>fuzz &lt;crate&gt;</code></td><td>Confronto caso per caso / misura / semi nuovi</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>La definizione di finito</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>Passa chi chiama a Go, o torna indietro byte per byte</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>Entrambi i lati prima di commutare, risposta dell'originale, differenze registrate</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>Ingresso per un metodo d'istanza senza stato (Ruby/PHP/Java/Kotlin/C#)</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code> + scheda / <code>PORT-MAP.md</code> / rigenera i binding / impacchetta</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>Registra e riproduce un programma intero; prende il punto d'ingresso</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Scelta → ponte → registrazione → consegna della porta → build, confronto, gate</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>Autocontrollo dal wrapper vero / artefatto wasm / cancella l'output di build</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>Registra negli agenti / controlla i runtime / server MCP</td></tr></tbody></table>
+<p>
+Le colonne <code>Last diff</code> e <code>Built</code> di <code>map</code> leggono ciò che ha lasciato <strong>questa macchina</strong>: rilanciare <code>map</code> dopo <code>diff</code>/<code>build</code> sporca due file versionati, e un clone pulito legge <code>not run</code> e <code>no</code>.
+</p>
+<p>
+Tutti gli argomenti: <code>golang-anything --help</code>. Confronto con <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a> — <strong>tutti i 26 comandi a monte allineati</strong>, più <strong>6 nostri</strong>.
+</p>
+<h2>Security and privacy</h2>
+<p>
+<code>record</code> esegue <strong>codice vero dell'originale</strong>. Lavora su una copia e punta i servizi a un database di test. <code>record</code> e <code>app record</code> scrivono solo sotto <code>&lt;repo&gt;/&lt;crate&gt;/</code>; <code>clean</code> cancella.
+</p>
+<p>
+golang-anything gira sulla tua macchina: la CLI e il server MCP non mandano codice, registrazioni o risultati da nessuna parte, non raccolgono telemetria e non chiedono account. Va in rete solo ciò che esegui tu o il tuo agente.
+</p>
+<h2>More</h2>
+<ul><li><a href="manual.md">docs/manual.md</a>: il manuale — ciclo di vita di un'unità, presa in carico, applicazioni intere, prestazioni, consegna, agenti, trappole.</li><li><a href="rounds.md">docs/rounds.md</a>: diario di sviluppo, dal più vecchio al più recente.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a>: cosa è stato corretto e come è stato trovato.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a> (i numeri di prestazione vivono solo lì).</li><li><a href="real-projects.md">docs/real-projects.md</a>, <a href="enable.md">docs/enable.md</a>, <a href="install.md">docs/install.md</a>, <a href="python.md">docs/python.md</a>.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>.</li></ul>
+<h2>License</h2>
+<p>
+MIT, vedi <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>. Le porte e il codice generato nel tuo repository sono tuoi.
+</p>
+<h2>Community</h2>
+<p>
+Domande e idee nelle <a href="https://github.com/XiaoBinGan/golang-anything/issues">issue</a>. Per iniziare, leggi in <a href="rounds.md">docs/rounds.md</a> un giro vicino a ciò che stai facendo.
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

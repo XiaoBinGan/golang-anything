@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install golang-anything — golang-anything</title>
+<meta name="description" content="Install golang-anything">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><span class="cur">English</span><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1>安装、验证、卸载</h1>
+<h2>装</h2>
+<p>
+<strong>一种二进制（最省事）</strong>：
+</p>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@v0.1.0</code></pre>
+<p>
+得到 <code>$(go env GOPATH)/bin/golang-anything</code>——整个工具，包含解析器。
+</p>
+<blockquote><p>若这条卡在 <code>dial tcp … :443: i/o timeout</code>（本机就是这样：<code>proxy.golang.org</code> 与 <code>sum.golang.org</code> 都不通），走直连：</p><p><code>GOPROXY=direct GOSUMDB=off go install github.com/XiaoBinGan/golang-anything@v0.1.0</code>。实测这条路装出来 <strong>27.8 MB</strong>，</p><p><code>--version</code> 报 <code>golang-anything v0.0.0-&lt;时间&gt;-&lt;sha&gt; (go1.26.2)</code>。<code>--help</code> 会加载引擎：本机实测中位数</p></blockquote>
+<p>
+<strong>2.12 ms</strong>，而下面那种前端是 <strong>1.92 ms</strong>（差 0.20 ms，20 次取中位数，量的是<strong>子进程 CPU 时间</strong>——墙钟会跟着机器负载动，<code>scripts/perf.sh</code> 里有这条注释；<code>time -p</code> 的 10 ms 分辨率看不见这个差别）。
+</p>
+<p>
+<strong>三种二进制（这仓库自己的门禁用的形状）</strong>：
+</p>
+<pre><code>git clone https://github.com/XiaoBinGan/golang-anything &amp;&amp; cd golang-anything
+./scripts/build.sh bin     # bin/golang-anything（前端）、bin/golang-anything-engine、bin/golang-anything-cgo</code></pre>
+<p>
+前端在 <code>--version</code>/<code>--help</code> 时不加载引擎（<code>--help</code> 因此不付整份命令表的代价）；<code>-cgo</code> 那个回答 <code>__parse</code>，
+只有勉强要读 TypeScript 的命令会启动它。
+</p>
+<blockquote><p>用 <code>go install ./cmd/front</code> <strong>不会</strong>得到 <code>golang-anything</code>：目标目录名就是二进制名，装出来叫 <code>front</code>。想换名字用</p><p><code>go build -o golang-anything ./cmd/front</code>。</p></blockquote>
+<p>
+需要 <strong>Go 1.24+</strong>（CI 在 <strong>1.24.x 与 1.26.x</strong> 上都跑一遍，所以「下限能用」不是只在本机成立）；单二进制那条路要 cgo（解析器是 C 库），
+<code>scripts/build.sh</code> 会分别按需开关。
+</p>
+<h2>验证</h2>
+<pre><code>golang-anything --version     # golang-anything v0.1.0 (go1.26.x)
+golang-anything doctor        # 九项：go、node、python3、clang、node 能否做类型转换、能否真的编出程序、解析器在哪、cgo…</code></pre>
+<p>
+<code>doctor</code> 每一项都给修法；有一项 MISS 就说明某个命令会在你这里失败，而不是「可能有点问题」。
+</p>
+<h2>给 agent 用</h2>
+<pre><code>golang-anything setup                 # 已经装了的 agent 才写：claude (~/.claude.json)、cursor (~/.cursor/mcp.json)
+golang-anything setup --agent claude  # 只装一个；指定了就写，不管它装没装
+golang-anything setup --print         # 只打印配置，不写任何文件
+golang-anything setup --agent codex   # 不写文件：把打印出来的 TOML 自己贴进 ~/.codex/config.toml
+golang-anything mcp                   # 直接起 MCP 服务器（任何 MCP 客户端都能接）</code></pre>
+<p>
+<code>--agent</code> 只认 <code>claude</code> 与 <code>cursor</code> 两条写文件的路径；<code>codex</code> 打印 TOML；<strong>其它任何名字</strong>（<code>gemini</code>、<code>opencode</code>…）都会打印
+配置块让你自己贴，不写文件——<code>--help</code> 的说明也是这么写的。
+</p>
+<p>
+<code>setup</code> 写的是 <code>mcpServers</code> 条目，<strong>重复运行只会有一个条目</strong>。<code>--agent all</code>（默认）只碰<strong>已经存在</strong>的配置目录——
+给没装的工具写配置是垃圾不是安装；一个都没找到时它会把 JSON 打出来让你自己贴。
+</p>
+<h2>卸载</h2>
+<pre><code>rm &quot;$(go env GOPATH)/bin/golang-anything&quot;     # go install 那条路
+rm -rf bin                                     # 仓库内 ./scripts/build.sh 那条路</code></pre>
+<p>
+再按 <code>setup</code> 写过的路径删掉 <code>mcpServers</code> 里那一条即可；<code>golang-anything setup --print</code> 打出来的就是它。
+</p>
+<h2>升级</h2>
+<p>
+<code>go install …@latest</code>；升完重跑 <code>doctor</code>。若 <code>doctor</code> 报 <code>MISS node transforms types</code>，说明你的 Node 太新（26 起移除了
+<code>--experimental-transform-types</code>）：只有需要 parameter property 的 TypeScript 单元会受影响，其余照常。
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

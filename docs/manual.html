@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The manual — every command, its arguments and the traps — golang-anything</title>
+<meta name="description" content="The manual — every command, its arguments and the traps">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><span class="cur">English</span><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1>操作手册</h1>
+<p>
+README 说「它是什么、跑出什么结果」；这一页说「每条命令怎么用」。按任务分节，每节都给能直接粘的命令，
+以及<strong>实测过</strong>的输出片段（括号里注明是在什么上测的）。
+</p>
+<p>
+先读 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/README.md">README</a> 的「一分钟看懂」与 <a href="install.html">安装</a>，再按这里做。
+</p>
+<p>
+<strong>Contents:</strong> <a href="#一个单元的完整生命周期">一个单元的完整生命周期</a> · <a href="#接管调用方">接管调用方</a> · <a href="#整程序">整程序</a> ·
+<a href="#性能">性能</a> · <a href="#交付">交付</a> · <a href="#给-agent-用">给 agent 用</a> · <a href="#常见坑">常见坑</a>
+</p>
+<h2>一个单元的完整生命周期</h2>
+<pre><code>golang-anything analyze .                            # 排序后的计划：单元、导出、可移植度、风险
+golang-anything scaffold --unit src/text.ts go-ports/text-go
+golang-anything record  --unit src/text.ts go-ports/text-go
+#   填 go-ports/text-go/port.go
+golang-anything gate    go-ports/text-go             # 完成的定义</code></pre>
+<table><thead><tr><th>命令</th><th>你要给它的</th><th>它会说什么</th></tr></thead><tbody><tr><td><code>analyze &lt;repo&gt;</code></td><td>仓库根</td><td>波次、readiness、priority、风险（带 <code>file:line</code>）、<code>start_here</code></td></tr><tr><td><code>scaffold --unit U &lt;crate&gt;</code></td><td>单元 id + crate 目录</td><td>写 <code>port.go</code> 桩、<code>wire.go</code>、<code>cmd/godriver</code>、<code>golang-anything.json</code></td></tr><tr><td><code>record --unit U &lt;crate&gt;</code></td><td>同上；可选 <code>--inputs f.jsonl</code>、<code>--test-coverage &quot;npx jest&quot;</code>、<code>--only a,b</code></td><td><code>Recorded N cases for M functions (fingerprint) from U</code></td></tr><tr><td><code>diff &lt;crate&gt;</code></td><td>crate 目录</td><td>逐例比对，按<strong>调用</strong>配对（不是行号）</td></tr><tr><td><code>gate &lt;crate&gt;</code></td><td>crate 目录</td><td>四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由</td></tr><tr><td><code>check &lt;crate&gt;</code></td><td>crate 目录</td><td>从<strong>真 wrapper</strong>（<code>index.cjs</code>、<code>portctl</code>）复核，而不是 <code>diff</code> 的替身</td></tr><tr><td><code>fuzz --count N --seed S &lt;crate&gt;</code></td><td>可选 <code>--keep</code></td><td>新种子找录不到的分歧；<code>--seed</code> 固定就能重放</td></tr></tbody></table>
+<pre><code>$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
+<p>
+<strong><code>fuzz</code> 的 <code>--keep</code></strong> 把失败调用写进 <code>cases.jsonl</code>，从此它是一条常驻用例：
+</p>
+<pre><code>$ golang-anything fuzz --count 30 --seed 7 --keep testdata/sample/port-rs
+116/120 fresh calls match (seed 7).
+kept 4 failing call(s) in cases.jsonl: `diff` and `gate` now check them.</code></pre>
+<h2>接管调用方</h2>
+<p>
+<code>enable</code> 在原式里插一段<strong>有标记</strong>的块，调用方拿到的签名不变；<code>disable</code> 删掉它，文件<strong>按字节</strong>回到原样。
+切之前想先观察，用 <code>shadow</code>：同一调用跑两边，<strong>返回原式的答案</strong>，差异记进 <code>shadow.jsonl</code>。
+</p>
+<pre><code>golang-anything shadow testdata/sample/port-rs        # 切之前：并行跑，返回原式答案
+golang-anything shadow-report testdata/sample/port-rs # 差异按函数汇总
+golang-anything enable  testdata/sample/port-rs       # 切：原式末尾插入标记块
+golang-anything disable testdata/sample/port-rs       # 切回来：字节一致</code></pre>
+<pre><code>$ golang-anything shadow-report testdata/sample/port-rs
+1 mismatch(es) recorded: count ×1
+| `count` | `[&quot;pad  &quot;]` | `2` | `1` | the answers differ |</code></pre>
+<p>
+<strong>实例方法</strong>（不碰状态的那种）用 <code>promote</code>：Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器，
+<code>--revert</code> 后字节一致。
+</p>
+<pre><code>golang-anything promote --unit f go-ports/x-go        # 写入口
+golang-anything promote --unit f --revert go-ports/x-go</code></pre>
+<p>
+各语言的块长什么样、为什么四种语言要先重命名、各自的限制：<a href="enable.html">enable.md</a>。
+</p>
+<h2>整程序</h2>
+<pre><code># 黑盒录制整个 CLI：退出码、stdout、stderr、写了哪些文件
+golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
+golang-anything app replay --command /tmp/textcli /tmp/appcli
+
+# 服务：--http 录每个请求的应答
+golang-anything app record --http --command &quot;./server --port 8080&quot; /tmp/appsrv</code></pre>
+<p>
+每个用例跑两次；两次之间输出不同（时间戳、pid）就标 <code>noisy</code>，回放只比退出码并说明原因。程序路径规范成
+<code>&lt;prog&gt;</code>，否则换个构建路径会被误判成行为变化。
+</p>
+<p>
+接管入口：
+</p>
+<pre><code>golang-anything front-door new  /tmp/appcli --command /tmp/textcli
+golang-anything front-door wire /tmp/appcli --command /tmp/textcli --call count
+golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go 程序</code></pre>
+<h2>性能</h2>
+<p>
+按真实负载决定先移植谁：
+</p>
+<pre><code>golang-anything profile --command workload.mjs --top 5 .   # 按自身耗时排（不是总耗时）
+golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
+golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍</code></pre>
+<pre><code>$ golang-anything profile --command workload.mjs --top 5 testdata/sample
+| Function | Where | Share | Unit | Port? |
+| `words` | `src/text.ts:8` | 15.7% | `src/text.ts` | yes |
+| `count` | `src/text.ts:14` | 2.0% | `src/text.ts` | yes |
+
+$ golang-anything go --command workload.mjs .
+Hottest portable unit: `src/text.ts`
+Scaffolded 4 file(s), recorded 609 cases, wrote 4 wrapper file(s) for `src/text.ts`.
+Next: fill in go-ports/text-go/port.go, then `golang-anything gate go-ports/text-go`.</code></pre>
+<p>
+三种桥：默认 stdio 长驻进程；<code>build --fast</code> 额外编 c-shared 与 addon（进程内）；<code>wasm</code> 出第三种产物。
+口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF</a>。
+</p>
+<h2>交付</h2>
+<p>
+报告、打包、地图：
+</p>
+<pre><code>golang-anything report  go-ports/text-go            # REPORT.md + PR 卡片
+golang-anything package --name port-rs --version 1.2.3 go-ports/text-go   # library | cli | service
+golang-anything map     .                            # PORT-MAP.md：每个单元、crate、用例数、上次 diff
+golang-anything refresh go-ports/text-go             # 重生成绑定，并说明字节有没有变
+golang-anything clean   go-ports/text-go             # 清掉它写下的东西</code></pre>
+<p>
+<code>package</code> 三种形态：<code>library</code>（npm 主包 + 每平台子包 + <code>go.mod</code>）、<code>cli</code>（每平台二进制 + 回落到原包）、
+<code>service</code>（Dockerfile）。<strong>工作流不会替你发布</strong>；换形态重跑会删掉上次写、这次不写的文件。
+</p>
+<p>
+<code>map</code> 的 <code>Last diff</code> 与 <code>Built</code> 两列读的是<strong>本机</strong>留下的报告，所以跑过 <code>diff</code>/<code>build</code> 之后重跑 <code>map</code> 会让
+这两个提交过的文件变脏；干净克隆读到的是 <code>not run</code> 与 <code>no</code>。
+</p>
+<h2>给 agent 用</h2>
+<pre><code>golang-anything setup            # 注册进已安装 agent 的配置（只碰自己的键，重复执行幂等）
+golang-anything setup --print    # 只打印，不写
+golang-anything mcp              # stdio 上的 Model Context Protocol 服务器
+golang-anything doctor           # 九项：go、node、python3、clang、node 两问、能否编出程序、解析器、cgo</code></pre>
+<pre><code>$ printf &#x27;%s\n&#x27; &#x27;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;initialize&quot;,&quot;params&quot;:{}}&#x27; \
+    &#x27;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:2,&quot;method&quot;:&quot;tools/list&quot;}&#x27; | golang-anything mcp
+initialize → {&#x27;name&#x27;: &#x27;golang-anything&#x27;, &#x27;version&#x27;: &#x27;…&#x27;}
+tools → [&#x27;analyze&#x27;, &#x27;map&#x27;, &#x27;diff&#x27;, &#x27;gate&#x27;, &#x27;record&#x27;, &#x27;fuzz&#x27;, &#x27;profile&#x27;]</code></pre>
+<p>
+协议按规范：通知不回包、未知方法回 <code>-32601</code>、非 JSON 回 <code>-32700</code>、<strong>工具自己出错</strong>回 <code>isError</code> 内容
+（agent 读得到原因，而不是一个协议错误）。
+</p>
+<h2>常见坑</h2>
+<ul><li><strong><code>record</code> 会真跑原式</strong>：在副本上工作，服务指向测试库。它只写 <code>&lt;repo&gt;/&lt;crate&gt;/</code>，<code>clean</code> 负责清掉。</li><li><strong><code>--inputs</code> 不是每种语言都读</strong>：Python / Ruby / JavaScript 的驱动器在运行时读它；<strong>Java 与 C# 的记录器还没接线，会明说</strong>。</li><li><strong><code>--only</code> 拼错名字会报错</strong>并列出真实导出名（<code>record --only</code> 会<strong>重写</strong> <code>cases.jsonl</code>，其他函数的用例会消失）。</li><li><strong>PHP 单元要先装依赖</strong>：记录器从单元目录向上找第一个 <code>vendor/autoload.php</code>；没有它，<code>symfony/console</code> 这种库连加载都过不去。</li><li><strong>Java 单元要能解析兄弟类</strong>：记录器用 <code>-sourcepath</code> 加 <code>import &lt;pkg&gt;.&lt;Class&gt;;</code>；C# 会先试兄弟文件。</li><li><strong><code>gate</code> 不跑你的测试、不跑 gofmt/vet</strong>：那是这个仓库自己的 <code>make check</code>。</li><li><strong>端口是脚手架时 <code>check</code> 会逐例报错</strong>（<code>want &lt;nil&gt;, got not implemented</code>），只有 wrapper 连话都没说就退出时才退化成 「the port is still the scaffold」。</li><li><strong>动态语言的端口一半是「模拟原语言的报错」</strong>：为什么、以及三个把它推到全绿的细节见 <a href="python.html">python.md</a>。</li><li><strong><code>analyze</code> 只报告，不动代码</strong>；<code>go</code> 也不替你写端口，它只打印下一步。</li></ul>
+<hr>
+<p>
+想看真实项目跑到 <code>gate</code> 绿的样子、以及它们改掉了工具的哪些缺陷：<a href="real-projects.html">real-projects.md</a>。
+想看每一轮做过什么、拿什么验的：<a href="rounds.html">rounds.md</a>。与上游 rust-anything 的逐项对照：<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY</a>。
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

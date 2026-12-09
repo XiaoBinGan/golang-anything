@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The development log, oldest first — golang-anything</title>
+<meta name="description" content="The development log, oldest first">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><span class="cur">English</span><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<h1>开发日志：每一轮做了什么、拿什么命令验的</h1>
+<p>
+这份文件原来是 README 的下半部分。README 现在是产品页（为什么、怎么装、跑出什么结果），
+日志挪到这里，因为<strong>它记着谁在什么条件下说错过什么</strong>——那是这个仓库最想保住的东西。
+</p>
+<p>
+<strong>从旧到新排列</strong>：带编号的最早是第 31 轮，最后是第 63 轮；文件末尾几节（四条负向对照、六条命令的实现要点、
+与上游的差异表、目录、测试、下一步）不是按轮记的，是当时写下的说明。每条都写清楚：改了什么、为什么、
+用什么命令验的。想按「怎么用」读，回 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/README.md">README</a>；与上游的逐项对照看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY</a>，
+性能口径看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF</a>。
+</p>
+<h2>真实代码：两个来自 <code>rea</code> 仓库的单元</h2>
+<p>
+不是我自己写的 fixture——<code>testdata/realworld/</code> 里两个文件原样来自一个 7,390 个 TypeScript 文件的仓库：
+</p>
+<table><thead><tr><th>单元</th><th>原式</th><th>移植时撞到的事</th></tr></thead><tbody><tr><td><code>src/kernel/byteToHex.ts</code></td><td><code>byte.toString(16).padStart(2, &quot;0&quot;)</code></td><td>不是「字节转十六进制」：<code>byteToHex(1.5)</code> 是 <code>&quot;1.8&quot;</code>，<code>byteToHex(-1)</code> 是 <code>&quot;-1&quot;</code>（<code>padStart</code> 连负号一起数）</td></tr><tr><td><code>src/domain/desktop/shellQuote.ts</code></td><td><code>&quot;&#x27;${value.replaceAll(&quot;&#x27;&quot;, </code>'"'"'<code>)}&#x27;&quot;</code></td><td>全部逻辑都在那个 <code>replaceAll</code>：单引号要变成 <code>&#x27;&quot;&#x27;&quot;&#x27;</code></td></tr></tbody></table>
+<p>
+两个都走完整条链：
+</p>
+<pre><code>scaffold → record（13 例 / 20 例）→ 手写 port.go → gate 全绿
+        → bridge → build --fast → check 13/13、20/20（进程内 addon）
+        → fuzz 60/60、80/80（新种子）</code></pre>
+<p>
+<code>byteToHex</code> 第一版我按「字节」实现，<code>gate</code> 立刻用 <code>byteToHex(-1)</code> 这一条打出 <code>expected &quot;-1&quot;, got &quot;-001&quot;</code>——
+<strong>是录制用例先发现了我的误解，不是我读代码读出来的</strong>。
+</p>
+<h2>第三个真实单元：<code>Uint8Array</code> 参数、对象返回、<code>undefined</code></h2>
+<p>
+<code>testdata/realworld3/</code>：<code>src/domain/elfAttributeUleb.ts</code>（来自 <code>rea</code> 仓库），签名是
+<code>(bytes: Uint8Array, offset: number, end: number) =&gt; { value, next } | undefined</code>。
+</p>
+<p>
+它一次压出三个能力缺口，都修了：
+</p>
+<table><thead><tr><th>缺口</th><th>修法</th></tr></thead><tbody><tr><td><code>Uint8Array</code> 参数落到 <code>any</code> 表 → 生成 <code>null</code>/<code>true</code>/<code>&quot;a b  c&quot;</code> 喂给字节解析器</td><td>新增 <code>bytes</code> 方言（<code>Uint8Array</code>/<code>Buffer</code>/<code>Readonly&lt;Uint8Array&gt;</code>），<code>record</code> 与 <code>fuzz</code> 共用</td></tr><tr><td>端口无法表达 <code>undefined</code>（返回 <code>nil</code> 变成 <code>null</code>）</td><td>crate 里加 <code>port.Undefined{}</code>，<code>mark</code> 与驱动都认它，写成 <code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><code>fuzz</code> 的原式运行没有注册解析钩子 → 带 import 的单元直接模块找不到</td><td>钩子抽成 <code>record.WriteResolver</code>，<code>record</code> 与 <code>fuzz</code> 共用</td></tr></tbody></table>
+<p>
+还有一个不在工具里、在<strong>端口里</strong>的坑，是录制用例逼出来的：JS 里 <code>bytes[0.3]</code> 是 <code>undefined</code>，
+所以 <code>readElfAttributeUleb(bytes, 0.3, 1)</code> 返回 <code>{value: 0, next: 1.3}</code>——不是失败。我第一版按
+<code>int(0.3)</code> 取字节，229 条用例里 12 条不一致，<code>gate</code> 全部点名。
+</p>
+<pre><code>gate    229/229 ✅（三种写法：整数、分数、越界）
+fuzz    50/50（seed 9）
+check   229/229 经进程内 addon</code></pre>
+<h2>第四个真实单元：可选参数 + 平台对象 + 抛错路径</h2>
+<p>
+<code>testdata/realworld4/</code>：<code>throwIfJadxInterrupted(signal?: AbortSignal): void</code>——三种形状一次全占。
+</p>
+<table><thead><tr><th>缺口</th><th>现象</th><th>修法</th></tr></thead><tbody><tr><td>Node 的 strip 模式不支持<strong>参数属性</strong>（<code>constructor(readonly reason: unknown)</code>）</td><td>整个单元录不了：<code>ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX</code></td><td><code>nodeflags</code> 优先 <code>--experimental-transform-types</code>，老 node 退回 strip</td></tr><tr><td><code>AbortSignal</code> 参数落到 <code>any</code> 表</td><td>函数总表现得像「没被中断」，<strong>抛错路径永远没被证明</strong></td><td>新增 <code>signal</code> 方言（空闲 / 已中断带 reason）+ <code>$abortSignal</code> 线标记，crate 里解成可分支的类型</td></tr></tbody></table>
+<pre><code>gate    2/2 ✅（空闲 → undefined；已中断 → JadxInterruption，抛错路径被证明）
+fuzz    20/20（seed 4）
+check   2/2 经进程内 addon</code></pre>
+<h2>实例方法也能进端口：promote</h2>
+<p>
+类库的出口常常是实例方法（Carbon 全是 <code>$this-&gt;</code>，sinatra 的辅助方法都在 module 里），而桥只搬函数。
+<code>promote</code> 在<strong>原文件一侧</strong>补一个能拿到实例的入口，所以这些方法才进得了 plan：
+</p>
+<pre><code>golang-anything promote --unit timer.php .        # PHP：不能重开类，写 promoted.php 代理
+golang-anything promote --unit util.rb  .         # Ruby：能重开类，就地加 `def self.x`
+golang-anything promote --revert --unit timer.php .   # 按标记撤回；PHP 只剩代理时整文件删除</code></pre>
+<pre><code># Ruby（就地重开，allocate 跳过 initialize —— 安全的前提是方法不读状态）
+module Util
+  def self.double(*args)
+    allocate.double(*args)
+  end
+end
+
+# PHP（代理类，独立文件，带方法自己的类型并加载原文件）
+require_once __DIR__ . &#x27;/timer.php&#x27;;
+class TimerPromoted { public static function double(int $n): int { return (new Timer)-&gt;double($n); } }
+
+// Java（每个类一个文件，类名即文件名）
+public final class MathsPromoted { public static int doubled(int n) { return new Maths().doubled(n); } }
+
+// Kotlin（单例 object，成员可作 TimerPromoted.doubled(…) 调用）
+object TimerPromoted { fun doubled(n: Int): Int = Timer().doubled(n) }
+
+// C#（静态类）
+public static class MathsPromoted { public static int Doubled(int n) { return new Maths().Doubled(n); } }</code></pre>
+<p>
+三条代理路线都要求「类无实例字段 + 有无参构造」（<code>new Owner()</code> 编得过）；生成物分别用 <code>javac</code>、<code>kotlinc</code>、
+<code>dotnet build</code> 实测通过，并各有 <code>record → gate</code> 的 smoke 链。
+</p>
+<p>
+<strong>什么时候不做</strong>：方法体读 <code>$this</code>/<code>@ivar</code> 时不提供——代理拿到的是没有构造状态的新实例，录下来的答案只在
+「状态正好相同」时才对，而 <code>gate</code> 看不见这种错。代理<strong>造不出对象</strong>的类型也不提供：<code>private</code> 构造器、<code>abstract</code>、
+<code>interface</code>、<code>sealed</code>，以及 Kotlin 的泛型类（这五种都是让编译器先骂出来才发现的，见 RECORD）。<code>analyze</code> 把数报出来（<code>instance_methods</code> / <code>instance_free</code> /
+<code>instance_promotable</code>），module 与 class 分开：module 不能实例化，所以它那一份是 0。
+</p>
+<p>
+实测（本机）：PHP <code>timer.php</code> 一个 <code>double(int): int</code> → <code>record</code> <strong>0 → 15 例</strong>（此前录制器按导出名调用，方法不是
+函数，全部跳过）→ 补一行 Go 端口 → <code>gate: every case matches</code>；Java/Kotlin/C# 同类 fixture 各 <code>record</code> <strong>17 例</strong>、
+<code>gate</code> 绿，且端口要按 JVM/C# 的 <strong>32 位 int</strong> 写（否则 <code>-2147483648</code> 这类边界会与"回绕"的原式不一致）。
+</p>
+<h2>shadow / enable 在真实 crate 上（不是 fixture）</h2>
+<p>
+<code>shadow</code> 和 <code>enable</code> 之前只在 fixture 上验证过。拿 <code>uleb-go</code>（有 <code>import &#x27;./leb128.js&#x27;</code>、229 条用例）
+一跑，两个都不成立：
+</p>
+<table><thead><tr><th>命令</th><th>真实 crate 上的失败</th><th>修法</th></tr></thead><tbody><tr><td><code>shadow</code></td><td><code>shadow.cjs</code> 直接 <code>require</code> 原式，<strong>没注册解析钩子</strong> → 带 import 的单元一加载就找不到模块</td><td>生成时顺带写 <code>resolve.mjs</code>，并在 <code>shadow.cjs</code> 里先 <code>register</code> 再 require</td></tr><tr><td><code>enable</code></td><td>原式是 <code>export const read = …</code>，块里写 <code>read = …</code> → 加载即 <strong><code>Assignment to constant variable</code></strong></td><td>把该声明改成 <code>export let</code>，并记录改了哪些名字；<code>disable</code> 改回 <code>const</code>，文件仍<strong>字节一致</strong>（sha256 相同）</td></tr></tbody></table>
+<p>
+实测证据：
+</p>
+<pre><code>shadow 72 次真实调用 → 0 处不一致
+故意把分数偏移截断（改了端口）→ shadow 点名那 1 条：
+  {&quot;fn&quot;:&quot;readElfAttributeUleb&quot;,&quot;args&quot;:[[255,255,255,127],2.5,3],&quot;want&quot;:{&quot;value&quot;:0,&quot;next&quot;:3.5},&quot;why&quot;:&quot;the answers differ&quot;}
+enable 后，从原式路径导入 → {&quot;next&quot;:2,&quot;value&quot;:128}（走 Go 端口）
+disable 后 sha256 与 enable 前完全相同</code></pre>
+<h2>七个 crate 的真实性能谱（进程内桥，<code>bench</code>）</h2>
+<table><thead><tr><th>crate</th><th>结论</th></tr></thead><tbody><tr><td>format-go（<code>box</code>，字符串拼接）</td><td><strong>96x 快</strong></td></tr><tr><td>jadx-go（只做一次判断）</td><td><strong>7.6x 快</strong></td></tr><tr><td>port-rs（<code>count</code>/<code>words</code>/<code>rangeOf</code>/<code>ratio</code>）</td><td>3.8x 快</td></tr><tr><td>byteToHex-go</td><td>1.5x 快</td></tr><tr><td>shellQuote-go</td><td>1.4x 快</td></tr><tr><td><strong>util-go（<code>pad</code>/<code>repeat</code>，纯内存小函数）</strong></td><td><strong>2.1x 慢</strong></td></tr><tr><td><strong>uleb-go（字节循环）</strong></td><td><strong>1.0x（持平）</strong></td></tr></tbody></table>
+<p>
+<strong>短板照实写</strong>：极小的纯函数赢不了——<code>pad(&#x27;a&#x27;, 3)</code> 在 V8 里是 14 ns，我们的桥一次调用就要 50 ns。
+越靠近「真实工作量」赢得越多，这是这类桥的固有形状，不是没优化。
+</p>
+<p>
+<code>bench</code> 之前对带 <code>import</code> 的单元直接失败（没注册解析钩子），现在和 <code>record</code>/<code>fuzz</code> 共用同一个钩子。
+</p>
+<h2>一条命令验证「能力 + 性能」</h2>
+<pre><code>./scripts/build.sh bin &amp;&amp; ./scripts/matrix.sh</code></pre>
+<pre><code>crate               cases   gate bridge                 speed
+port-rs               181     ok addon                  4.16x faster
+util-go                56     ok addon                  1.12x slower
+format-go              28     ok addon                  117.06x faster
+byteToHex-go           13     ok addon                  1.78x faster
+shellQuote-go          32     ok addon                  1.90x faster
+uleb-go               229     ok addon                  1.11x faster
+jadx-go                 2     ok addon                  14.09x faster
+every crate gates and answers through a real bridge</code></pre>
+<p>
+脚本对坏掉的 crate 报 <code>FAIL</code> 而不是跳过——这一条是它存在的理由。
+</p>
+<h2>两个「绿灯说谎」的 bug（都修了）</h2>
+<table><thead><tr><th>bug</th><th>怎么发现的</th><th>后果</th></tr></thead><tbody><tr><td><code>diff</code> 复用 <code>build</code> 留下的 driver，<strong>不检查端口还能不能编译</strong></td><td>故意写一个编不过的 shellQuote 端口</td><td>报 "every case matches"——它在用旧二进制回答</td></tr><tr><td>字符串表里<strong>没有任何标点</strong></td><td>把 <code>shellQuote</code> 的引号转义删掉</td><td>仍然全绿，因为没生成过含 <code>&#x27;</code> 的用例</td></tr></tbody></table>
+<p>
+现在：源文件比 driver 新就重建；表里有引号、反斜杠、竖线、分号，并有测试盯着它们别被删掉。
+把引号转义删掉后，<code>gate</code> 精确报 3 条：
+</p>
+<pre><code>- shellQuote(&quot;it&#x27;s&quot;): expected &quot;&#x27;it&#x27;\&quot;&#x27;\&quot;&#x27;s&#x27;&quot;, got &quot;&#x27;it&#x27;s&#x27;&quot;</code></pre>
+<h2><code>app record</code> / <code>app replay</code> 在真实 CLI 上</h2>
+<p>
+拿 <strong>golang-anything 自己</strong>当被测程序（它是个真 CLI）：
+</p>
+<pre><code>$ golang-anything app record --command ./bin/golang-anything --inputs inputs.jsonl /tmp/appwise
+6/6 cases replay identically
+$ golang-anything app replay --command ./bin/golang-anything /tmp/appwise
+6/6 cases replay identically
+
+# 负向对照：只把 help 文案改一个感叹号
+$ golang-anything app replay --command /tmp/go-changed /tmp/appwise
+3/6 cases replay identically; 3 differ:
+- --help: stdout differs
+- --version: stderr differs
+- no arguments: stderr differs</code></pre>
+<p>
+<strong>一个字符的改动，三个用例同时点名</strong>——这正是 <code>app</code> 层存在的意义。
+</p>
+<p>
+顺手补了 CLI 的常识：<code>--version</code>/<code>version</code> 之前是「unknown command」，现在答
+<code>golang-anything v0.0.0-... (go1.26.2)</code>；<code>--help</code> 走 stdout 且退出码 0。有测试直接调 dispatch 验这两条。
+</p>
+<h2><code>mcp</code> 在真实 crate 上</h2>
+<pre><code>tools/call gate  {crate: uleb-go}        → {&quot;cases&quot;:229,&quot;matched&quot;:229,&quot;passed&quot;:true}
+tools/call diff  {crate: jadx-go}        → {&quot;cases&quot;:2,&quot;matched&quot;:2,&quot;passed&quot;:true}
+tools/call fuzz  {crate: shellQuote-go}  → {&quot;calls&quot;:15,&quot;matched&quot;:15,&quot;seed&quot;:7}</code></pre>
+<h2>四个命令在真实 crate 上（doctor / clean / refresh / map）</h2>
+<table><thead><tr><th>命令</th><th>真实 crate 上的结果</th></tr></thead><tbody><tr><td><code>doctor</code></td><td>新增两项检查：<strong>真编译一个程序</strong>（<code>GOROOT</code> 与 <code>go</code> 二进制不匹配时立刻暴露）、<strong>解析器是否可用</strong>（cgo 构建能自己解析，快构建要边上有个 <code>golang-anything-cgo</code>）</td></tr><tr><td><code>clean</code></td><td><code>uleb-go</code> 清掉 3 项 / 6.0 MB（<code>portctl</code>、<code>cmd/gobench</code>、<code>work</code>），清完 <code>gate</code> 仍绿、<code>check</code> 229/229</td></tr><tr><td><code>refresh</code></td><td><code>jadx-go</code> 重写 4 个文件后 <code>gate</code> 仍绿</td></tr><tr><td><code>map</code></td><td>发现计划里混进了工具自己的产物（<code>resolve-hook.mjs</code> 被当成一个单元）</td></tr></tbody></table>
+<p>
+最后一条是真 bug：<code>analyze</code> 会把 crate 文件夹里的生成文件（<code>resolve.mjs</code>、<code>check.mjs</code>、<code>shadow.cjs</code>）
+当成源码。现在<strong>含有 <code>golang-anything.json</code> 的目录整个跳过</strong>——工具的输出不该出现在计划里。
+</p>
+<p>
+<code>doctor</code> 的负向对照：
+</p>
+<pre><code>$ GOROOT=/nonexistent golang-anything doctor
+MISS go builds a program  go: cannot find GOROOT directory: /nonexistent
+     fix: the go binary and its GOROOT disagree: set GOROOT to the installation the binary came from</code></pre>
+<p>
+<code>MISS</code> 是<strong>环境提示</strong>，不是工具坏了：每行都带修复命令，<code>doctor</code> 因此以非零退出，好让 CI 拦住。本机就会有一条——
+<code>node transforms types</code>：node 26 只剥离类型、移除了 <code>--experimental-transform-types</code>，而带 parameter property 的单元
+需要它（<code>check</code>/<code>record</code> 会报 <code>ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX</code>）。换 node 24 或更旧即可，<code>make check</code> 不受影响。
+</p>
+<h2>一条命令验证全部主张</h2>
+<pre><code>./scripts/build.sh bin &amp;&amp; ./scripts/evidence.sh</code></pre>
+<pre><code>== capability: every crate gates and answers through a real bridge ==
+port-rs  181  ok addon  3.91x faster      uleb-go  229  ok addon  1.11x faster
+util-go   56  ok addon  1.65x slower      jadx-go    2  ok addon  11.17x faster
+format-go 28  ok addon 107.90x faster     byteToHex-go / shellQuote-go  1.49x faster
+PASS  every crate gates and answers through a real bridge
+== app ==      PASS  recorded a real CLI / PASS 5/5 replay identically
+== mcp ==      PASS  four replies for four requests / PASS passed:true over the protocol
+== package ==  PASS laid out package/ / PASS installed package answers {&quot;next&quot;:2,&quot;value&quot;:128}
+== doctor ==   PASS reports the toolchain it cannot use
+== plan ==     PASS PORT-MAP.md holds only source units
+every claim above was checked and held</code></pre>
+<p>
+写这个脚本时自己踩了两个坑，都修了：
+</p>
+<ol><li><strong><code>{ … } | tee</code> 让失败计数丢在子 shell 里</strong> → 脚本永远 exit 0。改成一个函数 + 重定向。</li><li><strong>子脚本的 FAIL 没被计入</strong> → 矩阵里坏掉的 crate 会被「every claim held」盖过去。现在解析矩阵输出计数。</li></ol>
+<p>
+负向对照：把一个 crate 的端口改坏，脚本 <code>rc=1</code> 并且点名是哪一段失败。
+</p>
+<h2>对抗性检查：四个真实会踩的坑（都修了）</h2>
+<p>
+拿一个独立 crate 故意弄坏，看工具会不会说谎：
+</p>
+<table><thead><tr><th>弄坏方式</th><th>之前</th><th>现在</th></tr></thead><tbody><tr><td><strong><code>cases.jsonl</code> 清空</strong>（导出没有抛错路径）</td><td><code>gate</code> 说「every case matches」——<strong>假绿灯</strong></td><td><code>no recorded case for shellQuote: nothing proved it</code>，rc=1</td></tr><tr><td><strong>用例里有一百万字符的值</strong></td><td>一条不匹配打印 <strong>150 KB</strong> 终端</td><td>参数与答案都截断到 160 字节，并说明截掉多少</td></tr><tr><td><strong><code>port.go</code> 被删</strong></td><td>用上一次编好的 driver 回答，看起来像结果</td><td><code>has no port.go: the crate has nothing to compare</code></td></tr><tr><td><strong><code>cases.jsonl</code> 有一行坏 JSON</strong></td><td>—</td><td><code>cases.jsonl:34: invalid character…</code>，带行号</td></tr></tbody></table>
+<p>
+第一条最严重：第 16 轮加的「导出必须有录制用例」规则，实际只检查了<strong>被 blocked 的导出</strong>——
+因为传给它的表里只有 blocked 条目。现在表里是全部导出（可移植的用空字符串），规则才真的成立。
+</p>
+<h2>路径与并发（实测过的，不是「应该没问题」）</h2>
+<table><thead><tr><th>场景</th><th>结果</th></tr></thead><tbody><tr><td>crate 路径含<strong>空格与中文</strong>（<code>/tmp/空格 测试/</code>）</td><td><code>gate</code> / <code>check</code> / <code>shadow</code> 全部正常</td></tr><tr><td>通过<strong>符号链接</strong>访问 crate（相对与绝对两种）</td><td>正常</td></tr><tr><td><strong>6 个 <code>gate</code> 同时</strong>跑同一个 crate</td><td>6/6 结论一致</td></tr><tr><td><strong><code>gate</code> + <code>diff</code> + <code>record</code> 同时</strong></td><td>三者全绿，之后 <code>gate</code> 仍绿</td></tr><tr><td><code>record</code> 写、<code>gate</code> 读，连跑 8 轮</td><td>0 次失败</td></tr></tbody></table>
+<p>
+最后一条靠一处改动保证：<code>record</code> 现在写 <code>cases.jsonl.staged</code>，完成后 <code>rename</code> 到位——
+读者看到的是旧录制或新录制，不会看到半个文件。
+</p>
+<p>
+<strong>坦白一处</strong>：这轮我一度以为发现了并发竞态，其实是<strong>我自己的 shell 用错了</strong>——
+<code>cd X &amp;&amp; a &amp; b &amp;</code> 里 <code>cd</code> 只对第一个后台子 shell 生效，第二个在原来的目录里跑。
+改成绝对路径的脚本后，8 轮压测 0 失败。工具没错，测试写错了。
+</p>
+<h2>大仓库与手工编辑（第 31 轮）</h2>
+<table><thead><tr><th>场景</th><th>结果</th></tr></thead><tbody><tr><td><code>map</code> 在 <code>rea</code>（7,390 个 <code>.ts</code>，2,969 个单元）</td><td><strong>8.8 s</strong>，写出 5,951 行的 <code>PORT-MAP.md</code></td></tr><tr><td><code>report</code> 在一个真实 crate 上（含 bench + SVG）</td><td>229/229、<code>card.svg</code> 840×240 合法</td></tr><tr><td><code>enable</code> 后<strong>用户加了一行代码</strong>再 <code>disable</code></td><td>用户那行保留，<code>let</code> 还原成 <code>const</code>，其余字节一致</td></tr><tr><td><code>enable</code> 后<strong>用户改了被宽松化的那行</strong>（加注释）再 <code>disable</code></td><td>注释保留，声明还原</td></tr><tr><td><code>enable</code> 后<strong>用户删掉结束标记</strong>再 <code>disable</code></td><td>拒绝并说明：<code>has the opening marker … but not the closing one: the block was edited by hand, so nothing was removed</code>；块后代码<strong>没有被吞掉</strong></td></tr></tbody></table>
+<p>
+最后一条之前只说「没有开启过」，会让人找错地方。
+</p>
+<h2>协议与生成器的边界（第 32 轮）</h2>
+<table><thead><tr><th>场景</th><th>之前</th><th>现在</th></tr></thead><tbody><tr><td>MCP 收到 <strong>&gt;1 MB 的一行</strong></td><td><code>bufio.Scanner: token too long</code> —— <strong>整个服务器退出</strong>，后续请求全丢</td><td>只对该请求回 <code>-32600 request line longer than 64 MB</code>，连接继续</td></tr><tr><td>MCP 流水线 50 个请求</td><td>—</td><td>50 个回复，顺序一致</td></tr><tr><td>MCP 字符串 id / 缺 params / <code>name</code> 不是字符串</td><td>—</td><td>id 原样回；缺参数 <code>-32602</code>；类型不对 <code>-32602</code></td></tr><tr><td><strong><code>fuzz</code> 200 次新采样找不到 shellQuote 的转义 bug</strong></td><td>生成器字母表里<strong>没有标点</strong>——和 <code>record</code> 的表在 21 轮修过一次后<strong>又漂移了</strong></td><td>字母表加入 `'"\</td><td>;&amp;&lt;&gt;()[]{}\*?~#%!,:`，同一次 60 次就抓到 8 条</td></tr><tr><td><code>fuzz --keep</code> 连跑两次</td><td>—</td><td>32 → 37 → 43 例累积；重录后回到 32 且全绿</td></tr></tbody></table>
+<p>
+第二条是这轮最值得记的：<strong>同一个错误在 <code>record</code> 修过，<code>fuzz</code> 里还留着</strong>——因为它们是两份独立的生成器。
+现在两边都有测试盯着字母表/表里必须有那些标点。
+</p>
+<h2>第八个 crate：每个「JSON 装不下的值」各一个函数</h2>
+<p>
+<code>testdata/markers/</code> 存在的唯一目的是把每个桥都按同一份契约校验一遍：
+</p>
+<table><thead><tr><th>原式</th><th>线上的写法</th></tr></thead><tbody><tr><td><code>n / 0</code></td><td><code>{&quot;$number&quot;:&quot;Infinity&quot;}</code></td></tr><tr><td><code>0 / 0</code></td><td><code>{&quot;$number&quot;:&quot;NaN&quot;}</code></td></tr><tr><td><code>() =&gt; -0</code></td><td><code>{&quot;$number&quot;:&quot;-0&quot;}</code></td></tr><tr><td><code>() =&gt; &quot;\ud800&quot;</code></td><td><code>{&quot;$utf16&quot;:[55296]}</code></td></tr><tr><td><code>() =&gt; undefined</code></td><td><code>{&quot;$undefined&quot;:true}</code></td></tr></tbody></table>
+<p>
+82 条用例，<code>gate</code> / <code>check</code>（经 addon）/ <code>fuzz</code> 全绿。它一上来就暴露了三处<strong>同一逻辑的多份实现互相漂移</strong>：
+</p>
+<table><thead><tr><th>漂移</th><th>现象</th></tr></thead><tbody><tr><td><code>diff.callKey</code> 与 <code>fuzz.key</code> 两份拷贝</td><td><strong>零参数函数永远对不上</strong>（录制写 <code>&quot;args&quot;:[]</code>，驱动省略该字段 → key 一个 <code>[]</code> 一个 <code>null</code>）</td></tr><tr><td>同上，修在 <code>diff</code> 后 <code>fuzz</code> 仍错</td><td><code>fuzz</code> 报 <code>the port did not answer</code></td></tr><tr><td><code>check.mjs</code> 把参数<strong>解码后再序列化</strong></td><td><code>-0</code> → <code>JSON.stringify([-0])</code> → <code>[0]</code>，标记在路上就丢了：<code>isNegativeZero</code> 经桥上答 <code>false</code>、经驱动答 <code>true</code></td></tr></tbody></table>
+<p>
+现在 <code>CallKey</code> 只有一份，<code>check</code> 原样传标记。
+</p>
+<h2>三个桥必须给出同一个答案（<code>scripts/allbridges.mjs</code>）</h2>
+<pre><code>golang-anything build &lt;crate&gt; &amp;&amp; golang-anything build --fast &lt;crate&gt; &amp;&amp; golang-anything wasm &lt;crate&gt;
+node scripts/allbridges.mjs testdata/markers/go-ports/markers-go</code></pre>
+<pre><code>ok   -0                 addon=-0        wasm=-0        stdio=-0
+ok   lone surrogate     addon=&lt;ud800&gt;   wasm=&lt;ud800&gt;   stdio=&lt;ud800&gt;
+ok   undefined          addon=undefined wasm=undefined stdio=undefined
+ok   Infinity           addon=Infinity  wasm=Infinity  stdio=Infinity
+ok   NaN                addon=NaN       wasm=NaN       stdio=NaN
+ok   -0 as an argument  addon=true      wasm=true      stdio=true</code></pre>
+<p>
+它一写出来就抓到两个真 bug：
+</p>
+<ol><li><strong>参数方向没有标记</strong>。<code>decode</code>（答案）有标记，<code>encode</code>（参数）没有——<code>JSON.stringify([-0])</code> 是 <code>[0]</code>， 所以 <code>isNegativeZero(-0)</code> 在每个真实的桥上都答 <code>false</code>，只有驱动答 <code>true</code>。</li><li><strong><code>wasm</code> 对「脚手架形状」的端口根本编不过</strong>：生成器调的是类型化函数，而 <code>scaffold</code> 生成的是 <code>func f(args []any)</code>。现在走注册表（每个 crate 都有），端口若是类型化的则直接调用（保住 53 ns）。</li></ol>
+<h2>两个比较函数不一致（第 35 轮）</h2>
+<p>
+<code>check.mjs</code> 与 <code>shadow.cjs</code> 各有一份 <code>canon</code>。同一组值喂给两边：
+</p>
+<table><thead><tr><th>值对</th><th><code>check.canon</code>（修前）</th><th><code>shadow.canon</code></th></tr></thead><tbody><tr><td><code>-0</code> vs <code>0</code></td><td><strong>判为相同（bug）</strong></td><td>判为不同 ✅</td></tr><tr><td><code>NaN</code> vs <code>null</code></td><td><strong>判为相同（bug）</strong></td><td>判为不同 ✅</td></tr><tr><td><code>Infinity</code> vs <code>null</code></td><td><strong>判为相同（bug）</strong></td><td>判为不同 ✅</td></tr><tr><td><code>undefined</code> vs <code>null</code></td><td><strong>判为相同（bug）</strong></td><td>判为不同 ✅</td></tr></tbody></table>
+<p>
+后果是实测出来的：把 <code>negativeZero()</code> 改成返回 <code>0</code>，<strong><code>gate</code> 与 <code>check</code> 都报全绿</strong>——
+因为 <code>JSON.stringify(-0)</code> 是 <code>&quot;0&quot;</code>，而 <code>NaN</code>/<code>undefined</code> 都序列化成 <code>null</code>。
+</p>
+<p>
+现在 <code>check.mjs</code> 的 <code>canon</code> 与 <code>shadow.cjs</code> 用的是同一套标记；报错也从 <code>want 0, got 0</code> 改成
+<code>want -0, got 0</code>。<code>internal/canon_test.go</code> 直接跑<strong>生成脚本里的那段代码</strong>，不相同就失败。
+</p>
+<h2><code>package</code> 现在能真正装起来（第 35 轮）</h2>
+<p>
+之前 <code>package</code> 生成的 npm 主包会去 <code>require(&#x27;&lt;name&gt;-&lt;platform&gt;&#x27;)</code>，但<strong>没有任何东西生成那个平台包</strong>——
+工作流只上传编译产物，用户拿到的是装不上的东西。
+</p>
+<p>
+现在多生成一个 <code>pack.mjs</code>：
+</p>
+<pre><code>node pack.mjs darwin-arm64 dist/     # 把一个平台产物组装成 &lt;name&gt;-darwin-arm64/</code></pre>
+<p>
+实测：组装出的包放进 <code>node_modules</code> 后 <code>require(&#x27;mk&#x27;).negativeZero()</code> 返回 <strong>-0</strong>（而不是 0）。
+</p>
+<h2>高阶函数：<code>analyze</code> 现在会拒绝（第 36 轮）</h2>
+<p>
+真实代码里有这样的单元（<code>rea</code> 的 <code>src/kernel/trimEdges.ts</code>）：
+</p>
+<pre><code>export const edgeSpan = (value: string, predicate: (character: string) =&gt; boolean) =&gt; …</code></pre>
+<p>
+之前 <code>analyze</code> 把它标成 <strong>ready / bridgeable: 3</strong>，<code>scaffold</code> 照做，<code>record</code> 生成的用例长这样：
+</p>
+<pre><code>{&quot;fn&quot;:&quot;edgeSpan&quot;,&quot;args&quot;:[&quot;a&quot;,0],&quot;error&quot;:&quot;TypeError: predicate is not a function&quot;}</code></pre>
+<p>
+<strong>函数参数过不了 JSON 桥</strong>，这些用例什么也没证明。现在：
+</p>
+<pre><code>edgeSpan | blocked: &#x27;takes a function: a callback cannot cross the bridge&#x27;
+bridgeable: 0, status: blocked</code></pre>
+<p>
+顺带修掉一个连带 bug：全被 blocked 的 crate 只有空 <code>cases.jsonl</code>，而生成的驱动在<strong>空行</strong>上报
+<code>unexpected end of JSON input</code>——空 crate 变成了坏驱动。现在驱动跳过空行（有测试）。
+</p>
+<h2><code>analyze</code> 的第二轮收紧：Promise / Map / Set / symbol（第 37 轮）</h2>
+<p>
+拿真实仓库（2,969 个单元、7,951 个导出）统计「被标为 ready 但其实不可移植」的形状：
+</p>
+<table><thead><tr><th>形状</th><th>数量</th><th>之前</th></tr></thead><tbody><tr><td>返回 <code>Promise&lt;T&gt;</code>（箭头函数写 <code>: Promise&lt;T&gt;</code>，不是 <code>async</code>）</td><td>103</td><td>ready ❌</td></tr><tr><td>参数或返回带 <code>Map</code> / <code>Set</code> / <code>WeakMap</code> / <code>WeakSet</code></td><td>55</td><td>ready ❌</td></tr><tr><td>返回/参数是 <code>symbol</code></td><td>10</td><td>ready ❌</td></tr></tbody></table>
+<p>
+收紧后：
+</p>
+<pre><code>ready 6,092 → 5,954      blocked 1,859 → 1,997
+新增理由：returns a Promise 103 / carries a Map 26 / Set 13 / WeakMap 15 / WeakSet 1</code></pre>
+<p>
+<strong>没有一刀切</strong>：名字以大写开头的类型（如 <code>SetupOptions</code>）不拦——它是数据接口时能作为对象过桥。
+只有在类型明确没有 JSON 形态时才拒绝。
+</p>
+<h2>静态方法与类实例（第 38 轮）</h2>
+<p>
+真实仓库里有 44 个 <code>static</code> 方法导出。拿 <code>src/kuna/KunaRunSlots.ts</code> 试，撞到两件事：
+</p>
+<table><thead><tr><th>问题</th><th>现象</th></tr></thead><tbody><tr><td><strong>静态方法根本没被录到</strong></td><td><code>forHost</code> 在运行时是 <code>mod.KunaRunSlots.forHost</code>，而录制器只查 <code>mod.forHost</code> → <code>typeof !== &#x27;function&#x27;</code> → <strong>静默跳过，0 例，一声不响</strong></td></tr><tr><td><strong>类实例被录成 <code>{}</code></strong></td><td><code>forHost(0)</code> 返回 <code>KunaRunSlots</code> 实例，<code>JSON.stringify</code> 只剩字段、方法在原型上 → 录到 <code>&quot;ok&quot;:{}</code>，端口永远对不上</td></tr></tbody></table>
+<p>
+修法：
+</p>
+<ol><li>录制计划从「函数名 → 类型表」改成「函数名 → { 路径, 类型表 }」，静态方法按 <code>Class.name</code> 解析；</li><li>解析不到时报出来（此前静默）：<code>golang-anything: X.y is not a function in the original; it is skipped</code></li><li>答案无法过线时（类实例）明确拒绝：<code>forHost answers a KunaRunSlots, which JSON cannot carry: no case proves it</code></li></ol>
+<p>
+<code>canCarry</code> 是递归判断：原始值、数组、日期、Map/Set、TypedArray、原型为 <code>Object.prototype</code> 的普通对象可以过；
+类实例不行。
+</p>
+<h2><code>analyze</code> 会说清楚「什么过不了桥，为什么」（第 39 轮）</h2>
+<p>
+真实仓库（2,969 个单元）跑一遍，输出顶部现在是这样一张表：
+</p>
+<table><thead><tr><th>Reason</th><th>Exports</th></tr></thead><tbody><tr><td>is async: the call would have to cross asynchronously</td><td>1,231</td></tr><tr><td>is generic: the bridge carries concrete types only</td><td>242</td></tr><tr><td>is a generator</td><td>191</td></tr><tr><td>takes a function: a callback cannot cross the bridge</td><td>172</td></tr><tr><td>returns a Promise: the bridge answers in one turn</td><td>103</td></tr><tr><td>carries a Map: it has no JSON form</td><td>25</td></tr><tr><td>carries an Iterable: it is lazy, and the bridge cannot pull</td><td>23</td></tr><tr><td>carries a WeakMap / Set / Readable / Generator / Writable</td><td>15 / 12 / 5 / 4 / 2</td></tr></tbody></table>
+<p>
+本轮新增：<code>Generator</code> / <code>AsyncIterable</code> / <code>Iterable</code>（惰性，桥没法 pull）与 <code>Readable</code> / <code>Writable</code>
+（流不是值）。ready 5,954 → <strong>5,925</strong>。
+</p>
+<p>
+<strong>为什么重要</strong>：之前 5,954 个「ready」里混着这些；一个人从 <code>Start here</code> 挑一个出来，
+很可能挑到根本过不了桥的东西。现在他先看到的是这张表。
+</p>
+<h2>第九个 crate：RFC 6901 指针（端到端复跑，第 40 轮）</h2>
+<p>
+<code>testdata/realworld5/</code>：<code>src/domain/jsonPointer.ts</code> 四个函数，来自 <code>rea</code>。
+走的是完整链：record 128 例 → 手写端口 → gate → check → fuzz → shadow → enable → disable。
+</p>
+<pre><code>gate    128/128 ✅
+check   128/128 经进程内 addon ✅
+fuzz    160/160（seed 11）
+shadow  20 次真实调用，0 处不一致 ✅
+enable  → 从原式路径调用 jsonPointerTokens(&quot;/a/b&quot;) 得到 [&quot;a&quot;,&quot;b&quot;] ✅
+disable → 字节一致（sha 相同）✅</code></pre>
+<h3>它挖出的两个 bug</h3>
+<table><thead><tr><th>bug</th><th>现象</th></tr></thead><tbody><tr><td><strong><code>pointer.slice(1)</code> 在 Go 里是切字节</strong></td><td><code>jsonPointerTokens(&quot;中文 字&quot;)</code> 得到损坏的首个 token——JS 按 UTF-16 码元切，Go 按字节切。<strong>是记录用例抓到的</strong></td></tr><tr><td><strong>单字符串快路径跳过了标记</strong></td><td><code>answer1</code> 直接 <code>json.Marshal(v)</code>，<code>[]uint16</code> 变成 <code>[[97],[98]]</code>：<code>gate</code>（驱动）通过、<code>check</code>（桥）31 条不一致、<code>shadow</code> 4 条</td></tr></tbody></table>
+<p>
+第二个尤其值得记：<strong>同一份端口，驱动答对、桥答错</strong>——正是 40 轮前设计 <code>check</code> 就是为了抓这类。
+</p>
+<h2>矩阵多了两列，字符串表多了结构字符（第 41 轮）</h2>
+<p>
+<code>scripts/matrix.sh</code> 现在强制 <strong>gate + check + bridge</strong> 三列都过，<code>stdio</code> 落回会标成 <code>stdio!</code> 并计为失败：
+</p>
+<pre><code>crate               cases  gate  check bridge    speed
+port-rs               253    ok     ok addon     3.54x faster
+util-go                56    ok     ok addon     1.31x slower
+format-go              28    ok     ok addon   128.66x faster
+shellQuote-go          56    ok     ok addon     1.41x faster
+jp-go                 224    ok     ok addon     2.84x faster
+…
+every crate gates, answers through the in-process bridge, and can be timed</code></pre>
+<p>
+负向对照：删掉 <code>addon.node</code> → 该行 <code>bridge</code> 变成 <strong><code>stdio!</code></strong>，脚本报 problem。
+</p>
+<h3>更重要的是它抓出的一个假绿灯</h3>
+<p>
+把 <code>escapeJsonPointerToken</code> 改成<strong>原样返回</strong>，<code>gate</code> 依然全绿——因为 64 条用例里<strong>没有一条含 <code>~</code> 或 <code>/</code></strong>，
+而这两个字符正是这个函数存在的理由。
+</p>
+<p>
+修法：字符串表加入<strong>结构字符</strong> <code>/ ~ . : = &amp; ? # % + @ , * ! [] {} ()</code> 与 <code>a/b/c</code>、<code>~0~1</code> 这类组合。
+重录后 <code>escape</code> 有 112 条用例、8 条含 <code>~</code>、12 条含 <code>/</code>；再弄坏端口：
+</p>
+<pre><code>- escapeJsonPointerToken(&quot;a/b/c&quot;): expected &quot;a~1b~1c&quot;, got &quot;a/b/c&quot;
+golang-anything: gate: 9 of 224 cases do not match</code></pre>
+<p>
+同一次修改把 <code>port-rs</code> 从 181 例推到 <strong>253 例</strong>（<code>shellQuote</code> 32 → 56）。
+</p>
+<h2><code>fuzz</code> 的四件事（第 42 轮）</h2>
+<table><thead><tr><th>问题</th><th>之前</th><th>现在</th></tr></thead><tbody><tr><td>字母表没有 <code>/</code></td><td>「只漏了 <code>/</code> 转义」的端口在 <strong>400 次新采样里全过</strong></td><td>加入 <code>/ = @ +</code>；同一端口 400 次里抓到 <strong>14 条</strong></td></tr><tr><td>生成器会要 10^14 次重复</td><td>node 吃掉 4 GB 后 <code>scavenge</code> 崩溃</td><td>数值上界收到 10^6，并对单次答案设 64 KB 上限</td></tr><tr><td>巨大答案原样打印</td><td>一次不匹配输出 <strong>590 KB</strong></td><td>截断到 160 字节（和 <code>diff</code> 同一套）</td></tr><tr><td>原式跳过的调用仍算不匹配</td><td><code>61/80 differ</code>——看起来像 19 个回归</td><td><code>61/61 match</code> + <code>19 call(s) skipped: ...</code></td></tr></tbody></table>
+<p>
+第二条顺带修了 <code>cases.Read</code> 的扫描器上限（一条用例可以很大，Scanner 会在 1 MB 处停下）。
+</p>
+<p>
+九个 crate 全部 <code>fuzz</code> 通过：<code>120/120、48/48、24/24、30/30、30/30、30/30、30/30、210/210、120/120</code>。
+</p>
+<h2>一份清单，两个生成器（第 43 轮）</h2>
+<p>
+<code>record</code> 的字符串表和 <code>fuzz</code> 的字母表<strong>漂移过三次</strong>（引号、结构字符、斜杠），每次都是「修了 A，B 还留着」。
+这轮把它们收敛成一个清单 <code>internal/pool</code>：
+</p>
+<pre><code>const Structural = &quot;&#x27;\&quot;\\/`|;&amp;&lt;&gt;()[]{}*?~#%!.,:=@+$&quot;
+func Values() []string   // record 的表：精选值 + 每个结构字符单独一条
+func Alphabet() []rune   // fuzz 的字母表
+func JSValues() string   // 渲染成 JS 字面量，注入生成的录制脚本</code></pre>
+<p>
+<strong>测试写死了一份「必须存在」的清单</strong>——不是我读同一个常量再断言它，而是独立写出来：
+</p>
+<pre><code>从 Structural 删掉 &#x27;/&#x27; 与 &#x27;[&#x27;：
+  pool_test.go:20: &#x27;/&#x27; is not in the pool at all
+  pool_test.go:23: the fuzz alphabet cannot produce &#x27;/&#x27;
+  pool_test.go:20: &#x27;[&#x27; is not in the pool at all</code></pre>
+<p>
+重录后用例数：<code>port-rs 253 → 328</code>、<code>shellQuote 56 → 80</code>、<code>jp-go 224 → 320</code>，九个 crate 全部 gate + check + addon 绿。
+</p>
+<h2>一份线协议实现，四处生成（第 44 轮）</h2>
+<p>
+<code>decode</code> / <code>encode</code> / <code>canon</code> 曾经有四份拷贝：<code>index.cjs</code>、<code>index.wasm.mjs</code>、<code>shadow.cjs</code>、<code>check.mjs</code>。
+第 35 轮就是它们漂移出的 bug：<strong><code>check</code> 判 <code>-0 == 0</code>，<code>shadow</code> 不判</strong>，于是「返回 0 而不是 -0」的端口
+过了 <code>check</code> 却挂在 <code>shadow</code>。
+</p>
+<p>
+现在它们都从 <code>internal/jswire</code> 取同一份文本（<code>Decode</code> / <code>Encode</code> / <code>Canon</code>），生成时替换占位符。
+</p>
+<p>
+<strong>测试直接在两种模块形态里跑这段代码</strong>（CommonJS 与 ESM 各一份文件），断言：
+</p>
+<pre><code>canon(-0) == &#x27;&quot;$-0&quot;&#x27;   canon(0) == &#x27;0&#x27;   （两者必须不同）
+encode(-0) → decode → canon 与原值相同    （往返不丢）
+canon(NaN) == &#x27;&quot;$NaN&quot;&#x27;  而不是 &#x27;null&#x27;</code></pre>
+<p>
+负向对照：把 <code>Canon</code> 里的 <code>-0</code> 分支删掉 → <code>node</code> 输出 <code>&quot;0|0|true|...&quot;</code> → 测试立刻红。
+（我这次删错了行、删到 <code>Encode</code> 的，测试同样立刻红——两边都在网里。）
+</p>
+<h2><code>shadow</code> 现在也比对抛错（第 45 轮）</h2>
+<p>
+之前 <code>shadow</code> 的包装是：
+</p>
+<pre><code>const want = ORIGINAL[fn](...args)   // 原式抛错 → 整个包装炸掉，什么也没记</code></pre>
+<p>
+和端口的行为对比只覆盖「两边都返回」。用一个会抛错的真实单元（<code>JadxInterruption</code>）一试：
+</p>
+<table><thead><tr><th>情况</th><th>之前</th><th>现在</th></tr></thead><tbody><tr><td>两边都抛同类错</td><td>原式把包装炸掉，无记录</td><td>一致，不记</td></tr><tr><td>端口不再抛错</td><td>无记录</td><td><code>one side failed and the other did not</code></td></tr><tr><td>端口抛错类型不同</td><td>无记录</td><td><code>the error type differs</code>（<code>want {&quot;error&quot;:&quot;JadxInterruption&quot;} got {&quot;error&quot;:&quot;Error&quot;}</code>）</td></tr></tbody></table>
+<p>
+顺带修了两个连带问题：
+</p>
+<ol><li><strong><code>AbortSignal</code> 参数过桥变成 <code>{}</code></strong> —— 它没有自有可枚举字段，<code>encode</code> 没处理，于是「会在中断时抛错的端口」看起来像「永不抛错」。现在写成 <code>$abortSignal</code> 标记。</li><li><strong>桥返回的错误类型名读错</strong> —— 从 Go 回来的错误是普通 <code>Error</code>，<code>constructor.name</code> 是 <code>&quot;Error&quot;</code>，会把正确的端口判成错的。现在按消息前缀读（<code>JadxInterruption: …</code>）。</li></ol>
+<p>
+两条负向对照都跑过：端口不抛 → 2/4 不一致；抛错类型不同 → 2/4 不一致且点名 <code>the error type differs</code>。
+</p>
+<h2>契约是可执行的（第 46 轮）</h2>
+<p>
+前三轮（43/44/45）都在做同一件事：<strong>把「同一逻辑两处实现」收敛成一处</strong>。这轮把它写成
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a> —— 每条规则写清楚「曾经出过什么事」，然后变成可跑的检查：
+</p>
+<pre><code>$ ./scripts/contract.sh
+== one implementation per rule ==
+ok    the generator pool is the only list of characters
+ok    pool: every structural character is reachable in both generators
+ok    jswire: decode, encode and canon are the only copies
+ok    jswire: the helpers behave in both module forms
+ok    diff: one call key, used by fuzz too
+ok    analyze: a callback, a Promise, a Map and an iterator all stay behind
+== both paths, per crate ==
+ok    matrix: every crate gates, checks through the addon, and can be timed
+every rule in CONTRACT.md still has something holding it</code></pre>
+<p>
+三条负向对照都跑过：
+</p>
+<table><thead><tr><th>破坏</th><th>谁抓到</th></tr></thead><tbody><tr><td>把 <code>canon</code> 抄回 <code>shadow.go</code></td><td><code>FAIL  jswire: … only copies</code></td></tr><tr><td>某 crate 没建 addon</td><td><code>FAIL  matrix: … fell back to the pipe</code></td></tr><tr><td>从 <code>pool</code> 删掉 <code>/</code></td><td><code>FAIL  pool: … reachable in both generators</code></td></tr></tbody></table>
+<p>
+它已并入 <code>scripts/evidence.sh</code>，所以每次「一条命令验证全部主张」都会顺带验证这份契约还在。
+</p>
+<h2>从零 clone 到全绿：60 秒（第 47 轮）</h2>
+<p>
+之前没人真的试过。试了一次，<code>make check</code> 连挂三处——<strong>而我自己的工作树里它们也一直是红的，因为我的检查只数了 <code>ok</code> 行，没看 <code>FAIL</code></strong>。
+</p>
+<table><thead><tr><th>问题</th><th>原因</th></tr></thead><tbody><tr><td><code>internal/canon_test.go: undefined: checkScript</code></td><td>测试放错包（它读 <code>main</code> 包里的东西）</td></tr><tr><td><code>TestTheStringTableHas...</code> 失败</td><td>测试仍在解析 <code>record.go</code> 里的表，而表在 43 轮搬进了 <code>internal/pool</code></td></tr><tr><td><code>Cannot find module index.cjs</code></td><td><code>index.cjs</code>/<code>cmd/portctl</code>/<code>answer.go</code>/addon 都是生成物且被 gitignore，clone 里没有</td></tr></tbody></table>
+<p>
+修法：删掉重复的 <code>canon_test.go</code>（<code>internal/jswire</code> 的测试覆盖同样的性质）、表测试指向 <code>pool.Values()</code>、
+<strong>矩阵在测量前先生成缺失的文件</strong>（每个 crate 15 ms）。
+</p>
+<h3><code>make check</code></h3>
+<pre><code>$ make check
+...  build → test → contract → matrix → evidence
+all checks passed
+real  0m59.566s        # 全新 clone，第一次跑</code></pre>
+<h3>顺带发现的第三个问题</h3>
+<p>
+<code>contract.sh</code> 现在多一条规则：<strong>重新生成每个 crate 后，<code>git diff</code> 必须为空</strong>。因为它一加上就报出三份
+陈旧文件——<code>port-rs/answer.go</code> 缺 <code>Undefined</code> 标记，两份 <code>index.cjs</code> 还内联着 44 轮已搬走的线协议代码。
+负向对照：往 <code>answer.go</code> 里加一行注释提交 → <code>FAIL generated files: stale committed copies in testdata/sample/port-rs</code>。
+</p>
+<h2>用官方 MCP 客户端跑一遍（第 48 轮）</h2>
+<p>
+之前只用 <code>printf</code> 拼 JSON-RPC 测过 <code>mcp</code>。这轮装了 <code>@modelcontextprotocol/sdk</code>，用<strong>真正的客户端</strong>
+连上来：它做 <code>initialize</code>、<code>notifications/initialized</code>、<code>tools/list</code>、<code>tools/call</code>，并按 schema 校验。
+</p>
+<p>
+立刻抓到三个问题：
+</p>
+<table><thead><tr><th>问题</th><th>现象</th></tr></thead><tbody><tr><td><strong><code>doctor</code> 不是工具</strong></td><td>CLI 有 27 个命令，MCP 只暴露 7 个；<code>doctor</code>、<code>check</code>、<code>bench</code>、<code>enable</code>/<code>disable</code>、<code>clean</code>、<code>refresh</code>、<code>shadow-report</code> 全缺</td></tr><tr><td><strong><code>&quot;required&quot;: null</code> 让整个工具列表被拒</strong></td><td>无参数工具的 <code>required</code> 是 nil slice，序列化成 <code>null</code>；SDK 按 JSON Schema 校验，直接拒绝<strong>整张表</strong></td></tr><tr><td><strong>没有任何检查盯着这两件事</strong></td><td>我手拼的 JSON-RPC 从不校验 schema</td></tr></tbody></table>
+<p>
+修法：
+</p>
+<ol><li>新增 8 个工具，<strong>全部委托给已存在的命令</strong>（<code>mcp.SetCommands</code> + 捕获 stdout），而不是写第二份实现—— 否则就是本项目反复付账的那种漂移；</li><li><code>obj()</code> 里 nil 变空数组；</li><li><code>internal/mcp/mcp_test.go</code> 加两条：每个工具的 schema 必须是客户端能接受的样子；CLI 有的命令必须是工具。</li></ol>
+<pre><code>$ node scripts/mcp-client.mjs .        # 需要 npm i @modelcontextprotocol/sdk
+15 tools: analyze, map, diff, gate, record, fuzz, doctor, check, bench, shadow-report, enable, disable, clean, refresh, profile
+ok   analyze … ok   check … ok   clean … ok   unknown tool → isError</code></pre>
+<h3>顺带：<code>doctor</code> 与它诊断的代码不一致</h3>
+<p>
+第二次跑客户端时 <code>doctor</code> 报 <code>MISS parser available</code>——但 <code>bin/golang-anything-cgo</code> 就在旁边，而真正会去启动
+解析器的代码（<code>ts.helperPath</code>）<strong>能找到它</strong>。
+</p>
+<p>
+原因：<code>doctor</code> 自己又写了一遍「去哪里找解析器」的搜索，只看 <code>GOLANG_ANYTHING_PARSE</code> 和 <code>PATH</code>，不看二进制旁边。
+<strong>同一逻辑的第二份实现，又一次。</strong> 现在 <code>doctor</code> 调 <code>ts.ParserPath()</code>，两种构建各有实现（cgo 构建自己就是解析器）。
+</p>
+<p>
+验证：
+</p>
+<pre><code>有 helper           → ok   parser available   /tmp/nocgo/golang-anything-cgo
+删掉 helper         → MISS parser available   no cgo in this build: …</code></pre>
+<h3>这一轮的账</h3>
+<table><thead><tr><th>发现</th><th>由谁发现</th></tr></thead><tbody><tr><td>8 个命令不是 MCP 工具</td><td>官方 SDK 客户端 <code>tools/list</code></td></tr><tr><td><code>&quot;required&quot;: null</code> 让整张工具表被拒</td><td>同上（schema 校验）</td></tr><tr><td>委托给命令而不是重写</td><td>我，按 CONTRACT.md 的原则</td></tr><tr><td><code>doctor</code> 与 <code>ParserPath</code> 不一致</td><td>客户端第二次跑（第一次是第一次构建，恰好没有 helper 缺失）</td></tr></tbody></table>
+<h2>真的 <code>npm install</code> 一次（第 49 轮）</h2>
+<p>
+上一轮的 <code>package</code> 只是「工作流会构建其他平台」。这轮走真实消费者路径：<code>npm pack</code> 两个包 → 起一个
+本地 registry → <code>npm install jp</code> → 让 npm 自己解析 <code>optionalDependencies</code> → <code>require(&#x27;jp&#x27;)</code>。
+</p>
+<pre><code>$ ./scripts/npm-install-check.sh
+== package ==
+platform: darwin-arm64
+== tarballs ==
+  jp-1.0.0.tgz
+  jp-darwin-arm64-1.0.0.tgz
+== registry ==
+== install ==
+added 2 packages in 159ms
+== use it ==
+ok   the installed package answers correctly
+== the platform package is required, not optional at runtime ==
+ok   a missing platform package says so</code></pre>
+<h3>过程中撞到的三件事</h3>
+<table><thead><tr><th>问题</th><th>现象</th></tr></thead><tbody><tr><td>registry 的 <code>shasum</code> 是占位符</td><td><code>npm error code EINTEGRITY … wanted sha1-AAAA…</code>，一个包都装不上</td></tr><tr><td><code>npm pack</code> 把 tgz 写进<strong>运行时的目录</strong></td><td>平台包的 tgz 落在 <code>jp-darwin-arm64/</code> 里，脚本按父目录找 → 缺失但没报</td></tr><tr><td>脚本永远 <code>exit 0</code></td><td><code>FAIL</code> 只是一行文字，CI 看不到</td></tr></tbody></table>
+<p>
+三件事都修好后，两条负向对照都能红：
+</p>
+<table><thead><tr><th>破坏</th><th>结果</th></tr></thead><tbody><tr><td>生成的 loader 不 <code>require</code> 平台包</td><td><code>FAIL a missing platform package did not say so</code>，<code>rc=1</code></td></tr><tr><td>loader 返回写死的错答案</td><td><code>FAIL {&quot;answer&quot;:[],&quot;escaped&quot;:&quot;&quot;}</code>，<code>rc=1</code></td></tr></tbody></table>
+<h2>检查脚本必须能变红（第 50 轮）</h2>
+<p>
+三个脚本<strong>报告结论却永远 <code>exit 0</code></strong>：
+</p>
+<table><thead><tr><th>脚本</th><th>之前</th><th>现在</th></tr></thead><tbody><tr><td><code>matrix.sh</code></td><td>坏端口在表格里显示 <code>FAIL</code>，退出码 <strong>0</strong></td><td><code>exit 1</code></td></tr><tr><td><code>perf.sh</code></td><td>缺 rig 时打 traceback 或一排 0.0 ms，退出码 <strong>0</strong></td><td>拒绝测量，<code>exit 2</code></td></tr><tr><td><code>npm-install-check.sh</code>（49 轮）</td><td><code>FAIL</code> 是装饰</td><td><code>exit 1</code></td></tr></tbody></table>
+<p>
+<code>perf.sh</code> 现在还会先跑两边的 <code>diff</code>——它自己的注释早就写着「两边都必须 diff 通过」，但从来没检查过。
+</p>
+<h3><code>scripts/negative.sh</code> / <code>make negative</code></h3>
+<p>
+<strong>故意坏一次，确认它红</strong>：
+</p>
+<pre><code>$ make negative
+ok    matrix rejects a broken port (exit 1)
+ok    contract notices a copy of the wire (exit 1)
+ok    evidence notices a case that does not hold (exit 1)
+ok    perf refuses a missing rig (exit 2)
+ok    npm-install-check notices a loader that answers wrongly (exit 1)
+every check in this folder fails when it should          # 4m48s（51 条对照；36 条时是 19 秒）</code></pre>
+<p>
+它慢且会临时破坏文件，所以<strong>不放进 <code>make check</code></strong>——它是「为什么可以相信 <code>make check</code>」的那个东西。
+</p>
+<h2>桥和驱动各自坏掉时，谁抓到（第 51 轮）</h2>
+<p>
+上一轮的负向对照只弄坏<strong>端口</strong>。这轮分别弄坏<strong>桥</strong>和<strong>驱动</strong>，检查两条路径是不是真的分开：
+</p>
+<p>
+<code>check</code> 报的数字是<strong>调用次数</strong>：每条用例走两次（先线上的标记，再类型化入口），所以它会比 <code>diff</code> 的用例数大——<code>diff</code> 说 <code>116/116 recorded cases match</code>，
+<code>check</code> 说 <code>120/120 calls</code>，两者都对。
+</p>
+<table><thead><tr><th>破坏</th><th><code>gate</code>（驱动路径）</th><th><code>check</code>（桥路径）</th></tr></thead><tbody><tr><td>桥的 <code>encode</code> 丢掉 <code>-0</code></td><td>仍然通过 ✅（它不走桥）</td><td><strong>12 条不一致</strong> ✅</td></tr><tr><td>驱动的 <code>mark</code> 丢掉 <code>-0</code></td><td><strong>7 条不一致</strong> ✅</td><td>通过（它不走驱动）</td></tr></tbody></table>
+<p>
+<strong>第一次跑的时候两边全绿</strong>——说明有真问题，查下去找到两个：
+</p>
+<ol><li><strong><code>check</code> 只走一条路</strong>：它把录制里的标记原样传给桥（33 轮的修法），所以 <code>encode</code> 从来没被真正调用过。 现在每个用例跑<strong>两遍</strong>：一遍传标记（驱动路径），一遍传解码后的值（真实调用者路径）。<code>164 = 82 × 2</code>。</li><li><strong><code>diff</code> 认为 <code>-0 == 0</code></strong>：<code>compare</code> 用数值容差比较，<code>|(-0) - 0| = 0</code>。所以驱动丢掉符号也能过。 现在零值要求符号位一致：<code>the answer differs in sign of zero</code>。</li></ol>
+<p>
+这两条是同一个盲区的两面：<strong>线协议专门为 <code>-0</code> 设了标记，而两条比较路径都不认它。</strong>
+</p>
+<h2>三个桥各有各的负向对照（第 52 轮）</h2>
+<p>
+<code>scripts/allbridges.mjs</code> 的第三列原来叫 <code>stdio</code>，其实还是 addon 的另一个入口——<strong>pipe 从没在装好 addon 的机器上被测过</strong>。
+</p>
+<p>
+现在：<code>GOLANG_ANYTHING_NO_ADDON=1</code> 强制走 pipe，<code>allbridges.mjs</code> 多跑一遍并与 wasm 对比：
+</p>
+<pre><code>ok   -0                 addon=-0        wasm=-0        stdio=-0
+...
+pipe: 6/6 agree with the wasm bridge</code></pre>
+<p>
+<code>make negative</code> 现在逐个弄坏三个桥，<strong>三个都必须红</strong>：
+</p>
+<table><thead><tr><th>破坏</th><th>谁抓到</th></tr></thead><tbody><tr><td>wasm 包装的 <code>encode</code> 丢掉 <code>-0</code></td><td><code>allbridges notices a wasm wrapper that drops -0</code></td></tr><tr><td>pipe 二进制把参数丢掉（<code>Answer(name, nil)</code>）</td><td><code>allbridges notices a pipe that answers without arguments</code></td></tr><tr><td>addon 里编译进去的 <code>mark</code> 丢符号</td><td><code>allbridges notices an addon that loses the sign of zero</code></td></tr></tbody></table>
+<p>
+顺带一条经验：<strong>修复源码不足以恢复</strong>——addon 里是编译进去的副本，控制脚本必须重新 <code>build --fast</code>，
+否则它报的是自己留下的残留（第一次跑就撞上了，<code>FAIL allbridges does not recover</code>）。
+</p>
+<h2><code>shadow</code> 的负向对照（第 53 轮）</h2>
+<p>
+之前 <code>shadow</code> 只有正常流量测试。现在 <code>make negative</code> 里两条：
+</p>
+<table><thead><tr><th>破坏</th><th>结果</th></tr></thead><tbody><tr><td>端口答错（<code>escapeJsonPointerToken</code> 不转义）</td><td><code>shadow-report reports an answer that differs (exit 1)</code></td></tr><tr><td>端口不再抛错（<code>throwIfJadxInterrupted</code> 短路）</td><td><code>shadow-report reports a throw the port stopped making (exit 1)</code></td></tr></tbody></table>
+<p>
+<code>make negative</code> 现在 <strong>13 条，全红</strong>。
+</p>
+<h3>我这轮自己的两个测量错误</h3>
+<p>
+两次都以为工具没反应，其实是我测错了：
+</p>
+<ol><li>用 <code>jsonPointerTokens</code> 去验「<code>escapeJsonPointerToken</code> 被弄坏」——<strong>这条路径根本不经过它</strong>；</li><li><code>./bin/golang-anything shadow-report $C | tail -2; echo rc=$?</code> —— 测到的是 <code>tail</code> 的退出码，不是工具的。 换成直接测，<code>rc=1</code> 本来是对的。</li></ol>
+<p>
+<strong>验证负向对照本身也要小心</strong>：一次是打偏了目标，一次是量错了对象。
+</p>
+<h3>顺带：八份 <code>cmd/portlib/main.go</code> 是陈旧的</h3>
+<p>
+「重新生成后 <code>git diff</code> 必须为空」这条规则只跑了 <code>bridge</code>，而 <code>portlib</code> 是 <code>build --fast</code> 写的——
+八个 crate 的副本还停在 40 轮之前的代码。规则现在也跑 <code>build --fast</code>（<code>wasm</code> 除外，它不逐字节可复现）。
+</p>
+<h2>文档也是主张（第 54 轮）</h2>
+<p>
+<code>PARITY.md</code> 写着「26/26 + <strong>3</strong> 条自创（<code>check</code>、<code>fast</code>/<code>wasm</code>、<code>shadow-report</code>）」。用工具自己算一遍：
+</p>
+<pre><code>$ ./scripts/doccheck.sh
+ok    every command in --help is in PARITY.md and README.md
+      invented (not in rust-anything): check scaffold shadow-report wasm
+      commands: --help says 26, PARITY states 26/26
+ok    every MCP tool is named in README.md
+the documents match the tool</code></pre>
+<p>
+<strong>实际是 4 条，不是 3 条</strong>——<code>scaffold</code> 也是一条自创命令，文档漏了它。
+</p>
+<p>
+<code>doccheck.sh</code> 现在并入 <code>contract.sh</code>，负向对照也有一条：把 README 里任何一处 `<code> </code>shadow-report<code> </code>` 改成不带反引号 →
+<code>FAIL undocumented commands: shadow-report(readme)</code>。
+</p>
+<h3><code>make negative</code> 现在 14 条</h3>
+<p>
+见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a> 第五节：每条结论都有对应的「弄坏它，谁必须抓到」。
+</p>
+<h2>性能轴现在会自己报警（第 56 轮）</h2>
+<p>
+上轮发现 wasm 快路径死掉九轮没人察觉。这轮把它变成<strong>会失败的测量</strong>：
+</p>
+<pre><code>$ node scripts/floor/bridge-ab.mjs testdata/sample/port-rs /tmp/racmp2/rust/text-rs
+  golang-anything wasm (in-process)      0.048 µs/call   20,656,718 calls/s
+  rust-anything napi                 0.070 µs/call   14,285,714 calls/s
+VERDICT wasm faster than napi: 1.45x (wasm 0.048 µs, napi 0.070 µs)     # rc=0</code></pre>
+<p>
+<code>perf.sh</code> 在这个探针失败时整体返回非零——<strong>「桥这一轴输了」是一次失败的运行，不是一张可以直接读的表</strong>。
+</p>
+<p>
+<code>make negative</code> 加了第 15 条：用「快路径已死」的工具重新生成 wasm 模块，探针必须拒绝把它算成赢：
+</p>
+<pre><code>ok    the bridge probe refuses a dead fast path (exit 1)</code></pre>
+<p>
+（写这条控制时我自己踩了一次：<code>sed</code> 把 <code>detectPortStyle(dir)</code> 注释掉之后，我用了一个<strong>在注释之前</strong>复制的备份去「恢复」，
+结果真正撤掉的是修复本身。控制脚本因此第一次报 <code>FAIL the bridge probe does not pass after restoring</code>——这就是它该做的事。）
+</p>
+<h2>逐行核对 PARITY（第 57 轮）</h2>
+<p>
+<code>PARITY.md</code> 说「26/26 对齐」。逐行读下去，有三行是<strong>过期</strong>的：
+</p>
+<table><thead><tr><th>行</th><th>文档说的</th><th>实际</th></tr></thead><tbody><tr><td>23 <code>mcp</code></td><td><strong>7 个工具</strong></td><td><strong>15 个</strong>（48 轮起委托 CLI 命令）</td></tr><tr><td>25 <code>doctor</code></td><td>检查 go/node/python3/cgo/类型剥离</td><td><strong>七项</strong>，还包括「能否真的编译一个程序」和「解析器在哪」</td></tr><tr><td>26 <code>check</code></td><td>回放全部用例</td><td>每例<strong>跑两遍</strong>（标记一次、解码值一次）</td></tr></tbody></table>
+<p>
+<code>doccheck.sh</code> 现在还会核对<strong>文档里写的数字</strong>：
+</p>
+<pre><code>ok    PARITY.md states the 15 MCP tools the code has
+ok    doctor runs the seven checks PARITY.md lists</code></pre>
+<p>
+负向对照：把「15 个工具」改回「7 个」→ <code>FAIL PARITY.md says 7 MCP tools, the code has 15</code>。
+<code>make negative</code> 现在 <strong>16 条</strong>。
+</p>
+<h2>环境也是前提（第 58 轮）</h2>
+<p>
+在一台<strong>没有导出 <code>GOROOT</code></strong> 的 shell 里跑 <code>make negative</code>，<strong>7 条控制假通过</strong>：
+</p>
+<pre><code>compile: version &quot;go1.22.5&quot; does not match go tool version &quot;go1.26.2&quot;
+FAIL  allbridges notices a pipe that answers without arguments exited 0
+...
+7 check(s) cannot fail</code></pre>
+<p>
+两个原因：
+</p>
+<ol><li>这台机器上 Go 1.22 与 1.26 并存，<code>go</code> 与 <code>GOROOT</code> 不一致时的报错看起来像<strong>仓库坏了</strong>；</li><li><code>PATH</code> 里没有 <code>node</code> 时，那些要跑 JavaScript 的控制<strong>什么也没跑</strong>，于是「没有差异」=「通过」。</li></ol>
+<p>
+修法：<code>scripts/env.sh</code>，每个检查脚本开头都 source 它——
+</p>
+<ul><li>找一个<strong>自洽</strong>的 Go（<code>$root/bin/go env GOROOT</code> 等于 <code>$root</code>），brew 的 <code>libexec</code> 也认；</li><li>缺 node 时<strong>直接停</strong>并说明，而不是让控制假通过。</li></ul>
+<pre><code>$ env -u GOROOT PATH=/usr/bin:/bin ./scripts/negative.sh; echo $?
+golang-anything: node is required by the checks in this folder.
+  Put it on PATH, or set REQUIRE_NODE=0 for the ones that do not need it.
+2</code></pre>
+<p>
+同一条命令在正常环境下 <code>rc=0</code>（16 条全红）。
+</p>
+<h2>验收：干净 clone 上跑全部检查（第 59 轮）</h2>
+<pre><code>$ git clone &lt;repo&gt; /tmp/accept &amp;&amp; cd /tmp/accept
+$ make check                 # 不导出任何环境变量
+all checks passed                                        # 38 s，第二次 26 s
+
+$ ./scripts/negative.sh
+every check in this folder fails when it should          # 16/16，rc=0
+
+$ ./scripts/perf.sh
+VERDICT wasm faster than napi: 1.49x                     # rc=0</code></pre>
+<p>
+这一轮在干净 clone 上暴露的最后两个问题：
+</p>
+<table><thead><tr><th>问题</th><th>原因</th></tr></thead><tbody><tr><td><code>make check</code> 第一条就挂在 <code>go1.22.5 vs go1.26.2</code></td><td><code>scripts/build.sh</code> 没有 source <code>env.sh</code>，<code>make test</code> 也是</td></tr><tr><td><code>contract</code> 报 <code>stale committed copies</code></td><td><code>testdata/sample/port-rs/addon.node</code> 是<strong>被 git 跟踪的二进制</strong>，每次构建都变；<code>internal/pkg/mk-darwin-arm64/</code> 是测试跑 <code>npm pack</code> 留在源码树里的产物</td></tr></tbody></table>
+<p>
+两处都是「生成物进了版本库」。现在都进 <code>.gitignore</code>。
+</p>
+<h2>功能到底实现了没有：<code>make smoke</code>（第 61 轮）</h2>
+<p>
+<code>PARITY.md</code> 的 ✅ 是主张。<code>scripts/smoke.sh</code> 是核对：<strong>每条命令、每个会改变行为的参数，在一次性副本上跑一遍</strong>，
+一共 48 项，<code>make check</code> 里也会跑（+7 秒）。
+</p>
+<pre><code>== the tool itself ==      --help --version doctor 未知命令必须失败
+== plan ==                 analyze analyze --json map scaffold --unit
+== record ==               record · --only · --inputs · --test-coverage · 写指纹
+== 端口 ==                 gate(骨架必须红) bridge refresh(不动 port.go) build build --fast wasm
+== 完成的端口 ==           gate diff check bench fuzz --count/--seed fuzz --keep doctor --json
+== 接管 ==                 enable disable(字节一致) enable --only enable --async shadow shadow-report
+== 报告与打包 ==           report report --out package(library|cli|service)
+== 整程序 ==               app record app replay front-door new wire lift(拒绝半接管)
+== 剖析与整条链 ==         profile go --unit
+== agent ==                setup --print mcp tools/list
+48 passed, 0 failed          ← 这是当时的项数，现在以 ./scripts/smoke.sh 的输出为准</code></pre>
+<p>
+<strong>写这个脚本时，前 12 项失败全是我写错了调用</strong>——不是功能缺失。举三个：
+</p>
+<table><thead><tr><th>我最初的写法</th><th>实际约定</th></tr></thead><tbody><tr><td><code>record --count 40</code></td><td><code>record</code> 没有 <code>--count</code>（那是 <code>fuzz</code> 的）；<code>record</code> 用 <code>--only</code></td></tr><tr><td><code>record --test-coverage</code>（当开关）</td><td>它要一个<strong>命令</strong>：<code>--test-coverage &#x27;true&#x27;</code></td></tr><tr><td><code>front-door wire &lt;repo&gt; --command …</code></td><td>参数在前、根目录在后；而且 <code>wire</code> 接受的是 <code>&lt;repo&gt;/go-app</code>，命令键要写全（<code>hello --version</code>）</td></tr></tbody></table>
+<p>
+这三条能说明为什么要有这个脚本：<strong>文档里的 ✅ 和「我会用」是两件事</strong>。
+</p>
+<p>
+负向对照（第 19 条）：把引擎移走，<code>smoke</code> 必须失败而不是靠前端那两条答案蒙混过关。
+</p>
+<h2>六种语言，各有一次真实运输（第 62 轮）</h2>
+<p>
+<code>PARITY.md</code> 里那张语言表现在有实测数字。每种语言走同一条链：`analyze → scaffold → record → 手写 port.go →
+gate → check → bench<code>，而且**录制器是唯一按语言写的部分**——之后的驱动、桥、</code>gate<code>/</code>diff<code>/</code>check` 读
+<code>cases.jsonl</code>，不知道答案从哪来。
+</p>
+<table><thead><tr><th>语言</th><th>录制器做什么</th><th>用例</th><th>gate</th><th>check</th><th>bench</th></tr></thead><tbody><tr><td>TypeScript</td><td><code>node</code> + 生成的 mjs</td><td>328</td><td>✅</td><td>656/656</td><td>快 1.5–3.5x</td></tr><tr><td>Python</td><td><code>python3</code> import 模块</td><td>116</td><td>✅</td><td>181/181</td><td>快 1.31x</td></tr><tr><td>Ruby</td><td><code>ruby</code> load 后 <code>send</code></td><td>114</td><td>✅</td><td>170/170</td><td><strong>快 13.3x</strong></td></tr><tr><td>Java</td><td>生成 <code>Recorder.java</code>，<code>javac</code> 编一次</td><td>96</td><td>✅</td><td>185/185</td><td>快 2.21x</td></tr><tr><td>C++</td><td>unity build（include 原文件），<code>clang++</code></td><td>96</td><td>✅</td><td>185/185</td><td>—</td></tr><tr><td>C</td><td>同上，<code>clang</code></td><td>91</td><td>✅</td><td>182/182</td><td>慢 6.5x（原式 2 ns）</td></tr></tbody></table>
+<p>
+每个录制器都踩到该语言的一个坑，而且是<strong>gate 抓的</strong>：
+</p>
+<ul><li><strong>Ruby</strong>：顶层 <code>def</code> 是 <code>Object</code> 的<strong>私有方法</strong>，<code>method_defined?</code> 是 false——只有 <code>send</code> 能调到；</li><li><strong>Java</strong>：标准库没有 JSON，所以请法不能传 JSON 值，只能生成字面量源码；<code>int</code> 参数喂 <code>true</code> 直接编译失败， 这才发现 <code>dialectType</code> 不认识静态语言的类型名；</li><li><strong>C</strong>：<code>char *</code> 是<strong>可变缓冲区</strong>，给它传字符串字面量是未定义行为——录制器真这么干过，把一次截断记成了 <code>5</code>。 现在这类参数被 <code>analyze</code> 明确拒绝：<code>takes a mutable buffer: the effect is the buffer</code>。</li></ul>
+<p>
+Kotlin / C# / PHP / PowerShell 本机没有运行时，无法给出测试数据，因此<strong>不声称支持</strong>：<code>analyze</code> 会数出
+「这里有 N 个 .kt 我读不了」。
+</p>
+<h2>真实头部项目：能看见多少（第 63 轮）</h2>
+<p>
+下载十个真实项目的 tar 包（各语言主流库），用 <code>analyze</code> 过一遍。一条命令复现：<code>./scripts/survey-real.sh &lt;目录&gt;</code>。
+</p>
+<table><thead><tr><th>项目</th><th>语言</th><th>单元</th><th>导出</th><th>可移植</th><th>拒绝</th><th>读不了的文件</th><th>耗时</th></tr></thead><tbody><tr><td>kotlin-arrow</td><td>Kotlin</td><td>354</td><td>3,170</td><td>3,170</td><td>0</td><td>1</td><td>759 ms</td></tr><tr><td>cpp-fmt</td><td>C++</td><td>30</td><td>483</td><td>478</td><td>5</td><td>25</td><td>196 ms</td></tr><tr><td>c-zlib</td><td>C</td><td>38</td><td>363</td><td>331</td><td>32</td><td>29</td><td>238 ms</td></tr><tr><td>java-gson</td><td>Java</td><td>27</td><td>83</td><td>83</td><td>0</td><td>0</td><td>82 ms</td></tr><tr><td>python-click</td><td>Python</td><td>16</td><td>77</td><td>75</td><td>2</td><td>0</td><td>70 ms</td></tr><tr><td>python-requests</td><td>Python</td><td>11</td><td>64</td><td>62</td><td>2</td><td>0</td><td>42 ms</td></tr><tr><td>csharp-newtonsoft</td><td>C#</td><td>2</td><td>32</td><td>32</td><td>0</td><td>0</td><td>370 ms</td></tr><tr><td>php-carbon</td><td>PHP</td><td>1</td><td>3</td><td>3</td><td>0</td><td>0</td><td>222 ms</td></tr><tr><td>ruby-sinatra</td><td>Ruby</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>45 ms</td></tr></tbody></table>
+<h3>真实项目暴露的三个问题（都已修）</h3>
+<table><thead><tr><th>问题</th><th>现象</th></tr></thead><tbody><tr><td><strong>测试文件没被过滤</strong></td><td>click 的 36 个单元里 30 个是 <code>tests/</code>：<code>isTestFile</code> 只认 TS 的 <code>.test.ts</code>。现在十种语言的测试命名都认（<code>test_*.py</code>、<code>*_test.py</code>、<code>*Test.java</code>、<code>*.Tests.ps1</code>…），click 的单元从 36 降到 16</td></tr><tr><td><strong>相对导入加载不了</strong></td><td>click 的 <code>formatting.py</code> 里有 <code>from ._compat import term_len</code>，按文件加载必然 <code>ImportError</code>。现在按包名导入（<code>click.formatting</code>），把仓库根加进 <code>sys.path</code></td></tr><tr><td><strong>生成器没被识别</strong></td><td>Python 的 <code>yield</code> 之前不算 generator，<code>iter_rows</code> 被当成可移植，录制出来的答案是 <code>&quot;&lt;generator object …&gt;&quot;</code>。现在 <code>analyze</code> 明确拒绝</td></tr></tbody></table>
+<h3>真实单元的录制与 gate</h3>
+<p>
+拿 click 的 <code>src/click/formatting.py</code> 走完整链：
+</p>
+<pre><code>record → 179 条真实用例（wrap_text 一个函数就有 121 条，横跨 width/indent/paragraph）
+gate   → 我手写的 port.go 有 115 处不一致 ❌</code></pre>
+<p>
+<strong>这不是工具失败，而是工具在说「你的移植还没写完」</strong>——它逐条指出 <code>wrap_text(&quot;a&quot;,1,&quot;a&quot;,&quot;a&quot;,&quot;a&quot;)</code> 期望 <code>&quot;aa&quot;</code> 而我答 <code>&quot;a&quot;</code>。
+click 的 <code>wrap_text</code> 依赖它自己那份 <code>TextWrapper</code>（Python <code>textwrap</code> 的重写），把这套语义完整移植是另一件事，
+所以这个单元到本轮为止是「已录制、未通过」。<strong>gate 拒绝通过，就是它该做的事</strong>。
+</p>
+<h3>一个真实单元走完整链：zlib 的 <code>adler32.c</code></h3>
+<p>
+不是玩具函数，是 zlib 源码里的 Adler-32 合并：
+</p>
+<pre><code>analyze  → 5 个导出，其中 adler32/adler32_z 被拒（takes a mutable buffer）
+record   → 454 条用例，直接编译 zlib 真实源码跑原式
+gate     → 454/454 ✅（第一版 port 就对，因为公式照抄源码）
+check    → 908/908 经进程内桥 ✅
+bench    → 32.76x 慢：原式 0 ns（编译器把纯函数算成了常量），Go 侧 7 ns</code></pre>
+<p>
+<strong>bench 的 32x 慢是诚实的陷阱，而且这个数字现在再也复现不出来了</strong>：C 那边整个调用被 clang 常量折叠掉
+（0 ns），所以那不是「Go 慢」，是「这个基准测不到原式的成本」。后来 harness 改成每个数值实参走 <code>volatile</code>
+（折叠不了）、两侧都按段采样取中位数，原式就再也读不到 0 ns：今天同一个形状的 C crate 实测原式 <strong>1 ns</strong>、
+端口 <strong>4 ns</strong>、<strong>4.25x slower</strong>，而 <code>scripts/bench-all-languages.sh</code> 里 c/cpp 稳定在 3.6–4.3x。这一段的旧数字
+保留着是因为它记录了「基准会骗人」这件事本身；要引用性能，请用今天的数。
+</p>
+<p>
+这一轮为它修的三处 <code>analyze</code> 规则：
+</p>
+<table><thead><tr><th>问题</th><th>修法</th></tr></thead><tbody><tr><td><code>uLong</code>、<code>z_size_t</code>、<code>z_off_t</code> 这些 typedef 落到 <code>any</code>，于是给数字参数生成字符串，C 编不过</td><td>名字里含 <code>int/long/short/size/off/ulong</code> 的都当整数</td></tr><tr><td><code>const Bytef *buf</code> 是<strong>只读</strong>缓冲区，但它仍需要配套长度参数</td><td>任何指针参数都记成 <code>buffer</code> 并被 <code>analyze</code> 拒绝（除非是 <code>const char *</code>）</td></tr><tr><td>zlib 的 <code>local</code>（= static）没被当成私有</td><td><code>local</code> 开头也算文件内私有</td></tr></tbody></table>
+<h2>License</h2>
+<p>
+MIT，见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>。生成的端口与你仓库里的代码归你。
+</p>
+<h2>附：从旧 README 保留下来的细节</h2>
+<p>
+README 重写成产品页时，这 343 行是原「下半部分」里仍然有信息量的部分——四条负向对照、六条命令的实现要点、
+与上游的差异表、开发中撞到的真实问题、目录与下一步。日志按时间倒序，这一节不是日志，是<strong>当时写下的说明</strong>。
+</p>
+<h2>用法说明去哪了</h2>
+<p>
+<code>enable</code> / <code>shadow</code> / <code>fuzz</code> / <code>report</code> / <code>app</code> / <code>package</code> / <code>profile</code> / <code>mcp</code> / <code>front-door</code> 这些「怎么用」的段落
+已经搬到操作手册：<a href="manual.html">manual.md</a>。日志里只留<strong>当时为什么那么设计</strong>的部分。
+</p>
+<h2>与 rust-anything 的能力对齐</h2>
+<p>
+见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>：26 条上游命令的逐项状态，<strong>26 条全部对齐</strong>（<code>analyze</code> <code>bridge</code> <code>record</code> <code>build</code> <code>diff</code> <code>bench</code> <code>clean</code> <code>gate</code> <code>map</code> <code>doctor</code> <code>enable</code> <code>disable</code> <code>shadow</code> <code>fuzz</code> <code>refresh</code> <code>report</code> <code>package</code> <code>app record</code> <code>app replay</code> <code>front-door</code> <code>app wire</code> <code>app lift</code> <code>profile</code> <code>go</code> <code>setup</code> <code>mcp</code>），另有 <strong>6 条自创</strong>：<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，<code>--revert</code> 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
+</p>
+<h2>性能：一句话与出处</h2>
+<p>
+<strong>同进程桥</strong>：<code>wasm</code> 这一路比 Rust 的 napi 快 27%；<code>cgo addon</code> 这一路每调用慢 2.9 倍——ABI 决定的，Rust 直接调用，
+Go 每次要付 40–60 ns 再加两次 napi 取串。<strong>批处理</strong>（<code>record</code>/<code>diff</code> 的墙钟）这边更快，但 <code>record</code> 的<strong>每例成本</strong>更慢，
+而 <code>cases/s</code> 会因为生成更多用例而偏向一方。<strong>启动</strong> <code>--help</code> 两边的 95% 区间跨零，分辨不出；<code>analyze</code> 小样本慢 1.7 倍（要起解析子进程），
+<strong>真实仓库快 5.0 倍</strong>。
+</p>
+<p>
+数字、区间与复测规则只写在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（<code>record</code> "快 65%" vs "每例慢 3 倍"；
+启动 "慢 0.1 ms" vs "分辨不出"）。一份数字一个出处。
+</p>
+<p>
+四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs → 单字符串入口 0.21–0.23 µs →
+<strong>类型化 wasm 直调 0.051 µs</strong>。
+</p>
+<h2>两个构建：快的那个不带 cgo</h2>
+<pre><code>./scripts/build.sh bin      # bin/golang-anything（无 cgo）+ bin/golang-anything-cgo（解析器）</code></pre>
+<p>
+cgo 有 1.2 ms 的固定启动成本（一个只 <code>import &quot;C&quot;</code> 的最小程序就要 3.19 ms，空程序 2.0 ms）。
+所以工具本体不带 cgo（2.42 ms 启动），解析器是<strong>同一个程序的 cgo 构建</strong>，只在需要 parse 的命令里
+以 <code>golang-anything __parse</code> 子进程启动，JSON 行协议交接。<code>--help</code>/<code>gate</code>/<code>diff</code>/<code>check</code> 全部走快路径。
+</p>
+<h2>三条架构的下界（实测，见 PERF.md）</h2>
+<table><thead><tr><th>方案</th><th>每次调用下界</th></tr></thead><tbody><tr><td>rust-anything napi（对照）</td><td>73 ns</td></tr><tr><td>共享内存 ring（JS↔JS 最好情况）</td><td>182 ns → <strong>赢不了，没写</strong></td></tr><tr><td><strong>wasip1 reactor（<code>-buildmode=c-shared</code>）</strong></td><td><strong>18 ns 叶子 / 121 ns 带分配 / 780 ns 带 JSON 信封</strong></td></tr><tr><td>js/wasm 回调（Go 调度器）</td><td>10,260 ns → 慢 140 倍，弃</td></tr><tr><td>cgo + napi（现在）</td><td>215 ns</td></tr></tbody></table>
+<p>
+复现：<code>node scripts/floor/ring-floor.mjs</code>、<code>node scripts/floor/wasm-floor.mjs</code>。
+真实端口：<code>golang-anything wasm &lt;crate&gt;</code> 生成 <code>port.wasm</code> + <code>index.wasm.mjs</code>，Node 里直接调用。
+</p>
+<h2>批量接口：<code>callNumbers</code></h2>
+<pre><code>const port = require(&#x27;./rust/text-go/index.cjs&#x27;)
+port.callNumbers(&#x27;count&#x27;, [&#x27;a b  c&#x27;, &#x27;pad  &#x27;, &#x27;&#x27;, &#x27;x y z&#x27;])   // Float64Array [3, 2, 0, 2]</code></pre>
+<p>
+参数打包成一个 UTF-8 blob + 长度表，答案直接写进 <code>Float64Array</code>：不逐条 JSON、不逐条建字符串。
+出错的那条是 <code>NaN</code>（数字返回值里没有更好的表示），调用方自己判断。
+</p>
+<h2>旧记录：进程内桥 0.73 µs/次</h2>
+<table><thead><tr><th>路径</th><th>每次调用</th><th>每秒</th></tr></thead><tbody><tr><td>原式（TS，被 V8 内联）</td><td>0.05 µs</td><td>20,500,000</td></tr><tr><td><strong>golang-anything 进程内（c-shared + N-API）</strong></td><td><strong>0.73 µs</strong></td><td><strong>1,360,000</strong></td></tr><tr><td>golang-anything stdio</td><td>12.02 µs</td><td>83,000</td></tr><tr><td>rust-anything 宣称（napi-rs）</td><td>~1 µs</td><td>~1,000,000</td></tr></tbody></table>
+<p>
+进程内桥比 rust-anything 宣称的快约 27%；三口是同一台机器、同一个函数 <code>count(&quot;a b  c&quot;)</code>、每组 2 万次。
+</p>
+<p>
+<code>bench</code> 逐函数对比（每侧至少 100 ms，现在也是默认值；下表是当年的 60 ms 一次跑出来的数）：
+</p>
+<pre><code>| `count`   |  20 | 27 ns |  45 ns | 1.68x slower |
+| `rangeOf` | 400 | 13 ns | 196 ns | 15.28x slower |
+| `ratio`   | 196 | 595 ns |   8 ns | 78.09x faster |
+| `words`   |  20 | 71 ns |  40 ns | 1.76x faster |
+Geometric mean: 1.52x faster</code></pre>
+<blockquote><p>这张表是<strong>旧 harness</strong> 的读数：那时计时循环里每次都做一次参数转换（<code>toInt(args[0])</code>），写完的端口并不付这笔钱。</p><p>2026-11-29 把转换提到循环外之后，同一批九语言玩具 crate 上 C/C++ 从「慢 1.7–2.1x」变成 1.03–1.17x（打平），</p><p>kt/java/php 也明显变快（细节与前后对照见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>）。上面这张逐函数表的<strong>方向</strong>（谁快谁慢）不变，</p><p>但偏慢的那几行会读得比现在的 bench 更慢。</p></blockquote>
+<p>
+微函数（<code>count</code>/<code>rangeOf</code>）原式更快——V8 把它们内联成几条指令，而每次跨语言调用都要分配几个值；带异常路径的 <code>ratio</code> 端口快 78 倍。平均值领先，短板也照实写。
+</p>
+<h2>真跑出来的输出</h2>
+<pre><code>$ ./golang-anything analyze testdata/sample
+| Unit | Lines | Exports | Wave | Readiness | Priority |
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+## Exports in `src/text.ts`
+- `rangeOf(text: string, word: string): any`
+- `words(text: string): string[]`
+- `count(text: string): number`
+- `ratio(part: number, whole: number): number` — 1 throw path(s) at 23
+
+$ ./golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ ./golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
+<p>
+跨语言调用真的通：
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>四个负向对照（每一条都实测会红）</h2>
+<table><thead><tr><th>破坏</th><th>工具的反应</th></tr></thead><tbody><tr><td><code>count</code> 遇到第一个空格就 return</td><td><code>308/312 match</code>，逐例指出 <code>count(&quot;a b  c&quot;): expected 3, got 1</code></td></tr><tr><td>删掉 <code>ratio</code> 的错误用例</td><td>用例全绿，<code>gate: no recorded failing case for ratio (1 throw path(s))</code></td></tr><tr><td>端口少一个导出</td><td><code>gate: 20 of 636 cases do not match; no port for count</code></td></tr><tr><td>移植时按 rune 切 emoji</td><td><code>rangeOf(&quot;😀😀&quot;,&quot;a&quot;)</code> 期望 <code>$utf16:[56832]</code>，得到 <code>&quot;�&quot;</code></td></tr></tbody></table>
+<h2>六条命令在做什么</h2>
+<table><thead><tr><th>命令</th><th>实现要点</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>tree-sitter（TS/TSX/JS）解析出导出、参数与返回类型、<code>throw</code> 行、导入；按导入排波次；readiness/priority 与 rust-anything 同一套公式</td></tr><tr><td><code>record</code></td><td>从<strong>声明的类型</strong>生成边界值（字符串含 emoji/代理对/组合字符，数字含 <code>-0</code>/<code>1/3</code>），可选 <code>--inputs</code> 回放真实调用，可选 <code>--test-coverage</code> 跑原式测试看哪些导出没人碰</td></tr><tr><td><code>scaffold</code></td><td>写 <code>port.go</code> 骨架（带 TS 签名注释）、<code>wire.go</code>（编解码）、<code>cmd/godriver</code>、<code>golang-anything.json</code></td></tr><tr><td><code>diff</code></td><td>按<strong>调用</strong>而非行号配对；键序无关、浮点容差、错误<strong>类型</strong>必须一致、Go panic 可对应原式的异常</td></tr><tr><td><code>gate</code></td><td>每条 <code>throw</code> 必须有录到的失败用例；导出不能缺；出现 panic 即失败</td></tr><tr><td><code>bridge</code>/<code>build</code></td><td>长驻 stdio 进程 + <code>index.cjs</code>/<code>port.py</code> 薄包装，每次调用约几十微秒</td></tr></tbody></table>
+<h2>与 rust-anything 的差异（设计上最要紧的部分）</h2>
+<table><thead><tr><th>环节</th><th>rust-anything</th><th>golang-anything</th></tr></thead><tbody><tr><td>解析</td><td>每种语言一棵 tree-sitter 树</td><td>TS/TSX/JS 用 tree-sitter（<code>smacker/go-tree-sitter</code>）；其他语言待接</td></tr><tr><td>跨语言</td><td>napi-rs / PyO3 / JNI / FFI 插件</td><td><strong>Go 没有对等物</strong>：先给长驻 stdio 桥（任何 runtime 都能 spawn），c-shared 快路径留给热点函数</td></tr><tr><td>线上格式</td><td>JSON 起步 + 二进制 wire</td><td>JSON + 标记 <code>{&quot;$number&quot;:&quot;-0&quot;}</code>、<code>{&quot;$utf16&quot;:[…]}</code>、<code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td>用例生成</td><td>按类型生成 + 原式测试</td><td>按类型生成（不交叉）+ <code>--inputs</code> 真实调用 + <code>--test-coverage</code></td></tr><tr><td>端口实现</td><td>Rust</td><td>Go，<code>[]uint16</code> 承载 JS 的 UTF-16 语义</td></tr></tbody></table>
+<h2>开发中撞到的真实问题（都写进了代码注释）</h2>
+<ol><li><strong>正则读不出类型</strong>：原型按参数位置生成，把数字喂给字符串参数，产出 440 条噪声用例。改成 tree-sitter 后同类用例降到 636 条<strong>有意义</strong>的用例。</li><li><strong><code>repeat(&#x27;a&#x27;, 1e9)</code> 会把录制挂死</strong>：现在数字表上限 1e6，单次调用超 250ms 即停该函数，单条答案超 64KB 即跳过，整个录制 120s 硬超时。</li><li><strong>按行号配对会错位</strong>：驱动漏答一行，后面全部比错。改成按「函数名 + 参数」配对。</li><li><strong>孤立代理项过不了 JSON</strong>：JS 的 <code>slice</code> 能切出半个 emoji，Go 的 string 不能。现在答案以 <code>$utf16</code> 码元传输，比较时再按需还原。</li><li><strong><code>i &lt; 1.5</code> 会跑两次</strong>：原式是循环而非 <code>String.repeat</code>，小数次数的语义不同——这条正是工具自己抓出来的。</li><li><strong>GOROOT 与 goenv 不一致</strong>：<code>go build</code> 报 <code>compile: version &quot;go1.22.5&quot; does not match go tool version &quot;go1.26.2&quot;</code>，需 <code>export GOROOT=$(brew --prefix go)/libexec</code>。</li></ol>
+<h2>目录</h2>
+<pre><code>main.go                 CLI：analyze / record / scaffold / diff / gate / bridge / build
+internal/ts             tree-sitter 解析：导出、类型、throw 行、导入、风险
+internal/analyze        单元、波次、readiness/priority、start_here、blocked 原因
+internal/record         类型定向生成、--inputs 回放、--test-coverage、指纹
+internal/scaffold       port.go / wire.go / cmd/godriver / golang-anything.json
+internal/diff           逐例比对 + gate 的附加条件
+internal/bridge         stdio 桥与 index.cjs / port.py
+internal/wire           NaN / ±Inf / -0 / 孤立代理项 的编解码
+testdata/sample         单文件单元，636 例全绿，含手写 Go 端口
+testdata/waves          多文件（波次、泛型拒绝、UI 组件拒绝、throw 路径），27 例全绿</code></pre>
+<h2>测试</h2>
+<pre><code>CGO_ENABLED=1 go test ./...     # analyze / diff / ts / wire 四套</code></pre>
+<h2>下一步（按价值）</h2>
+<ol><li><strong>错误路径全覆盖</strong>：现在只要求「每个 <code>throw</code> 有一条失败用例」，下一步要能<strong>生成</strong>能触发它的输入（变异参数搜索）。</li><li><strong>c-shared 快路径</strong>：热函数走 <code>-buildmode=c-shared</code>，其余走 stdio。</li><li><strong>更多语言</strong>：Python（tree-sitter-python）、Java、C#。桥接各自不同，方法论可复用。</li><li><strong><code>--from-tests</code> 录制</strong>：跑原式测试时把调用参数拦截下来录成用例（现在只有覆盖率）。</li><li><strong>副作用录制</strong>：出站 HTTP、邮件、SQL 行。</li></ol>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

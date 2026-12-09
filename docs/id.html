@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything — porting kode apa pun ke Go, dibuktikan per kasus</title>
+<meta name="description" content="Porting basis kode ke Go sepotong demi sepotong: rekam perilaku kode asli, tulis Go, dan biarkan gate membuktikannya.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><span class="cur">Bahasa Indonesia</span></div></div>
+<main><div class="wrap">
+<h1 align="center">golang-anything</h1>
+<p class="center"><b>Porting basis kode ke Go sepotong demi sepotong, setiap langkah diperiksa terhadap apa yang benar-benar dilakukan kode aslinya. Gratis dan open source, berjalan di mesin Anda, tanpa akun.</b></p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<p class="center"><b>Sepuluh bahasa · sebelas port dari repositori nyata hijau di <code>gate</code> · setiap langkah punya perintah yang bisa diulang (dibaca 2026-12-05)</b></p>
+<a href="install.md"><img alt="Get started" src="https://img.shields.io/badge/Get%20started-4493F8?style=for-the-badge" height="40"></a> <a href="manual.md"><img alt="Manual" src="https://img.shields.io/badge/Manual-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+<br />
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>Tiga perintah pada crate contoh: sebuah port selesai ketika jawaban kode asli direproduksi, bukan ketika ia terkompilasi.</sub></p>
+<blockquote><p>Tidak ada penerjemah di dalam golang-anything. Kode Go ditulis oleh agen koding Anda. golang-anything merekam apa yang dilakukan kode asli, memutar ulang setiap kasus terekam terhadap port, dan baru menyebutnya selesai ketika semuanya cocok. <a href="install.md">Dokumentasi</a></p><p>Ini adalah <strong>proyek kedua</strong> dari <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: metode yang sama — rekam perilaku, buktikan port — dengan Go sebagai target. Di tempat Go tidak punya padanan, jawabannya sendiri. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<p>
+<strong>Daftar isi:</strong> <a href="#why">Mengapa</a> · <a href="#install">Instalasi</a> · <a href="#try-it">Coba</a> · <a href="#results">Hasil</a> · <a href="#how-it-works">Cara kerjanya</a> · <a href="#languages">Bahasa</a> · <a href="#this-port-does-what-the-rust-one-cannot">Yang bisa dilakukan port ini dan port Rust tidak</a> · <a href="#commands">Perintah</a> · <a href="#security-and-privacy">Keamanan dan privasi</a> · <a href="#more">Lainnya</a> · <a href="#license">Lisensi</a> · <a href="#community">Komunitas</a>
+</p>
+<h2>Why</h2>
+<p>
+Agen koding membuat penulisan ulang jadi murah. Yang sulit adalah pertanyaan sesudahnya: apakah versi Go itu barang yang sama? Keluaran sama, galat sama, kasus batas sama.
+</p>
+<ul><li><strong>Selesai itu perilaku, bukan tes Anda.</strong> <code>gate</code> lulus hanya bila empat hal berlaku: setiap kasus cocok, setiap ekspor punya minimal satu kasus, setiap jalur lempar punya kasus yang gagal, dan setiap ekspor yang ditinggal di kode asli membawa alasan.</li><li><strong>Satu unit setiap kali.</strong> Pemanggil tetap memakai API yang sama, sisanya tidak bergerak, dan <code>disable</code> mengembalikan byte demi byte.</li><li><strong>Aplikasi utuh juga.</strong> Pintu depan Go memegang titik masuk dan meneruskan yang belum diporting ke kode asli: program berjalan di setiap langkah.</li><li><strong>Berjalan di mesin Anda.</strong> Tanpa telemetri, tanpa akun; <code>analyze</code> tidak butuh model dan tidak memakan token.</li><li><strong>Diperiksa pada kode orang lain.</strong> Pester 13/13, click 28/28 dan 31/31, commons-lang 10/10 dan 6/6, Newtonsoft.Json 16/16 dan 17/17, rack 35/35 dan 30/30, escape-string-regexp 10/10, symfony/console 29/29.</li></ul>
+<h2>Install</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # menulis konfigurasi MCP agen yang terpasang; codex mencetak TOML
+golang-anything doctor     # memeriksa runtime yang dibutuhkan kode asli, dengan perbaikannya</code></pre>
+<p>
+Instalasi, sembilan pemeriksaan <code>doctor</code>, pendaftaran ke agen, penghapusan dan pembaruan: <a href="install.md">docs/install.md</a>.
+<strong>Setiap perintah, argumennya dan jebakannya: <a href="manual.md">docs/manual.md</a>.</strong>
+</p>
+<h2>Try it</h2>
+<p>
+Tempelkan ini sekali ke agen Anda:
+</p>
+<pre><code>Pasang golang-anything dengan `go install github.com/XiaoBinGan/golang-anything@latest`, jalankan `golang-anything setup`,
+lalu `golang-anything analyze .`, pilih satu unit, `record` → `scaffold` → isi port.go → `gate`,
+dan lakukan `enable` hanya setelah gate lulus.</code></pre>
+<p>
+Atau manual:
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # rencana terurut: unit, ekspor, kesiapan, risiko
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # definisi selesai</code></pre>
+<p>
+<code>go</code> menjalankan “pilih unit terpanas → jembatan → rekam → serahkan port ke agen → build, banding, gate” dalam satu perintah dan <strong>hanya mencetak langkah berikutnya</strong>; portnya tidak ditulis untuk Anda.
+</p>
+<h2>Results</h2>
+<p>
+Kode orang lain melalui seluruh rantai (<code>record</code> → port tulisan tangan → <code>gate</code>). Setiap baris menautkan ke eksekusi beserta tanggal, perintah dan semantik yang harus ditiru: <a href="real-projects.md">docs/real-projects.md</a>.
+</p>
+<table><thead><tr><th>Proyek</th><th>Yang diporting</th><th>Perilaku</th><th>Semantik yang ditiru</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td><code>Is-CollectionSubsequence</code> PowerShell</td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> beriterasi <strong>sekali</strong>; <code>$true -eq &quot;a b  c&quot;</code> benar</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28, 31/31</td><td>prefiks dua karakter; kolom lebar <strong>0</strong> tetap muncul</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10, 6/6</td><td><code>Boolean</code> bisa <strong>null</strong>: <code>negate(null)</code> bernilai null</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16, 17/17</td><td><code>(char)</code> adalah cast <strong>16 bit tanpa tanda</strong>: <code>-13 → &#x27;#&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35, 30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> memberi <strong><code>nil</code></strong> bila hanya satu unsur</td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>ekspor default</td><td>10/10</td><td><code>-</code> harus ditulis <code>\x2d</code></td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>garis miring terbalik di akhir menjadi <strong>byte NUL sebanyak yang sama</strong>: <code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+Portabilitas repositori yang sama (angka <code>analyze</code>, bukan jumlah port): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. <code>lodash</code> punya <strong>0 unit</strong> (satu berkas UMD tanpa ekspor ESM).
+</p>
+<p>
+Panggilan antar bahasa benar-benar jalan:
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>How it works</h2>
+<p>
+<strong>Selesai itu perilaku.</strong> <code>record</code> menjalankan kode asli pada masukan yang dihasilkan dan yang diberikan, lalu menyimpan ke <code>cases.jsonl</code> apa yang setiap panggilan kembalikan, lemparkan dan cetak. <code>gate</code> menuntut empat hal; <code>check</code> adalah jalan lain: memutar kasus melalui <strong>pembungkus sungguhan</strong> (<code>index.cjs</code>, <code>portctl</code>), bukan pengganti milik <code>diff</code>.
+</p>
+<p>
+<strong>Yang tidak dilakukannya:</strong> <code>gate</code> tidak menjalankan tes Anda dan tidak menjalankan gofmt/vet — itu <code>make check</code> repositori ini sendiri.
+</p>
+<p>
+<strong>Satu unit setiap kali.</strong> <code>analyze</code> hanya melaporkan; <code>go</code> melakukan pilih → scaffold → rekam → jembatan → build lalu <strong>hanya mencetak langkah berikutnya</strong>; <code>gate</code> Anda jalankan sendiri, dan <code>enable</code> hanya setelah semua cocok. <code>disable</code> mengembalikan byte demi byte.
+</p>
+<p>
+<strong>Tiga jembatan, yang cepat tanpa cgo.</strong> Proses stdio berumur panjang, jembatan <code>c-shared</code> dalam proses (<code>fast</code>), dan <code>wasm</code>. Empat tahap terukur: JSON dua arah 1,4–2,0 µs → argumen terpisah 0,73 µs → masukan satu string 0,21–0,23 µs → <strong>panggilan bertipe berkelompok 0,051 µs</strong>. Dan separuh lainnya, dikatakan jelas: <strong>panggilan tunggal sekitar 3x lebih lambat daripada rust-anything</strong> (0,215 versus 0,073 µs, struktural); hanya bentuk <strong>berkelompok</strong> yang turun di bawahnya.
+</p>
+<p>
+<strong>Aplikasi utuh: CLI dan server.</strong> <code>app record</code> merekam seluruh proses (kode keluar, stdout, stderr, berkas yang ditulis) atau dengan <code>--http</code> merekam jawaban server; <code>front-door new</code> membuat biner yang mengambil alih titik masuk, <code>wire</code> memindahkan satu permintaan sekali, <code>lift</code> meninggalkan program Go murni ketika laju fallback nol.
+</p>
+<p>
+<strong>Kode asli terus berubah?</strong> <code>fuzz</code> mencari dengan benih baru apa yang terlewat oleh rekaman; <code>refresh</code> membuat ulang binding dan mengatakan apakah byte berubah; <code>map</code> mendaftar setiap unit, crate-nya, jumlah kasus dan diff terakhir.
+</p>
+<h2>Languages</h2>
+<p>
+<strong>Lima belas bahasa ada di peta jalan</strong>: sepuluh sudah terhubung (parse → record → gate berjalan), lima tata bahasanya sudah ada di dependensi tetapi belum terhubung. Tabel pertama peta jalan, tabel kedua sembilan bahasa yang sudah bisa <strong>mengambil alih</strong> pemanggil — <code>enable</code> mengubah kode asli, dan setiap baris tabel itu diperiksa terhadap kode.
+</p>
+<table><thead><tr><th>Bahasa</th><th>Status</th><th>Diperiksa pada</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>repositori nyata <code>port-rs</code>, <code>gate</code> 328/328; <code>enable</code>/<code>disable</code> identik byte demi byte</td></tr><tr><td>Python</td><td>Tested</td><td>fixture repositori ini; <code>record</code> 19 kasus</td></tr><tr><td>Ruby</td><td>Tested</td><td>fixture sama; <code>promote</code> membuka ulang kelas</td></tr><tr><td>PHP</td><td>Tested</td><td>fixture sama; kelas proksi lolos <code>php -l</code></td></tr><tr><td>Java</td><td>Tested</td><td>fixture sama; proksi lolos <code>javac</code></td></tr><tr><td>Kotlin</td><td>Tested</td><td>fixture sama; termasuk <code>object</code>/companion/<code>@JvmStatic</code></td></tr><tr><td>C#</td><td>Tested</td><td>fixture sama; proksi lolos <code>dotnet build</code></td></tr><tr><td>PowerShell</td><td>Tested</td><td>fixture sama; setelah <code>enable</code> <code>Get-Twice 3</code> menjawab 7</td></tr><tr><td>C</td><td>Tested</td><td>fixture sama; sweep menjalankannya setiap putaran</td></tr><tr><td>C++</td><td>Tested</td><td>fixture sama; sweep menjalankannya setiap putaran</td></tr><tr><td>Swift</td><td>Planned</td><td>tata bahasa ada di dependensi; tiga langkahnya di <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> §6</td></tr><tr><td>Scala</td><td>Planned</td><td>sama</td></tr><tr><td>Lua</td><td>Planned</td><td>sama</td></tr><tr><td>Bash</td><td>Planned</td><td>sama</td></tr><tr><td>Elixir</td><td>Planned</td><td>sama</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = berjalan ujung ke ujung pada kode nyata orang lain; <strong>Tested</strong> = dicakup tes repositori dan sweep sembilan bahasa; <strong>Planned</strong> = tata bahasa sudah ada di <code>smacker/go-tree-sitter</code>, ekstraksi ekspor, perekam dan pengambilalihan belum dibuat — <strong>yang belum terhubung tidak masuk tabel di bawah</strong>. <a href="enable.md">docs/enable.md</a>, <a href="python.md">docs/python.md</a>.
+</p>
+<h2>This port does what the Rust one cannot</h2>
+<p>
+Metode sama, enam hal di sisi Go yang tidak dimiliki <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>:
+</p>
+<table><thead><tr><th>Yang kami tambahkan</th><th>Mengapa perlu</th><th>Bukti</th></tr></thead><tbody><tr><td><strong>Tiga jembatan</strong>: stdio / <code>c-shared</code> / wasm</td><td>Rust masuk ke proses dengan napi-rs; Go tidak punya padanan, jadi jembatannya sendiri menjadi objek desain</td><td><code>bridge</code> menulis proses berumur panjang, <code>fast</code> hanya jembatan dalam proses, <code>wasm</code> artefak ketiga</td></tr><tr><td><strong>Panggilan bertipe berkelompok 0,051 µs</strong></td><td>panggilan tunggal ~3x lebih lambat (0,215 versus 0,073); hanya kelompok yang turun di bawahnya</td><td>empat tahap terukur: 1,4–2,0 → 0,73 → 0,21–0,23 → <strong>0,051</strong> (<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>)</td></tr><tr><td><strong><code>jswire</code> menjaga yang tidak bisa dibawa JSON</strong></td><td><code>-0</code>, pasangan surrogate UTF-16 dan <code>undefined</code> menjadi <code>0</code>, teks rusak dan <code>null</code></td><td>format kawat membawa <code>{&quot;$number&quot;:&quot;-0&quot;}</code>, <code>{&quot;$utf16&quot;:[…]}</code>, <code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><strong><code>promote</code>: metode instans tanpa status pun bisa diporting</strong></td><td>metode pustaka sering metode instans, sedangkan jembatan memindahkan fungsi</td><td>Ruby membuka ulang kelas; PHP/Java/Kotlin/C# membuat proksi yang lolos kompilernya; <code>--revert</code> identik byte demi byte</td></tr><tr><td><strong><code>check</code>: memutar ulang lewat pembungkus sungguhan</strong></td><td><code>diff</code> memakai pengganti; pengganti cocok bukan berarti rantai panggilan nyata cocok</td><td>saat port masih kerangka, setiap kasus melaporkan <code>want &lt;nil&gt;, got not implemented</code></td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>: jalankan kedua sisi sebelum beralih</strong></td><td><code>enable</code> adalah meter terakhir yang berisiko</td><td>kedua sisi berjalan, jawaban <strong>kode asli</strong> dikembalikan, perbedaan diringkas per fungsi</td></tr></tbody></table>
+<p>
+Tiga lagi perbedaan bentuk gate: <code>scaffold</code> menulis kerangka Go <strong>dengan titik masuk bertipe</strong>, <code>--test-coverage</code> memakai tes kode asli untuk menemukan ekspor yang tak tersentuh, dan <code>analyze</code> <strong>menolak</strong> closure/Promise/Map/Set/iterator dengan alasan. Enam perintah milik kami (<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>); status terhadap 26 perintah hulu ada di <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>.
+</p>
+<h2>Commands</h2>
+<table><thead><tr><th>Perintah</th><th>Yang dilakukannya</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>Rencana migrasi terurut: unit, ekspor, kesiapan, risiko</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Apa yang panas di bawah beban nyata</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>Kerangka crate dan stub <code>port.go</code>, dengan titik masuk bertipe</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>Merekam apa yang setiap panggilan kembalikan, lemparkan dan cetak (<code>--inputs</code> memutar panggilan nyata)</td></tr><tr><td><code>golang-anything bridge</code> / <code>build</code> / <code>fast &lt;crate&gt;</code></td><td>Menulis <code>answer.go</code> / membangun jembatan stdio dan dalam proses / hanya dalam proses</td></tr><tr><td><code>golang-anything diff</code> / <code>bench</code> / <code>fuzz &lt;crate&gt;</code></td><td>Banding per kasus / ukur waktu / benih baru</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>Definisi selesai</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>Beralihkan pemanggil ke Go, atau kembalikan byte demi byte</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>Jalankan kedua sisi sebelum beralih, kembalikan jawaban kode asli, catat perbedaan</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>Titik masuk untuk metode instans tanpa status (Ruby/PHP/Java/Kotlin/C#)</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code> + kartu / <code>PORT-MAP.md</code> / buat ulang binding / paketkan</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>Rekam dan putar seluruh program; ambil alih titik masuk</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>Pilih → jembatan → rekam → serahkan port → build, banding, gate</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>Pemeriksaan diri lewat pembungkus nyata / artefak wasm / hapus keluaran build</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>Daftarkan ke agen / periksa runtime / server MCP</td></tr></tbody></table>
+<p>
+Kolom <code>Last diff</code> dan <code>Built</code> pada <code>map</code> membaca apa yang <strong>mesin ini</strong> tinggalkan: menjalankan <code>map</code> lagi setelah <code>diff</code>/<code>build</code> membuat dua berkas ter-commit jadi kotor, sedangkan klon bersih membaca <code>not run</code> dan <code>no</code>.
+</p>
+<p>
+Argumen lengkap: <code>golang-anything --help</code>. Perbandingan dengan <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a> — <strong>26 perintah hulu semuanya selaras</strong>, ditambah <strong>6 milik kami</strong>.
+</p>
+<h2>Security and privacy</h2>
+<p>
+<code>record</code> menjalankan <strong>kode asli yang sungguhan</strong>. Bekerjalah pada salinan dan arahkan layanan ke basis data uji. <code>record</code> dan <code>app record</code> hanya menulis di bawah <code>&lt;repo&gt;/&lt;crate&gt;/</code>; <code>clean</code> menghapusnya.
+</p>
+<p>
+golang-anything berjalan di mesin Anda: CLI dan server MCP tidak mengirim kode, rekaman, atau hasil ke mana pun, tidak mengumpulkan telemetri dan tidak perlu akun. Yang keluar ke jaringan hanyalah yang Anda atau agen Anda jalankan.
+</p>
+<h2>More</h2>
+<ul><li><a href="manual.md">docs/manual.md</a>: buku panduan — siklus hidup satu unit, pengambilalihan, aplikasi utuh, kinerja, pengiriman, agen, dan jebakan.</li><li><a href="rounds.md">docs/rounds.md</a>: catatan pengembangan, dari terlama ke terbaru.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a>: apa yang diperbaiki dan bagaimana ditemukan.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a> (angka kinerja hanya di sana).</li><li><a href="real-projects.md">docs/real-projects.md</a>, <a href="enable.md">docs/enable.md</a>, <a href="install.md">docs/install.md</a>, <a href="python.md">docs/python.md</a>.</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>, <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>.</li></ul>
+<h2>License</h2>
+<p>
+MIT, lihat <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>. Port dan kode yang dihasilkan di repositori Anda adalah milik Anda.
+</p>
+<h2>Community</h2>
+<p>
+Pertanyaan dan ide di <a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a>. Untuk memulai, baca satu putaran di <a href="rounds.md">docs/rounds.md</a> yang dekat dengan pekerjaan Anda.
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>

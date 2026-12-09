@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（173 条）
+## 四、让检查本身可信（174 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: the site is generated from the fifteen READMEs, one page each**
+  - `scripts/build-site.py` 把 `README.md` 编成 `docs/index.html`、把 14 份译文编成 `docs/<lang>.html`，再把六个 docs 页编成
+    `<name>.html`：**21 个页面，零 JS、零依赖**，同一个 shell（吸顶语言条 + 深色配色）。站点与 README 因此不可能漂移。
+  - 手写的 markdown 子集渲染器踩了四个真坑，全部修掉并记录：① 先转义后插标签 → 页面显示 `&lt;strong&gt;`；② 「猜哪几行是 HTML 块」把首屏 markdown 吞成原文；③ 译文里的 `../assets/…`、`../../PARITY.md` 在站点根目录不存在（`docs/` 是发布根）；④ 单行 `<p align="center"><b>…</b></p>` 里的 `<b>` 被当文本。`docs/` 只发布，仓库根文件（PARITY/PERF/LICENSE…）的链接一律指向 GitHub。
+  - 规则 40：`build-site.py --check` 必须在 doccheck 里通过——手改任何一页都会红，站点与 README 只能一起改。
+  - 15 个页面用 headless Chrome 逐一看过（en / zh / ja / th / ru）；`doccheck` 39 行 ok。
 - **feat: a static site under docs/, served by GitHub Pages**
   - `docs/index.html`（17 KB、纯静态、无 JS）：首屏用同一张 `assets/readme/hero.svg`、四个数字（10 / 11 / 182 / 52）、
     「done means behaviour」三张卡、真实端口结果表、15 种语言 chip（10 已接线 / 5 排期）、可粘贴的快速开始、

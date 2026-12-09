@@ -26,7 +26,7 @@ so **done means the same behaviour** — not "it compiles". Free and open source
 <p align="center"><sub>Three commands on the sample crate: a port is done when the original's answers are reproduced, not when it compiles.</sub></p>
 
 <details>
-<summary>同一段会话的文本（可复制、可复现）</summary>
+<summary>The same session as text (copyable, reproducible)</summary>
 
 ```text
 $ golang-anything analyze testdata/sample

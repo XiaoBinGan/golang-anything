@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golang-anything —— 把任何代码移植成 Go，每一步都被原式核对过</title>
+<meta name="description" content="把代码一块一块移植到 Go：录下原式的行为，写 Go 端口，由 gate 证明行为一致。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono)}
+.wrap{max-width:960px;margin:0 auto;padding:0 22px}
+header.nav{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.9);backdrop-filter:blur(8px);z-index:20}
+header.nav .wrap{display:flex;align-items:center;gap:18px;height:56px;flex-wrap:wrap}
+header.nav b{font-family:var(--mono);font-size:15px}
+header.nav nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+header.nav nav a{color:var(--dim)}header.nav nav a:hover{color:var(--text)}
+main{padding:26px 0 40px}
+[align="center"]{text-align:center}div[align="center"]{text-align:center}
+div[align="center"] h1{font-family:var(--mono);font-size:40px;line-height:1.12;margin:10px 0 12px;letter-spacing:-.6px}
+div[align="center"] p{margin:8px auto}
+div[align="center"] img{max-width:100%;height:auto}
+main img{max-width:100%;height:auto;border-radius:10px}
+sub{color:var(--dim);font-size:13px}
+h1,h2,h3{letter-spacing:-.2px}
+h1{font-size:30px;margin:28px 0 12px}
+h2{font-size:25px;margin:34px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:24px 0 8px;font-family:var(--mono)}
+p{color:#c9d1d9;margin:12px 0}
+strong{color:var(--text)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.6}
+code{background:rgba(110,118,129,.18);padding:.15em .4em;border-radius:5px;font-size:.92em}
+pre code{background:none;padding:0;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:16px 0}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+tr:last-child td{border-bottom:0}
+blockquote{border-left:3px solid var(--line);margin:16px 0;padding:2px 0 2px 16px;color:var(--dim)}
+blockquote p{color:var(--dim)}
+ul,ol{padding-left:22px;color:#c9d1d9}li{margin:6px 0}
+hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:16px 0;background:var(--panel)}
+summary{cursor:pointer;color:var(--dim)}
+.hero{text-align:center}.hero .shot{text-align:center}.hero .sub{color:var(--dim);font-size:13px;margin-top:10px}
+.langs{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;padding:12px 0 4px}
+.langs a,.langs span{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.langs a:hover{color:var(--text);border-color:var(--dim);text-decoration:none}
+.langs span.cur{color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}
+footer{border-top:1px solid var(--line);padding:26px 0 50px;color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px}
+footer nav{display:flex;flex-wrap:wrap;gap:14px}
+@media(max-width:820px){header.nav nav{display:none}div[align="center"] h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<b>golang-anything</b>
+<nav><a href="manual.md">Manual</a><a href="install.md">Install</a><a href="real-projects.md">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a></nav>
+</div></header>
+<div class="wrap"><div class="langs"><a href="index.html">English</a><span class="cur">简体中文</span><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></div>
+<main><div class="wrap">
+<div class="hero">
+<h1>golang-anything: 把任何代码移植成 Go</h1>
+<p>
+<strong>把代码一块一块移植到 Go，每一步都被原式的真实行为核对过。</strong>
+</p>
+<p>
+你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，<br>
+<strong>全对上才算完成</strong>——不是「编译过了」，是「行为一样」。免费开源，跑在你自己的机器上，不需要账号。
+</p>
+<p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a></p>
+<a href="install.html"><img alt="开始使用" src="https://img.shields.io/badge/%E5%BC%80%E5%A7%8B%E4%BD%BF%E7%94%A8-4493F8?style=for-the-badge" height="40"></a> <a href="manual.html"><img alt="操作手册" src="https://img.shields.io/badge/%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8C-111111?style=for-the-badge" height="40"></a> <a href="https://github.com/XiaoBinGan/golang-anything/issues"><img alt="Issues" src="https://img.shields.io/badge/Issues-000000?style=for-the-badge&logo=github&logoColor=white" height="40"></a>
+</div>
+<img src="assets/readme/hero.svg" alt="golang-anything: analyze, record and gate on the sample crate" width="1080" />
+<p class="center"><sub>在样例 crate 上跑这三条：端口「完成」的标准是原式的答案都被复现，而不是它能编译。</sub></p>
+<details>
+<summary>同一段会话的文本（可复制、可复现）</summary>
+<pre><code>$ golang-anything analyze testdata/sample
+| `src/text.ts` | 25 | 4 | 0 | 86 | 70 |
+Start here: src/text.ts
+
+$ golang-anything record --unit src/text.ts testdata/sample/port-rs
+Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw paths need a failing case each.
+
+$ golang-anything gate testdata/sample/port-rs
+636/636 recorded cases match.
+gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
+</details>
+<blockquote><p>golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，</p><p>全对上才算完成。<a href="install.md">文档</a></p><p>它是 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 的<strong>二号任务</strong>：同一套方法——录行为、证明端口——</p><p>目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，</p><p>见 <a href="#我们比一号任务多做的">我们比一号任务多做的</a>。逐项能力对照：<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。</p></blockquote>
+<p>
+<strong>Contents:</strong> <a href="#它做什么">它做什么</a> · <a href="#为什么">为什么</a> · <a href="#安装">安装</a> · <a href="#上手">上手</a> · <a href="#结果">结果</a> · <a href="#它怎么工作">它怎么工作</a> · <a href="#语言">语言</a> · <a href="#我们比一号任务多做的">我们比一号任务多做的</a> · <a href="#命令">命令</a> · <a href="#安全与隐私">安全与隐私</a> · <a href="#常见问题">常见问题</a> · <a href="#更多">更多</a> · <a href="#license">License</a> · <a href="#社区">社区</a>
+</p>
+<h2>它做什么</h2>
+<p>
+看见一个库、一个 CLI、一个服务里你想要的函数，想把它搬到 Go 里？让编码助手用 golang-anything 去做：它把原式的行为<strong>录下来</strong>，
+把端口接到同一批输入上，用<strong>原式的答案</strong>判断端口对不对；对不上就把差异逐条列出来。
+</p>
+<p>
+它连接的是几件具体的事：<code>analyze</code> 把仓库拆成可移植的单元并排序；<code>record</code> 用真实调用把行为存进 <code>cases.jsonl</code>；
+<code>gate</code> 是「完成」的定义（每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例）；
+<code>enable</code> 才让调用方真的走 Go，<code>disable</code> 按字节回滚。<strong>分析在你自己的机器上跑</strong>，每条结论都带得出证据与限制。
+</p>
+<p>
+它<strong>不是</strong>翻译器：Go 由你的助手写，golang-anything 负责证明它和原式一样——或者明确告诉你哪里还没证明。
+</p>
+<h2>为什么</h2>
+<p>
+编码助手让「重写」变便宜了。难的是它之后那个问题：Go 版本是同一个东西吗？同样的输出、同样的报错、同样的边界？
+</p>
+<ul><li><strong>完成看行为，不看你的测试。</strong> <code>gate</code> 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。</li><li><strong>一次一个单元。</strong> 调用方看到同一个 API，其余代码原地不动，<code>disable</code> 按字节回滚。</li><li><strong>整程序也行。</strong> <code>front-door</code> 让 Go 接管入口，没移植的请求回落到原式，程序在每一步都能跑。</li><li><strong>跑在你机器上。</strong> 没有遥测、不要账号；<code>analyze</code> 不需要模型，不烧 token。</li><li><strong>在别人写的真实代码上核过。</strong> <code>Pester</code> 13/13、<code>click</code> 28/28 与 31/31、<code>commons-lang</code> 10/10 与 6/6、 <code>Newtonsoft.Json</code> 16/16 与 17/17、<code>rack</code> 35/35 与 30/30、<code>escape-string-regexp</code> 10/10、<code>symfony/console</code> 29/29。 见 <a href="#结果">结果</a>。</li></ul>
+<h2>安装</h2>
+<pre><code>go install github.com/XiaoBinGan/golang-anything@latest
+golang-anything setup      # 写 claude / cursor 的 MCP 配置（只碰已装的）；codex 打印 TOML 自己贴，见 docs/install.md
+golang-anything doctor     # 检查原式需要的运行时，每条都给修法</code></pre>
+<p>
+安装、<code>doctor</code> 的九项、给 agent 装、卸载与升级：<a href="install.md">docs/install.md</a>。
+<strong>每条命令怎么用、参数、常见坑：<a href="manual.md">docs/manual.md</a>。</strong>
+</p>
+<h2>上手</h2>
+<p>
+把下面这句丢给编码助手，就这一次：
+</p>
+<pre><code>用 `go install github.com/XiaoBinGan/golang-anything@latest` 装好，跑 `golang-anything setup`，
+然后 `golang-anything analyze .` 选一个单元，`record` → `scaffold` → 填 `port.go` → `gate`，
+直到 gate 通过再 `enable`。</code></pre>
+<p>
+想自己一步步来：
+</p>
+<pre><code>golang-anything analyze testdata/sample                    # 排序后的计划：单元、导出、可移植度、风险
+golang-anything record  --unit src/text.ts testdata/sample/port-rs
+golang-anything gate    testdata/sample/port-rs            # 完成的定义</code></pre>
+<p>
+<code>go</code> 把「挑最热的单元 → <code>bridge</code> → <code>record</code> → 交给你的助手端口 → <code>build</code>/<code>diff</code>/<code>gate</code>」一条命令跑完，
+<strong>只打印下一步</strong>；它不会替你写端口，也不会替你把端口递给谁。
+</p>
+<h2>结果</h2>
+<p>
+别人写的真实代码，跑完整条链（<code>record</code> → 手写端口 → <code>gate</code>）。每一行都有日期、命令与踩到的语义，
+全部记录在 <a href="real-projects.md">docs/real-projects.md</a>。
+</p>
+<table><thead><tr><th>项目</th><th>移植了什么</th><th>行为</th><th>端口脚下踩到的语义</th></tr></thead><tbody><tr><td><a href="real-projects.md">Pester</a></td><td>PowerShell 的 <code>Is-CollectionSubsequence</code></td><td>13/13</td><td><code>foreach ($x in &quot;abc&quot;)</code> <strong>只迭代一次</strong>；<code>$true -eq &quot;a b  c&quot;</code> 为真</td></tr><tr><td><a href="real-projects.md">click</a></td><td><code>join_options</code> / <code>measure_table</code></td><td>28/28、31/31</td><td>双字符前缀；宽为 <strong>0</strong> 的列也要出现（<code>[[&#x27;&#x27;,&#x27;&#x27;]] → (0, 0)</code>）</td></tr><tr><td><a href="real-projects.md">commons-lang</a></td><td><code>CharUtils.isAsciiPrintable</code> / <code>BooleanUtils.negate</code></td><td>10/10、6/6</td><td><code>Boolean</code> 可为 <strong>null</strong>：<code>negate(null)</code> 是 null</td></tr><tr><td><a href="real-projects.md">Newtonsoft.Json</a></td><td><code>MathUtils.IntLength(ulong)</code> / <code>IntToHex</code></td><td>16/16、17/17</td><td><code>(char)</code> 是 <strong>16 位无符号</strong>强转：<code>-13 → &#x27;#&#x27;</code>、<code>1048576 → &#x27;W&#x27;</code></td></tr><tr><td><a href="real-projects.md">rack</a></td><td><code>Rack::Utils.parse_query</code> / <code>escape_html</code></td><td>35/35、30/30</td><td><code>split(&#x27;=&#x27;, 2)</code> 单元素时值为 <strong><code>nil</code></strong>；<code>to_s</code> 的拼法</td></tr><tr><td><a href="real-projects.md">escape-string-regexp</a></td><td>默认导出</td><td>10/10</td><td><code>-</code> 要写成 <code>\x2d</code>，其余特殊字符反斜杠转义</td></tr><tr><td><a href="real-projects.md">symfony/console</a></td><td><code>OutputFormatter::escapeTrailingBackslash</code></td><td>29/29</td><td>尾部的反斜杠变成<strong>等量的 NUL 字节</strong>：<code>&quot;x\&quot; → &quot;x\0&quot;</code></td></tr></tbody></table>
+<p>
+同一批仓库的<strong>可搬率</strong>（<code>analyze</code> 的数字，不是端口数）：<code>commons-lang</code> 1947/1947、<code>Pester</code> 616/616、
+<code>date-fns</code> 414/591、<code>okio</code> 2066/2155、<code>Newtonsoft.Json</code> 282/285、<code>symfony/console</code> 163/546、<code>rack</code> 65/77、<code>flask</code> 56/57。
+<code>lodash</code> 是 <strong>0 单元</strong>——UMD 单文件，没有 ESM 导出。
+</p>
+<p>
+跨语言调用真的通：
+</p>
+<pre><code>$ node -e &#x27;const p=require(&quot;./testdata/sample/port-rs/index.cjs&quot;); p.count(&quot;a b  c&quot;).then(console.log)&#x27;
+3
+$ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&quot;); import port; print(port.count(&quot;a b  c&quot;))&#x27;
+3</code></pre>
+<h2>它怎么工作</h2>
+<p>
+<strong>完成的定义是行为，不是你的测试。</strong> <code>record</code> 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进
+<code>cases.jsonl</code>。<code>gate</code> 要四件事：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+<code>check</code> 是另一条路：把用例从<strong>真正的 wrapper</strong>（<code>index.cjs</code> 或 <code>portctl</code>）走一遍，而不是走 <code>diff</code> 的替身。
+</p>
+<p>
+<strong>它不做什么</strong>：<code>gate</code> 不跑你的测试、不跑 gofmt/vet——那是这个仓库自己的 <code>make check</code>。
+</p>
+<p>
+<strong>一次只动一个单元。</strong> <code>analyze</code> 只报告（排序后的计划）；<code>go</code> 把「挑单元 → scaffold → 录制 → 建桥 → build」一次做完，
+然后<strong>只打印下一步</strong>；端口写完自己跑 <code>gate</code>，全对上才 <code>enable</code>；<code>disable</code> 按字节回滚。
+</p>
+<p>
+<strong>桥有两种，快的那个不带 cgo。</strong> 长驻 stdio 进程（任何 runtime 都能 spawn，每次调用几十微秒）与 <code>c-shared</code>
+进程内桥（<code>fast</code>）；<code>wasm</code> 是第三种产物。四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs →
+单字符串入口 0.21–0.23 µs → <strong>批量类型化直调 0.051 µs/次</strong>。要说清楚的是：<strong>单次调用我们落后 rust-anything 约 3 倍</strong>
+（0.215 µs 对 napi 的 0.073 µs，结构性的），只有<strong>批量</strong>这条形态能压到它以下（0.051 对 0.073）。
+</p>
+<p>
+<strong>整程序：CLI 与服务。</strong> <code>app record</code> 录整个进程（退出码、stdout、stderr、写了哪些文件）或 <code>--http</code> 录服务的应答；
+<code>front-door new</code> 生成接管入口的二进制，<code>front-door wire</code> 一次搬一个请求，<code>front-door lift</code> 在回落率为零后留下纯 Go 程序。
+</p>
+<p>
+<strong>原式还在改？</strong> <code>fuzz</code> 用新种子找录不到的分歧；<code>refresh</code> 重新生成绑定并明说字节有没有变；<code>map</code> 给出「每个单元、它的 crate、用例数、上次 diff」。
+</p>
+<p>
+<strong>你把关。</strong> 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a> 与
+<a href="rounds.md">docs/rounds.md</a> 里。
+</p>
+<h2>语言</h2>
+<p>
+<strong>十五种语言在这个工具的路线图上</strong>：十种已经接线（parse → record → gate 能跑），五种 grammar 已在依赖里、接线未做。
+下面第一张表是路线图，第二张表是<strong>已经能接管调用方</strong>的那九种——<code>enable</code> 会改动原式，那张表的每一行都能被代码核对。
+</p>
+<table><thead><tr><th>语言</th><th>状态</th><th>核对在什么上</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>真实库 <code>port-rs</code>，<code>gate</code> 328/328；<code>enable</code>/<code>disable</code> 字节一致</td></tr><tr><td>Python</td><td>Tested</td><td>本仓 fixture；<code>record</code> 19 例；启用答 7、关闭答 6</td></tr><tr><td>Ruby</td><td>Tested</td><td>本仓 fixture；<code>promote</code> 重开类</td></tr><tr><td>PHP</td><td>Tested</td><td>本仓 fixture；代理类过 <code>php -l</code>；<code>enable</code> 字节一致</td></tr><tr><td>Java</td><td>Tested</td><td>本仓 fixture；代理过 <code>javac</code>；<code>enable</code> 后答 7</td></tr><tr><td>Kotlin</td><td>Tested</td><td>本仓 fixture；含 <code>object</code>/companion/<code>@JvmStatic</code></td></tr><tr><td>C#</td><td>Tested</td><td>本仓 fixture；代理过 <code>dotnet build</code>；<code>enable</code> 后答 7</td></tr><tr><td>PowerShell</td><td>Tested</td><td>本仓 fixture；<code>enable</code> 后 <code>Get-Twice 3</code> 答 7</td></tr><tr><td>C</td><td>Tested</td><td>本仓 fixture；sweep 每轮跑一次</td></tr><tr><td>C++</td><td>Tested</td><td>本仓 fixture；sweep 每轮跑一次</td></tr><tr><td>Swift</td><td>Planned</td><td>grammar 在依赖里；接线的三步见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP</a> 第六节</td></tr><tr><td>Scala</td><td>Planned</td><td>同上</td></tr><tr><td>Lua</td><td>Planned</td><td>同上</td></tr><tr><td>Bash</td><td>Planned</td><td>同上</td></tr><tr><td>Elixir</td><td>Planned</td><td>同上</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = 在别人写的真实代码上端到端跑通过；<strong>Tested</strong> = 由本仓的测试与九语言 sweep 覆盖；
+<strong>Planned</strong> = grammar 已在 <code>smacker/go-tree-sitter</code> 里，导出提取、录制器与接管还没做——<strong>没有接线之前不写进下面这张表</strong>。
+</p>
+<h3>已经能接管调用方的九种</h3>
+<table><thead><tr><th>语言</th><th>状态</th><th>接管（<code>enable</code>）</th><th>核对方式</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td><strong>Verified</strong></td><td>有</td><td>真实库 <code>port-rs</code>：<code>gate</code> 报 <code>328/328 recorded cases match</code>，<code>enable</code>/<code>disable</code> 字节一致</td></tr><tr><td>Python</td><td>Tested</td><td>有（重绑模块属性）</td><td>本仓 fixture；<code>record</code> 报 <code>19 cases for 1 functions</code>；启用时答 7、关闭后答 6</td></tr><tr><td>Ruby</td><td>Tested</td><td>有（重开类）</td><td>本仓 fixture；<code>promote</code> 重开类原地加实例入口</td></tr><tr><td>PHP</td><td>Tested</td><td>有（重命名 + 包装）</td><td>本仓 fixture；<code>promote</code> 生成代理类并过 <code>php -l</code>；<code>enable</code> 字节一致</td></tr><tr><td>Java</td><td>Tested</td><td>有（保持原返回类型）</td><td>本仓 fixture；<code>promote</code> 代理过 <code>javac</code>；<code>enable</code> 后 <code>java</code> 答 7</td></tr><tr><td>Kotlin</td><td>Tested</td><td>有（顶层与 <code>object</code>）</td><td>本仓 fixture；含 <code>object</code>/companion/<code>@JvmStatic</code>；<code>enable</code> 两条链</td></tr><tr><td>C#</td><td>Tested</td><td>有（类内块）</td><td>本仓 fixture；<code>promote</code> 代理过 <code>dotnet build</code>；<code>enable</code> 后 <code>dotnet run</code> 答 7</td></tr><tr><td>C / C++</td><td>Tested</td><td>—</td><td>本仓 fixture（sweep 每轮九语言的 C/C++ 行）</td></tr><tr><td>PowerShell</td><td>Tested</td><td>有（重新定义同名函数）</td><td>本仓 fixture（sweep 里最快的一行）；<code>enable</code> 后 <code>Get-Twice 3</code> 答 7</td></tr></tbody></table>
+<p>
+<strong>Verified</strong> = 在别人写的真实代码上端到端跑通过；<strong>Tested</strong> = 由本仓的测试与九语言 sweep 覆盖。
+每一种语言的块长什么样、为什么那四种要先重命名、各自的限制：<a href="enable.md">docs/enable.md</a>。
+Python 的端口为什么一半是「模拟 CPython 的报错」：<a href="python.md">docs/python.md</a>。
+</p>
+<h2>我们比一号任务多做的</h2>
+<p>
+同一套方法，Go 这一侧有六件东西是 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 里没有的——
+前四条是「Go 没有 napi/PyO3 对等物」逼出来的设计，后两条是把「证明」再往前推一步。
+</p>
+<table><thead><tr><th>我们多做的</th><th>为什么需要</th><th>证据</th></tr></thead><tbody><tr><td><strong>三套桥</strong>：stdio / <code>c-shared</code> / wasm</td><td>Rust 用 napi-rs 直接进进程；Go 没有对等物，所以桥本身成了设计对象</td><td><code>bridge</code> 写长驻进程，<code>fast</code> 只编进程内桥，<code>wasm</code> 出第三种产物</td></tr><tr><td><strong><code>wasm</code> 的批量类型化直调 0.051 µs/次</strong></td><td>单次调用我们落后约 3 倍（0.215 对 0.073，cgo + 两次 napi 取串）；批量是唯一能压到它以下的形态</td><td>四步实测：1.4–2.0 → 0.73 → 0.21–0.23 → <strong>0.051</strong>；批量 0.051 对 napi 0.073（口径见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>）</td></tr><tr><td><strong><code>jswire</code> 保住 JSON 装不下的语义</strong></td><td><code>-0</code>、UTF-16 代理对、<code>undefined</code> 在 JSON 里会变成 <code>0</code>、乱码、<code>null</code></td><td>线上格式带 <code>{&quot;$number&quot;:&quot;-0&quot;}</code>、<code>{&quot;$utf16&quot;:[…]}</code>、<code>{&quot;$undefined&quot;:true}</code></td></tr><tr><td><strong><code>promote</code>：不碰状态的实例方法也能进端口</strong></td><td>库里的方法常常是实例方法，而桥只搬函数</td><td>Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；<code>--revert</code> 字节一致</td></tr><tr><td><strong><code>check</code>：从真 wrapper 复核</strong></td><td><code>diff</code> 走的是替身；替身对了不等于真调用链对了</td><td>端口还是脚手架时逐例报 <code>want &lt;nil&gt;, got not implemented</code>；wrapper 自己退出才退化成「still the scaffold」</td></tr><tr><td><strong><code>shadow</code> / <code>shadow-report</code>：切之前先并行跑</strong></td><td><code>enable</code> 是有风险的最后一米，Rust 那边没有这一步</td><td>并行跑两边、返回<strong>原式</strong>答案并记录差异，报告按函数汇总</td></tr></tbody></table>
+<p>
+另外三件是门禁形状上的差别：<code>scaffold</code> 直接生成<strong>带类型化入口</strong>的 Go 桩（<code>args []any</code> → <code>func(string) int</code>），
+<code>--test-coverage</code> 用原式的测试找出「没人碰的导出」，<code>analyze</code> 对闭包/Promise/Map/Set/迭代器<strong>直接拒绝</strong>并说明理由。
+自创命令共六条（<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>），与上游 26 条命令的逐项状态在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。
+</p>
+<h2>命令</h2>
+<table><thead><tr><th>命令</th><th>做什么</th></tr></thead><tbody><tr><td><code>golang-anything analyze &lt;repo&gt;</code></td><td>排序后的移植计划：单元、导出、可移植度、风险</td></tr><tr><td><code>golang-anything profile &lt;repo&gt; -- &lt;workload&gt;</code></td><td>真实负载下哪些函数热，该先移植谁</td></tr><tr><td><code>golang-anything scaffold --unit U &lt;crate&gt;</code></td><td>生成 crate 骨架与 <code>port.go</code> 桩（含类型化入口）</td></tr><tr><td><code>golang-anything record --unit U &lt;crate&gt;</code></td><td>录制原式每一例的返回、异常、输出（<code>--inputs</code> 回放真实调用）</td></tr><tr><td><code>golang-anything bridge &lt;crate&gt;</code> / <code>build &lt;crate&gt;</code> / <code>fast &lt;crate&gt;</code></td><td>写 <code>answer.go</code> / 编出 stdio 桥与进程内桥 / 只建进程内桥</td></tr><tr><td><code>golang-anything diff &lt;crate&gt;</code> / <code>bench &lt;crate&gt;</code> / <code>fuzz &lt;crate&gt;</code></td><td>逐例比对 / 计时 / 新种子找分歧</td></tr><tr><td><code>golang-anything gate &lt;crate&gt;</code></td><td>完成的定义</td></tr><tr><td><code>golang-anything enable</code> / <code>disable &lt;crate&gt;</code></td><td>把调用方切到 Go，或按字节回滚</td></tr><tr><td><code>golang-anything shadow</code> / <code>shadow-report &lt;crate&gt;</code></td><td>切之前先并行跑，返回原式答案并记差异</td></tr><tr><td><code>golang-anything promote --unit U [--revert] &lt;repo&gt;</code></td><td>给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#）</td></tr><tr><td><code>golang-anything report</code> / <code>map</code> / <code>refresh</code> / <code>package &lt;crate&gt;</code></td><td><code>REPORT.md</code>+卡片 / <code>PORT-MAP.md</code> / 重生成绑定 / 打包给别人装</td></tr><tr><td><code>golang-anything app record</code> / <code>app replay</code> / <code>front-door new</code> / <code>wire</code> / <code>lift</code></td><td>整程序黑盒录制、回放、接管入口</td></tr><tr><td><code>golang-anything go &lt;repo&gt; -- &lt;workload&gt;</code></td><td>一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」</td></tr><tr><td><code>golang-anything check</code> / <code>wasm</code> / <code>clean &lt;crate&gt;</code></td><td>自检（走真 wrapper）/ wasm 产物 / 清构建产物</td></tr><tr><td><code>golang-anything setup</code> / <code>doctor</code> / <code>mcp</code></td><td>装给 agent / 查运行时 / MCP 服务器</td></tr></tbody></table>
+<blockquote><p><code>map</code> 的 <code>Last diff</code> 与 <code>Built</code> 两列读的是<strong>本机</strong>留下的 diff 报告与 <code>portctl</code>，所以在跑过 <code>diff</code>/<code>build</code> 的机器上重跑 <code>map</code></p><p>会让这两个提交过的文件变脏；干净的克隆读到的是 <code>not run</code> 与 <code>no</code>。判「过期」只比其余列（<code>doccheck</code> 规则 33 就是这么做的）。</p></blockquote>
+<p>
+全部命令：<code>analyze</code> <code>record</code> <code>scaffold</code> <code>diff</code> <code>gate</code> <code>build</code> <code>fast</code> <code>bridge</code> <code>bench</code> <code>map</code> <code>clean</code> <code>doctor</code> <code>wasm</code> <code>check</code>
+<code>enable</code> <code>disable</code> <code>promote</code> <code>shadow</code> <code>shadow-report</code> <code>fuzz</code> <code>refresh</code> <code>report</code> <code>package</code> <code>app</code> <code>front-door</code> <code>profile</code> <code>go</code>
+<code>mcp</code> <code>setup</code>。完整的参数与行为见 <code>golang-anything --help</code>，以及与 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 的逐项对照 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>：
+<strong>26 条上游命令全部对齐</strong>，另有 <strong>6 条自创</strong>（<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>）。
+</p>
+<h2>安全与隐私</h2>
+<p>
+<code>record</code> 会<strong>真跑原式的代码</strong>。请在副本上工作，把服务指向测试库。<code>record</code> 与 <code>app record</code> 都只会写到
+<code>&lt;repo&gt;/&lt;crate&gt;/</code>，<code>clean</code> 负责清掉它们。
+</p>
+<p>
+golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录制或结果发到任何地方，不收集遥测，也不需要账号。
+会联网的是你自己或你的助手跑的东西——<code>go install</code>、原式需要的包管理器。
+</p>
+<h2>常见问题</h2>
+<p>
+<strong>它能自动把我的代码改成 Go 吗？</strong> 不能，也不打算。Go 由你的编码助手写；golang-anything 负责「录行为、证明端口」，
+并把没证明的部分（<code>--inputs</code> 未接线的语言、返回对象的单元）<strong>明确说出来</strong>。
+</p>
+<p>
+<strong>端口「完成」是什么意思？</strong> 四条同时成立：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、
+每个「留在原式」的导出都带理由。<code>gate</code> 打印的就是这四条。
+</p>
+<p>
+<strong>我的代码会被上传吗？</strong> 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
+<code>go install</code> 与原式需要的包管理器。
+</p>
+<p>
+<strong>支持哪些语言？</strong> 十种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++），
+另有五种 grammar 已在依赖里、接线未做（Swift、Scala、Lua、Bash、Elixir），见 <a href="#语言">语言</a>。
+</p>
+<p>
+<strong>和 rust-anything 什么关系？</strong> 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
+逐项对照见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。
+</p>
+<p>
+<strong>记录会跑我的代码吗？</strong> 会——<code>record</code> 真的执行原式。请在副本上工作，把服务指向测试库。
+</p>
+<h2>更多</h2>
+<ul><li><strong>官网</strong>：<a href="https://xiaobingan.github.io/golang-anything/">xiaobingan.github.io/golang-anything</a> —— 同一份产品页，做成了网页。</li></ul>
+<ul><li><a href="rounds.md">docs/rounds.md</a>：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RECORD.md">RECORD.md</a>：修过什么、怎么发现的，每一条都见过红。</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>：与 rust-anything 的逐项对照；<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>：性能口径，数字只写在那里。</li><li><a href="manual.md">docs/manual.md</a>：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。</li><li><a href="real-projects.md">docs/real-projects.md</a>：真实仓库的逐语言结果；<a href="enable.md">docs/enable.md</a>：接管机制； <a href="install.md">docs/install.md</a>：安装与卸载；<a href="python.md">docs/python.md</a>：动态语言的端口。</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/ROADMAP.md">ROADMAP.md</a>：还没做的与为什么；<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a>：对外承诺； <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CHANGELOG.md">CHANGELOG.md</a>：改了哪些用户看得见的东西；<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/EVAL.md">EVAL.md</a> 与 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/FINAL.md">FINAL.md</a>：评测与结项材料。</li><li><a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>：怎么跑门禁；<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/RELEASE.md">RELEASE.md</a>：怎么发版。</li></ul>
+<h2>License</h2>
+<p>
+MIT，见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/LICENSE">LICENSE</a>。你仓库里生成的端口与代码是你的。
+</p>
+<h2>社区</h2>
+<p>
+问题与想法走 <a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a>；想先看别人的用法，
+从 <a href="rounds.md">docs/rounds.md</a> 里挑一轮你关心的读。
+</p>
+</div></main>
+<footer><div class="wrap">
+<span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
+<nav><a href="install.md">install</a><a href="manual.md">manual</a><a href="enable.md">enable</a><a href="python.md">python</a><a href="real-projects.md">real projects</a><a href="rounds.md">dev log</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">issues</a></nav>
+</div></footer>
+</body>
+</html>
