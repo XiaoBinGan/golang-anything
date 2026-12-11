@@ -167,6 +167,7 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
 - **端口是脚手架时 `check` 会逐例报错**（`want <nil>, got not implemented`），只有 wrapper 连话都没说就退出时才退化成
   「the port is still the scaffold」。
 - **动态语言的端口一半是「模拟原语言的报错」**：为什么、以及三个把它推到全绿的细节见 [python.md](python.md)。
+- **crate 不在任何 Go module 里时要先建 `go.mod`**：仓库内的 crate 由根模块覆盖；放到 `/tmp` 这类地方，`gate`/`build` 会报 `go.mod file not found`，先 `printf 'module example.com/x\n\ngo 1.24\n' > go.mod`。
 - **`analyze` 只报告，不动代码**；`go` 也不替你写端口，它只打印下一步。
 
 ---

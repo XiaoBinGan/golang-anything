@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（175 条）
+## 四、让检查本身可信（176 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: what happened when craft-anything met this tool — the half it can read, and the fullmatch trap gate caught**
+  - 新页 `docs/craft-anything.md`：对方是 **993 个 `.rs` / 405,270 行**的 Rust 工作区，`analyze` 第一段就点名 **916 个 `.rs` 读不了**，规划出来的 11 个单元是它的 Python/PowerShell 打包脚本。
+  - 端到端移植了其中 `notice()` 一个函数：`record` 28 例 → 朴素 Go 端口（`MatchString` 无锚点）**28/28 全绿但是错的** → `--inputs` 补三条领域用例 → `gate` **2/34 红**（`OFL-A.txt.bak`、`x OFL-A.txt`）→ 加 `\A…\z` → **34/34**，`check` 走真 wrapper **54/54**，`report` 报 **7.87x**。这一轮的价值在「绿不等于对」，不在那个函数本身。
+  - 顺带记两条工具事实：`fuzz` 明说还没有 Python runner；crate 在 Go module 之外要先建 `go.mod`（已写进 manual 的常见坑）。
 - **docs: the language switcher is a dropdown in the header, not fifteen pills in a row**
   - 15 个胶囊平铺在页面顶部会把内容推下去、看起来像导航；改成一个 `<details>` 下拉（标题栏右侧，显示当前语言，展开是 15 项，当前项高亮），**仍然没有一行 JS**。同时把标题栏修成单行（`nowrap`），并把导航项指向站内 HTML 页而不是 `.md`。
 - **feat: the site is generated from the fifteen READMEs, one page each**
