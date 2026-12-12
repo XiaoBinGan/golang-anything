@@ -187,13 +187,20 @@ golang-anything record   --unit src/lib.rs go-ports/lib
 #   填 go-ports/lib/port.go（导出 Registry）
 golang-anything gate     go-ports/lib</code></pre>
 <p>
-<strong>能录</strong>：参数是 <code>&amp;str</code>/<code>String</code>/<code>bool</code>/<code>char</code>/整数/浮点，返回 <code>bool</code>/<code>String</code>/数字/<code>()</code>/<code>Result&lt;T, E&gt;</code>
+<strong>能录</strong>：参数是 <code>&amp;str</code>/<code>String</code>/<code>bool</code>/<code>char</code>/整数/浮点/<code>&amp;[u8]</code>，返回 <code>bool</code>/<code>String</code>/数字/<code>()</code>/<code>Result&lt;T, E&gt;</code>/
+<code>Vec&lt;T&gt;</code>/<code>Option&lt;T&gt;</code>（后两者按 <strong>JSON</strong> 打印：<code>[1,2,3]</code>、<code>null</code> 或值，而不是 Rust 的 <code>Debug</code>）
 （<code>Ok</code> 与 <code>Err</code> 都进用例；<code>panic!</code>、<code>unwrap()</code>、<code>expect()</code> 的行会被算成「会失败的路径」，其 panic 文本也录进用例）。
+</p>
+<p>
+<strong>在 crate 里也一样能录</strong>：单元所在目录往上找到 <code>Cargo.toml</code> 时，<code>record</code> 会在 <code>&lt;crate&gt;/.golang-anything/</code> 里生成一个
+小 cargo 包，<strong>把该 crate 的 <code>[dependencies]</code> 抄进去</strong>（<code>{ workspace = true }</code> 从工作区根 <code>&lt;workspace.dependencies&gt;</code> 取，
+<code>path = &quot;…&quot;</code> 改写成绝对路径），于是 <code>use serde_json::Value</code> 这类导入按项目本来的方式解析。代价是首次编译要几分钟，
+所以 Rust 的录制超时是 20 分钟而不是 2 分钟。<code>bench</code>/<code>report</code> 还没有 Rust 计时器，会明说。
 </p>
 <p>
 <strong>会点名跳过</strong>（走 stderr，不写进 cases.jsonl）：
 </p>
-<table><thead><tr><th>情况</th><th>为什么</th></tr></thead><tbody><tr><td><code>&amp;self</code> / <code>&amp;mut self</code> 方法</td><td>端口得先拥有那个结构体；先做 <code>promote</code> 式的包装，或把状态搬进 Go</td></tr><tr><td>返回结构体/未知类型</td><td>Rust 打印 <code>Row { cells: [] }</code>，Go 复现不了这种 <code>Debug</code> 输出，录了也无法比对</td></tr><tr><td>返回 <code>Option&lt;T&gt;</code></td><td>同上（<code>Some(5)</code>），等一个 JSON 化的打印器</td></tr><tr><td>参数是 <code>&amp;[u8]</code>、<code>&amp;dyn Fn</code>、<code>Vec&lt;T&gt;</code></td><td>生成器还没有这些类型</td></tr><tr><td>单元引用别的 crate</td><td>harness 用 <code>#[path]</code> 引入单个文件，<code>rustc</code> 会说缺 crate——这是目前最硬的墙</td></tr></tbody></table>
+<table><thead><tr><th>情况</th><th>为什么</th></tr></thead><tbody><tr><td><code>&amp;self</code> / <code>&amp;mut self</code> 方法</td><td>端口得先拥有那个结构体；先做 <code>promote</code> 式的包装，或把状态搬进 Go</td></tr><tr><td>返回结构体/未知类型</td><td>Rust 打印 <code>Row { cells: [] }</code>，Go 复现不了这种 <code>Debug</code> 输出，录了也无法比对</td></tr><tr><td>返回 <code>Option&lt;T&gt;</code></td><td>同上（<code>Some(5)</code>），等一个 JSON 化的打印器</td></tr><tr><td>参数是 <code>&amp;[u8]</code>、<code>&amp;dyn Fn</code>、<code>Vec&lt;T&gt;</code></td><td>生成器还没有这些类型</td></tr><tr><td>单元所在的 crate 根本编不过</td><td>cargo 会给出与项目相同的错误；这不是工具的问题，<code>analyze</code> 仍然规划这个单元</td></tr></tbody></table>
 <p>
 <code>ws_accept</code> 那种「纯函数但依赖 <code>sha1</code>/<code>base64</code>」的单元就卡在最后一条；把它录进来需要让 harness 变成真正的
 cargo 包（Cargo.toml + 依赖解析），那是下一步。

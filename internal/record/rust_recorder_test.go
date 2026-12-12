@@ -18,7 +18,11 @@ func TestRustReturnKindSplitsResultAndOption(t *testing.T) {
 		{"()", "unit", ""},
 		{"Result<bool, String>", "bool", "result"},
 		{"Result<i64, crate::FormatError>", "i64", "result"},
-		{"Option<u32>", "unknown", ""},
+		{"Option<u32>", "option:i64", ""},
+		{"Option<&str>", "option:string", ""},
+		{"Vec<u8>", "bytes", ""},
+		{"Vec<i64>", "list:i64", ""},
+		{"Vec<Vec<u8>>", "list:bytes", ""},
 		{"Row", "unknown", ""},
 	}
 	for _, c := range cases {

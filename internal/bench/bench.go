@@ -476,6 +476,11 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("python3", py, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
+	} else if !handled && strings.HasSuffix(m.Unit, ".rs") {
+		// Naming the gap beats pretending: falling through to node made `report` die with
+		// "Unknown file extension .rs", which reads like a bug in the user's repository.
+		return Result{}, fmt.Errorf("timing a Rust unit needs a cargo harness and this build has none yet: " +
+			"`gate` and `check` still work, `bench` and `report` cannot measure the original for .rs")
 	} else if !handled {
 		cmd = exec.Command("node", append(nodeflags.Args(),
 			"--import", hooksPath,

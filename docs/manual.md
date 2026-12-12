@@ -150,8 +150,14 @@ golang-anything record   --unit src/lib.rs go-ports/lib
 golang-anything gate     go-ports/lib
 ```
 
-**能录**：参数是 `&str`/`String`/`bool`/`char`/整数/浮点，返回 `bool`/`String`/数字/`()`/`Result<T, E>`
+**能录**：参数是 `&str`/`String`/`bool`/`char`/整数/浮点/`&[u8]`，返回 `bool`/`String`/数字/`()`/`Result<T, E>`/
+`Vec<T>`/`Option<T>`（后两者按 **JSON** 打印：`[1,2,3]`、`null` 或值，而不是 Rust 的 `Debug`）
 （`Ok` 与 `Err` 都进用例；`panic!`、`unwrap()`、`expect()` 的行会被算成「会失败的路径」，其 panic 文本也录进用例）。
+
+**在 crate 里也一样能录**：单元所在目录往上找到 `Cargo.toml` 时，`record` 会在 `<crate>/.golang-anything/` 里生成一个
+小 cargo 包，**把该 crate 的 `[dependencies]` 抄进去**（`{ workspace = true }` 从工作区根 `<workspace.dependencies>` 取，
+`path = "…"` 改写成绝对路径），于是 `use serde_json::Value` 这类导入按项目本来的方式解析。代价是首次编译要几分钟，
+所以 Rust 的录制超时是 20 分钟而不是 2 分钟。`bench`/`report` 还没有 Rust 计时器，会明说。
 
 **会点名跳过**（走 stderr，不写进 cases.jsonl）：
 
@@ -161,7 +167,7 @@ golang-anything gate     go-ports/lib
 | 返回结构体/未知类型 | Rust 打印 `Row { cells: [] }`，Go 复现不了这种 `Debug` 输出，录了也无法比对 |
 | 返回 `Option<T>` | 同上（`Some(5)`），等一个 JSON 化的打印器 |
 | 参数是 `&[u8]`、`&dyn Fn`、`Vec<T>` | 生成器还没有这些类型 |
-| 单元引用别的 crate | harness 用 `#[path]` 引入单个文件，`rustc` 会说缺 crate——这是目前最硬的墙 |
+| 单元所在的 crate 根本编不过 | cargo 会给出与项目相同的错误；这不是工具的问题，`analyze` 仍然规划这个单元 |
 
 `ws_accept` 那种「纯函数但依赖 `sha1`/`base64`」的单元就卡在最后一条；把它录进来需要让 harness 变成真正的
 cargo 包（Cargo.toml + 依赖解析），那是下一步。

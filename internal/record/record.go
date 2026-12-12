@@ -324,6 +324,11 @@ func Run(opts Options) (Summary, error) {
 	limit := opts.Timeout
 	if limit <= 0 {
 		limit = 120 * time.Second
+		if runtime == "rust" {
+			// A crate's dependency graph is minutes to build, not seconds: the first cargo run of a real
+			// project would have been killed by the script-sized clock.
+			limit = 20 * time.Minute
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
@@ -348,8 +353,12 @@ func Run(opts Options) (Summary, error) {
 				"GOLANG_ANYTHING_PY_MODULE="+pythonModuleName(opts.Unit.Files[0]))
 		}
 	case "rust":
-		// A Rust unit is compiled together with a generated harness: `rustc` type-checks every literal, so a
-		// case that would not compile is a case the recorder never runs.
+		// A Rust unit that sits in a crate is recorded through cargo, so `use serde_json::Value` and
+		// `use crate::Engine` resolve the way they do in the project; a standalone file still goes through
+		// plain `rustc`, which is faster and needs no network.
+		if root := rustCrateRoot(unitPath); root != "" {
+			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out)
+		}
 		harness := filepath.Join(work, "record.rs")
 		body, err := rustRecorder(plan)
 		if err != nil {
@@ -818,6 +827,8 @@ func dialectType(t string) string {
 	// which is why planEntry also keeps the raw type.
 	case "&str", "&String":
 		return "String"
+	case "&[u8]", "Vec<u8>", "&Vec<u8>":
+		return "bytes"
 	case "bool":
 		return "boolean"
 	case "i8", "i16", "i32", "u8", "u16", "u32", "isize", "usize":
@@ -995,6 +1006,52 @@ var _ = ts.Param{} // the type table above is what makes a Param useful; keep th
 
 // runtimeFor names the interpreter that can run an original, or says there is none yet. The recording is
 // the only part of this tool that is per-language: everything after it reads cases.jsonl.
+// recordRustCargo builds a small cargo package beside the unit's crate, with the crate's dependency table, and runs
+// the generated harness through it. `cargo run` puts its own progress on stderr, so stdout stays the case file.
+func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot string, plan map[string]planEntry,
+	throws int, staged, out string) (Summary, error) {
+	body, err := rustRecorder(plan)
+	if err != nil {
+		return Summary{}, err
+	}
+	dir := filepath.Join(crateRoot, harnessDir)
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		return Summary{}, err
+	}
+	binary := "ga-record"
+	manifest, err := rustHarnessManifest(crateRoot, unitPath, binary)
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(manifest), 0o644); err != nil {
+		return Summary{}, err
+	}
+	unitLiteral := strings.ReplaceAll(unitPath, `\`, "/")
+	main := fmt.Sprintf("#[path = %q]\nmod unit;\n\n%s", unitLiteral, body)
+	if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(main), 0o644); err != nil {
+		return Summary{}, err
+	}
+	// The first build of a crate's dependency graph is minutes, not seconds: the timeout that fits a script does
+	// not fit a compile.
+	run := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
+	run.Stderr = os.Stderr
+	stdout, err := run.Output()
+	if err != nil {
+		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", err)
+	}
+	if err := os.WriteFile(staged, stdout, 0o644); err != nil {
+		return Summary{}, err
+	}
+	if err := os.Rename(staged, out); err != nil {
+		return Summary{}, err
+	}
+	list, err := cases.Read(out)
+	if err != nil {
+		return Summary{}, err
+	}
+	return summarise(list, unitPath, opts, dir, throws)
+}
+
 func runtimeFor(file string) (string, error) {
 	switch {
 	case strings.HasSuffix(file, ".py"), strings.HasSuffix(file, ".pyi"):

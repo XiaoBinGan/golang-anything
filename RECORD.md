@@ -507,9 +507,19 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（177 条）
+## 四、让检查本身可信（178 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: the Rust harness is a cargo package, so a real craft-anything unit ports to Go**
+  - 单元所在目录往上找到 `Cargo.toml` 时，`record` 在 `<crate>/.golang-anything/` 生成一个小 cargo 包：抄该 crate 的 `[dependencies]`，
+    `{ workspace = true }` 从工作区根 `<workspace.dependencies>` 取，`path = "…"` 改写成绝对路径，并给生成的包一个空的 `[workspace]`
+    表（否则 cargo 拒绝「在 workspace 里却不是成员」的包）。Rust 的录制超时因此从 2 分钟提到 20 分钟。
+  - 结果：**craft-anything 的 `crates/testkit/src/wasm_plugin.rs` 录了 66 例如 3 个函数**，Go 端口 `gate` **66/66**，
+    `check` 走真 `portctl` **132/132**。这是这个仓库第一个「别人的 Rust 代码 → Go」的端到端证据。
+  - 门禁抓到的真语义差：Rust 的 `format!` 把 `}}` 当字面 `}`，Go 的 `Sprintf` 原样输出两个 → 每条差 1 字节（1838 vs 1837）；
+    改成单花括号即绿。这就是「绿不等于对、错一字节也不放过」的样子。
+  - 顺带：`&[u8]`/`Vec<u8>` 走 `bytes` 方言（用例里是数字数组），`Vec<T>`/`Option<T>` 按 **JSON** 打印而不是 `Debug`；
+    `bench`/`report` 还没有 Rust 计时器，现在**明说**而不是掉进 node 报 `Unknown file extension .rs`。
 - **feat: Rust is the eleventh language — analyze reads it, record compiles a harness with rustc**
   - 起因是 craft-anything：993 个 `.rs`、405,270 行，`analyze` 原来第一句就是「916 个文件读不了」。现在 `LangOf` 认 `.rs`，
     extractor 读 `pub fn` 与 `impl` 里的公开方法/关联函数，`panic!`/`unwrap()`/`expect()` 的行算作会失败的路径，

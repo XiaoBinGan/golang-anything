@@ -54,6 +54,15 @@ func LiteralValues(dialect string) []any {
 		for _, s := range strings {
 			out = append(out, s)
 		}
+	case "bytes":
+		// A byte container, as the case file spells one: an array of numbers. The empty one and one with a NUL
+		// are what a parser and a hash function answer differently on.
+		out = append(out,
+			[]any{},
+			[]any{int64(104), int64(105)},
+			[]any{int64(0), int64(255), int64(10)},
+			[]any{int64(128), int64(0), int64(127), int64(65)},
+		)
 	case "char":
 		out = append(out, "a", "Z", "0", " ", "é")
 	default:

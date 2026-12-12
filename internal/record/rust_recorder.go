@@ -69,6 +69,30 @@ fn emit_f64(fname: &str, args: &str, v: f64) {
 
 `)
 
+	// One printer per element kind a `Vec<T>` can carry: a JSON array, not Debug's "[1, 2, 3]".
+	b.WriteString(`fn rust_list_i64(v: &Vec<i64>) -> String {
+	let body: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+	format!("[{}]", body.join(","))
+}
+fn rust_list_f64(v: &Vec<f64>) -> String {
+	let body: Vec<String> = v.iter().map(|x| {
+		if x.is_nan() { "{\"$number\":\"NaN\"}".to_string() }
+		else if x.is_infinite() { format!("{{\"$number\":\"{}\"}}", if *x > 0.0 { "Infinity" } else { "-Infinity" }) }
+		else { x.to_string() }
+	}).collect();
+	format!("[{}]", body.join(","))
+}
+fn rust_list_bool(v: &Vec<bool>) -> String {
+	let body: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+	format!("[{}]", body.join(","))
+}
+fn rust_list_string(v: &Vec<String>) -> String {
+	let body: Vec<String> = v.iter().map(|x| format!("\"{}\"", esc(x))).collect();
+	format!("[{}]", body.join(","))
+}
+
+`)
+
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		names = append(names, name)
@@ -184,9 +208,21 @@ func rustReturnKind(returns string) (string, string) {
 		}
 		kind, _ := rustReturnKind(ok)
 		return kind, "result"
+	case t == "Vec<u8>" || t == "&[u8]":
+		return "bytes", ""
+	case strings.HasPrefix(t, "Vec<"):
+		inner := strings.TrimSuffix(strings.TrimPrefix(t, "Vec<"), ">")
+		if k, _ := rustReturnKind(inner); k != "unknown" {
+			return "list:" + k, ""
+		}
+		return "unknown", ""
 	case strings.HasPrefix(t, "Option<"):
-		// No printer yet: Rust prints `Some(5)` and no Go port reproduces that string, so the function is
-		// named on stderr rather than recorded as Debug text. `Option<&str>` and `Option<u32>` both land here.
+		// An Option is printed as JSON — `null` or the value — not as `Some(5)`: a Go port can answer the
+		// first and cannot reproduce the second.
+		inner := strings.TrimSuffix(strings.TrimPrefix(t, "Option<"), ">")
+		if k, _ := rustReturnKind(inner); k != "unknown" {
+			return "option:" + k, ""
+		}
 		return "unknown", ""
 	case t == "bool":
 		return "bool", ""
@@ -202,6 +238,22 @@ func rustReturnKind(returns string) (string, string) {
 
 // rustEmit writes one call wrapped in catch_unwind, so a `panic!` becomes a recorded error rather than a
 // recorder that stops at the first bad input.
+// emitExpr writes the printer call for one value of a known kind, at an indentation.
+func emitExpr(b *strings.Builder, kind, expr, q, argsLit, indent string) {
+	switch kind {
+	case "bool":
+		fmt.Fprintf(b, "%semit_bool(%s, %s, %s);\n", indent, q, argsLit, expr)
+	case "string":
+		fmt.Fprintf(b, "%semit_str(%s, %s, &%s);\n", indent, q, argsLit, expr)
+	case "i64":
+		fmt.Fprintf(b, "%semit_i64(%s, %s, %s as i64);\n", indent, q, argsLit, expr)
+	case "f64":
+		fmt.Fprintf(b, "%semit_f64(%s, %s, %s as f64);\n", indent, q, argsLit, expr)
+	default:
+		fmt.Fprintf(b, "%semit(%s, %s, &format!(\"{:?}\", %s));\n", indent, q, argsLit, expr)
+	}
+}
+
 func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 	// The arguments travel as the case file's JSON, and the harness takes them as a Rust string: argsLit is
 	// already a quoted literal. The first version wrapped it in another pair of quotes and rustc answered
@@ -228,11 +280,19 @@ func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 		}
 		fmt.Fprintf(&b, "\t\t\t\tErr(e) => emit_err(%s, %s, &format!(\"{:?}\", e)),\n", q, argsLit)
 		b.WriteString("\t\t\t}\n")
-	case strings.HasSuffix(okKind, ":option"):
+	case strings.HasPrefix(okKind, "option:"):
+		innerKind := strings.TrimPrefix(okKind, "option:")
 		b.WriteString("\t\t\tmatch v {\n")
-		fmt.Fprintf(&b, "\t\t\t\tSome(x) => emit(%s, %s, &format!(\"{:?}\", x)),\n", q, argsLit)
+		fmt.Fprintf(&b, "\t\t\t\tSome(x) => {\n")
+		emitExpr(&b, innerKind, "x", q, argsLit, "\t\t\t\t\t")
+		b.WriteString("\t\t\t\t}\n")
 		fmt.Fprintf(&b, "\t\t\t\tNone => emit(%s, %s, \"null\"),\n", q, argsLit)
 		b.WriteString("\t\t\t}\n")
+	case strings.HasPrefix(okKind, "list:"):
+		innerKind := strings.TrimPrefix(okKind, "list:")
+		// A Vec becomes a JSON array: `[1,2,3]` for numbers, quoted elements for strings. Rust's Debug form
+		// (`[1, 2, 3]`) differs by the spaces and no Go port should have to reproduce that.
+		fmt.Fprintf(&b, "\t\t\temit(%s, %s, &rust_list_%s(&v));\n", q, argsLit, innerKind)
 	case okKind == "bool":
 		fmt.Fprintf(&b, "\t\t\temit_bool(%s, %s, v);\n", q, argsLit)
 	case okKind == "string":
@@ -332,6 +392,23 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 			return lit + "_f64", lit, nil
 		}
 		return lit, lit, nil
+	case "bytes":
+		var nums []string
+		switch v := v.(type) {
+		case []any:
+			for _, item := range v {
+				n, ok := rustInt(item)
+				if !ok {
+					return "", "", fmt.Errorf("not a byte: %v", item)
+				}
+				nums = append(nums, fmt.Sprintf("%d", n))
+			}
+		default:
+			return "", "", fmt.Errorf("no Rust byte literal for %T", v)
+		}
+		lit := "&[" + strings.Join(nums, ", ") + "]"
+		json := "[" + strings.Join(nums, ",") + "]"
+		return lit, json, nil
 	case "char":
 		s, _ := v.(string)
 		r := []rune(s)
