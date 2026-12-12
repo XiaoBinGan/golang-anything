@@ -124,6 +124,7 @@ var ReadableExtensions = []string{
 	".ts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts",
 	".py", ".pyi", ".rb", ".rake", ".php", ".java", ".kt", ".kts", ".cs", ".ps1", ".psm1",
 	".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh",
+	".rs",
 }
 
 // unsupported names the extensions that mark a source file this tool cannot read. They are counted so the
@@ -133,7 +134,7 @@ var ReadableExtensions = []string{
 // two in step. Java, Kotlin, C#, Ruby, PHP, PowerShell and C/C++ were left in this map long after they started working.
 var unsupported = map[string]bool{
 	".h": true, ".go": true,
-	".rs": true, ".swift": true, ".scala": true, ".m": true, ".mm": true, ".ex": true, ".exs": true,
+	".swift": true, ".scala": true, ".m": true, ".mm": true, ".ex": true, ".exs": true,
 	".lua": true, ".pl": true, ".sh": true, ".bash": true, ".zsh": true, ".sql": true,
 }
 

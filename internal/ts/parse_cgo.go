@@ -20,6 +20,7 @@ import (
 	"github.com/smacker/go-tree-sitter/php"
 	"github.com/smacker/go-tree-sitter/python"
 	"github.com/smacker/go-tree-sitter/ruby"
+	"github.com/smacker/go-tree-sitter/rust"
 	"github.com/smacker/go-tree-sitter/typescript/tsx"
 	"github.com/smacker/go-tree-sitter/typescript/typescript"
 )
@@ -46,6 +47,9 @@ func language(l Lang) *sitter.Language {
 		return kotlin.GetLanguage()
 	case CSharp:
 		return csharp.GetLanguage()
+	case Rust:
+		// The grammar was already in the dependency when a 405k-line Rust workspace asked to be planned.
+		return rust.GetLanguage()
 	case PowerShell:
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
@@ -134,6 +138,10 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 		out.Fns = append(out.Fns, fns...)
 		out.InstanceMethods, out.InstanceFree, out.InstancePromotable = instanceMethods, free, promotable
 		out.Promotable = names
+		return out, nil
+	}
+	if lang == Rust {
+		out.Fns = append(out.Fns, rsExports(root, text)...)
 		return out, nil
 	}
 	if lang == Python {

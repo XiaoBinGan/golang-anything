@@ -264,6 +264,16 @@ PHP 一度被判「找不到能搬的单元」，其中两个判断后来被推�
 **29 例、端口 29/29**。真正挡住它的是驱动器里的两个 bug——从不加载项目的 `vendor/autoload.php`，以及 `--inputs` 的条目少了一个字段。
 仍然不能用的形状留下了记录：返回 `self` 的（`TreeStyle::default`）、依赖闭包的，以及答案取决于 `GITHUB_ACTIONS` 的
 `isGithubActionEnvironment()`（1 例，且这一例编码的是本机环境）。
+## 七、Rust（已完成第一步）
+
+Rust 从「不读」变成「读 + 能录标量函数」：`LangOf` 认 `.rs`，extractor 读 `pub fn` 与 `impl` 里的公开方法，
+`record` 生成 harness 与单元一起用 `rustc` 编，`panic!`/`unwrap()` 的行记为会失败的路径（panic 文本进用例）。
+405k 行的 craft-anything 因此从「916 个文件读不了」变成 **424 个可规划单元**。
+
+仍然没做的：`&self` 方法（要先有接收者）、结构体/`Option` 返回值（Rust 的 `Debug` 文本无法比对）、
+`&[u8]`/`Vec<T>`/`&dyn Fn` 参数、以及引用别的 crate 的单元（harness 目前是单文件 `#[path]` 引入，
+需要一个真正的 cargo 包）。见 [docs/manual.md](docs/manual.md) 的 Rust 一节。
+
 ## 六、从十种到十五种：grammar 已经有了，缺的是三样东西
 
 `smacker/go-tree-sitter` 这个依赖**自带**下面这些 grammar（`ls $(go env GOMODCACHE)/github.com/smacker/go-tree-sitter@*/`）：

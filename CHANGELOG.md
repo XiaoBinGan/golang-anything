@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Rust 成为第十一种语言**：`analyze` 读 `.rs`（`pub fn`、`impl` 里的公开方法与关联函数、`panic!`/`unwrap()` 记为会失败的路径），
+  `record` 用 `rustc` 把生成的 harness 与单元一起编，`gate`/`check` 与别的语言同一条链。标量参数与
+  `bool`/数字/`String`/`Result` 能录；`&self` 方法、结构体与 `Option` 返回值、`&[u8]`/`Vec<T>`/`&dyn Fn` 参数、
+  引用别的 crate 的单元会**点名跳过**（stderr，不进 cases.jsonl）。
 
 - `analyze` / `profile`：排序后的移植计划与真实负载下的热函数；`go` 把「挑单元 → scaffold → 录制 → 建桥 → build」一次做完，然后只打印下一步。
 - `scaffold` / `record` / `bridge` / `build` / `diff` / `bench` / `fuzz` / `gate`：从桩到「完成的定义」的整条链。

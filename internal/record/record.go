@@ -347,6 +347,40 @@ func Run(opts Options) (Summary, error) {
 				"GOLANG_ANYTHING_PY_ROOT="+root,
 				"GOLANG_ANYTHING_PY_MODULE="+pythonModuleName(opts.Unit.Files[0]))
 		}
+	case "rust":
+		// A Rust unit is compiled together with a generated harness: `rustc` type-checks every literal, so a
+		// case that would not compile is a case the recorder never runs.
+		harness := filepath.Join(work, "record.rs")
+		body, err := rustRecorder(plan)
+		if err != nil {
+			return Summary{}, err
+		}
+		src := fmt.Sprintf("#[path = %q]\nmod unit;\n\n%s", strings.ReplaceAll(unitPath, `\`, "/"), body)
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Summary{}, err
+		}
+		binary := filepath.Join(work, "recorder")
+		build := exec.CommandContext(ctx, "rustc", "--edition", "2021", "-O", "-A", "warnings", "-o", binary, harness)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+		}
+		run := exec.CommandContext(ctx, binary)
+		stdout, err := run.Output()
+		if err != nil {
+			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
+			return Summary{}, err
+		}
+		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		list, err := cases.Read(out)
+		if err != nil {
+			return Summary{}, err
+		}
+		return summarise(list, unitPath, opts, work, throws)
 	case "c", "cpp":
 		// A C or C++ unit cannot be handed JSON either: the program that calls it is generated and compiled
 		// together with it, so the compiler checks every literal.
@@ -733,6 +767,11 @@ type planEntry struct {
 	// Returns is the dialect of the answer, for the recorders that print it from source: Java, C and C++
 	// have to know which printer to call, where the dynamic languages just look at the value.
 	Returns string `json:"returns,omitempty"`
+	// Raw and RawReturns are the source's own spelling of each parameter and of the answer. Rust needs
+	// them because `&str` and `String` are the same dialect and different literals, and because a
+	// `Result<T, E>` decides whether the recorder prints an answer or an error.
+	Raw        []string `json:"raw,omitempty"`
+	RawReturns string   `json:"raw_returns,omitempty"`
 }
 
 func typePlan(u analyze.Unit) (map[string]planEntry, int) {
@@ -753,7 +792,12 @@ func typePlan(u analyze.Unit) (map[string]planEntry, int) {
 		if e.Method && e.Receiver != "" {
 			path = e.Receiver + "." + e.Name
 		}
-		plan[e.Name] = planEntry{Path: path, Types: types, Returns: dialectType(e.Returns)}
+		raw := make([]string, len(e.Params))
+		for i, p := range e.Params {
+			raw[i] = p.Type
+		}
+		plan[e.Name] = planEntry{Path: path, Types: types, Returns: dialectType(e.Returns),
+			Raw: raw, RawReturns: e.Returns}
 		throws += len(e.ThrowLines)
 	}
 	return plan, throws
@@ -770,6 +814,18 @@ func dialectType(t string) string {
 	case "int", "float", "boolean", "String", "char", "long", "double", "size_t", "ssize_t",
 		"uint", "ulong", "ushort", "byte", "sbyte":
 		return t
+	// Rust's numeric and reference spellings: `&str` and `String` are one dialect with two literals,
+	// which is why planEntry also keeps the raw type.
+	case "&str", "&String":
+		return "String"
+	case "bool":
+		return "boolean"
+	case "i8", "i16", "i32", "u8", "u16", "u32", "isize", "usize":
+		return "int"
+	case "i64", "u64":
+		return "long"
+	case "f32", "f64":
+		return "float"
 	}
 	switch {
 	case t == "string":
@@ -955,6 +1011,8 @@ func runtimeFor(file string) (string, error) {
 		return "csharp", nil
 	case strings.HasSuffix(file, ".ps1"), strings.HasSuffix(file, ".psm1"):
 		return "powershell", nil
+	case strings.HasSuffix(file, ".rs"):
+		return "rust", nil
 	case strings.HasSuffix(file, ".c"):
 		return "c", nil
 	case strings.HasSuffix(file, ".cc"), strings.HasSuffix(file, ".cpp"), strings.HasSuffix(file, ".cxx"),

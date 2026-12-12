@@ -1,0 +1,439 @@
+package record
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// rustRecorder writes a Rust program that calls every planned function with literal arguments and prints one
+// line per call, the same shape the C, C++ and Java recorders emit. A Rust compiler cannot be handed JSON
+// either, so the calls are source: `rustc` type-checks every literal before a single case is recorded.
+//
+// The unit is included with `#[path = "..."] mod unit;`, which means a unit records when it compiles **on its
+// own**. A function from a crate that names its siblings does not: `rustc` then answers about the missing
+// crate, and the recorder reports that instead of pretending the unit had no functions.
+//
+// What is out of reach in this version, and says so: a method that takes `&self` (the port has to own the
+// struct first), a parameter whose type is not one of the six the generator writes, and a return type that
+// is neither a value nor `Result`/`Option` of one.
+func rustRecorder(plan map[string]planEntry) (string, error) {
+	var b strings.Builder
+
+	// The harness's own source, written with backticks: every quote here is part of the Rust, never a Go escape.
+	// The first version mixed the two and rustc answered `invalid format string: expected }, found \"`.
+	b.WriteString(`use std::panic;
+
+fn esc(s: &str) -> String {
+	let mut out = String::new();
+	for c in s.chars() {
+		match c {
+			'"' => out.push_str("\\\""),
+			'\\' => out.push_str("\\\\"),
+			'\n' => out.push_str("\\n"),
+			'\r' => out.push_str("\\r"),
+			'\t' => out.push_str("\\t"),
+			c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+			c => out.push(c),
+		}
+	}
+	out
+}
+
+fn emit(fname: &str, args: &str, answer: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, answer);
+}
+fn emit_err(fname: &str, args: &str, msg: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"error\":\"{}\"}}", fname, args, esc(msg));
+}
+fn emit_str(fname: &str, args: &str, v: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":\"{}\"}}", fname, args, esc(v));
+}
+fn emit_bool(fname: &str, args: &str, v: bool) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+}
+fn emit_i64(fname: &str, args: &str, v: i64) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+}
+fn emit_f64(fname: &str, args: &str, v: f64) {
+	if v.is_nan() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"NaN\"}}}}", fname, args);
+	} else if v.is_infinite() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"{}\"}}}}", fname, args, if v > 0.0 { "Infinity" } else { "-Infinity" });
+	} else if v == 0.0 && v.is_sign_negative() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"-0\"}}}}", fname, args);
+	} else {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+	}
+}
+
+`)
+
+	names := make([]string, 0, len(plan))
+	for name := range plan {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	b.WriteString("fn main() {\n")
+	for _, name := range names {
+		entry := plan[name]
+		// A method that takes `&self` needs a struct the port does not own yet: the recorder says so on stderr
+		// rather than recording a call it cannot make. An associated function (`Row::new`) has no receiver and
+		// is called by its qualified path.
+		if len(entry.Raw) > 0 && entry.Raw[0] == "self" {
+			fmt.Fprintf(&b, "\teprintln!(\"note: %s takes &self, skipped: the port has to own the struct first\");\n", name)
+			continue
+		}
+		if kind, _ := rustReturnKind(entry.RawReturns); kind == "unknown" {
+			// A struct or an unknown type has no printer: recording `{:?}` output would put "Row { cells: [] }"
+			// in the case file, and no Go port can reproduce Rust's Debug formatting. Say so instead.
+			fmt.Fprintf(&b, "\teprintln!(\"note: %s returns %s, skipped: no printer for that type yet\");\n", name, strings.TrimSpace(entry.RawReturns))
+			continue
+		}
+		for _, call := range rustCalls(name, entry) {
+			b.WriteString(call)
+		}
+	}
+	b.WriteString("}\n")
+	return b.String(), nil
+}
+
+// rustCalls writes the call sites for one function: every case the generator has for its parameter types.
+func rustCalls(name string, entry planEntry) []string {
+	var out []string
+	cases := rustCaseTuples(entry.Types)
+	okKind, errKind := rustReturnKind(entry.RawReturns)
+	for _, args := range cases {
+		literals := make([]string, len(args))
+		raw := make([]string, len(args))
+		fine := true
+		for i, v := range args {
+			lit, rawLit, err := rustLiteral(v, entry.Types[i], rawAt(entry.Raw, i))
+			if err != nil {
+				fine = false
+				break
+			}
+			literals[i] = lit
+			raw[i] = rawLit
+		}
+		if !fine {
+			continue
+		}
+		argsJSON := "[" + strings.Join(raw, ",") + "]"
+		target := strings.ReplaceAll(entry.Path, ".", "::")
+		call := fmt.Sprintf("unit::%s(%s)", target, strings.Join(literals, ", "))
+		out = append(out, rustEmit(name, argsJSON, call, okKind, errKind))
+	}
+	return out
+}
+
+// rustCaseTuples builds the argument tuples to record, from the same value tables every other recorder uses.
+// The lists are capped: a two-parameter function of ten values each would be a hundred calls and a compile the
+// size of a novel, and the gate only needs cases that differ.
+func rustCaseTuples(types []string) [][]any {
+	values := make([][]any, len(types))
+	for i, t := range types {
+		values[i] = LiteralValues(t)
+		if len(values[i]) == 0 {
+			values[i] = []any{nil}
+		}
+		if len(values[i]) > 12 {
+			values[i] = values[i][:12]
+		}
+	}
+	out := [][]any{{}}
+	for _, column := range values {
+		var next [][]any
+		for _, prefix := range out {
+			for _, v := range column {
+				row := append(append([]any{}, prefix...), v)
+				next = append(next, row)
+				if len(next) >= 60 {
+					break
+				}
+			}
+			if len(next) >= 60 {
+				break
+			}
+		}
+		out = next
+	}
+	return out
+}
+
+// rawAt answers the source spelling of parameter i, which decides `&str` from `String`.
+func rawAt(raw []string, i int) string {
+	if i < len(raw) {
+		return raw[i]
+	}
+	return ""
+}
+
+// rustReturnKind splits a return type into the printer for a value and whether an error arm exists.
+func rustReturnKind(returns string) (string, string) {
+	t := strings.TrimSpace(returns)
+	switch {
+	case t == "" || t == "()":
+		return "unit", ""
+	case strings.HasPrefix(t, "Result<"):
+		inner := strings.TrimSuffix(strings.TrimPrefix(t, "Result<"), ">")
+		ok := inner
+		if i := strings.Index(inner, ","); i >= 0 {
+			ok = inner[:i]
+		}
+		kind, _ := rustReturnKind(ok)
+		return kind, "result"
+	case strings.HasPrefix(t, "Option<"):
+		// No printer yet: Rust prints `Some(5)` and no Go port reproduces that string, so the function is
+		// named on stderr rather than recorded as Debug text. `Option<&str>` and `Option<u32>` both land here.
+		return "unknown", ""
+	case t == "bool":
+		return "bool", ""
+	case t == "String" || t == "&str" || strings.HasPrefix(t, "&'"):
+		return "string", ""
+	case t == "f32" || t == "f64":
+		return "f64", ""
+	case strings.HasPrefix(t, "i"), strings.HasPrefix(t, "u"), t == "usize" || t == "isize":
+		return "i64", ""
+	}
+	return "unknown", ""
+}
+
+// rustEmit writes one call wrapped in catch_unwind, so a `panic!` becomes a recorded error rather than a
+// recorder that stops at the first bad input.
+func rustEmit(name, argsJSON, call, okKind, errKind string) string {
+	// The arguments travel as the case file's JSON, and the harness takes them as a Rust string: argsLit is
+	// already a quoted literal. The first version wrapped it in another pair of quotes and rustc answered
+	// `prefix z is unknown` on `["x y z"]`.
+	argsLit := rustStr(argsJSON)
+	q := "\"" + name + "\""
+	var b strings.Builder
+	fmt.Fprintf(&b, "\tmatch panic::catch_unwind(|| %s) {\n", call)
+	b.WriteString("\t\tOk(v) => {\n")
+	switch {
+	case errKind == "result":
+		b.WriteString("\t\t\tmatch v {\n")
+		switch okKind {
+		case "bool":
+			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_bool(%s, %s, x),\n", q, argsLit)
+		case "string":
+			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_str(%s, %s, &x),\n", q, argsLit)
+		case "i64":
+			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_i64(%s, %s, x as i64),\n", q, argsLit)
+		case "f64":
+			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_f64(%s, %s, x as f64),\n", q, argsLit)
+		default:
+			b.WriteString("\t\t\t\tOk(_) => {},\n")
+		}
+		fmt.Fprintf(&b, "\t\t\t\tErr(e) => emit_err(%s, %s, &format!(\"{:?}\", e)),\n", q, argsLit)
+		b.WriteString("\t\t\t}\n")
+	case strings.HasSuffix(okKind, ":option"):
+		b.WriteString("\t\t\tmatch v {\n")
+		fmt.Fprintf(&b, "\t\t\t\tSome(x) => emit(%s, %s, &format!(\"{:?}\", x)),\n", q, argsLit)
+		fmt.Fprintf(&b, "\t\t\t\tNone => emit(%s, %s, \"null\"),\n", q, argsLit)
+		b.WriteString("\t\t\t}\n")
+	case okKind == "bool":
+		fmt.Fprintf(&b, "\t\t\temit_bool(%s, %s, v);\n", q, argsLit)
+	case okKind == "string":
+		fmt.Fprintf(&b, "\t\t\temit_str(%s, %s, &v);\n", q, argsLit)
+	case okKind == "i64":
+		fmt.Fprintf(&b, "\t\t\temit_i64(%s, %s, v as i64);\n", q, argsLit)
+	case okKind == "f64":
+		fmt.Fprintf(&b, "\t\t\temit_f64(%s, %s, v as f64);\n", q, argsLit)
+	case okKind == "unit":
+		fmt.Fprintf(&b, "\t\t\temit(%s, %s, \"null\");\n", q, argsLit)
+	default:
+		fmt.Fprintf(&b, "\t\t\temit(%s, %s, &format!(\"{:?}\", v));\n", q, argsLit)
+	}
+	b.WriteString("\t\t}\n")
+	// The panic's own payload, not the word "panic": a Go port can only match the text if the recording has it.
+	fmt.Fprintf(&b, "\t\tErr(e) => {\n")
+	b.WriteString("\t\t\tlet msg = if let Some(s) = e.downcast_ref::<&str>() { s.to_string() }\n")
+	b.WriteString("\t\t\t\telse if let Some(s) = e.downcast_ref::<String>() { s.clone() }\n")
+	b.WriteString("\t\t\t\telse { \"panic\".to_string() };\n")
+	fmt.Fprintf(&b, "\t\t\temit_err(%s, %s, &msg);\n", q, argsLit)
+	b.WriteString("\t\t}\n")
+	b.WriteString("\t}\n")
+	return b.String()
+}
+
+// rustLiteral writes one argument: a Rust literal of the parameter's own type, plus the JSON the case file
+// carries for the same value.
+func rustLiteral(v any, dialect, raw string) (string, string, error) {
+	if v == nil {
+		switch dialect {
+		case "String":
+			return `String::new()`, `null`, nil
+		case "boolean":
+			return "false", "false", nil
+		case "int", "long":
+			return "0", "0", nil
+		case "float":
+			return "0.0", "0", nil
+		}
+		return "", "", fmt.Errorf("no Rust literal for nil as %q", raw)
+	}
+	switch dialect {
+	case "String":
+		s, ok := v.(string)
+		if !ok {
+			s = fmt.Sprint(v)
+		}
+		json := rustJSONString(s)
+		if strings.HasPrefix(raw, "&") || raw == "&str" {
+			return rustStr(s), json, nil
+		}
+		return rustStr(s) + ".to_string()", json, nil
+	case "boolean":
+		b, _ := v.(bool)
+		if b {
+			return "true", "true", nil
+		}
+		return "false", "false", nil
+	case "int", "long":
+		n, ok := rustInt(v)
+		if !ok {
+			return "", "", fmt.Errorf("not an integer: %v", v)
+		}
+		switch raw {
+		case "i8":
+			return fmt.Sprintf("%d_i8", n), fmt.Sprint(n), nil
+		case "i16":
+			return fmt.Sprintf("%d_i16", n), fmt.Sprint(n), nil
+		case "i32":
+			return fmt.Sprintf("%d_i32", n), fmt.Sprint(n), nil
+		case "u8":
+			return fmt.Sprintf("%d_u8", n), fmt.Sprint(n), nil
+		case "u16":
+			return fmt.Sprintf("%d_u16", n), fmt.Sprint(n), nil
+		case "u32":
+			return fmt.Sprintf("%d_u32", n), fmt.Sprint(n), nil
+		case "u64":
+			return fmt.Sprintf("%d_u64", n), fmt.Sprint(n), nil
+		case "usize":
+			return fmt.Sprintf("%d_usize", n), fmt.Sprint(n), nil
+		case "isize":
+			return fmt.Sprintf("%d_isize", n), fmt.Sprint(n), nil
+		case "i64":
+			return fmt.Sprintf("%d_i64", n), fmt.Sprint(n), nil
+		}
+		return fmt.Sprint(n), fmt.Sprint(n), nil
+	case "float":
+		f, ok := rustFloat(v)
+		if !ok {
+			return "", "", fmt.Errorf("not a number: %v", v)
+		}
+		lit := fmt.Sprintf("%v", f)
+		switch raw {
+		case "f32":
+			return lit + "_f32", lit, nil
+		case "f64":
+			return lit + "_f64", lit, nil
+		}
+		return lit, lit, nil
+	case "char":
+		s, _ := v.(string)
+		r := []rune(s)
+		if len(r) == 0 {
+			return "", "", fmt.Errorf("no character")
+		}
+		return "'" + rustCharEscape(r[0]) + "'", rustJSONString(string(r[0])), nil
+	}
+	return "", "", fmt.Errorf("no Rust literal for %q", raw)
+}
+
+// rustInt reads a recorded value as an integer, whatever width it arrived in.
+func rustInt(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+// rustFloat reads a recorded value as a float, keeping NaN and the infinities.
+func rustFloat(v any) (float64, bool) {
+	switch f := v.(type) {
+	case float64:
+		return f, true
+	case float32:
+		return float64(f), true
+	case int64:
+		return float64(f), true
+	case int:
+		return float64(f), true
+	}
+	return 0, false
+}
+
+func rustCharEscape(r rune) string {
+	switch r {
+	case '\'':
+		return `\'`
+	case '\\':
+		return `\\`
+	case '\n':
+		return `n`
+	}
+	return string(r)
+}
+
+// rustStr writes a Rust string literal, escaping what would end it.
+func rustStr(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// rustJSONString writes the same text as the case file's JSON string.
+func rustJSONString(s string) string {
+	// The case file is JSON, and the wire codec reads a JSON string: same escaping, no Rust-only spellings.
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, `\u%04x`, r)
+				continue
+			}
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}

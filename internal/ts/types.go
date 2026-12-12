@@ -108,6 +108,10 @@ const (
 	Kotlin     Lang = "kotlin"
 	CSharp     Lang = "csharp"
 	PowerShell Lang = "powershell"
+	// Rust is the eleventh: `analyze` reads it through the grammar already in the parser dependency, and
+	// `record` drives a generated cargo harness. It arrived because a real project — a 405k-line Rust
+	// workspace — could not be planned at all, and "which files did you skip" was the whole answer.
+	Rust Lang = "rust"
 )
 
 // LangOf picks a grammar from a file name, and reports whether it knows the language.
@@ -138,6 +142,8 @@ func LangOf(path string) (Lang, bool) {
 		return CSharp, true
 	case strings.HasSuffix(path, ".ps1"), strings.HasSuffix(path, ".psm1"):
 		return PowerShell, true
+	case strings.HasSuffix(path, ".rs"):
+		return Rust, true
 	}
 	return "", false
 }

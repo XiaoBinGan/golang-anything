@@ -137,6 +137,35 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西
 `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的报告，所以跑过 `diff`/`build` 之后重跑 `map` 会让
 这两个提交过的文件变脏；干净克隆读到的是 `not run` 与 `no`。
 
+## Rust：能录什么，不能录什么
+
+Rust 是第十一种语言。`analyze` 用依赖里已有的 grammar 读它，`record` 生成一个 harness 与单元**一起用 `rustc` 编**，
+所以每个字面量都由编译器检查过；`gate`、`check` 与别的语言没有区别。
+
+```sh
+golang-anything analyze .
+golang-anything scaffold --unit src/lib.rs go-ports/lib
+golang-anything record   --unit src/lib.rs go-ports/lib
+#   填 go-ports/lib/port.go（导出 Registry）
+golang-anything gate     go-ports/lib
+```
+
+**能录**：参数是 `&str`/`String`/`bool`/`char`/整数/浮点，返回 `bool`/`String`/数字/`()`/`Result<T, E>`
+（`Ok` 与 `Err` 都进用例；`panic!`、`unwrap()`、`expect()` 的行会被算成「会失败的路径」，其 panic 文本也录进用例）。
+
+**会点名跳过**（走 stderr，不写进 cases.jsonl）：
+
+| 情况 | 为什么 |
+| --- | --- |
+| `&self` / `&mut self` 方法 | 端口得先拥有那个结构体；先做 `promote` 式的包装，或把状态搬进 Go |
+| 返回结构体/未知类型 | Rust 打印 `Row { cells: [] }`，Go 复现不了这种 `Debug` 输出，录了也无法比对 |
+| 返回 `Option<T>` | 同上（`Some(5)`），等一个 JSON 化的打印器 |
+| 参数是 `&[u8]`、`&dyn Fn`、`Vec<T>` | 生成器还没有这些类型 |
+| 单元引用别的 crate | harness 用 `#[path]` 引入单个文件，`rustc` 会说缺 crate——这是目前最硬的墙 |
+
+`ws_accept` 那种「纯函数但依赖 `sha1`/`base64`」的单元就卡在最后一条；把它录进来需要让 harness 变成真正的
+cargo 包（Cargo.toml + 依赖解析），那是下一步。
+
 ## 给 agent 用
 
 ```sh

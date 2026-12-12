@@ -507,9 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（176 条）
+## 四、让检查本身可信（177 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Rust is the eleventh language — analyze reads it, record compiles a harness with rustc**
+  - 起因是 craft-anything：993 个 `.rs`、405,270 行，`analyze` 原来第一句就是「916 个文件读不了」。现在 `LangOf` 认 `.rs`，
+    extractor 读 `pub fn` 与 `impl` 里的公开方法/关联函数，`panic!`/`unwrap()`/`expect()` 的行算作会失败的路径，
+    它的 **panic 文本也录进用例**——否则 Go 端口没法比对（第一版录成字面量 `"panic"`，gate 立刻报了 24/24 不一致）。
+  - `record` 生成 harness 与单元一起 `rustc --edition 2021` 编，字面量由编译器检查：`&str` 与 `String` 是两种写法（E0308 教训），
+    `7` 要带 `_u8`/`_i64` 后缀。**明确跳过**并写到 stderr：`&self` 方法、结构体/`Option` 返回值、`&[u8]`/`Vec<T>`/`&dyn Fn` 参数、
+    引用别的 crate 的单元（harness 现在是单文件 `#[path]`，需要真 cargo 包）。
+  - 结果：craft-anything **424 个可规划单元**；探针 crate 上 `notice`+`parse` 录 **24 例**、`gate` **24/24** 绿（`parse` 的三条 panic 文本逐字复制到 Go 端口才绿）。
+  - 测试：`internal/ts/rust_test.go`（私有不外露、`&self` 带 self、关联函数无 self、`unwrap`/`panic!` 两条 throw 行）、
+    `internal/record/rust_recorder_test.go`（返回类型拆分、字面量拼写、跳过规则、以及有 rustc 时真跑一遍端到端）；`analyze` 的 `.rs` 从不读到可读，
+    两条 `readable_test` 守卫同步改。`make check` 182/0、`negative.sh` 52 条对照全过。
 - **docs: what happened when craft-anything met this tool — the half it can read, and the fullmatch trap gate caught**
   - 新页 `docs/craft-anything.md`：对方是 **993 个 `.rs` / 405,270 行**的 Rust 工作区，`analyze` 第一段就点名 **916 个 `.rs` 读不了**，规划出来的 11 个单元是它的 Python/PowerShell 打包脚本。
   - 端到端移植了其中 `notice()` 一个函数：`record` 28 例 → 朴素 Go 端口（`MatchString` 无锚点）**28/28 全绿但是错的** → `--inputs` 补三条领域用例 → `gate` **2/34 红**（`OFL-A.txt.bak`、`x OFL-A.txt`）→ 加 `\A…\z` → **34/34**，`check` 走真 wrapper **54/54**，`report` 报 **7.87x**。这一轮的价值在「绿不等于对」，不在那个函数本身。
