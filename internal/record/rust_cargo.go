@@ -18,7 +18,12 @@ import (
 
 const harnessDir = ".golang-anything"
 
-// rustCrateRoot walks up from a unit to the nearest Cargo.toml that describes a package (not just a workspace).
+// RustCrateRoot walks up from a unit to the nearest Cargo.toml that describes a package (not just a workspace).
+// It is exported for `bench`, which builds the same cargo package the recorder does.
+func RustCrateRoot(unitPath string) string {
+	return rustCrateRoot(unitPath)
+}
+
 func rustCrateRoot(unitPath string) string {
 	dir := filepath.Dir(unitPath)
 	for {
@@ -124,6 +129,10 @@ var pathInSpec = regexp.MustCompile(`path\s*=\s*"([^"]+)"`)
 //
 // Every `path = "…"` is rewritten to an absolute path, because the generated package does not sit where the crate
 // does: `path = "../formats"` means "the sibling of this crate", and copying it verbatim would point at nothing.
+func RustHarnessManifest(crateRoot, unitPath, binary string) (string, error) {
+	return rustHarnessManifest(crateRoot, unitPath, binary)
+}
+
 func rustHarnessManifest(crateRoot, unitPath, binary string) (string, error) {
 	deps, err := rustDeps(filepath.Join(crateRoot, "Cargo.toml"))
 	if err != nil {

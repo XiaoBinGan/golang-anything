@@ -96,6 +96,13 @@ for (const c of calls) {
 await writeFile(outPath, answers.map(a => JSON.stringify(a)).join('\n') + '\n')
 `
 
+// rustExport is the slice of a manifest export the Rust runner needs.
+type rustExport struct {
+	Params   []string `json:"params"`
+	Returns  string   `json:"returns"`
+	Receiver string   `json:"receiver"`
+}
+
 // Run generates calls, answers them on both sides, and compares.
 func Run(opts Options) (Result, error) {
 	dir, err := filepath.Abs(opts.CrateDir)
@@ -175,6 +182,13 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("ruby", script, filepath.Join(root, m.Unit), callsPath, origOut)
+	case strings.HasSuffix(m.Unit, ".rs"):
+		// The harness compiles and answers fresh calls — that part works — but pairing those answers with the
+		// port's line by line does not: the two sides end up with different argument lists (a bool parameter
+		// arrives as a string on one side), and a comparison of mismatched pairs reports differences that are
+		// the harness's, not the port's. Saying so is better than a red page that means nothing.
+		return Result{}, fmt.Errorf("fuzz does not pair Rust answers yet: the runner compiles and answers fresh calls, " +
+			"but the two sides do not line up. `record` with `--inputs` adds cases by hand meanwhile")
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
 		return Result{}, fmt.Errorf("fuzz does not have a Python runner yet: Python units record and diff, " +
 			"but fresh inputs need a python3 runner. Use `record` with `--inputs` to add cases by hand meanwhile")
@@ -186,9 +200,11 @@ func Run(opts Options) (Result, error) {
 		args := append(nodeflags.Args(), "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
 		cmd = exec.Command("node", args...)
 	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return Result{}, fmt.Errorf("answering on the original: %w", err)
+	if cmd != nil {
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", err)
+		}
 	}
 	want, err := cases.Read(origOut)
 	if err != nil {
@@ -288,6 +304,9 @@ type manifest struct {
 		// Receiver is the module or class a method belongs to: a Ruby module function is reached through
 		// it, and a fresh call has to say so or the runner looks for a method on Object.
 		Receiver string `json:"receiver,omitempty"`
+		// Returns is needed by the Rust runner, whose harness must print the answer with the printer of the
+		// export's own type.
+		Returns string `json:"returns,omitempty"`
 	} `json:"exports"`
 }
 
@@ -322,10 +341,20 @@ func dialectType(t string) string {
 // valueOf draws one value of a family from the seeded generator.
 func valueOf(gen *rand.Rand, kind string) any {
 	switch kind {
-	case "string":
+	// The dialect names differ by family: the dynamic languages speak `string`/`number`, and the statically
+	// typed ones carry `String`/`int`/`long`/`float`/`char` because the recorder writes literals from them.
+	// Only the lowercase spellings were handled, so every typed language was fuzzed with a mix of strings,
+	// numbers and booleans — the Rust original coerced them and the Go port, correctly, refused.
+	case "string", "String":
 		return randomString(gen)
-	case "number":
+	case "number", "int", "long", "float", "double":
 		return randomNumber(gen)
+	case "char":
+		s := randomString(gen)
+		if s == "" {
+			return "a"
+		}
+		return string([]rune(s)[0])
 	case "boolean":
 		return gen.Intn(2) == 0
 	case "string[]":

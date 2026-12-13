@@ -22,76 +22,7 @@ func rustRecorder(plan map[string]planEntry) (string, error) {
 
 	// The harness's own source, written with backticks: every quote here is part of the Rust, never a Go escape.
 	// The first version mixed the two and rustc answered `invalid format string: expected }, found \"`.
-	b.WriteString(`use std::panic;
-
-fn esc(s: &str) -> String {
-	let mut out = String::new();
-	for c in s.chars() {
-		match c {
-			'"' => out.push_str("\\\""),
-			'\\' => out.push_str("\\\\"),
-			'\n' => out.push_str("\\n"),
-			'\r' => out.push_str("\\r"),
-			'\t' => out.push_str("\\t"),
-			c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-			c => out.push(c),
-		}
-	}
-	out
-}
-
-fn emit(fname: &str, args: &str, answer: &str) {
-	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, answer);
-}
-fn emit_err(fname: &str, args: &str, msg: &str) {
-	println!("{{\"fn\":\"{}\",\"args\":{},\"error\":\"{}\"}}", fname, args, esc(msg));
-}
-fn emit_str(fname: &str, args: &str, v: &str) {
-	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":\"{}\"}}", fname, args, esc(v));
-}
-fn emit_bool(fname: &str, args: &str, v: bool) {
-	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
-}
-fn emit_i64(fname: &str, args: &str, v: i64) {
-	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
-}
-fn emit_f64(fname: &str, args: &str, v: f64) {
-	if v.is_nan() {
-		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"NaN\"}}}}", fname, args);
-	} else if v.is_infinite() {
-		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"{}\"}}}}", fname, args, if v > 0.0 { "Infinity" } else { "-Infinity" });
-	} else if v == 0.0 && v.is_sign_negative() {
-		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"-0\"}}}}", fname, args);
-	} else {
-		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
-	}
-}
-
-`)
-
-	// One printer per element kind a `Vec<T>` can carry: a JSON array, not Debug's "[1, 2, 3]".
-	b.WriteString(`fn rust_list_i64(v: &Vec<i64>) -> String {
-	let body: Vec<String> = v.iter().map(|x| x.to_string()).collect();
-	format!("[{}]", body.join(","))
-}
-fn rust_list_f64(v: &Vec<f64>) -> String {
-	let body: Vec<String> = v.iter().map(|x| {
-		if x.is_nan() { "{\"$number\":\"NaN\"}".to_string() }
-		else if x.is_infinite() { format!("{{\"$number\":\"{}\"}}", if *x > 0.0 { "Infinity" } else { "-Infinity" }) }
-		else { x.to_string() }
-	}).collect();
-	format!("[{}]", body.join(","))
-}
-fn rust_list_bool(v: &Vec<bool>) -> String {
-	let body: Vec<String> = v.iter().map(|x| x.to_string()).collect();
-	format!("[{}]", body.join(","))
-}
-fn rust_list_string(v: &Vec<String>) -> String {
-	let body: Vec<String> = v.iter().map(|x| format!("\"{}\"", esc(x))).collect();
-	format!("[{}]", body.join(","))
-}
-
-`)
+	b.WriteString(rustHarnessPrelude())
 
 	names := make([]string, 0, len(plan))
 	for name := range plan {
@@ -324,6 +255,11 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 	if v == nil {
 		switch dialect {
 		case "String":
+			// `&str` and `String` are one dialect, two types: the empty string answers the first, and
+			// `String::new()` the second. A fuzz run mixed them up and rustc answered E0308 on every call.
+			if strings.HasPrefix(raw, "&") {
+				return `""`, `null`, nil
+			}
 			return `String::new()`, `null`, nil
 		case "boolean":
 			return "false", "false", nil
@@ -494,7 +430,7 @@ func rustJSONString(s string) string {
 	for _, r := range s {
 		switch r {
 		case '"':
-			b.WriteString(`"`)
+			b.WriteString(`\"`)
 		case '\\':
 			b.WriteString(`\\`)
 		case '\n':
@@ -513,4 +449,172 @@ func rustJSONString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// RustTimingSource writes a Rust program that times one function over the same argument tuples the recorder
+// records, and prints the bench row format (`[{"name":…,"cases":…,"ns":…}]`). It lives here, next to the literal
+// writer, because a benchmark that calls a different value than the case file holds proves nothing.
+func RustTimingSource(unitPath, fnName, fnPath string, params []string, returns string, repeat int) (string, error) {
+	okKind, _ := rustReturnKind(returns)
+	if len(params) > 0 && params[0] == "self" {
+		return "", fmt.Errorf("%s takes &self: timing needs a receiver, and the port has none", fnName)
+	}
+	// `params` arrive as the source's own spellings (`&str`, `bool`): the generator needs the dialect to pick
+	// values and the raw type to spell the literal, and the first version passed the raw spelling to both —
+	// every tuple then failed with "no Rust literal for \"bool\"".
+	types := make([]string, len(params))
+	for i, p := range params {
+		types[i] = dialectType(p)
+	}
+	entry := planEntry{Path: fnPath, Types: types, Raw: params, Returns: returns, RawReturns: returns}
+	cases := rustCaseTuples(types)
+
+	var calls strings.Builder
+	for _, args := range cases {
+		literals := make([]string, len(args))
+		fine := true
+		for i, v := range args {
+			lit, _, err := rustLiteral(v, types[i], params[i])
+			if err != nil {
+				fine = false
+				break
+			}
+			literals[i] = lit
+		}
+		if !fine {
+			continue
+		}
+		fmt.Fprintf(&calls, "\t\tlet t = std::time::Instant::now();\n")
+		fmt.Fprintf(&calls, "\t\tfor _ in 0..%d { let _ = std::hint::black_box(unit::%s(%s)); }\n",
+			repeat, strings.ReplaceAll(entry.Path, ".", "::"), strings.Join(literals, ", "))
+		calls.WriteString("\t\tlet ns = t.elapsed().as_nanos() as u64;\n")
+		calls.WriteString("\t\ttotal_ns += ns; calls += 1;\n")
+	}
+	if calls.Len() == 0 {
+		return "", fmt.Errorf("%s: no case literals could be written for its parameters", fnName)
+	}
+	src := fmt.Sprintf(`#[path = %q]
+mod unit;
+
+fn main() {
+	// Warm-up first: the first call pays for page faults and branch prediction, and charging that to the
+	// benchmark made the numbers wobble by a third between runs.
+	for _ in 0..3 { let _ = std::hint::black_box(0); }
+	let mut total_ns: u64 = 0;
+	let mut calls: u64 = 0;
+	{
+%s	}
+	println!("[{{\"name\":\"%s\",\"cases\":{},\"ns\":{}}}]", calls, total_ns);
+}
+`, strings.ReplaceAll(unitPath, `\`, "/"), calls.String(), fnName)
+	_ = okKind
+	return src, nil
+}
+
+// RustCall is one call to answer on the original side: what to call, with which arguments, in which types.
+type RustCall struct {
+	Fn      string   // the export name, as the case file spells it
+	Path    string   // how the harness reaches it: `name` or `Owner::name`
+	Types   []string // the source's own spellings, one per argument
+	Returns string   // the source's own return type
+	Args    []any    // the values, from the fuzz generator
+}
+
+// RustAnswersSource writes a Rust program that answers a list of calls and prints one case line each. It is the
+// Rust runner `fuzz` uses: Rust has no JSON in its standard library, so the calls are compiled in rather than read.
+func RustAnswersSource(unitPath string, calls []RustCall) (string, error) {
+	plan := map[string]planEntry{}
+	for _, c := range calls {
+		if _, seen := plan[c.Fn]; seen {
+			continue
+		}
+		types := make([]string, len(c.Types))
+		for i, t := range c.Types {
+			types[i] = dialectType(t)
+		}
+		plan[c.Fn] = planEntry{Path: c.Path, Types: types, Raw: c.Types, Returns: dialectType(c.Returns), RawReturns: c.Returns}
+	}
+	var b strings.Builder
+	for _, c := range calls {
+		entry := plan[c.Fn]
+		if strings.Contains(entry.Path, "::") || (len(entry.Raw) > 0 && entry.Raw[0] == "self") {
+			// A receiver has to be built before a method can be called; fuzz skips it the same way record does.
+			continue
+		}
+		literals := make([]string, len(c.Args))
+		raw := make([]string, len(c.Args))
+		fine := true
+		for i, v := range c.Args {
+			lit, rawLit, err := rustLiteral(v, entry.Types[i], rawAt(entry.Raw, i))
+			if err != nil {
+				fine = false
+				break
+			}
+			literals[i] = lit
+			raw[i] = rawLit
+		}
+		if !fine {
+			continue
+		}
+		argsJSON := "[" + strings.Join(raw, ",") + "]"
+		target := strings.ReplaceAll(entry.Path, ".", "::")
+		okKind, errKind := rustReturnKind(entry.RawReturns)
+		b.WriteString(rustEmit(c.Fn, argsJSON, fmt.Sprintf("unit::%s(%s)", target, strings.Join(literals, ", ")), okKind, errKind))
+	}
+	if b.Len() == 0 {
+		return "", fmt.Errorf("no call could be written as a Rust literal")
+	}
+	src := fmt.Sprintf("#[path = %q]\nmod unit;\n\n%s\nfn main() {\n%s}\n",
+		strings.ReplaceAll(unitPath, `\`, "/"), rustHarnessPrelude(), b.String())
+	return src, nil
+}
+
+// rustHarnessPrelude is the harness's own Rust source: escaping, and one printer per answer kind. It is written
+// with backticks so every quote belongs to the Rust, never to a Go escape.
+func rustHarnessPrelude() string {
+	return `use std::panic;
+
+fn esc(s: &str) -> String {
+	let mut out = String::new();
+	for c in s.chars() {
+		match c {
+			'"' => out.push_str("\\\""),
+			'\\' => out.push_str("\\\\"),
+			'\n' => out.push_str("\\n"),
+			'\r' => out.push_str("\\r"),
+			'\t' => out.push_str("\\t"),
+			c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+			c => out.push(c),
+		}
+	}
+	out
+}
+
+fn emit(fname: &str, args: &str, answer: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, answer);
+}
+fn emit_err(fname: &str, args: &str, msg: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"error\":\"{}\"}}", fname, args, esc(msg));
+}
+fn emit_str(fname: &str, args: &str, v: &str) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":\"{}\"}}", fname, args, esc(v));
+}
+fn emit_bool(fname: &str, args: &str, v: bool) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+}
+fn emit_i64(fname: &str, args: &str, v: i64) {
+	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+}
+fn emit_f64(fname: &str, args: &str, v: f64) {
+	if v.is_nan() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"NaN\"}}}}", fname, args);
+	} else if v.is_infinite() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"{}\"}}}}", fname, args, if v > 0.0 { "Infinity" } else { "-Infinity" });
+	} else if v == 0.0 && v.is_sign_negative() {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"-0\"}}}}", fname, args);
+	} else {
+		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
+	}
+}
+`
 }

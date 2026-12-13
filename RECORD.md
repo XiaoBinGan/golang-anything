@@ -507,9 +507,18 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（178 条）
+## 四、让检查本身可信（179 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: the Rust chain reaches bench and report, and fuzz says which half it cannot do**
+  - `bench` 有了 Rust 计时器：每个导出生成一个 harness（同一批字面量、同一个 cargo 包），`report` 因此在 craft-anything 的
+    `wasm_plugin.rs` 上给出 **100.11x**（几何平均，66/66 用例）。实测三行：`echo_plugin_wat` 77.26x、`check_plugin_wat` 37.01x、
+    `component_wat` 204.82x。
+  - 修了三个真 bug：`rustJSONString` 不转义 `"`（fuzz/record 的 args 会写出坏 JSON）；fuzz 的 `valueOf` 只认小写方言名，
+    于是**所有静态类型语言**都被喂了混合类型（Rust 原文靠 harness 强转、Go 端口正确地拒绝）；`&str` 的 nil 字面量被写成
+    `String::new()`（E0308）。
+  - `fuzz` 的 Rust runner 能编译并回答新输入，但两侧答案对不齐（bool 参数在一侧变成字符串）——所以它对 Rust
+    **明说**「does not pair Rust answers yet」，并指向 `record --inputs`。没做成的事写在报错里，不写在 README 里。
 - **feat: the Rust harness is a cargo package, so a real craft-anything unit ports to Go**
   - 单元所在目录往上找到 `Cargo.toml` 时，`record` 在 `<crate>/.golang-anything/` 生成一个小 cargo 包：抄该 crate 的 `[dependencies]`，
     `{ workspace = true }` 从工作区根 `<workspace.dependencies>` 取，`path = "…"` 改写成绝对路径，并给生成的包一个空的 `[workspace]`

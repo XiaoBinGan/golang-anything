@@ -202,8 +202,12 @@ golang-anything gate     go-ports/lib</code></pre>
 </p>
 <table><thead><tr><th>情况</th><th>为什么</th></tr></thead><tbody><tr><td><code>&amp;self</code> / <code>&amp;mut self</code> 方法</td><td>端口得先拥有那个结构体；先做 <code>promote</code> 式的包装，或把状态搬进 Go</td></tr><tr><td>返回结构体/未知类型</td><td>Rust 打印 <code>Row { cells: [] }</code>，Go 复现不了这种 <code>Debug</code> 输出，录了也无法比对</td></tr><tr><td>返回 <code>Option&lt;T&gt;</code></td><td>同上（<code>Some(5)</code>），等一个 JSON 化的打印器</td></tr><tr><td>参数是 <code>&amp;[u8]</code>、<code>&amp;dyn Fn</code>、<code>Vec&lt;T&gt;</code></td><td>生成器还没有这些类型</td></tr><tr><td>单元所在的 crate 根本编不过</td><td>cargo 会给出与项目相同的错误；这不是工具的问题，<code>analyze</code> 仍然规划这个单元</td></tr></tbody></table>
 <p>
-<code>ws_accept</code> 那种「纯函数但依赖 <code>sha1</code>/<code>base64</code>」的单元就卡在最后一条；把它录进来需要让 harness 变成真正的
-cargo 包（Cargo.toml + 依赖解析），那是下一步。
+<code>ws_accept</code> 那种「纯函数但依赖 <code>sha1</code>/<code>base64</code>」的单元<strong>已经能录</strong>：harness 现在是一个真正的 cargo 包（见上）。
+</p>
+<p>
+<strong><code>bench</code> / <code>report</code> 也能用</strong>：每个导出生成一个计时 harness（同样的字面量、同样的 cargo 包），<code>report</code> 因此能给 Rust 单元出
+「原式 per call / Go per call / 加速比」。<strong><code>fuzz</code> 还不行</strong>：runner 能编出来并回答新输入，但两侧答案对不齐，所以它
+<strong>明说</strong>「fuzz does not pair Rust answers yet」，让你先用 <code>record --inputs</code> 手工补用例——比给出一页没意义的红要好。
 </p>
 <h2>给 agent 用</h2>
 <pre><code>golang-anything setup            # 注册进已安装 agent 的配置（只碰自己的键，重复执行幂等）

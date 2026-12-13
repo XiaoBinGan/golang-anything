@@ -169,8 +169,11 @@ golang-anything gate     go-ports/lib
 | 参数是 `&[u8]`、`&dyn Fn`、`Vec<T>` | 生成器还没有这些类型 |
 | 单元所在的 crate 根本编不过 | cargo 会给出与项目相同的错误；这不是工具的问题，`analyze` 仍然规划这个单元 |
 
-`ws_accept` 那种「纯函数但依赖 `sha1`/`base64`」的单元就卡在最后一条；把它录进来需要让 harness 变成真正的
-cargo 包（Cargo.toml + 依赖解析），那是下一步。
+`ws_accept` 那种「纯函数但依赖 `sha1`/`base64`」的单元**已经能录**：harness 现在是一个真正的 cargo 包（见上）。
+
+**`bench` / `report` 也能用**：每个导出生成一个计时 harness（同样的字面量、同样的 cargo 包），`report` 因此能给 Rust 单元出
+「原式 per call / Go per call / 加速比」。**`fuzz` 还不行**：runner 能编出来并回答新输入，但两侧答案对不齐，所以它
+**明说**「fuzz does not pair Rust answers yet」，让你先用 `record --inputs` 手工补用例——比给出一页没意义的红要好。
 
 ## 给 agent 用
 

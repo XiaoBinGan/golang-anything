@@ -315,6 +315,19 @@ func Run(opts Options) (Result, error) {
 	origOut := filepath.Join(work, "bench-original.json")
 	var cmd *exec.Cmd
 	handled := false
+
+	if strings.HasSuffix(m.Unit, ".rs") {
+		// Rust is timed through the same cargo package the recorder builds: one harness per export, each
+		// printing the row format, then the rows are merged into the file the rest of bench reads.
+		rows, err := rustBenchRows(dir, work, unitPath, m.Exports, repeat)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := os.WriteFile(origOut, rows, 0o644); err != nil {
+			return Result{}, err
+		}
+		handled = true
+	}
 	if strings.HasSuffix(m.Unit, ".c") || strings.HasSuffix(m.Unit, ".cpp") ||
 		strings.HasSuffix(m.Unit, ".cc") || strings.HasSuffix(m.Unit, ".cxx") {
 		cpp := !strings.HasSuffix(m.Unit, ".c")
@@ -571,6 +584,64 @@ func unitPath(crateDir, rel string) (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// rustBenchRows times each export through cargo and answers the rows JSON bench already understands.
+//
+// One cargo package is built once and re-run per export: the dependency graph is the slow part, and rewriting
+// only `src/main.rs` keeps that build cached.
+func rustBenchRows(crateDir, work, unitPath string, exports []struct {
+	Name    string   `json:"name"`
+	Params  []string `json:"params"`
+	Returns string   `json:"returns"`
+}, repeat int) ([]byte, error) {
+	root := record.RustCrateRoot(unitPath)
+	if root == "" {
+		return nil, fmt.Errorf("timing a Rust unit needs its crate's Cargo.toml, and none was found above %s", unitPath)
+	}
+	dir := filepath.Join(root, ".golang-anything-bench")
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		return nil, err
+	}
+	manifest, err := record.RustHarnessManifest(root, unitPath, "ga-bench")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(manifest), 0o644); err != nil {
+		return nil, err
+	}
+	var rows []json.RawMessage
+	for _, e := range exports {
+		src, err := record.RustTimingSource(unitPath, e.Name, e.Name, e.Params, e.Returns, repeat)
+		if err != nil {
+			// A method or an unprintable signature cannot be timed here; the run continues without it, and the
+			// row simply does not exist rather than carrying a made-up number.
+			fmt.Fprintf(os.Stderr, "golang-anything: bench: %v\n", err)
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(src), 0o644); err != nil {
+			return nil, err
+		}
+		run := exec.Command("cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
+		run.Stderr = os.Stderr
+		out, err := run.Output()
+		if err != nil {
+			return nil, fmt.Errorf("timing %s with cargo: %w", e.Name, err)
+		}
+		rows = append(rows, json.RawMessage(strings.TrimSpace(string(out))))
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("no Rust export could be timed")
+	}
+	// Each harness printed a one-element array; the bench format wants one array of rows.
+	merged := "[" + strings.Join(func() []string {
+		parts := make([]string, len(rows))
+		for i, r := range rows {
+			parts[i] = strings.TrimSuffix(strings.TrimPrefix(string(r), "["), "]")
+		}
+		return parts
+	}(), ",") + "]"
+	return []byte(merged), nil
 }
 
 func readRows(path string) ([]Row, error) {
