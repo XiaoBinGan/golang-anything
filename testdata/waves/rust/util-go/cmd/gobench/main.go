@@ -40,12 +40,7 @@ func toInt(v any) int {
 }
 
 var typedPrepare = map[string]func([]any) func() error{
-	"pad": func(args []any) func() error { v0 := args[0].(string);
-		v1 := args[1].(float64)
-		return func() error { _, err := port.Pad(v0, v1); return err } },
-	"repeat": func(args []any) func() error { v0 := args[0].(string);
-		v1 := args[1].(float64)
-		return func() error { _, err := port.Repeat(v0, v1); return err } },
+
 }
 
 func main() {

@@ -40,17 +40,7 @@ func toInt(v any) int {
 }
 
 var typedPrepare = map[string]func([]any) func() error{
-	"half": func(args []any) func() error { v0 := args[0].(float64)
-		return func() error { _, err := port.Half(v0); return err } },
-	"divide": func(args []any) func() error { v0 := args[0].(float64);
-		v1 := args[1].(float64)
-		return func() error { _, err := port.Divide(v0, v1); return err } },
-	"negativeZero": func(args []any) func() error { 
-		return func() error { _, err := port.NegativeZero(); return err } },
-	"loneSurrogate": func(args []any) func() error { 
-		return func() error { _, err := port.LoneSurrogate(); return err } },
-	"isNegativeZero": func(args []any) func() error { v0 := args[0].(float64)
-		return func() error { _, err := port.IsNegativeZero(v0); return err } },
+
 }
 
 func main() {

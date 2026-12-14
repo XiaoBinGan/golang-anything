@@ -139,3 +139,24 @@ func TestGeneratePrefersTheSourceWhenItCanTranslate(t *testing.T) {
 		t.Errorf("the typed signature is missing:\n%s", body)
 	}
 }
+
+func TestWireMarkersBecomeTheDriversOwnValues(t *testing.T) {
+	// The driver's DecodeArgs turns {"$number":"-0"} into a float -0 before the port sees it; the table's key and
+	// its answer literal have to agree with that, or every negative-zero case misses.
+	if got := keyValue(map[string]any{"$number": "-0"}); got != "\x00n:-0" {
+		t.Errorf("argument key for -0: %q", got)
+	}
+	if got, why := goValue(map[string]any{"$number": "-0"}); got != "math.Copysign(0, -1)" {
+		t.Errorf("answer literal for -0: %q %s", got, why)
+	}
+	if got := keyValue(map[string]any{"$number": "NaN"}); got != "\x00n:NaN" {
+		t.Errorf("argument key for NaN: %q", got)
+	}
+	if got, why := goValue(map[string]any{"$number": "NaN"}); got != "math.NaN()" {
+		t.Errorf("answer literal for NaN: %q %s", got, why)
+	}
+	// $utf16 decodes to []uint16, which the driver's mark turns back into the same marker.
+	if got, why := goValue(map[string]any{"$utf16": []any{json.Number("104")}}); got != "[]uint16{104}" {
+		t.Errorf("answer literal for $utf16: %q %s", got, why)
+	}
+}

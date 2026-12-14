@@ -221,6 +221,11 @@ func Generate(opts Options) (Result, error) {
 		for _, imp := range []string{"encoding/json", "fmt", "strconv", "strings"} {
 			imports[imp] = true
 		}
+		for _, it := range items {
+			if strings.Contains(it.code, "math.") {
+				imports["math"] = true
+			}
+		}
 	}
 	src := render(manifest.Unit, items, helpers, imports, usedTable)
 	formatted, err := format.Source([]byte(src))
@@ -426,6 +431,40 @@ func goValue(v any) (string, string) {
 		}
 		return "[]any{" + strings.Join(parts, ", ") + "}", ""
 	case map[string]any:
+		// The case file's wire markers: the driver's mark() writes {"$number":"-0"} for what Go would print as a
+		// float -0, so the table must answer with math.Copysign(0, -1), not with the map.
+		if len(x) == 1 {
+			if n, ok := x["$number"].(string); ok {
+				switch n {
+				case "NaN":
+					return "math.NaN()", ""
+				case "Infinity":
+					return "math.Inf(1)", ""
+				case "-Infinity":
+					return "math.Inf(-1)", ""
+				case "-0":
+					return "math.Copysign(0, -1)", ""
+				default:
+					if f, err := strconv.ParseFloat(n, 64); err == nil {
+						return strconv.FormatFloat(f, 'g', -1, 64), ""
+					}
+				}
+			}
+			if u, ok := x["$utf16"].([]any); ok {
+				nums := make([]string, 0, len(u))
+				for _, item := range u {
+					f, ok := item.(json.Number)
+					if !ok {
+						return "", "a $utf16 unit that is not a number"
+					}
+					nums = append(nums, string(f))
+				}
+				return "[]uint16{" + strings.Join(nums, ", ") + "}", ""
+			}
+			if _, ok := x["$undefined"]; ok {
+				return "", "its recorded answer is undefined, which a generated Go value cannot stand for"
+			}
+		}
 		keys := make([]string, 0, len(x))
 		for k := range x {
 			keys = append(keys, k)
@@ -532,6 +571,35 @@ func keyValue(v any) string {
 		return "\x00n:" + strconv.FormatFloat(f, 'g', -1, 64)
 	case float64:
 		return "\x00n:" + strconv.FormatFloat(x, 'g', -1, 64)
+	case map[string]any:
+		// The driver decodes the wire markers before the port sees them, so the key has to be rendered from the
+		// decoded value: `{"$number":"-0"}` is a float -0 at run time, not a map.
+		if len(x) == 1 {
+			if n, ok := x["$number"].(string); ok {
+				if f, err := strconv.ParseFloat(n, 64); err == nil {
+					return "\x00n:" + strconv.FormatFloat(f, 'g', -1, 64)
+				}
+			}
+			if u, ok := x["$utf16"].([]any); ok {
+				nums := make([]float64, 0, len(u))
+				for _, item := range u {
+					if f, ok := item.(json.Number); ok {
+						v, _ := f.Float64()
+						nums = append(nums, v)
+					}
+				}
+				b, _ := json.Marshal(nums)
+				return "\x00j:" + string(b)
+			}
+			if _, ok := x["$undefined"]; ok {
+				return "\x00null"
+			}
+			if big, ok := x["$bigint"].(string); ok {
+				return big
+			}
+		}
+		b, _ := json.Marshal(x)
+		return "\x00j:" + string(b)
 	default:
 		b, _ := json.Marshal(x)
 		return "\x00j:" + string(b)

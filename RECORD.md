@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（181 条）
+## 四、让检查本身可信（182 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: the decision table answers the wire markers, and bench falls back to the registry**
+  - `synth` 的决定表原先不认 `{"$number":"-0"}` 等 wire 标记：driver 的 `DecodeArgs` 把它解成 float64 -0，而表里的 key 是 `$number` map → 13/328 的 `-0` 用例永远命中不了（`make check` 的 smoke 在做「`go` 全自动」检查时把它暴露了）。现在 `keyValue` 与 `goValue` 都解码这些标记：`-0`/`NaN`/`Infinity`/`$utf16`。
+  - `bench` 的 typed 驱动在没有强类型入口（只有 `Registry` 的表端口）时编译失败；现在回退到 `Registry` 路径（`typedTable(nil)`）再测，`go` 的 report 于是对示例 crate 也能跑完。
+  - 顺带：`go` 给不在 Go module 里的仓库 crate 写 `go.mod`；模块路径用 `filepath.Abs(repo)` 的 basename（`.` 不再是路径元素）。
 - **feat: synth translates a pure function from its source, and go runs the chain to report**
   - 新包 `internal/translate`：Python 与 Rust 的纯函数子集 → 强类型 Go。Rust 侧读 `pub fn` 签名、`let`、闭包、`if` 表达式、`format!`（命名参数 + 隐式捕获 + `{{`/`}}` 转义）、字符串方法（`replace`/`len`/`contains`…）；Python 侧从函数体的用法**推断参数类型**（`text.split()` → string），读模块级常量集合、`re.fullmatch`、`in`/`not in`、`len`、字符串方法、`if/return`。翻不动的构造拒绝并写原因。
   - `synth` 现在先试源码翻译，失败退回决定表；生成的 Go 由 `go/format` 格式化。`go <repo> --unit` 自动跑完 `scaffold → record → synth → gate → build → check → report`，并在仓库没有 `go.mod` 时给 crate 写一个。

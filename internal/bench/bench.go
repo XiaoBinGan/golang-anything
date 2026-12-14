@@ -525,14 +525,24 @@ func Run(opts Options) (Result, error) {
 	run.Dir = dir
 	var buildErr bytes.Buffer
 	run.Stderr = io.MultiWriter(os.Stderr, &buildErr)
-	if err := run.Run(); err != nil {
-		// The generated driver calls the port's typed entry points. A hand-written port that only fills `Registry` has none, and Go's own
-		// "undefined: port.EscapeJsonPointerToken" does not say what to do about it.
-		if strings.Contains(buildErr.String(), "undefined: port.") {
-			return Result{}, fmt.Errorf("timing the port: the generated driver calls the port's typed entry points, and this port has none "+
-				"for every export (a hand-written port that only fills `Registry` is the usual reason). Add the wrapper, or skip `bench` on "+
-				"this crate: %w", err)
+	err = run.Run()
+	if err != nil && strings.Contains(buildErr.String(), "undefined: port.") {
+		// A port that only fills `Registry` (a synth-generated table, or a hand-written port) has no typed entry
+		// points. The driver then measures the registry path, which is what every crate did before the typed
+		// wrappers existed; say nothing extra, just measure the shape the crate has.
+		plain := strings.ReplaceAll(portDriver, cratePlaceholder, m.Crate)
+		plain = strings.ReplaceAll(plain, "%TYPED_CALL%", typedTable(nil, m.Unit))
+		if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(plain), 0o644); err != nil {
+			return Result{}, err
 		}
+		run = exec.Command(toolchain.Go(), "run", "./cmd/gobench", casesPath, portOut,
+			fmt.Sprint(minMS), fmt.Sprint(repeat))
+		run.Dir = dir
+		buildErr.Reset()
+		run.Stderr = io.MultiWriter(os.Stderr, &buildErr)
+		err = run.Run()
+	}
+	if err != nil {
 		return Result{}, fmt.Errorf("timing the port: %w", err)
 	}
 	port, err := readRows(portOut)

@@ -40,8 +40,7 @@ func toInt(v any) int {
 }
 
 var typedPrepare = map[string]func([]any) func() error{
-	"shellQuote": func(args []any) func() error { v0 := args[0].(string)
-		return func() error { _, err := port.ShellQuote(v0); return err } },
+
 }
 
 func main() {
