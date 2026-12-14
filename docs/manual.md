@@ -137,6 +137,29 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西
 `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的报告，所以跑过 `diff`/`build` 之后重跑 `map` 会让
 这两个提交过的文件变脏；干净克隆读到的是 `not run` 与 `no`。
 
+## `synth`：按录到的行为生成 Go
+
+```sh
+golang-anything synth [--only a,b] <crate>
+```
+
+它**不从源码翻译**，而是从 `cases.jsonl` 生成 **决定表**：每条录到的调用对应一个分支，返回原式的答案；没录到的调用返回
+`no recorded answer for this call`，而不是猜。生成的是真 Go，`gate` 逐例比对、`check` 走真 wrapper，错了就红。
+
+| 情况 | 结果 |
+| --- | --- |
+| 有值答案（bool/数字/字符串/数组/对象） | 生成分支 |
+| 有错误答案（原式抛错） | 生成同样的错误返回 |
+| 答案是 `undefined`/`null` | **跳过**并说明（Go 没有 undefined） |
+| 是方法（有接收者） | **跳过**并说明（先要有接收者） |
+| 用例超过 4096 条 | **跳过**并说明（那不是端口，是查表） |
+
+一条路上的真实数字：craft-anything 的 `wasm_plugin.rs`，`record` 66 例 → `synth` **自动生成 port.go** →
+`gate` 66/66、`check` 132/132、`bench` **692.98x**（几何平均，生成的分支是查表，所以快）。
+
+**它的诚实边界**：生成的分支只覆盖录到的输入；`gate` 绿等于「录到的都对」，不等于「行为完全一致」。要扩大覆盖靠
+`record --inputs` 与（还没接完的）`fuzz`。
+
 ## Rust：能录什么，不能录什么
 
 Rust 是第十一种语言。`analyze` 用依赖里已有的 grammar 读它，`record` 生成一个 harness 与单元**一起用 `rustc` 编**，

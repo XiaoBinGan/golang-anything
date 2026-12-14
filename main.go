@@ -41,6 +41,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
+	"github.com/XiaoBinGan/golang-anything/internal/synth"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 	"github.com/XiaoBinGan/golang-anything/internal/wasmbridge"
@@ -91,6 +92,8 @@ func realMain() {
 		err = runRecord(os.Args[2:])
 	case "scaffold":
 		err = runScaffold(os.Args[2:])
+	case "synth":
+		err = runSynth(os.Args[2:])
 	case "diff":
 		err = runDiff(os.Args[2:], false)
 	case "gate":
@@ -445,6 +448,49 @@ func runRecord(args []string) error {
 	if len(sum.Untested) > 0 {
 		fmt.Printf("No test touches: %s\n", strings.Join(sum.Untested, ", "))
 	}
+	return nil
+}
+
+// runSynth writes a port from the recorded cases: a decision table that answers what the original answered.
+//
+// It is a generator with a narrow promise on purpose. It does not read the original's source; it reads what the
+// original did, and it refuses to generate anything whose answer is undefined, a panic or NaN, or whose cases
+// exceed a few thousand — those need a person. What it writes is real Go that `gate` then checks case by case.
+func runSynth(args []string) error {
+	fs := flag.NewFlagSet("synth", flag.ExitOnError)
+	only := fs.String("only", "", "comma-separated export names to generate")
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "usage: golang-anything synth [--only a,b] <crate>\n\n"+
+			"Writes <crate>/port.go from <crate>/cases.jsonl: one decision table per export, answering the recorded\n"+
+			"calls and refusing the rest. Run `record` first; run `gate` after.\n")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return fmt.Errorf("synth needs exactly one crate directory")
+	}
+	var names []string
+	if *only != "" {
+		for _, name := range strings.Split(*only, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	res, err := synth.Generate(synth.Options{CrateDir: fs.Arg(0), Only: names})
+	for _, skip := range res.Skipped {
+		fmt.Fprintf(os.Stderr, "  skipped %s: %s\n", skip.Export, skip.Why)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s: %d export(s) generated (%s)\n", res.Path, len(res.Generated), strings.Join(res.Generated, ", "))
+	if len(res.Skipped) > 0 {
+		fmt.Printf("%d export(s) left for a person; each reason is above.\n", len(res.Skipped))
+	}
+	fmt.Println("Next: golang-anything gate <crate> — every recorded case has to match.")
 	return nil
 }
 

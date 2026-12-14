@@ -176,6 +176,21 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西<
 <code>map</code> 的 <code>Last diff</code> 与 <code>Built</code> 两列读的是<strong>本机</strong>留下的报告，所以跑过 <code>diff</code>/<code>build</code> 之后重跑 <code>map</code> 会让
 这两个提交过的文件变脏；干净克隆读到的是 <code>not run</code> 与 <code>no</code>。
 </p>
+<h2><code>synth</code>：按录到的行为生成 Go</h2>
+<pre><code>golang-anything synth [--only a,b] &lt;crate&gt;</code></pre>
+<p>
+它<strong>不从源码翻译</strong>，而是从 <code>cases.jsonl</code> 生成 <strong>决定表</strong>：每条录到的调用对应一个分支，返回原式的答案；没录到的调用返回
+<code>no recorded answer for this call</code>，而不是猜。生成的是真 Go，<code>gate</code> 逐例比对、<code>check</code> 走真 wrapper，错了就红。
+</p>
+<table><thead><tr><th>情况</th><th>结果</th></tr></thead><tbody><tr><td>有值答案（bool/数字/字符串/数组/对象）</td><td>生成分支</td></tr><tr><td>有错误答案（原式抛错）</td><td>生成同样的错误返回</td></tr><tr><td>答案是 <code>undefined</code>/<code>null</code></td><td><strong>跳过</strong>并说明（Go 没有 undefined）</td></tr><tr><td>是方法（有接收者）</td><td><strong>跳过</strong>并说明（先要有接收者）</td></tr><tr><td>用例超过 4096 条</td><td><strong>跳过</strong>并说明（那不是端口，是查表）</td></tr></tbody></table>
+<p>
+一条路上的真实数字：craft-anything 的 <code>wasm_plugin.rs</code>，<code>record</code> 66 例 → <code>synth</code> <strong>自动生成 port.go</strong> →
+<code>gate</code> 66/66、<code>check</code> 132/132、<code>bench</code> <strong>692.98x</strong>（几何平均，生成的分支是查表，所以快）。
+</p>
+<p>
+<strong>它的诚实边界</strong>：生成的分支只覆盖录到的输入；<code>gate</code> 绿等于「录到的都对」，不等于「行为完全一致」。要扩大覆盖靠
+<code>record --inputs</code> 与（还没接完的）<code>fuzz</code>。
+</p>
 <h2>Rust：能录什么，不能录什么</h2>
 <p>
 Rust 是第十一种语言。<code>analyze</code> 用依赖里已有的 grammar 读它，<code>record</code> 生成一个 harness 与单元<strong>一起用 <code>rustc</code> 编</strong>，

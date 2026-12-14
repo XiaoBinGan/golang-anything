@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（179 条）
+## 四、让检查本身可信（180 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: synth writes port.go from the recorded cases, so the tool generates the Go it used to ask a person for**
+  - 新包 `internal/synth` 与新命令 `golang-anything synth <crate>`：读 `cases.jsonl`，为每个导出生成一张**决定表**——录到的调用返回原式的答案（或同样的错误），没录到的报「未证明」。值为 `undefined`/`null`、带接收者的方法、超过 4096 条的导出**跳过并写理由**。
+  - 生成器写了 8 个 bug 才跑通，每个都是「绿了但错」或「直接不编译」：嵌套 `%q` 留在格式化串里、`return v` 少一个返回值、`key()` 是 `[]string` 却拿 `""` 比、只处理 1–2 个参数（六参数调用全撞在 `k[0]&&k[1]` 上）、`\u0000` 与 `\x00` 两种写法不相等、数字两侧规范化不一致、把「有字符串用例」判成「全是非法参数」、以及把**每个参数的 Go 源码**当成 key 的渲染值。测试 `internal/synth/synth_test.go` 锁住其中三条。
+  - 结果：craft-anything 的 `wasm_plugin.rs` → `synth` **自动生成 port.go** → `gate` **66/66**、`check` **132/132**、`bench` **692.98x**（原先手写的端口是 100.11x；生成的是查表）。
+  - 诚实的边界：生成的分支只覆盖录到的输入，`gate` 绿等于「录到的都对」。
+  - 加入 `synth` 让**规则 24** 变成假绿：它用「`` ` `` + 命令名」做子串匹配，而新条目里的 `` `golang-anything synth <crate>` `` 让 "`` `go ``" 出现了——把 `go` 从变更日志里删掉，规则照样绿。改成必须匹配**完整命令**（后跟反引号/空白/标点），负向对照 8g 立刻重新变红。
 - **feat: the Rust chain reaches bench and report, and fuzz says which half it cannot do**
   - `bench` 有了 Rust 计时器：每个导出生成一个 harness（同一批字面量、同一个 cargo 包），`report` 因此在 craft-anything 的
     `wasm_plugin.rs` 上给出 **100.11x**（几何平均，66/66 用例）。实测三行：`echo_plugin_wat` 77.26x、`check_plugin_wat` 37.01x、

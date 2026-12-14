@@ -190,6 +190,7 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything analyze <repo>` | Ranked migration plan: units, exports, readiness, risks |
 | `golang-anything profile <repo> -- <workload>` | What is hot under a real workload, and what to port first |
 | `golang-anything scaffold --unit U <crate>` | Writes the crate skeleton and `port.go` stubs, with a typed entry point |
+| `golang-anything synth <crate>` | Writes `port.go` **from the recorded cases**: a decision table that answers what the original answered and refuses the rest |
 | `golang-anything record --unit U <crate>` | Records what each call returns, throws and prints (`--inputs` replays real calls) |
 | `golang-anything bridge` / `build` / `fast <crate>` | Writes `answer.go` / builds the stdio and in-process bridges / only the in-process one |
 | `golang-anything diff` / `bench` / `fuzz <crate>` | Compare case by case / time both sides / fresh seeds |
@@ -203,7 +204,7 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
 
-Commands at a glance: `analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
+Commands at a glance: `analyze` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go` `mcp` `setup`.
 
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.

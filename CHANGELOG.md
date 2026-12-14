@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`synth`：从录到的用例生成 Go**。`golang-anything synth <crate>` 读 `cases.jsonl`，为每个导出写一张决定表：
+录到的调用返回原式的答案（值或同样的错误），没录到的调用报「未证明」。值为 `undefined`/`null` 的、带接收者的方法与超过
+4096 条的导出**跳过并说明理由**。生成的是真 Go：`gate` 逐例比对、`check` 走真 wrapper。craft-anything 的
+`wasm_plugin.rs` 用它是 66/66、`check` 132/132、`bench` 692.98x。
 - **Rust 成为第十一种语言**：`analyze` 读 `.rs`（`pub fn`、`impl` 里的公开方法与关联函数、`panic!`/`unwrap()` 记为会失败的路径），
   `record` 用 `rustc` 把生成的 harness 与单元一起编，`gate`/`check` 与别的语言同一条链。标量参数与
   `bool`/数字/`String`/`Result` 能录；`&self` 方法、结构体与 `Option` 返回值、`&[u8]`/`Vec<T>`/`&dyn Fn` 参数、

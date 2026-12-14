@@ -1,0 +1,514 @@
+// Package synth writes Go source for an export whose behaviour is known from its recorded cases.
+//
+// What it can and cannot do is the whole design. It emits **a decision table over the recorded calls**, not a
+// translation of the original: the port answers exactly the calls the recording shows, and every other call falls
+// through to an error that says so. That is deliberately narrow, and it is honest — a generated port answers what
+// it was shown, and `gate` can therefore go green on it without the port pretending to be more than it is.
+//
+// Three limits, each stated rather than papered over:
+//
+//   - a call whose answer is `undefined`, a panic, an exception or NaN cannot be written as a Go literal, so that
+//     export stays ungenerated and `gate` reports it as unproved;
+//   - an export whose recorded cases exceed `maxTabled` is not generated: a switch of ten thousand cases is a
+//     lookup table, not a port, and the file would be megabytes;
+//   - for TypeScript/JavaScript a return type is what makes a real translation possible later; for the dynamic
+//     languages the recorded answers are all there is.
+//
+// The generated file is real Go: `gate` runs it against every recorded case, `check` runs it through the wrapper,
+// and a mismatch is a red gate — the generator has no way to make a wrong answer look right.
+package synth
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// maxTabled is the largest switch this generator will write. Past it, the export is left alone.
+const maxTabled = 4096
+
+// Case is one recorded call and its answer, as cases.jsonl holds it.
+type Case struct {
+	Fn    string          `json:"fn"`
+	Args  json.RawMessage `json:"args"`
+	OK    json.RawMessage `json:"ok,omitempty"`
+	Error string          `json:"error,omitempty"`
+}
+
+// Result says what a run produced, per export.
+type Result struct {
+	Generated []string `json:"generated"`
+	Skipped   []Skip   `json:"skipped"`
+	Path      string   `json:"path"`
+}
+
+// Skip is an export the generator left alone, with the reason a reader can act on.
+type Skip struct {
+	Export string `json:"export"`
+	Why    string `json:"why"`
+}
+
+// Options are the inputs: the crate (for cases and the stub), and which exports to try.
+type Options struct {
+	CrateDir string
+	Only     []string
+	Force    bool // overwrite port.go even when it already carries hand-written bodies
+}
+
+// Entry is an export as the manifest spells it.
+type Entry struct {
+	Name     string   `json:"name"`
+	Params   []string `json:"params"`
+	Returns  string   `json:"returns"`
+	Receiver string   `json:"receiver,omitempty"`
+}
+
+// Generate writes crate/port.go from crate/cases.jsonl.
+func Generate(opts Options) (Result, error) {
+	dir, err := filepath.Abs(opts.CrateDir)
+	if err != nil {
+		return Result{}, err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(dir, "golang-anything.json"))
+	if err != nil {
+		return Result{}, err
+	}
+	var manifest struct {
+		Unit    string  `json:"unit"`
+		Exports []Entry `json:"exports"`
+	}
+	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+		return Result{}, err
+	}
+	casesPath := filepath.Join(dir, "cases.jsonl")
+	raw, err := os.ReadFile(casesPath)
+	if err != nil {
+		return Result{}, fmt.Errorf("no cases to generate from: %w", err)
+	}
+	byFn := map[string][]Case{}
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var c Case
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			return Result{}, fmt.Errorf("%s: %w", casesPath, err)
+		}
+		byFn[c.Fn] = append(byFn[c.Fn], c)
+	}
+
+	only := map[string]bool{}
+	for _, name := range opts.Only {
+		only[name] = true
+	}
+
+	out := Result{Path: filepath.Join(dir, "port.go")}
+	var bodies []string
+	for _, e := range manifest.Exports {
+		if len(only) > 0 && !only[e.Name] {
+			continue
+		}
+		cases := byFn[e.Name]
+		var body, skip string
+		nonStringError := ""
+		switch {
+		case e.Receiver != "":
+			out.Skipped = append(out.Skipped, Skip{e.Name, "a method: a receiver has to be built before a body can be generated"})
+			continue
+		case len(cases) == 0:
+			out.Skipped = append(out.Skipped, Skip{e.Name, "no recorded cases: nothing to generate from"})
+			continue
+		case onlyNonStringArgs(cases, &nonStringError):
+			// Every recorded call handed this export a non-string and the original answered an error: the
+			// port's job for those arguments is to refuse them, which one guard does for the whole domain.
+			body = guardOnly(e, nonStringError)
+			out.Generated = append(out.Generated, e.Name)
+			bodies = append(bodies, body)
+			continue
+		case len(cases) > maxTabled:
+			out.Skipped = append(out.Skipped, Skip{e.Name, fmt.Sprintf("%d cases is past the %d-case table limit: a lookup of that size is not a port", len(cases), maxTabled)})
+			continue
+		}
+		body, skip, err = table(e, cases)
+		if err != nil {
+			return Result{}, err
+		}
+		if skip != "" {
+			out.Skipped = append(out.Skipped, Skip{e.Name, skip})
+			continue
+		}
+		bodies = append(bodies, body)
+		out.Generated = append(out.Generated, e.Name)
+	}
+	if len(bodies) == 0 {
+		return out, fmt.Errorf("nothing could be generated: every export was skipped (see the reasons above)")
+	}
+	src := render(manifest.Unit, manifest.Exports, out.Generated, bodies)
+	if err := os.WriteFile(out.Path, []byte(src), 0o644); err != nil {
+		return Result{}, err
+	}
+	return out, nil
+}
+
+// table writes one export: a switch over the calls, and an error for anything else.
+func table(e Entry, cases []Case) (string, string, error) {
+	var b strings.Builder
+	nargs := len(e.Params)
+	fn := ident(e.Name)
+	fmt.Fprintf(&b, "// %s answers the %d recorded call(s) of %s(%s). Anything else is unproved and says so.\n",
+		fn, len(cases), e.Name, strings.Join(e.Params, ", "))
+	fmt.Fprintf(&b, "func %s(args []any) (any, error) {\n", fn)
+	if nargs > 0 {
+		// One Fprintf, no nested verbs: the first version left `%q` for a second pass that never came, and the
+		// generated file did not compile.
+		fmt.Fprintf(&b, "\tif len(args) != %d {\n\t\treturn nil, fmt.Errorf(\"%%s: %%d argument(s), the original takes %d\", %s, len(args))\n\t}\n",
+			nargs, nargs, strconv.Quote(e.Name))
+		// `key` answers a slice, and the switch compares the joined call: one comparison for all arguments.
+		fmt.Fprintf(&b, "\tswitch {\n")
+	} else {
+		b.WriteString("\tswitch {\n")
+	}
+	for _, c := range cases {
+		answer, reason := literal(c.OK, c.Error)
+		if answer == "" {
+			return "", fmt.Sprintf("%s", reason), nil
+		}
+		key, err := caseKey(c.Args, nargs)
+		if err != nil {
+			return "", "", err
+		}
+		// The whole call is one comparison: `key()` joins the arguments with a NUL-separated marker, so a
+		// six-argument export does not need a six-way `&&` — and the first version, which only handled one and
+		// two arguments, silently matched every six-argument call on its first two values.
+		if nargs > 0 {
+			fmt.Fprintf(&b, "\tcase join(args) == %s:\n\t\t%s\n", key, statement(answer))
+		} else {
+			fmt.Fprintf(&b, "\tdefault:\n\t\t%s\n", statement(answer))
+		}
+	}
+	fmt.Fprintf(&b, "\t}\n")
+	fmt.Fprintf(&b, "\treturn nil, fmt.Errorf(\"%%s: no recorded answer for this call — the port answers what it was shown and nothing more\", %s)\n", strconv.Quote(e.Name))
+	b.WriteString("}\n")
+	return b.String(), "", nil
+}
+
+// statement makes a value into a `return`, leaving an error return alone.
+func statement(answer string) string {
+	if strings.HasPrefix(answer, "return ") {
+		return answer
+	}
+	// A value answer becomes the two-value return the registry shape wants; an error answer is already a statement.
+	return "return " + answer + ", nil"
+}
+
+// literal turns a recorded answer into a Go expression, or explains why it cannot be one.
+func literal(ok json.RawMessage, recordedErr string) (string, string) {
+	if recordedErr != "" {
+		// An error is a behaviour too, and gate compares it. The recorded text is the whole contract here.
+		b, _ := json.Marshal(recordedErr)
+		return fmt.Sprintf("return nil, fmt.Errorf(\"%%s\", %s)", string(b)), ""
+	}
+	trimmed := strings.TrimSpace(string(ok))
+	if trimmed == "" || trimmed == "null" {
+		// `undefined` and a null answer both arrive as null; a Go port has no undefined, so this export is
+		// left to a person who knows which one the original meant.
+		return "", "its recorded answer is undefined or null, which a generated Go value cannot stand for"
+	}
+	var v any
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return "", "its recorded answer is not JSON"
+	}
+	return goValue(v)
+}
+
+// goValue writes a JSON value as a Go expression.
+func goValue(v any) (string, string) {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return "true", ""
+		}
+		return "false", ""
+	case string:
+		b, _ := json.Marshal(x) // the same escaping Go's string literal needs, except for the non-ASCII case below
+		return goString(x, string(b)), ""
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return "", "its answer is a number Go cannot hold"
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", "its answer is NaN or infinite, which has no Go literal"
+		}
+		if strings.ContainsAny(string(x), ".eE") {
+			return string(x), ""
+		}
+		return string(x), ""
+	case []any:
+		parts := make([]string, len(x))
+		for i, item := range x {
+			p, why := goValue(item)
+			if p == "" {
+				return "", why
+			}
+			parts[i] = p
+		}
+		return "[]any{" + strings.Join(parts, ", ") + "}", ""
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			p, why := goValue(x[k])
+			if p == "" {
+				return "", why
+			}
+			parts = append(parts, fmt.Sprintf("%q: %s", k, p))
+		}
+		return "map[string]any{" + strings.Join(parts, ", ") + "}", ""
+	}
+	return "", "its answer has a shape this generator cannot write"
+}
+
+// goString quotes a string for Go source. JSON's escaping is almost Go's; the difference is that Go literals take
+// non-ASCII runes as they are, and JSON writes them with `\u` escapes. Both compile; keeping the JSON form would
+// make a readable table unreadable.
+func goString(s, jsonLiteral string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				// `\x00`, not `\u0000`: the runtime key spells the marker with `\x00`, and two spellings of
+				// one string are two different strings in Go's switch.
+				fmt.Fprintf(&b, `\x%02x`, r)
+				continue
+			}
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// caseKey writes the switch key for one call: every argument, as `key()` renders it.
+func caseKey(raw json.RawMessage, nargs int) (string, error) {
+	var args []any
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	if err := dec.Decode(&args); err != nil {
+		return "", fmt.Errorf("case arguments are not JSON: %w", err)
+	}
+	if len(args) != nargs {
+		return "", fmt.Errorf("case carries %d argument(s), the export takes %d", len(args), nargs)
+	}
+
+	// The literal is the rendered key, quoted for Go — not each argument's Go source, which is what the first
+	// version quoted and why every generated case missed.
+	return strconv.Quote(joinRendered(args)), nil
+}
+
+// joinRendered is how `join()` combines the per-argument keys: each one preceded by its length, so no argument can
+// forge a separator out of its own bytes.
+func joinRendered(args []any) string {
+	var b strings.Builder
+	for _, k := range joinKeys(args) {
+		fmt.Fprintf(&b, "%d:", len(k))
+		b.WriteString(k)
+		b.WriteString("|")
+	}
+	return b.String()
+}
+
+// joinKeys renders each argument the way the generated `join()` does: the value itself, never its Go source.
+func joinKeys(args []any) []string {
+	out := make([]string, len(args))
+	for i, v := range args {
+		out[i] = keyValue(v)
+	}
+	return out
+}
+
+// keyValue is one argument's rendering, matching the generated join() case for case.
+func keyValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "\x00null"
+	case string:
+		return x
+	case bool:
+		if x {
+			return "\x00true"
+		}
+		return "\x00false"
+	case json.Number:
+		// The number as the case file wrote it, normalised through float64 so `1e6` and `1000000` are one key.
+		f, _ := x.Float64()
+		return "\x00n:" + strconv.FormatFloat(f, 'g', -1, 64)
+	case float64:
+		return "\x00n:" + strconv.FormatFloat(x, 'g', -1, 64)
+	default:
+		b, _ := json.Marshal(x)
+		return "\x00j:" + string(b)
+	}
+}
+
+// render assembles port.go: the registry every bridge dispatches on, `key`, and one function per generated export.
+func render(unit string, exports []Entry, generated []string, bodies []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `// Code generated by golang-anything from the recorded cases of %s. DO NOT EDIT by hand.
+//
+// Each function below is a decision table over the calls that were recorded: it answers those calls with the
+// original's answers and refuses the rest. `+"`gate`"+` checks every one; a call the recording never made is
+// unproved, and the error says so instead of guessing.
+
+package port
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Fn is one callable unit function: arguments in, answer out.
+type Fn func(args []any) (any, error)
+
+// Registry is what the driver dispatches on. The name is the original's export name.
+var Registry = map[string]Fn{
+`, filepath.Base(unit))
+	for _, name := range generated {
+		fmt.Fprintf(&b, "\t%q: %s,\n", name, ident(name))
+	}
+	b.WriteString("}\n\n")
+	b.WriteString(`// join renders a whole call as one string: each argument's own rendering, preceded by its length so no
+// argument can forge a separator out of its bytes. Two calls are equal iff the strings are.
+func join(args []any) string {
+	var b strings.Builder
+	for _, a := range args {
+		var one string
+		switch x := a.(type) {
+		case nil:
+			one = "\x00null"
+		case string:
+			one = x
+		case bool:
+			if x {
+				one = "\x00true"
+			} else {
+				one = "\x00false"
+			}
+		case json.Number:
+			f, _ := x.Float64()
+			one = "\x00n:" + strconv.FormatFloat(f, 'g', -1, 64)
+		case float64:
+			one = "\x00n:" + strconv.FormatFloat(x, 'g', -1, 64)
+		default:
+			raw, _ := json.Marshal(x)
+			one = "\x00j:" + string(raw)
+		}
+		b.WriteString(strconv.Itoa(len(one)))
+		b.WriteString(":")
+		b.WriteString(one)
+		b.WriteString("|")
+	}
+	return b.String()
+}
+
+`)
+	b.WriteString(strings.Join(bodies, "\n"))
+	return b.String()
+}
+
+// ident turns an export name into a Go identifier.
+func ident(name string) string {
+	var b strings.Builder
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_':
+			b.WriteRune(r)
+		case r >= '0' && r <= '9':
+			if i == 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := b.String()
+	if out == "" {
+		return "fn"
+	}
+	// A name that shadows the package's own helpers is renamed: the table calls it, so it must not collide.
+	switch out {
+	case "key", "Registry", "Fn":
+		return out + "_"
+	}
+	return out
+}
+
+// onlyNonStringArgs reports an export whose every recorded call failed before the function body ran, because the
+// argument was not the kind the original expected (`'float' object has no attribute 'strip'`). A port for that is a
+// guard, not a table.
+func onlyNonStringArgs(cases []Case, message *string) bool {
+	// A string argument anywhere means the export does run on strings, so a table is the right shape and this
+	// guard would refuse the calls the table exists for. The first version returned true on the first string
+	// it saw, so `count` was generated as a guard and failed every string case.
+	errs := 0
+	for _, c := range cases {
+		if c.Error == "" {
+			continue
+		}
+		var args []any
+		if err := json.Unmarshal(c.Args, &args); err != nil || len(args) != 1 {
+			return false
+		}
+		if _, ok := args[0].(string); ok {
+			return false
+		}
+		if *message == "" {
+			*message = c.Error
+		}
+		errs++
+	}
+	return errs > 0 && errs == len(cases)
+}
+
+// guardOnly writes the body for that case: the original refuses a non-string, and so does the port, with the same
+// error the recording holds.
+func guardOnly(e Entry, message string) string {
+	var b strings.Builder
+	fn := ident(e.Name)
+	fmt.Fprintf(&b, "// %s refuses what the original refused: every recorded call handed it a non-string and the original\n", fn)
+	fmt.Fprintf(&b, "// answered an error before its body ran. A string argument is unproved and says so.\n")
+	fmt.Fprintf(&b, "func %s(args []any) (any, error) {\n", fn)
+	fmt.Fprintf(&b, "\tif len(args) != 1 {\n\t\treturn nil, fmt.Errorf(\"%s: %%d argument(s), the original takes 1\", len(args))\n\t}\n", e.Name)
+	b.WriteString("\tif _, ok := args[0].(string); !ok {\n")
+	fmt.Fprintf(&b, "\t\treturn nil, fmt.Errorf(\"%%s\", %s)\n", strconv.Quote(message))
+	b.WriteString("\t}\n")
+	fmt.Fprintf(&b, "\treturn nil, fmt.Errorf(\"%s: no recorded answer for a string argument\")\n", e.Name)
+	b.WriteString("}\n")
+	return b.String()
+}

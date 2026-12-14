@@ -541,7 +541,9 @@ import os, re
 cmds = sorted(set(re.findall(r'^  golang-anything ([a-z][a-z-]*)', os.environ.get('HELP_TEXT', ''), flags=re.M)))
 text = open('CHANGELOG.md', encoding='utf-8').read()
 sec = text.split('### 新增')[1].split('###')[0] if '### 新增' in text else ''
-missing = [c for c in cmds if ('`' + c) not in sec]
+# A whole command, not a prefix: after the `synth` entry was added, "`golang-anything synth <crate>`" made the plain
+# substring check find "`go" and the rule went green with `go` deleted from the list it exists to guard.
+missing = [c for c in cmds if not re.search(r'`' + re.escape(c) + r'(?=[`\s（(、/，,。])', sec)]
 print(' '.join(missing))
 PYX
 )

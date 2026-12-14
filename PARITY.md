@@ -2,7 +2,7 @@
 
 目标：**全部 26 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：31 行——25 行对应上游命令（26 个上游命令：`setup` 与 `mcp` 共用一行），6 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `wasm`）。**
+**当前：32 行——25 行对应上游命令（26 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -42,6 +42,7 @@
 | 29 | — | `scaffold` | ✅ 额外 | 生成 `port.go` 骨架、驱动与清单；`--force` 覆盖已填的实现 |
 | 30 | — | `shadow-report` | ✅ 额外 | 汇总 `shadow.jsonl`：调用数、按函数的不一致、第一次出现的位置 |
 | 31 | — | `wasm` | ✅ 额外 | 生成 wasm 包装（`index.wasm.mjs`）：类型化直调，比 JSON 桥快；不能承载时明确拒绝 |
+| 32 | — | `synth` | ✅ | 从录到的用例**生成** port.go（决定表：录到的调用返回原式答案，其余报未证明）；`gate`/`check`/`bench` 全走 |
 
 **当前：31 行全部 ✅（含 6 条自创）。**
 
