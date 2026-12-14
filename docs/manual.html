@@ -176,20 +176,22 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西<
 <code>map</code> 的 <code>Last diff</code> 与 <code>Built</code> 两列读的是<strong>本机</strong>留下的报告，所以跑过 <code>diff</code>/<code>build</code> 之后重跑 <code>map</code> 会让
 这两个提交过的文件变脏；干净克隆读到的是 <code>not run</code> 与 <code>no</code>。
 </p>
-<h2><code>synth</code>：按录到的行为生成 Go</h2>
+<h2><code>synth</code>：从源码翻译，翻不动就查表</h2>
 <pre><code>golang-anything synth [--only a,b] &lt;crate&gt;</code></pre>
 <p>
-它<strong>不从源码翻译</strong>，而是从 <code>cases.jsonl</code> 生成 <strong>决定表</strong>：每条录到的调用对应一个分支，返回原式的答案；没录到的调用返回
-<code>no recorded answer for this call</code>，而不是猜。生成的是真 Go，<code>gate</code> 逐例比对、<code>check</code> 走真 wrapper，错了就红。
+两条路，先试第一条：
 </p>
-<table><thead><tr><th>情况</th><th>结果</th></tr></thead><tbody><tr><td>有值答案（bool/数字/字符串/数组/对象）</td><td>生成分支</td></tr><tr><td>有错误答案（原式抛错）</td><td>生成同样的错误返回</td></tr><tr><td>答案是 <code>undefined</code>/<code>null</code></td><td><strong>跳过</strong>并说明（Go 没有 undefined）</td></tr><tr><td>是方法（有接收者）</td><td><strong>跳过</strong>并说明（先要有接收者）</td></tr><tr><td>用例超过 4096 条</td><td><strong>跳过</strong>并说明（那不是端口，是查表）</td></tr></tbody></table>
+<ol><li><strong>源码翻译</strong>（Rust 与 Python 的一个子集）：读单元自己的源码，写出<strong>能在没录过的输入上也答对的 Go</strong>。 带类型的签名（<code>func count(text string) int</code>）、字符串方法、Rust 的 <code>format!</code>（含命名参数）、集合成员、 <code>re.fullmatch</code>、<code>if/else</code> 表达式、闭包——都在子集里；f-string 不在。<strong>翻译不了的构造会拒绝并说原因</strong>，该导出退回第二条路。</li><li><strong>决定表</strong>（兜底）：从 <code>cases.jsonl</code> 生成 —— 每条录到的调用一个分支，没录到的调用返回 <code>no recorded answer for this call</code>。它是「录到的都对」，不是「行为一致」。</li></ol>
+<table><thead><tr><th>情况</th><th>结果</th></tr></thead><tbody><tr><td>导出能翻译（Rust/Python 子集）</td><td>写成 <code>wrap_&lt;name&gt;</code> + 强类型 Go 函数，<code>Registry</code> 指向包装器</td></tr><tr><td>翻译不了的构造</td><td>只用决定表；<code>synth</code> 列出被跳过的导出与原因</td></tr><tr><td>答案是 <code>undefined</code>/<code>null</code>（查表路径）</td><td><strong>跳过</strong>并说明</td></tr><tr><td>是方法（有接收者）</td><td><strong>跳过</strong>并说明（先要有接收者）</td></tr><tr><td>用例超过 4096 条（查表路径）</td><td><strong>跳过</strong>并说明</td></tr></tbody></table>
 <p>
-一条路上的真实数字：craft-anything 的 <code>wasm_plugin.rs</code>，<code>record</code> 66 例 → <code>synth</code> <strong>自动生成 port.go</strong> →
-<code>gate</code> 66/66、<code>check</code> 132/132、<code>bench</code> <strong>692.98x</strong>（几何平均，生成的分支是查表，所以快）。
+<strong>实测（craft-anything 的 <code>wasm_plugin.rs</code>）</strong>：<code>record</code> 66 例 → <code>synth</code> 3 个导出<strong>全部从源码翻译</strong> →
+<code>gate</code> <strong>66/66</strong>；随后用 <code>--inputs</code> 加了 6 条<strong>录制时不存在</strong>的新调用再 <code>gate</code>，仍全绿——查表端口过不了这一步。
+<code>check</code> 走真 <code>portctl</code> 144/144。Python 的 <code>count</code>/<code>is_blank</code> 同样从源码翻译，<code>go --unit …</code> 一条命令跑完
+<code>scaffold → record → synth → gate → build → check → report</code>（56 例，5.66x）。
 </p>
 <p>
-<strong>它的诚实边界</strong>：生成的分支只覆盖录到的输入；<code>gate</code> 绿等于「录到的都对」，不等于「行为完全一致」。要扩大覆盖靠
-<code>record --inputs</code> 与（还没接完的）<code>fuzz</code>。
+<strong>它的诚实边界</strong>：可翻译的是<strong>纯函数子集</strong>；有状态的类、循环、泛型实例化、trait 对象、模块间调用都不在子集里，
+会被拒绝并说原因。
 </p>
 <h2>Rust：能录什么，不能录什么</h2>
 <p>

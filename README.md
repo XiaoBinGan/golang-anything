@@ -190,7 +190,7 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything analyze <repo>` | Ranked migration plan: units, exports, readiness, risks |
 | `golang-anything profile <repo> -- <workload>` | What is hot under a real workload, and what to port first |
 | `golang-anything scaffold --unit U <crate>` | Writes the crate skeleton and `port.go` stubs, with a typed entry point |
-| `golang-anything synth <crate>` | Writes `port.go` **from the recorded cases**: a decision table that answers what the original answered and refuses the rest |
+| `golang-anything synth <crate>` | Writes `port.go`: **from the original's source** where a pure function can be translated (Rust and Python subsets), and a **decision table over the recorded calls** for the rest |
 | `golang-anything record --unit U <crate>` | Records what each call returns, throws and prints (`--inputs` replays real calls) |
 | `golang-anything bridge` / `build` / `fast <crate>` | Writes `answer.go` / builds the stdio and in-process bridges / only the in-process one |
 | `golang-anything diff` / `bench` / `fuzz <crate>` | Compare case by case / time both sides / fresh seeds |

@@ -1,7 +1,9 @@
 package record
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 )
@@ -17,7 +19,11 @@ import (
 // What is out of reach in this version, and says so: a method that takes `&self` (the port has to own the
 // struct first), a parameter whose type is not one of the six the generator writes, and a return type that
 // is neither a value nor `Result`/`Option` of one.
-func rustRecorder(plan map[string]planEntry) (string, error) {
+func rustRecorder(plan map[string]planEntry, extras ...[]rustExtra) (string, error) {
+	var extraCalls []rustExtra
+	for _, e := range extras {
+		extraCalls = append(extraCalls, e...)
+	}
 	var b strings.Builder
 
 	// The harness's own source, written with backticks: every quote here is part of the Rust, never a Go escape.
@@ -50,37 +56,86 @@ func rustRecorder(plan map[string]planEntry) (string, error) {
 			b.WriteString(call)
 		}
 	}
+	// Calls from --inputs: the ones a person supplies when the generator's strings cannot reach a branch.
+	for _, ex := range extraCalls {
+		entry, ok := plan[ex.Fn]
+		if !ok {
+			fmt.Fprintf(&b, "\teprintln!(\"note: %s is not an export of this unit\");\n", ex.Fn)
+			continue
+		}
+		if len(ex.Args) != len(entry.Types) {
+			fmt.Fprintf(&b, "\teprintln!(\"note: %s takes %d argument(s), the input has %d\");\n", ex.Fn, len(entry.Types), len(ex.Args))
+			continue
+		}
+		call, okLit := rustEmitCall(ex.Fn, entry, ex.Args)
+		if !okLit {
+			fmt.Fprintf(&b, "\teprintln!(\"note: %s: an input argument has a type the literal writer cannot spell\");\n", ex.Fn)
+			continue
+		}
+		b.WriteString(call)
+	}
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+// rustExtra is one hand-written call from --inputs. Inputs are JSON; numbers decode as float64, which rustInt
+// and rustFloat already accept.
+type rustExtra struct {
+	Fn   string `json:"fn"`
+	Args []any  `json:"args"`
+}
+
+// readRustExtras parses an inputs file: one {fn, args} per line, blank lines ignored.
+func readRustExtras(path string) ([]rustExtra, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []rustExtra
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var ex rustExtra
+		if err := json.Unmarshal([]byte(line), &ex); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if ex.Fn == "" {
+			return nil, fmt.Errorf("%s: a line names no function", path)
+		}
+		out = append(out, ex)
+	}
+	return out, nil
 }
 
 // rustCalls writes the call sites for one function: every case the generator has for its parameter types.
 func rustCalls(name string, entry planEntry) []string {
 	var out []string
-	cases := rustCaseTuples(entry.Types)
-	okKind, errKind := rustReturnKind(entry.RawReturns)
-	for _, args := range cases {
-		literals := make([]string, len(args))
-		raw := make([]string, len(args))
-		fine := true
-		for i, v := range args {
-			lit, rawLit, err := rustLiteral(v, entry.Types[i], rawAt(entry.Raw, i))
-			if err != nil {
-				fine = false
-				break
-			}
-			literals[i] = lit
-			raw[i] = rawLit
+	for _, args := range rustCaseTuples(entry.Types) {
+		if call, ok := rustEmitCall(name, entry, args); ok {
+			out = append(out, call)
 		}
-		if !fine {
-			continue
-		}
-		argsJSON := "[" + strings.Join(raw, ",") + "]"
-		target := strings.ReplaceAll(entry.Path, ".", "::")
-		call := fmt.Sprintf("unit::%s(%s)", target, strings.Join(literals, ", "))
-		out = append(out, rustEmit(name, argsJSON, call, okKind, errKind))
 	}
 	return out
+}
+
+// rustEmitCall writes one call site: the literals, the JSON the case file keeps, and the answer printer.
+func rustEmitCall(name string, entry planEntry, args []any) (string, bool) {
+	literals := make([]string, len(args))
+	raw := make([]string, len(args))
+	for i, v := range args {
+		lit, rawLit, err := rustLiteral(v, entry.Types[i], rawAt(entry.Raw, i))
+		if err != nil {
+			return "", false
+		}
+		literals[i] = lit
+		raw[i] = rawLit
+	}
+	argsJSON := "[" + strings.Join(raw, ",") + "]"
+	target := strings.ReplaceAll(entry.Path, ".", "::")
+	call := fmt.Sprintf("unit::%s(%s)", target, strings.Join(literals, ", "))
+	okKind, errKind := rustReturnKind(entry.RawReturns)
+	return rustEmit(name, argsJSON, call, okKind, errKind), true
 }
 
 // rustCaseTuples builds the argument tuples to record, from the same value tables every other recorder uses.

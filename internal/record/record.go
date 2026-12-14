@@ -356,11 +356,18 @@ func Run(opts Options) (Summary, error) {
 		// A Rust unit that sits in a crate is recorded through cargo, so `use serde_json::Value` and
 		// `use crate::Engine` resolve the way they do in the project; a standalone file still goes through
 		// plain `rustc`, which is faster and needs no network.
+		var rustExtras []rustExtra
+		if extra != "" {
+			rustExtras, err = readRustExtras(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
 		if root := rustCrateRoot(unitPath); root != "" {
-			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out)
+			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, rustExtras)
 		}
 		harness := filepath.Join(work, "record.rs")
-		body, err := rustRecorder(plan)
+		body, err := rustRecorder(plan, rustExtras)
 		if err != nil {
 			return Summary{}, err
 		}
@@ -1009,8 +1016,8 @@ var _ = ts.Param{} // the type table above is what makes a Param useful; keep th
 // recordRustCargo builds a small cargo package beside the unit's crate, with the crate's dependency table, and runs
 // the generated harness through it. `cargo run` puts its own progress on stderr, so stdout stays the case file.
 func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot string, plan map[string]planEntry,
-	throws int, staged, out string) (Summary, error) {
-	body, err := rustRecorder(plan)
+	throws int, staged, out string, extras []rustExtra) (Summary, error) {
+	body, err := rustRecorder(plan, extras)
 	if err != nil {
 		return Summary{}, err
 	}

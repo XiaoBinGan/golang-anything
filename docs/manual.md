@@ -137,28 +137,35 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西
 `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的报告，所以跑过 `diff`/`build` 之后重跑 `map` 会让
 这两个提交过的文件变脏；干净克隆读到的是 `not run` 与 `no`。
 
-## `synth`：按录到的行为生成 Go
+## `synth`：从源码翻译，翻不动就查表
 
 ```sh
 golang-anything synth [--only a,b] <crate>
 ```
 
-它**不从源码翻译**，而是从 `cases.jsonl` 生成 **决定表**：每条录到的调用对应一个分支，返回原式的答案；没录到的调用返回
-`no recorded answer for this call`，而不是猜。生成的是真 Go，`gate` 逐例比对、`check` 走真 wrapper，错了就红。
+两条路，先试第一条：
+
+1. **源码翻译**（Rust 与 Python 的一个子集）：读单元自己的源码，写出**能在没录过的输入上也答对的 Go**。
+   带类型的签名（`func count(text string) int`）、字符串方法、Rust 的 `format!`（含命名参数）、集合成员、
+   `re.fullmatch`、`if/else` 表达式、闭包——都在子集里；f-string 不在。**翻译不了的构造会拒绝并说原因**，该导出退回第二条路。
+2. **决定表**（兜底）：从 `cases.jsonl` 生成 —— 每条录到的调用一个分支，没录到的调用返回
+   `no recorded answer for this call`。它是「录到的都对」，不是「行为一致」。
 
 | 情况 | 结果 |
 | --- | --- |
-| 有值答案（bool/数字/字符串/数组/对象） | 生成分支 |
-| 有错误答案（原式抛错） | 生成同样的错误返回 |
-| 答案是 `undefined`/`null` | **跳过**并说明（Go 没有 undefined） |
+| 导出能翻译（Rust/Python 子集） | 写成 `wrap_<name>` + 强类型 Go 函数，`Registry` 指向包装器 |
+| 翻译不了的构造 | 只用决定表；`synth` 列出被跳过的导出与原因 |
+| 答案是 `undefined`/`null`（查表路径） | **跳过**并说明 |
 | 是方法（有接收者） | **跳过**并说明（先要有接收者） |
-| 用例超过 4096 条 | **跳过**并说明（那不是端口，是查表） |
+| 用例超过 4096 条（查表路径） | **跳过**并说明 |
 
-一条路上的真实数字：craft-anything 的 `wasm_plugin.rs`，`record` 66 例 → `synth` **自动生成 port.go** →
-`gate` 66/66、`check` 132/132、`bench` **692.98x**（几何平均，生成的分支是查表，所以快）。
+**实测（craft-anything 的 `wasm_plugin.rs`）**：`record` 66 例 → `synth` 3 个导出**全部从源码翻译** →
+`gate` **66/66**；随后用 `--inputs` 加了 6 条**录制时不存在**的新调用再 `gate`，仍全绿——查表端口过不了这一步。
+`check` 走真 `portctl` 144/144。Python 的 `count`/`is_blank` 同样从源码翻译，`go --unit …` 一条命令跑完
+`scaffold → record → synth → gate → build → check → report`（56 例，5.66x）。
 
-**它的诚实边界**：生成的分支只覆盖录到的输入；`gate` 绿等于「录到的都对」，不等于「行为完全一致」。要扩大覆盖靠
-`record --inputs` 与（还没接完的）`fuzz`。
+**它的诚实边界**：可翻译的是**纯函数子集**；有状态的类、循环、泛型实例化、trait 对象、模块间调用都不在子集里，
+会被拒绝并说原因。
 
 ## Rust：能录什么，不能录什么
 

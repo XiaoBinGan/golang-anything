@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（180 条）
+## 四、让检查本身可信（181 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: synth translates a pure function from its source, and go runs the chain to report**
+  - 新包 `internal/translate`：Python 与 Rust 的纯函数子集 → 强类型 Go。Rust 侧读 `pub fn` 签名、`let`、闭包、`if` 表达式、`format!`（命名参数 + 隐式捕获 + `{{`/`}}` 转义）、字符串方法（`replace`/`len`/`contains`…）；Python 侧从函数体的用法**推断参数类型**（`text.split()` → string），读模块级常量集合、`re.fullmatch`、`in`/`not in`、`len`、字符串方法、`if/return`。翻不动的构造拒绝并写原因。
+  - `synth` 现在先试源码翻译，失败退回决定表；生成的 Go 由 `go/format` 格式化。`go <repo> --unit` 自动跑完 `scaffold → record → synth → gate → build → check → report`，并在仓库没有 `go.mod` 时给 crate 写一个。
+  - Rust `record --inputs` 接通（之前被静默忽略）：craft-anything `wasm_plugin.rs` → `synth` 3 个导出**全从源码翻译** → `gate` 66/66 → `--inputs` 再录 6 条**新输入**后仍**全绿**，`check` 144/144。Python `count`/`is_blank` 源码翻译，`go` 全自动 56 例、`check` 84/84、报告 5.66x。
+  - 测试：`internal/translate/rust_test.go`、`python_test.go`（真实 craft-anything 文件、拒绝情形）、`internal/synth/synth_test.go` 新增「有源码时优先翻译、不生成查表」。
 - **feat: synth writes port.go from the recorded cases, so the tool generates the Go it used to ask a person for**
   - 新包 `internal/synth` 与新命令 `golang-anything synth <crate>`：读 `cases.jsonl`，为每个导出生成一张**决定表**——录到的调用返回原式的答案（或同样的错误），没录到的报「未证明」。值为 `undefined`/`null`、带接收者的方法、超过 4096 条的导出**跳过并写理由**。
   - 生成器写了 8 个 bug 才跑通，每个都是「绿了但错」或「直接不编译」：嵌套 `%q` 留在格式化串里、`return v` 少一个返回值、`key()` 是 `[]string` 却拿 `""` 比、只处理 1–2 个参数（六参数调用全撞在 `k[0]&&k[1]` 上）、`\u0000` 与 `\x00` 两种写法不相等、数字两侧规范化不一致、把「有字符串用例」判成「全是非法参数」、以及把**每个参数的 Go 源码**当成 key 的渲染值。测试 `internal/synth/synth_test.go` 锁住其中三条。

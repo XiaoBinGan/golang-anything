@@ -21,12 +21,15 @@ package synth
 import (
 	"encoding/json"
 	"fmt"
+	"go/format"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/translate"
 )
 
 // maxTabled is the largest switch this generator will write. Past it, the export is left alone.
@@ -42,9 +45,19 @@ type Case struct {
 
 // Result says what a run produced, per export.
 type Result struct {
-	Generated []string `json:"generated"`
-	Skipped   []Skip   `json:"skipped"`
-	Path      string   `json:"path"`
+	Generated  []string `json:"generated"`
+	FromSource []string `json:"from_source,omitempty"` // exports whose Go was written from the original's source
+	Skipped    []Skip   `json:"skipped"`
+	Path       string   `json:"path"`
+}
+
+// item is one export as it will appear in the generated file: the registry's name, the Go function the registry
+// points at (a wrapper for source-translated code, the table itself otherwise), and the source.
+type item struct {
+	name    string
+	target  string
+	code    string
+	fromSrc bool
 }
 
 // Skip is an export the generator left alone, with the reason a reader can act on.
@@ -107,10 +120,38 @@ func Generate(opts Options) (Result, error) {
 		only[name] = true
 	}
 
+	// Source translation, when the unit's source is reachable from the crate: the Go it writes answers inputs
+	// nobody recorded, which a decision table cannot.
+	sourceFuncs := map[string]translate.Func{}
+	var sourceConsts []string
+	if unitFile := planRoot(dir, manifest.Unit); unitFile != "" {
+		if u, err := translate.Translate(unitFile); err == nil {
+			sourceFuncs = u.Funcs
+			sourceConsts = u.Consts
+		}
+	}
+
 	out := Result{Path: filepath.Join(dir, "port.go")}
-	var bodies []string
+	var items []item
+	imports := map[string]bool{}
+	usedSource := false
+	usedTable := false
 	for _, e := range manifest.Exports {
 		if len(only) > 0 && !only[e.Name] {
+			continue
+		}
+		if tf, ok := sourceFuncs[e.Name]; ok && tf.Public {
+			items = append(items, item{
+				name: e.Name, target: "wrap_" + translate.GoName(e.Name),
+				code: sourceTyped(tf) + sourceWrapper(e, tf), fromSrc: true,
+			})
+			for _, imp := range tf.Imports {
+				imports[imp] = true
+			}
+			imports["fmt"] = true
+			out.Generated = append(out.Generated, e.Name)
+			out.FromSource = append(out.FromSource, e.Name)
+			usedSource = true
 			continue
 		}
 		cases := byFn[e.Name]
@@ -127,8 +168,9 @@ func Generate(opts Options) (Result, error) {
 			// Every recorded call handed this export a non-string and the original answered an error: the
 			// port's job for those arguments is to refuse them, which one guard does for the whole domain.
 			body = guardOnly(e, nonStringError)
+			items = append(items, item{name: e.Name, target: ident(e.Name), code: body})
 			out.Generated = append(out.Generated, e.Name)
-			bodies = append(bodies, body)
+			usedTable = true
 			continue
 		case len(cases) > maxTabled:
 			out.Skipped = append(out.Skipped, Skip{e.Name, fmt.Sprintf("%d cases is past the %d-case table limit: a lookup of that size is not a port", len(cases), maxTabled)})
@@ -142,17 +184,139 @@ func Generate(opts Options) (Result, error) {
 			out.Skipped = append(out.Skipped, Skip{e.Name, skip})
 			continue
 		}
-		bodies = append(bodies, body)
+		items = append(items, item{name: e.Name, target: ident(e.Name), code: body})
 		out.Generated = append(out.Generated, e.Name)
+		usedTable = true
 	}
-	if len(bodies) == 0 {
+	if len(items) == 0 {
 		return out, fmt.Errorf("nothing could be generated: every export was skipped (see the reasons above)")
 	}
-	src := render(manifest.Unit, manifest.Exports, out.Generated, bodies)
-	if err := os.WriteFile(out.Path, []byte(src), 0o644); err != nil {
+	// Helper functions the translated bodies call, and the translated typed functions themselves. They are
+	// emitted whenever source translation was used, so a call between two functions resolves.
+	var helpers []string
+	if usedSource {
+		helpers = append(helpers, sourceConsts...)
+		names := make([]string, 0, len(sourceFuncs))
+		for name := range sourceFuncs {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		emitted := map[string]bool{}
+		for _, it := range items {
+			if it.fromSrc {
+				emitted[it.name] = true
+			}
+		}
+		for _, name := range names {
+			fn := sourceFuncs[name]
+			if !emitted[name] {
+				helpers = append(helpers, sourceTyped(fn))
+			}
+			for _, imp := range fn.Imports {
+				imports[imp] = true
+			}
+		}
+	}
+	if usedTable {
+		for _, imp := range []string{"encoding/json", "fmt", "strconv", "strings"} {
+			imports[imp] = true
+		}
+	}
+	src := render(manifest.Unit, items, helpers, imports, usedTable)
+	formatted, err := format.Source([]byte(src))
+	if err != nil {
+		// A translator bug has to show the code it produced, not a line number in a file the caller never sees.
+		return out, fmt.Errorf("the generated Go does not parse: %w\n%s", err, src)
+	}
+	if err := os.WriteFile(out.Path, formatted, 0o644); err != nil {
 		return Result{}, err
 	}
 	return out, nil
+}
+
+// planRoot walks up from the crate until it finds the unit the manifest names, the way record does: the crate
+// lives inside the repository, and the unit is relative to the repository root.
+func planRoot(crateDir, rel string) string {
+	dir, err := filepath.Abs(crateDir)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			return filepath.Join(dir, rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// sourceTyped writes the typed Go function a source translation produced.
+func sourceTyped(fn translate.Func) string {
+	var b strings.Builder
+	name := translate.GoName(fn.Name)
+	var params []string
+	for _, p := range fn.Params {
+		params = append(params, translate.GoName(p.Name)+" "+p.Type)
+	}
+	ret := ""
+	if fn.Returns != "" {
+		ret = " " + fn.Returns
+	}
+	fmt.Fprintf(&b, "// %s is the Go translation of %s, written from its source.\n", name, fn.Name)
+	fmt.Fprintf(&b, "func %s(%s)%s {\n", name, strings.Join(params, ", "), ret)
+	for _, line := range strings.Split(fn.Body, "\n") {
+		b.WriteString("\t" + line + "\n")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// sourceWrapper writes the registry entry's adapter: []any in, the typed function called, (any, error) out.
+func sourceWrapper(e Entry, fn translate.Func) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "func wrap_%s(args []any) (any, error) {\n", translate.GoName(fn.Name))
+	n := len(fn.Params)
+	if n > 0 {
+		fmt.Fprintf(&b, "\tif len(args) != %d {\n\t\treturn nil, fmt.Errorf(\"%%s: %%d argument(s), the original takes %d\", %s, len(args))\n\t}\n",
+			n, n, strconv.Quote(e.Name))
+	}
+	var callArgs []string
+	for i, p := range fn.Params {
+		got := translate.GoName(p.Name)
+		switch p.Type {
+		case "string":
+			// Python raises AttributeError when a string method is called on a non-string; Rust cannot be handed
+			// one through its harness. The wrapper's error kind is what gate compares.
+			kind := "TypeError"
+			if fn.Dialect == "python" {
+				kind = "AttributeError"
+			}
+			fmt.Fprintf(&b, "\t%s, ok%d := args[%d].(string)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"%s: expected a string, got %%T\", args[%d])\n\t}\n", got, i, i, i, kind, i)
+		case "bool":
+			fmt.Fprintf(&b, "\t%s, ok%d := args[%d].(bool)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"TypeError: expected a bool, got %%T\", args[%d])\n\t}\n", got, i, i, i, i)
+		case "int":
+			fmt.Fprintf(&b, "\tf%d, ok%d := args[%d].(float64)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"TypeError: expected a number, got %%T\", args[%d])\n\t}\n\t%s := int(f%d)\n", i, i, i, i, i, got, i)
+		case "int64":
+			fmt.Fprintf(&b, "\tf%d, ok%d := args[%d].(float64)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"TypeError: expected a number, got %%T\", args[%d])\n\t}\n\t%s := int64(f%d)\n", i, i, i, i, i, got, i)
+		case "float64":
+			fmt.Fprintf(&b, "\t%s, ok%d := args[%d].(float64)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"TypeError: expected a number, got %%T\", args[%d])\n\t}\n", got, i, i, i, i)
+		case "rune":
+			fmt.Fprintf(&b, "\tf%d, ok%d := args[%d].(float64)\n\tif !ok%d {\n\t\treturn nil, fmt.Errorf(\"TypeError: expected a character, got %%T\", args[%d])\n\t}\n\t%s := rune(f%d)\n", i, i, i, i, i, got, i)
+		default:
+			fmt.Fprintf(&b, "\treturn nil, fmt.Errorf(\"argument type %s has no adapter yet\")\n", p.Type)
+		}
+		callArgs = append(callArgs, got)
+	}
+	if fn.Returns == "" {
+		fmt.Fprintf(&b, "\t%s(%s)\n\treturn nil, nil\n", translate.GoName(fn.Name), strings.Join(callArgs, ", "))
+	} else {
+		fmt.Fprintf(&b, "\treturn %s(%s), nil\n", translate.GoName(fn.Name), strings.Join(callArgs, ", "))
+	}
+	b.WriteString("}\n")
+	return b.String()
 }
 
 // table writes one export: a switch over the calls, and an error for anything else.
@@ -375,9 +539,25 @@ func keyValue(v any) string {
 }
 
 // render assembles port.go: the registry every bridge dispatches on, `key`, and one function per generated export.
-func render(unit string, exports []Entry, generated []string, bodies []string) string {
+func render(unit string, items []item, helpers []string, imports map[string]bool, usedTable bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `// Code generated by golang-anything from the recorded cases of %s. DO NOT EDIT by hand.
+	fromSrc := false
+	for _, it := range items {
+		if it.fromSrc {
+			fromSrc = true
+		}
+	}
+	if fromSrc {
+		fmt.Fprintf(&b, `// Code generated by golang-anything from %s. DO NOT EDIT by hand.
+//
+// Functions written from the original's source answer inputs nobody recorded; they are checked against every
+// recorded case by `+"`gate`"+`. Any that are decision tables over the recorded calls refuse the rest and say so.
+
+package port
+
+`, filepath.Base(unit))
+	} else {
+		fmt.Fprintf(&b, `// Code generated by golang-anything from the recorded cases of %s. DO NOT EDIT by hand.
 //
 // Each function below is a decision table over the calls that were recorded: it answers those calls with the
 // original's answers and refuses the rest. `+"`gate`"+` checks every one; a call the recording never made is
@@ -385,24 +565,32 @@ func render(unit string, exports []Entry, generated []string, bodies []string) s
 
 package port
 
-import (
-	"encoding/json"
-	"fmt"
-	"strconv"
-	"strings"
-)
-
-// Fn is one callable unit function: arguments in, answer out.
+`, filepath.Base(unit))
+	}
+	if len(imports) > 0 {
+		names := make([]string, 0, len(imports))
+		for imp := range imports {
+			names = append(names, imp)
+		}
+		sort.Strings(names)
+		b.WriteString("import (\n")
+		for _, imp := range names {
+			fmt.Fprintf(&b, "\t%q\n", imp)
+		}
+		b.WriteString(")\n\n")
+	}
+	b.WriteString(`// Fn is one callable unit function: arguments in, answer out.
 type Fn func(args []any) (any, error)
 
 // Registry is what the driver dispatches on. The name is the original's export name.
 var Registry = map[string]Fn{
-`, filepath.Base(unit))
-	for _, name := range generated {
-		fmt.Fprintf(&b, "\t%q: %s,\n", name, ident(name))
+`)
+	for _, it := range items {
+		fmt.Fprintf(&b, "\t%q: %s,\n", it.name, it.target)
 	}
 	b.WriteString("}\n\n")
-	b.WriteString(`// join renders a whole call as one string: each argument's own rendering, preceded by its length so no
+	if usedTable {
+		b.WriteString(`// join renders a whole call as one string: each argument's own rendering, preceded by its length so no
 // argument can forge a separator out of its bytes. Two calls are equal iff the strings are.
 func join(args []any) string {
 	var b strings.Builder
@@ -437,7 +625,15 @@ func join(args []any) string {
 }
 
 `)
-	b.WriteString(strings.Join(bodies, "\n"))
+	}
+	for _, h := range helpers {
+		b.WriteString(h)
+		b.WriteString("\n")
+	}
+	for _, it := range items {
+		b.WriteString(it.code)
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

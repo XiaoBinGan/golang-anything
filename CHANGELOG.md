@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`synth` 从源码翻译**：在 Python 与 Rust 的纯函数子集上，`synth` 读原式源码写出强类型 Go（`format!` 命名参数、
+  字符串方法、集合成员、`re.fullmatch`、`if/else` 表达式、闭包；f-string 不在子集里），翻不动的构造**拒绝并说原因**，该导出退回决定表。
+  `go <repo> --unit <id>` 现在自动跑完 `scaffold → record → synth → gate → build → check → report`。Rust 的 `record --inputs`
+  也接上了（craft-anything 的 `wasm_plugin.rs`：源码翻译 → 66/66 → 加 6 条新输入再 gate 仍绿）。
 - **`synth`：从录到的用例生成 Go**。`golang-anything synth <crate>` 读 `cases.jsonl`，为每个导出写一张决定表：
 录到的调用返回原式的答案（值或同样的错误），没录到的调用报「未证明」。值为 `undefined`/`null` 的、带接收者的方法与超过
 4096 条的导出**跳过并说明理由**。生成的是真 Go：`gate` 逐例比对、`check` 走真 wrapper。craft-anything 的

@@ -461,8 +461,9 @@ func runSynth(args []string) error {
 	only := fs.String("only", "", "comma-separated export names to generate")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: golang-anything synth [--only a,b] <crate>\n\n"+
-			"Writes <crate>/port.go from <crate>/cases.jsonl: one decision table per export, answering the recorded\n"+
-			"calls and refusing the rest. Run `record` first; run `gate` after.\n")
+			"Writes <crate>/port.go. An export whose source can be translated gets Go written from the source; the\n"+
+			"rest get a decision table over <crate>/cases.jsonl that answers the recorded calls and refuses the rest.\n"+
+			"Run `record` first; run `gate` after.\n")
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -487,6 +488,10 @@ func runSynth(args []string) error {
 		return err
 	}
 	fmt.Printf("wrote %s: %d export(s) generated (%s)\n", res.Path, len(res.Generated), strings.Join(res.Generated, ", "))
+	if len(res.FromSource) > 0 {
+		fmt.Printf("%d export(s) from the original's source (%s), %d from recorded calls.\n",
+			len(res.FromSource), strings.Join(res.FromSource, ", "), len(res.Generated)-len(res.FromSource))
+	}
 	if len(res.Skipped) > 0 {
 		fmt.Printf("%d export(s) left for a person; each reason is above.\n", len(res.Skipped))
 	}
@@ -1883,7 +1888,13 @@ func runGo(args []string) error {
 		return err
 	}
 	// A crate needs an import path: use the module the repository already declares, or a placeholder.
-	cratePath := "example.com/" + filepath.Base(repo) + "/" + filepath.Base(out)
+	// The module path is built from the repository's own name; a relative `.` would put a `.` element in the path
+	// and Go rejects it ("invalid path element").
+	repoAbs, err := filepath.Abs(repo)
+	if err != nil {
+		return err
+	}
+	cratePath := "example.com/" + filepath.Base(repoAbs) + "/" + filepath.Base(out)
 	if raw, err := os.ReadFile(filepath.Join(repo, "go.mod")); err == nil {
 		if module := moduleOf(string(raw)); module != "" {
 			rel, err := filepath.Rel(repo, out)
@@ -1892,11 +1903,25 @@ func runGo(args []string) error {
 			}
 		}
 	}
+	// A crate outside any Go module needs its own go.mod: the driver is a Go package and `go build` looks for
+	// the module above it, not at the root of a repository that never had one (a Python project).
+	if !goModAbove(out) {
+		if err := os.WriteFile(filepath.Join(out, "go.mod"), []byte("module "+cratePath+"\n\ngo 1.24\n"), 0o644); err != nil {
+			return err
+		}
+	}
 	files, err := scaffold.Run(scaffold.Options{CrateDir: out, Unit: *chosen, Crate: cratePath})
 	if err != nil {
 		return err
 	}
 	sum, err := record.Run(record.Options{CrateDir: out, Unit: *chosen})
+	if err != nil {
+		return err
+	}
+	res, err := synth.Generate(synth.Options{CrateDir: out})
+	for _, skip := range res.Skipped {
+		fmt.Fprintf(os.Stderr, "  skipped %s: %s\n", skip.Export, skip.Why)
+	}
 	if err != nil {
 		return err
 	}
@@ -1908,8 +1933,37 @@ func runGo(args []string) error {
 	}
 	fmt.Printf("Scaffolded %d file(s), recorded %d cases, wrote %d wrapper file(s) for `%s`.\n",
 		len(files), sum.Cases, len(wrappers), target)
-	fmt.Printf("Next: fill in %s, then `golang-anything gate %s`.\n", filepath.Join(out, "port.go"), out)
+	fmt.Printf("Synthesised %d export(s): %d from source, %d from the recorded calls.\n",
+		len(res.Generated), len(res.FromSource), len(res.Generated)-len(res.FromSource))
+	// The rest of the chain runs here: a generated port that has not been gated is not a result.
+	if err := runDiff([]string{out}, true); err != nil {
+		return fmt.Errorf("gate on the generated port: %w", err)
+	}
+	if err := runBuild([]string{out}); err != nil {
+		return err
+	}
+	if err := runCheck([]string{out}); err != nil {
+		return err
+	}
+	if err := runReport([]string{out}); err != nil {
+		return err
+	}
 	return nil
+}
+
+// goModAbove answers whether a go.mod already governs dir: if one sits in an ancestor, the crate is part of that
+// module and must not get a second, nested one.
+func goModAbove(dir string) bool {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // moduleOf reads the module path from a go.mod.

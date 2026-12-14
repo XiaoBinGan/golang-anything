@@ -93,3 +93,49 @@ func TestJoinRenderingMatchesTheGeneratedJoin(t *testing.T) {
 		t.Errorf("joinRendered = %q, want %q", got, want)
 	}
 }
+
+func TestGeneratePrefersTheSourceWhenItCanTranslate(t *testing.T) {
+	// A crate in a repository whose source says `count`: the generated file should be Go written from that
+	// source (`strings.Fields`), not a switch over the recorded calls. The decision table is the fallback, not
+	// the first choice.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "text.py"), []byte("def count(text):\n    return len(text.split())\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "go-ports", "text-go")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"unit":"src/text.py","exports":[{"name":"count","params":["any"]}]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cases.jsonl"), []byte(`{"fn":"count","args":["a b  c"],"ok":3}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.FromSource) != 1 || res.FromSource[0] != "count" {
+		t.Fatalf("from source: %v, skipped: %v", res.FromSource, res.Skipped)
+	}
+	src, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(src)
+	if !strings.Contains(body, "strings.Fields(text)") {
+		t.Errorf("the generated port is not the source translation:\n%s", body)
+	}
+	if strings.Contains(body, "case join(args) ==") {
+		t.Error("a table was generated although the source translated")
+	}
+	// An input the recording never saw is answered by construction, which is the point of translating.
+	if !strings.Contains(body, "func count(text string) int") {
+		t.Errorf("the typed signature is missing:\n%s", body)
+	}
+}
