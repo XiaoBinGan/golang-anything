@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 的 Rust cargo 单元**：cargo crate 里的 `.rs` 单元不再报「needs a cargo harness」——用 `record.RustHarnessManifest` 在 `<crate>/.golang-anything/fuzz` 建 harness 包（`src/main.rs` 为 `RustAnswersSource`），`cargo run --quiet` 得到原式答案；独立 `.rs` 仍走 `rustc`。
 - **`fuzz` 的 C# runner**：生成 `Program.cs`（`record.CsLiteral` + `ArgsJSONLiteral`，内嵌 `Json`/`Emit`/`Fail`），配 `Unit.cs` 与 csproj 用 `dotnet build` 后 `dotnet fuzzrun.dll` 运行；`valueOf` 新增 `uint`/`ulong`/`ushort`/`byte`/`size_t`/`short`/`sbyte`/`ssize_t` 的整数生成。
 - **`fuzz` 的 Java runner**：生成字面量版 `FuzzRunner.java`（`record.JavaLiteral` + `ArgsJSONLiteral`，带 `json()`/`quote()` 打印器）并用 `javac` 编译、`java` 运行原式；类型化语言（Java/C#/C/C++/Kotlin/PowerShell/Rust）的 fuzz 参数改用 `record.DialectType` 生成并把 `int`/`long` 截成整数、`char` 非 BMP 值换成 U+FFFD。
 - **`fuzz` 的 PHP runner**：`internal/fuzz/php_driver.go` 用 `require` 加载原式，按 `XML_Util.method` 解析静态方法与函数，解码 wire 标记并标记答案（NaN/Infinity/-0），异常记 `类名: 消息`。

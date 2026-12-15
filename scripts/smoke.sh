@@ -1084,6 +1084,31 @@ func twice(args []any) (any, error) {
 }
 GOPORT
 try "rust: fuzz pairs fresh calls" bash -c "cd '$WORK/rs' && $GO bridge go-ports/r-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 5 go-ports/r-go 2>&1 | grep -q 'fresh calls match'"
+echo
+echo "== Rust fuzz: a cargo crate =="
+mkdir -p "$WORK/rscrate/src"
+printf '[package]\nname = "rscrate"\nversion = "0.1.0"\nedition = "2021"\n' > "$WORK/rscrate/Cargo.toml"
+printf 'pub fn shout(s: &str) -> String { format!("{}!", s) }\n' > "$WORK/rscrate/src/lib.rs"
+printf 'module rscrate\n\ngo 1.24\n' > "$WORK/rscrate/go.mod"
+try "rust cargo: scaffold + record" bash -c "cd '$WORK/rscrate' && $GO scaffold --unit src/lib.rs go-ports/r-go >/dev/null 2>&1 && sed -i '' 's|example.com/r-go|rscrate/go-ports/r-go|g' go-ports/r-go/*.go go-ports/r-go/golang-anything.json go-ports/r-go/cmd/*/main.go 2>/dev/null; $GO record --unit src/lib.rs go-ports/r-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/rscrate/go-ports/r-go/port.go" <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"shout": shout}
+
+func shout(args []any) (any, error) {
+	s, ok := args[0].(string)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a string")
+	}
+	return s + "!", nil
+}
+GOPORT
+try "rust cargo: fuzz pairs fresh calls" bash -c "cd '$WORK/rscrate' && $GO bridge go-ports/r-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 5 go-ports/r-go 2>&1 | grep -q 'fresh calls match'"
 
 echo
 echo "== PHP fuzz: fresh inputs on a static method =="

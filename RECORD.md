@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（202 条）
+## 四、让检查本身可信（203 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs Rust answers inside a cargo crate**
+  - `internal/fuzz/fuzz.go` 的 `.rs` 分支：`record.RustCrateRoot(unitPath)` 非空时用 `record.RustHarnessManifest(crateRoot, unitPath, "ga-fuzz")` 在 `<crateRoot>/.golang-anything/fuzz` 写 `Cargo.toml` 与 `src/main.rs`（`RustAnswersSource` 产物，含 `#[path]` 的 `mod unit`），`cargo run --quiet --manifest-path` 拿原式输出写入 `fuzz-original.jsonl`；独立 `.rs` 仍走 `rustc`。
+  - 实测：临时 cargo crate（`pub fn shout(s: &str) -> String`）→ `10/10 fresh calls match (seed 5)`；`twice(i64)` cargo crate 也跑通（fuzz 10/10）。
+  - 测试：`smoke.sh` 在 Rust 独立段后加「Rust fuzz: a cargo crate」段（Cargo.toml + src/lib.rs、scaffold+record、写 Go 端口、`fuzz --count 10 --seed 5` 断言 `fresh calls match`）；`docs/manual.md` 更新 Rust fuzz 说明。
 - **feat: fuzz pairs C# answers too**
   - `internal/fuzz/csharp.go` 的 `csharpFuzzSource` 生成 `Program.cs`（`record.CsLiteral` 写字面量、`record.ArgsJSONLiteral` 写参数 JSON、`Json`/`Emit`/`Fail` 打印器带 NaN/±Infinity marker），`fuzz` 的 `.cs` 分支把单元复制为 `Unit.cs`、`Program.cs` 与 `fuzzrun.csproj` 放 `work/fuzzcs`（并把同目录兄弟 `.cs` 复制成 `Sibling_*.cs`——promoted 代理实例化原类，缺了 dotnet 报 CS0246），`dotnet build -c Release -o <abs>` 后 `dotnet <abs>/fuzzrun.dll`，输出写 `fuzz-original.jsonl`。
   - `valueOf` 新增无符号/窄整数方言的生成：`uint`/`ulong`/`ushort`/`byte`/`size_t` 取非负 `int64`，`short`/`sbyte`/`ssize_t` 为 `int64`——之前 `ulong` 掉进 `any` 生成字符串，`CsLiteral` 把字符串折成整数而 cases 仍记字符串，端口收到字符串得 0，`IntLength` 报 3 vs 1。

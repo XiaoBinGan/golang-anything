@@ -202,10 +202,7 @@ func Run(opts Options) (Result, error) {
 		// The Rust runner is generated source: a free function's calls are compiled in, since Rust has no
 		// JSON in its stdlib. Types come from the manifest's raw Rust spellings (&str, bool, i64 ...).
 		unitPath := filepath.Join(root, m.Unit)
-		if record.RustCrateRoot(unitPath) != "" {
-			return Result{}, fmt.Errorf("fuzz for a Rust unit inside a cargo crate needs a cargo harness; " +
-				"a standalone .rs file fuzzes with rustc, and `record --inputs` adds cases by hand meanwhile")
-		}
+		crateRoot := record.RustCrateRoot(unitPath)
 		exports := map[string]struct {
 			params   []string
 			returns  string
@@ -230,29 +227,58 @@ func Run(opts Options) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		harness := filepath.Join(work, "fuzz-original.rs")
-		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
-			return Result{}, err
+		if crateRoot != "" {
+			// A unit inside a cargo crate needs the crate's dependencies: same cargo package the recorder
+			// builds, different main.rs (the answers harness).
+			dir := filepath.Join(crateRoot, ".golang-anything", "fuzz")
+			if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+				return Result{}, err
+			}
+			manifest, err := record.RustHarnessManifest(crateRoot, unitPath, "ga-fuzz")
+			if err != nil {
+				return Result{}, err
+			}
+			if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(manifest), 0o644); err != nil {
+				return Result{}, err
+			}
+			if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(src), 0o644); err != nil {
+				return Result{}, err
+			}
+			run := exec.Command("cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
+			run.Stderr = os.Stderr
+			stdout, err := run.Output()
+			if err != nil {
+				return Result{}, fmt.Errorf("compiling and running the fuzz harness with cargo: %w", err)
+			}
+			if err := os.WriteFile(origOut, stdout, 0o644); err != nil {
+				return Result{}, err
+			}
+			cmd = nil
+		} else {
+			harness := filepath.Join(work, "fuzz-original.rs")
+			if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+				return Result{}, err
+			}
+			binary := filepath.Join(work, "fuzz-original-bin")
+			build := exec.Command("rustc", "--edition", "2021", "-O", "-A", "warnings", "-o", binary, harness)
+			build.Stderr = os.Stderr
+			if err := build.Run(); err != nil {
+				return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+			}
+			out, err := os.Create(origOut)
+			if err != nil {
+				return Result{}, err
+			}
+			run := exec.Command(binary)
+			run.Stdout = out
+			run.Stderr = os.Stderr
+			runErr := run.Run()
+			out.Close()
+			if runErr != nil {
+				return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+			}
+			cmd = nil
 		}
-		binary := filepath.Join(work, "fuzz-original-bin")
-		build := exec.Command("rustc", "--edition", "2021", "-O", "-A", "warnings", "-o", binary, harness)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
-		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command(binary)
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
 	case strings.HasSuffix(m.Unit, ".java"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
