@@ -10,9 +10,14 @@ import (
 )
 
 // csharpBenchSource writes a Bench.cs for a C# unit: literal calls in a timing loop, printing rows.
-func csharpBenchSource(plan map[string][]string, className string) string {
+func csharpBenchSource(plan map[string][]string, className, classNamespace string) string {
 	var b strings.Builder
-	b.WriteString("using System;\nusing System.Diagnostics;\nusing System.Text;\n\n")
+	b.WriteString("using System;\nusing System.Diagnostics;\nusing System.Text;\n")
+	// The unit lives in its own namespace: without the import Bench.cs answered CS0103 for MathUtils.
+	if classNamespace != "" {
+		b.WriteString("using " + classNamespace + ";\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("public static class Bench\n{\n")
 	b.WriteString("\tstatic long sink;\n")
 	b.WriteString("\tpublic static void Main(string[] args)\n\t{\n")

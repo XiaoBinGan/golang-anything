@@ -38,6 +38,27 @@ func javaPlan(work string) map[string][]string {
 	for name, entry := range plan {
 		out[name] = entry.Types
 	}
+	// params.json is written for the whole unit, not for the exports --only selected: MathUtils' plan still
+	// named Min/Max, and the timing harness then generated bool arguments for int? parameters (CS1503).
+	// The manifest lists the selected exports, so keep only those.
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(work), "golang-anything.json")); err == nil {
+		var manifest struct {
+			Exports []struct {
+				Name string `json:"name"`
+			} `json:"exports"`
+		}
+		if json.Unmarshal(raw, &manifest) == nil && len(manifest.Exports) > 0 {
+			keep := map[string]bool{}
+			for _, e := range manifest.Exports {
+				keep[e.Name] = true
+			}
+			for name := range out {
+				if !keep[name] {
+					delete(out, name)
+				}
+			}
+		}
+	}
 	return out
 }
 

@@ -405,7 +405,7 @@ func Run(opts Options) (Result, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Unit.cs"), src, 0o644); err != nil {
 			return Result{}, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, "Bench.cs"), []byte(csharpBenchSource(javaPlan(work), javaClass(m.Unit))), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "Bench.cs"), []byte(csharpBenchSource(javaPlan(work), javaClass(m.Unit), record.CsNamespace(unitPath))), 0o644); err != nil {
 			return Result{}, err
 		}
 		proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n" +

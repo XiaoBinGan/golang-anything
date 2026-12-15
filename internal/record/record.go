@@ -509,8 +509,14 @@ func Run(opts Options) (Summary, error) {
 		cmd = exec.CommandContext(ctx, "pwsh", "-NoLogo", "-NoProfile", "-File", script,
 			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","))
 	case "csharp":
+		// The C# recorder is generated source, not a driver that reads a file at run time: --inputs calls are
+		// written into Recorder.cs at generation time.
+		var csExtras []inputCall
 		if extra != "" {
-			fmt.Fprintf(os.Stderr, "golang-anything: --inputs is not wired into the %s recorder yet; those calls are not recorded\n", runtime)
+			csExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
 		}
 		// C# needs a project file as well as the sources: dotnet will not compile a bare .cs pair.
 		dir := filepath.Join(work, "csproj")
@@ -540,7 +546,7 @@ func Run(opts Options) (Summary, error) {
 				}
 			}
 		}
-		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClassName(opts.Unit.Files[0]), csNamespace(unitPath), onlySet(opts.Only))), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClassName(opts.Unit.Files[0]), csNamespace(unitPath), onlySet(opts.Only), csExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		proj := `<Project Sdk="Microsoft.NET.Sdk">
@@ -1160,6 +1166,9 @@ func siblingFiles(dir string) []string {
 }
 
 // csNamespace answers the file's namespace declaration (the block form real libraries use), or "".
+// CsNamespace is the unit's namespace declaration, for a harness that has to import the class.
+func CsNamespace(unitPath string) string { return csNamespace(unitPath) }
+
 func csNamespace(unitPath string) string {
 	raw, err := os.ReadFile(unitPath)
 	if err != nil {

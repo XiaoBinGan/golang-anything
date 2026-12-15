@@ -122,6 +122,15 @@ Ruby 4.0 自带的 <code>shellwords.rb</code>（254 行，3 个导出 <code>shel
 为了能喂 2,454 条手工用例，这一轮补了 Java 的两处：
 </p>
 <ul><li><strong><code>record --inputs</code> 对 Java 接通</strong>：<code>Recorder.java</code> 是生成源码、不是运行时读文件的 driver，所以输入在生成时写进同一份源码。</li><li><strong>javac 的 64 KB 方法限制</strong>：所有调用塞进 <code>main</code> 时 javac 报「try 语句的代码过长」——调用按 150 条一批拆进 <code>batchN()</code> 静态方法，<code>main</code> 依次调用。</li><li><strong><code>bench</code> 的 Java harness</strong> 原来假设返回类型都是数值（<code>sink += (long) call</code>），遇到 <code>boolean</code> 返回的方法编译失败；现在按 manifest 的 <code>returns</code> 决定怎么保留结果（boolean → <code>if (call) sink++</code>，String → 长度）。</li></ul>
+<h2>C# <code>MathUtils</code>（Newtonsoft.Json）：3 个方法、3,683 例（2026-12-15）</h2>
+<p>
+第一个千级 C# 端点（此前 <code>MathUtils.IntLength</code> 只有 16 例）。<code>Src/Newtonsoft.Json/Utilities/MathUtils.cs</code> 里不重载的三个：
+<code>IntLength(ulong)</code>、<code>IntToHex(int)</code>、<code>ApproxEquals(double, double)</code>：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>3,600 条自写调用（<code>IntLength</code> 1,200 条十进制边界与随机值；<code>IntToHex</code> 1,200 条 int32 全域；<code>ApproxEquals</code> 1,200 对含容差边界）经 <code>record --inputs</code>，加上生成器 83 条 → <strong>3,683 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>3,683 / 3,683</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>7,366 / 7,366 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>3 个函数，几何平均 <strong>1.02x</strong>（<code>IntLength</code> 8.40x；<code>ApproxEquals</code>/<code>IntToHex</code> 的 JIT 很热）</td></tr><tr><td><code>report</code></td><td>3,683/3,683，含桥 <strong>1.13x</strong>（2026-12-15 17:22 darwin/arm64）</td></tr></tbody></table>
+<p>
+这一轮为 C# 补的：<code>record --inputs</code> 接通（输入写进 <code>Recorder.cs</code>）、调用按 150 条一批拆成静态方法（绕开 64KB 方法体上限）、<code>bench</code> 的 C# harness 加 <code>using</code> 命名空间、按返回类型保留结果、<code>javaPlan</code> 按 manifest 的导出过滤（<code>params.json</code> 里有未选中的 <code>Min</code>/<code>Max</code>，<code>int?</code> 收到 bool 参数编译失败）、<code>ulong</code> 从 <code>uint</code> 方言里独立出来（否则 <code>(uint)2^40</code> 是 CS0221）。<code>IntToHex</code> 的 <code>(char)</code> 是回绕 int32 后取低 16 位：<code>-1 → &#x27;/&#x27;</code>、<code>2147483647 → &#x27;V&#x27;</code>。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

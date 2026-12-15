@@ -120,6 +120,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10、6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null |
 | [commons-lang](../real-projects.md) | `CharUtils` —— 8 个字符判断与 `compare` | 2,554/2,554 | Java 的 `char` 是 16 位无符号码元：`compare` 是码元相减，不是按字节 |
 | [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16、17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
+| [Newtonsoft.Json](../real-projects.md) | `MathUtils` —— `IntLength` / `IntToHex` / `ApproxEquals` | 3,683/3,683 | `(char)` 是对回绕 int32 的 **16 位无符号**强转：`IntToHex(-1) = '/'`；`ApproxEquals` 是严格 `-tol < d1-d2 < tol` |
 | [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
 | [shellwords](../real-projects.md) | Ruby 4.0 的 `shellwords.rb` —— split / escape / join | 2,484/2,484 | 反斜杠后跟换行保留（Ruby `gsub` 的 `.` 不匹配换行）；`Array#to_s` 是 inspect，`["a"]` 带引号 |
 | [escape-string-regexp](../real-projects.md) | 默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
@@ -175,7 +176,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
 | Java | **Verified** | `apache/commons-lang` 的 `CharUtils`（8 个静态方法）：`gate` 2,554/2,554，`check` 走 `portctl` 5,108/5,108，`bench` 4.14x；本仓 fixture：代理过 `javac`；`enable` 后答 7 |
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
-| C# | Tested | 本仓 fixture；代理过 `dotnet build`；`enable` 后答 7 |
+| C# | **Verified** | Newtonsoft.Json 的 `MathUtils`（`IntLength` / `IntToHex` / `ApproxEquals`）：`gate` 3,683/3,683，`check` 走 `portctl` 7,366/7,366，`report` 1.13x；本仓 fixture：代理过 `dotnet build`；`enable` 后答 7 |
 | PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
 | C | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
@@ -199,7 +200,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
 | Java | **Verified** | 有（保持原返回类型） | `apache/commons-lang` `CharUtils` `gate` 2,554/2,554；本仓 fixture：`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
 | Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
-| C# | Tested | 有（类内块） | 本仓 fixture；`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
+| C# | **Verified** | 有（类内块） | Newtonsoft.Json `MathUtils` `gate` 3,683/3,683；本仓 fixture：`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
 | C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
 | PowerShell | Tested | 有（重新定义同名函数） | 本仓 fixture（sweep 里最快的一行）；`enable` 后 `Get-Twice 3` 答 7 |
 

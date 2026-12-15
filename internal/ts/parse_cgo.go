@@ -1445,7 +1445,11 @@ func csDialect(t string) string {
 	// it `1`, `-1` and `true` — dotnet answered CS1503 for every case. Found on `Newtonsoft.Json`.
 	case "int", "long", "short", "Int32", "Int64":
 		return "int"
-	case "ulong", "uint", "ushort", "byte", "sbyte", "UInt32", "UInt64", "UInt16", "Byte", "SByte":
+	case "ulong", "UInt64":
+		// ulong was folded into uint, and CsLiteral then wrote (uint)1099511627776 — a literal the C#
+		// compiler refuses (CS0221). Keeping it as its own dialect gives the recorder the 64-bit value table.
+		return "ulong"
+	case "uint", "ushort", "byte", "sbyte", "UInt32", "UInt16", "Byte", "SByte":
 		return "uint"
 	case "double", "float", "decimal", "Double", "Single":
 		return "float"

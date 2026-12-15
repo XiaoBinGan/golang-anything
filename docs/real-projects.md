@@ -103,6 +103,21 @@ Ruby 4.0 自带的 `shellwords.rb`（254 行，3 个导出 `shellsplit` / `shell
 - **javac 的 64 KB 方法限制**：所有调用塞进 `main` 时 javac 报「try 语句的代码过长」——调用按 150 条一批拆进 `batchN()` 静态方法，`main` 依次调用。
 - **`bench` 的 Java harness** 原来假设返回类型都是数值（`sink += (long) call`），遇到 `boolean` 返回的方法编译失败；现在按 manifest 的 `returns` 决定怎么保留结果（boolean → `if (call) sink++`，String → 长度）。
 
+## C# `MathUtils`（Newtonsoft.Json）：3 个方法、3,683 例（2026-12-15）
+
+第一个千级 C# 端点（此前 `MathUtils.IntLength` 只有 16 例）。`Src/Newtonsoft.Json/Utilities/MathUtils.cs` 里不重载的三个：
+`IntLength(ulong)`、`IntToHex(int)`、`ApproxEquals(double, double)`：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 3,600 条自写调用（`IntLength` 1,200 条十进制边界与随机值；`IntToHex` 1,200 条 int32 全域；`ApproxEquals` 1,200 对含容差边界）经 `record --inputs`，加上生成器 83 条 → **3,683 例** |
+| `gate` | **3,683 / 3,683** |
+| `check`（走 `portctl`） | **7,366 / 7,366 calls** |
+| `bench`（50 ms × 两侧） | 3 个函数，几何平均 **1.02x**（`IntLength` 8.40x；`ApproxEquals`/`IntToHex` 的 JIT 很热） |
+| `report` | 3,683/3,683，含桥 **1.13x**（2026-12-15 17:22 darwin/arm64） |
+
+这一轮为 C# 补的：`record --inputs` 接通（输入写进 `Recorder.cs`）、调用按 150 条一批拆成静态方法（绕开 64KB 方法体上限）、`bench` 的 C# harness 加 `using` 命名空间、按返回类型保留结果、`javaPlan` 按 manifest 的导出过滤（`params.json` 里有未选中的 `Min`/`Max`，`int?` 收到 bool 参数编译失败）、`ulong` 从 `uint` 方言里独立出来（否则 `(uint)2^40` 是 CS0221）。`IntToHex` 的 `(char)` 是回绕 int32 后取低 16 位：`-1 → '/'`、`2147483647 → 'V'`。
+
 ## 怎么重跑
 
 ```sh

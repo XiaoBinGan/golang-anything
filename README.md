@@ -116,6 +116,7 @@ Real code someone else wrote, through the whole chain (`record` → hand-written
 | [commons-lang](docs/real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10, 6/6 | `Boolean` can be **null**: `negate(null)` is null |
 | [commons-lang](docs/real-projects.md) | `CharUtils` — 8 character tests and `compare` | 2,554/2,554 | Java `char` is a 16-bit unsigned code unit: `compare` is `x - y` on those units, not on bytes |
 | [Newtonsoft.Json](docs/real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16, 17/17 | `(char)` is a **16-bit unsigned** cast: `-13 → '#'`, `1048576 → 'W'` |
+| [Newtonsoft.Json](docs/real-projects.md) | `MathUtils` — `IntLength` / `IntToHex` / `ApproxEquals` | 3,683/3,683 | `(char)` is a **16-bit unsigned** cast of a wrapping int32: `IntToHex(-1) = '/'`; `ApproxEquals` is strict `-tol < d1-d2 < tol` |
 | [rack](docs/real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35, 30/30 | `split('=', 2)` yields **`nil`** for a single element; how `to_s` spells numbers |
 | [shellwords](docs/real-projects.md) | Ruby 4.0's `shellwords.rb` — split / escape / join | 2,484/2,484 | a backslash before a newline stays (Ruby's `gsub` `.` does not match newline); `Array#to_s` is inspect, so `["a"]` prints with its quotes |
 | [escape-string-regexp](docs/real-projects.md) | the default export | 10/10 | `-` must be written `\x2d`; the rest escape with a backslash |
@@ -158,7 +159,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PHP | Tested | this repository's fixture; the proxy passes `php -l`; `enable` byte-identical |
 | Java | **Verified** | `apache/commons-lang` `CharUtils` (8 static methods): `gate` 2,554/2,554, `check` 5,108/5,108 calls through `portctl`, `bench` 4.14x; this repository's fixture: the proxy passes `javac`; answers 7 when enabled |
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
-| C# | Tested | this repository's fixture; the proxy passes `dotnet build`; answers 7 when enabled |
+| C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |

@@ -8,7 +8,7 @@ import (
 // csharpRecorder writes a Program.cs that calls every planned function with literal arguments and prints one
 // line per call. dotnet has System.Text.Json in its standard library, but the case's own arguments still
 // have to be written out: the harness is generated source, so the compiler checks every literal.
-func csharpRecorder(plan map[string]planEntry, className, classNamespace string, only map[string]bool) string {
+func csharpRecorder(plan map[string]planEntry, className, classNamespace string, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
 	b.WriteString("using System;\nusing System.Globalization;\nusing System.Text.Json;\n")
 	// A unit from a real project lives in a namespace and the recorder does not: without this line every call
@@ -27,13 +27,26 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 	b.WriteString("\t\tdouble d when double.IsPositiveInfinity(d) => \"{\\\"$number\\\":\\\"Infinity\\\"}\",\n")
 	b.WriteString("\t\tdouble d when double.IsNegativeInfinity(d) => \"{\\\"$number\\\":\\\"-Infinity\\\"}\",\n")
 	b.WriteString("\t\t_ => JsonSerializer.Serialize(v),\n\t};\n\n")
-	b.WriteString("\tpublic static void Main()\n\t{\n")
+
+	// Every call is two lines (the try and its catch). They go into batch methods rather than one Main:
+	// 2,000+ --inputs calls in one method is what javac refused for Java ("try 语句的代码过长"), and C# has
+	// the same 64 KB method body limit.
+	var lines []string
+	addCall := func(name string, lits []string, wire []any, types []string) {
+		argsJSON := csString(wireArgsJSON(wire, types))
+		invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(lits, ", "))
+		lines = append(lines, "\t\ttry { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + "+csString(name)+
+			" + \"\\\",\\\"args\\\":\" + "+argsJSON+" + \",\\\"ok\\\":\" + Json("+invocation+") + \"}\") ; }")
+		lines = append(lines, "\t\tcatch (Exception e) { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + "+csString(name)+
+			" + \"\\\",\\\"args\\\":\" + "+argsJSON+" + \",\\\"error\\\":\\\"\" + "+csString("")+
+			" + e.GetType().Name + \": \" + Escape(e.Message) + \"\\\"}\") ; }")
+	}
+
 	for name, entry := range plan {
 		if len(only) > 0 && !only[name] {
 			continue
 		}
-		calls := planCalls(entry.Types)
-		for _, args := range calls {
+		for _, args := range planCalls(entry.Types) {
 			// The coercion happens once, before both the literal and the wire: casting inside `CsLiteral`
 			// only made the compiled call numeric while `args.jsonl` still carried `-1`, `true` and `"a"`.
 			// A recorded case has to be the call the port will actually receive.
@@ -43,15 +56,40 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 				wire[i] = csNumeric(v, entry.Types[i])
 				lits[i] = CsLiteral(wire[i], entry.Types[i])
 			}
-			args = wire
-			argsJSON := csString(wireArgsJSON(args, entry.Types))
-			invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(lits, ", "))
-			b.WriteString("\t\ttry { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + " + csString(name) +
-				" + \"\\\",\\\"args\\\":\" + " + argsJSON + " + \",\\\"ok\\\":\" + Json(" + invocation + ") + \"}\"); }\n")
-			b.WriteString("\t\tcatch (Exception e) { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + " + csString(name) +
-				" + \"\\\",\\\"args\\\":\" + " + argsJSON + " + \",\\\"error\\\":\\\"\" + " +
-				csString("") + " + e.GetType().Name + \": \" + Escape(e.Message) + \"\\\"}\"); }\n")
+			addCall(name, lits, wire, entry.Types)
 		}
+	}
+	// Calls from --inputs: the ones a person supplies when the generator's values cannot reach a branch.
+	for _, list := range extras {
+		for _, c := range list {
+			entry, ok := plan[c.Fn]
+			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+				continue
+			}
+			wire := make([]any, len(c.Args))
+			lits := make([]string, len(c.Args))
+			for i, v := range c.Args {
+				wire[i] = csNumeric(v, entry.Types[i])
+				lits[i] = CsLiteral(wire[i], entry.Types[i])
+			}
+			addCall(c.Fn, lits, wire, entry.Types)
+		}
+	}
+
+	const perMethod = 300 // 150 calls: two lines each
+	var names []string
+	for start := 0; start < len(lines); start += perMethod {
+		end := start + perMethod
+		if end > len(lines) {
+			end = len(lines)
+		}
+		n := len(names)
+		names = append(names, fmt.Sprintf("Batch%d", n))
+		b.WriteString(fmt.Sprintf("\tstatic void Batch%d()\n\t{\n%s\n\t}\n", n, strings.Join(lines[start:end], "\n")))
+	}
+	b.WriteString("\tpublic static void Main()\n\t{\n")
+	for _, n := range names {
+		b.WriteString("\t\t" + n + "();\n")
 	}
 	b.WriteString("\t}\n")
 	b.WriteString("\tstatic string Escape(string s) => s.Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"\\\"\", \"\\\\\\\"\").Replace(\"\\n\", \"\\\\n\");\n")
