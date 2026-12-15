@@ -159,6 +159,26 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **长度按 UTF-16 码元**：`parse` 在空串或超过 100 个 UTF-16 单元时 `throw Error`。
 - **`format` 的 throw 路径**：`number` 表里没有 NaN/Infinity，用 `--inputs format("x")` 这类非数字调用触发。
 
+## TypeScript `Fuse.js` `typeGuards`：10 个导出、3,405 例（2026-12-15）
+
+`Fuse.js` 的 `src/helpers/typeGuards.ts`（119 行）：`isArray`、`baseToString`、`toString`、`isString`、`isNumber`、`isBoolean`、`isObject`、`isObjectLike`、`isDefined`、`isBlank`：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 3,320 条自写调用（每函数 30 个特殊值 + 300 个唯一随机字符串：含 NBSP、BOM、`\u2028`、中文、`\t\n`；另有数组、嵌套数组、对象、`null`、`-0`、`1e21`、`1e-7`）经 `record --inputs`，加上生成器 → 去重后 **3,405 例** |
+| `gate` | **3,405 / 3,405** |
+| `check`（走 `portctl`） | **6,788 / 6,788 calls** |
+| `bench`（50 ms × 两侧） | 10 个函数，几何平均 **3.14x**（`isBlank` 27.05x；`baseToString`/`toString` 1.55x/1.62x slower） |
+| `report` | 3,405/3,405，含桥 **3.11x**（2026-12-15 18:38 darwin/arm64） |
+
+语义点：
+
+- **`typeof null === "object"`**：`isObject(null)` 是 `true`，`isObjectLike(null)` 是 `false`。
+- **`baseToString(-0)` 是 `"-0"`**：`value + ''` 得到 `"0"`，但源码里 `1 / value == -Infinity` 把它改回 `-0`；`toString(null)` 是 `""`。
+- **数组转字符串**：`[null] + ''` 是 `""`（join 时 null/undefined 变空），`[[1,2],[3]] + ''` 是 `"1,2,3"`，`[{"a":1}] + ''` 是 `"[object Object]"`。
+- **`isBlank`**：按 ECMAScript trim 规则（含 U+00A0 NBSP、U+FEFF BOM、U+3000 等），非字符串参数抛 `TypeError`（22 例）。
+- `isDefined<T>` 是泛型，manifest 标 `stays in the original`（桥只带具体类型），但它的 332 例仍录到并 gate 通过。
+
 ## 怎么重跑
 
 ```sh

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（188 条）
+## 四、让检查本身可信（189 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Fuse.js typeGuards ported at 3,405 cases**
+  - 第七个千级真实项目端口（TS/JS 第二个）：`Fuse.js` 的 `src/helpers/typeGuards.ts` 10 个导出（`isArray` / `baseToString` / `toString` / `isString` / `isNumber` / `isBoolean` / `isObject` / `isObjectLike` / `isDefined` / `isBlank`）。3,320 条自写调用（每函数 30 个特殊值 + 300 个唯一随机字符串：NBSP/BOM/U+2028/中文/`\t\n`；数组、嵌套数组、对象、`null`、`-0`、`1e21`、`1e-7`）→ 去重后 **3,405 例**；手写 Go 端口 `gate` **3,405/3,405**、`check` **6,788/6,788 calls**、`bench` 几何平均 **3.14x**、`report` 3.11x（2026-12-15 darwin/arm64）。
+  - 语义：`typeof null === "object"`（`isObject(null)=true`、`isObjectLike(null)=false`）、`baseToString(-0)` 是 `"-0"`（`value + ''` 的 "0" 被 `1/value == -Infinity` 改回）、`[null]+''` 是 `""`、嵌套数组 join、`isBlank` 用 ECMAScript trim 规则且非字符串抛 `TypeError`（22 例）。
+  - 文档：README/zh 的 TS/JS 状态加入 Fuse.js，Results 加一行；`docs/real-projects.md` 加一节。
 - **feat: TS/JS vercel/ms ported at 4,470 cases**
   - 第六个千级真实项目端口（TS/JS 第一个千级）：`vercel/ms` 的 `src/index.ts` 4 个导出（`ms` / `parse` / `parseStrict` / `format`）。4,800 条自写调用（单位写法、`1foo`、`.5s`、空串、101 字符；边界毫秒值 + `long` 选项；非数字触发 throw）→ 去重后 **4,470 例**；手写 Go 端口 `gate` **4,470/4,470**、`check` **8,820/8,820 calls**、`bench` 几何平均 **1.48x slower**、`report` 0.73x（2026-12-15 darwin/arm64）。
   - 语义：ECMAScript `Number::toString`（`1e6→1000000`、`1e-7→1e-7`、`5e-324→5e-324`）、`Math.round` 逢 .5 向 +∞（`-2.5→-2`）、`parse` 长度按 UTF-16 码元且空串/超 100 抛 Error、`format` 对非数字与 NaN/Inf 抛 Error。

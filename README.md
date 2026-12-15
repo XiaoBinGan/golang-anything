@@ -121,6 +121,7 @@ Real code someone else wrote, through the whole chain (`record` → hand-written
 | [shellwords](docs/real-projects.md) | Ruby 4.0's `shellwords.rb` — split / escape / join | 2,484/2,484 | a backslash before a newline stays (Ruby's `gsub` `.` does not match newline); `Array#to_s` is inspect, so `["a"]` prints with its quotes |
 | [escape-string-regexp](docs/real-projects.md) | the default export | 10/10 | `-` must be written `\x2d`; the rest escape with a backslash |
 | [vercel/ms](docs/real-projects.md) | `parse` / `parseStrict` / `format` / `ms` | 4,470/4,470 | JS number-to-string: `${0.1+0.2}` is `0.30000000000000004`, `1e6` is `1000000`; `Math.round(-2.5)` is `-2`; UTC-less regex over 100 UTF-16 units throws |
+| [Fuse.js](docs/real-projects.md) | `typeGuards` — `isArray` / `baseToString` / `toString` / `isBlank` / … (10 exports) | 3,405/3,405 | `isObject(null)` is true (`typeof null === "object"`); `baseToString(-0)` is `"-0"`; `[null] + ""` is `""`; `isBlank` trims Unicode NBSP/BOM |
 | [symfony/console](docs/real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | trailing backslashes become **the same number of NUL bytes**: `"x\" → "x\0"` |
 | [PEAR XML_Util](docs/real-projects.md) | `apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName` | 3,112/3,112 | PHP `sprintf("%s")` coercion: `null → ""`, `true → "1"`, arrays `"Array"`; `]]>` inside CDATA splits it into two sections |
 
@@ -155,7 +156,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Language | Status | Checked on |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | `vercel/ms` (`parse` / `parseStrict` / `format` / `ms`): `gate` 4,470/4,470, `check` 8,820/8,820 calls through `portctl`; the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
+| TypeScript / JavaScript | **Verified** | `vercel/ms` (`parse` / `parseStrict` / `format` / `ms`): `gate` 4,470/4,470, `check` 8,820/8,820 calls through `portctl`; Fuse.js `typeGuards` (10 exports): `gate` 3,405/3,405, `check` 6,788/6,788, `bench` 3.14x; the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
 | Python | **Verified** | CPython's `colorsys.py` (6 functions): `gate` 3,828/3,828, `check` 6,288/6,288 through `portctl`, `bench` 3.81x; this repository's fixture: `record` 19 cases; 7 when enabled, 6 when disabled |
 | Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
 | PHP | **Verified** | PEAR `XML_Util` (5 static methods): `gate` 3,112/3,112, `check` 6,224/6,224 calls through `portctl`, `bench` 4.12x; this repository's fixture: the proxy passes `php -l`; `enable` byte-identical |
