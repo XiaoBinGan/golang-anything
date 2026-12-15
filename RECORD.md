@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（204 条）
+## 四、让检查本身可信（205 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs C and C++ answers with a generated harness**
+  - `internal/fuzz/c_fuzz.go` 的 `cFuzzSource` 生成 `fuzz.c` / `fuzz.cpp`：`#include "单元绝对路径"`（unity build），`record.CLiteral` 写字面量，复制 `quote`/`emit_int`/`emit_float`/`emit_str`/`emit_bool`/`emit_error`（NaN/±Infinity/-0 与长整型折叠规则与 recorder 相同），参数 JSON 用 `json.Marshal` + `cStringLocal` 嵌入；C++ 用 `try`/`catch`。`fuzz` 的 `.c`/`.cc`/`.cpp`/`.cxx` 分支以 `clang`/`clang++ -O1` 编译运行，输出写 `fuzz-original.jsonl`。
+  - 实测：`/tmp/cfuzz`（`int twice(int n)`）→ **10/10 fresh calls match (seed 3)**；`/tmp/cxfuzz`（`m.cpp` 的 `int same(int n)`）→ gate 通过且 **10/10**。
+  - 测试：`internal/fuzz/c_fuzz_test.go`（包含单元、字面量与 emit 名）；`smoke.sh` 加「C/C++ fuzz: identity on one int」段（两组 fixture 各 10/10 断言）；`docs/manual.md` fuzz runner 列表加 c/c++。
 - **feat: fuzz pairs Kotlin answers through a generated runner**
   - `internal/fuzz/kotlin.go` 的 `kotlinFuzzSource` 写 `FuzzRunner.kt`：`record.KotlinLiteral(v, dialect)` 写字面量、`kotlinQuote` 把参数 JSON 写成 Kotlin 字符串（`$` 转义、非 ASCII 保留原字符）、内嵌 `emit`/`fail`/`json`/`quote`（NaN/±Infinity/-0 标记）；Receiver 非空时按 `Receiver.name` 调用（如 `TimerPromoted.doubled`）。`fuzz` 的 `.kt`/`.kts` 分支把单元、harness 与同目录兄弟 `.kt` 交给 `kotlinc -include-runtime -d work/fuzzkotlin.jar`，再 `java -jar`，输出写 `fuzz-original.jsonl`。
   - 实测：`/tmp/ktfuzz` 的顶层 `fun twice(n: Int)` → **10/10 fresh calls match (seed 3)**；模拟 `TimerPromoted` 单例代理 fixture 同样 **10/10**（kotlinc+java 3.1s）。

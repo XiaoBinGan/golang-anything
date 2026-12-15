@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 的 C/C++ runner**：生成包含单元的 `fuzz.c`/`fuzz.cpp`（`record.CLiteral`、`emit_int/float/str/bool/error`，C++ 带 try/catch），`clang`/`clang++ -O1` 编译运行；参数 JSON 用 `json.Marshal` 写进 C 字符串字面量。
 - **`fuzz` 的 Kotlin runner**：生成 `FuzzRunner.kt`（`record.KotlinLiteral`、内嵌 `emit`/`fail`/`json`/`quote`，`$` 模板字符转义），与单元及兄弟 `.kt` 一起 `kotlinc -include-runtime -d fuzzkotlin.jar` 后 `java -jar`；Receiver 路径按 `TimerPromoted.doubled` 调用。
 - **`fuzz` 的 Rust cargo 单元**：cargo crate 里的 `.rs` 单元不再报「needs a cargo harness」——用 `record.RustHarnessManifest` 在 `<crate>/.golang-anything/fuzz` 建 harness 包（`src/main.rs` 为 `RustAnswersSource`），`cargo run --quiet` 得到原式答案；独立 `.rs` 仍走 `rustc`。
 - **`fuzz` 的 C# runner**：生成 `Program.cs`（`record.CsLiteral` + `ArgsJSONLiteral`，内嵌 `Json`/`Emit`/`Fail`），配 `Unit.cs` 与 csproj 用 `dotnet build` 后 `dotnet fuzzrun.dll` 运行；`valueOf` 新增 `uint`/`ulong`/`ushort`/`byte`/`size_t`/`short`/`sbyte`/`ssize_t` 的整数生成。

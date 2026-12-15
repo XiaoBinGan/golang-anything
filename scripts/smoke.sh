@@ -1134,6 +1134,54 @@ GOPORT
 try "php: fuzz pairs fresh calls" bash -c "cd '$WORK/phpfuzz' && $GO bridge go-ports/e-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/e-go 2>&1 | grep -q 'fresh calls match'"
 
 echo
+echo "== C/C++ fuzz: identity on one int =="
+mkdir -p "$WORK/cfuzz"
+printf 'int same(int n) { return n; }\n' > "$WORK/cfuzz/m.c"
+printf 'module smoke-cfuzz\n\ngo 1.24\n' > "$WORK/cfuzz/go.mod"
+try "c: scaffold + record" bash -c "cd '$WORK/cfuzz' && $GO scaffold --unit m.c go-ports/c-go >/dev/null 2>&1 && sed -i '' 's|example.com/c-go|smoke-cfuzz/go-ports/c-go|g' go-ports/c-go/*.go go-ports/c-go/golang-anything.json go-ports/c-go/cmd/*/main.go 2>/dev/null; $GO record --unit m.c go-ports/c-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/cfuzz/go-ports/c-go/port.go" <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"same": same}
+
+func same(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	return int64(n), nil
+}
+GOPORT
+try "c: fuzz pairs fresh calls" bash -c "cd '$WORK/cfuzz' && $GO bridge go-ports/c-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/c-go 2>&1 | grep -q 'fresh calls match'"
+
+mkdir -p "$WORK/cxfuzz"
+printf 'int same(int n) { return n; }\n' > "$WORK/cxfuzz/m.cpp"
+printf 'module smoke-cxfuzz\n\ngo 1.24\n' > "$WORK/cxfuzz/go.mod"
+try "c++: scaffold + record" bash -c "cd '$WORK/cxfuzz' && $GO scaffold --unit m.cpp go-ports/cx-go >/dev/null 2>&1 && sed -i '' 's|example.com/cx-go|smoke-cxfuzz/go-ports/cx-go|g' go-ports/cx-go/*.go go-ports/cx-go/golang-anything.json go-ports/cx-go/cmd/*/main.go 2>/dev/null; $GO record --unit m.cpp go-ports/cx-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/cxfuzz/go-ports/cx-go/port.go" <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"same": same}
+
+func same(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	return int64(n), nil
+}
+GOPORT
+try "c++: fuzz pairs fresh calls" bash -c "cd '$WORK/cxfuzz' && $GO bridge go-ports/cx-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/cx-go 2>&1 | grep -q 'fresh calls match'"
+
+echo
 echo "== the other languages: one unit each, end to end =="
 try "ruby: analyze finds it"     bash -c "mkdir -p $WORK/rb && printf 'def snake(name)\n  name.to_s.downcase\nend\n' > $WORK/rb/s.rb && $GO analyze '$WORK/rb' | grep -q ruby"
 try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit s.rb go-ports/s-go >/dev/null 2>&1 && $GO record --unit s.rb go-ports/s-go 2>&1 | grep -q 'cases'"

@@ -361,6 +361,44 @@ func Run(opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
 		}
 		cmd = nil
+	case strings.HasSuffix(m.Unit, ".c"), strings.HasSuffix(m.Unit, ".cc"), strings.HasSuffix(m.Unit, ".cpp"),
+		strings.HasSuffix(m.Unit, ".cxx"):
+		byFn := map[string][]string{}
+		rets := map[string]string{}
+		for _, e := range m.Exports {
+			byFn[e.Name] = e.Params
+			rets[e.Name] = e.Returns
+		}
+		cpp := !strings.HasSuffix(m.Unit, ".c")
+		src := cFuzzSource(filepath.Join(root, m.Unit), cpp, calls, byFn, rets)
+		harness := filepath.Join(work, "fuzz.c")
+		compiler := "clang"
+		if cpp {
+			harness = filepath.Join(work, "fuzz.cpp")
+			compiler = "clang++"
+		}
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Result{}, err
+		}
+		binary := filepath.Join(work, "fuzz-original-bin")
+		build := exec.Command(compiler, "-O1", "-o", binary, harness)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command(binary)
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
 	case strings.HasSuffix(m.Unit, ".cs"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
