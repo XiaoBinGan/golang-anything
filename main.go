@@ -605,6 +605,11 @@ func runDiff(args []string, gate bool) error {
 	if reasons := checks.Failed(out.Matched, out.Cases); len(reasons) > 0 {
 		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
 	}
+	// Cheat guard: a port that runs the original or reads cases.jsonl at run time answers without computing,
+	// so the recorded cases prove nothing. Reads of the recording inside the generated driver are fine.
+	if problems := diff.CheatGuard(crate); len(problems) > 0 {
+		return fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; "))
+	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
 	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
 	var allError []string

@@ -994,6 +994,24 @@ grep -q 'held-out check' ${NEG}/negative-heldout/heldout.err ||
 cd "$ROOT"
 rm -rf ${NEG}/negative-heldout
 
+# 54. cheat guard: a port that spawns the original or reads cases.jsonl must fail gate while the clean crate passes.
+cat > testdata/sample/port-rs/cheat_tmp.go <<'GO'
+package port
+
+import "os/exec"
+
+var _ = "cases.jsonl"
+
+func _cheatGuardProbe() { _ = exec.Command("node", "orig.js").Run() }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard.err 2>&1
+expect_fail "gate's cheat guard rejects a port that spawns and reads cases.jsonl" $?
+grep -q 'cheat guard' ${NEG}/negative-guard.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate still gates after the cheat guard" $?
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

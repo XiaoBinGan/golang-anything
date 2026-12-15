@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（190 条）
+## 四、让检查本身可信（191 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: gate cheat guard rejects ports that spawn the original or read cases.jsonl**
+  - `internal/diff/guard.go` 新增 `CheatGuard`：用 `go/parser` 扫 crate 顶层的手写 Go 文件（排除 `answer.go`、`wire.go`、`*_test.go`），拒绝 `import "os/exec"` / `plugin`、调用 `os.StartProcess` / `syscall.Exec` / `ForkExec` / `StartProcess`、以及任何含 `cases.jsonl` 的字符串字面量。理由：端口若在运行时调原式或读录制文件，录到的用例就什么也证明不了。`gate` 在录到用例全对上之后、held-out 之前调用它，命中即 `gate: cheat guard: ...`。
+  - 测试：`internal/diff/guard_test.go` 两个用例（报告 spawn+读取；干净端口与 `answer.go` 放行）；负向对照 54（`scripts/negative.sh`）：在 `testdata/sample/port-rs` 临时放一个 `import "os/exec"` + `"cases.jsonl"` 的 `cheat_tmp.go`，`gate` 必须失败并提到 `cheat guard`，删掉后样例 crate 仍全绿。
+  - 文档：`docs/manual.md` 的 `gate` 行更新；CHANGELOG 新增。
 - **feat: gate --heldout asks the original fresh calls; flag-order hint no longer counts a flag's value as a path**
   - `gate` 新增 `--heldout N [--heldout-seed S]`：录到的用例全对上后再用 `fuzz` 的生成器从新种子向原式与端口各问 N 次/导出，分歧即 gate 红并打印可重放的 `--seed`；没有 fresh-input runner 的语言（Python/Rust 等）打印 `held-out: skipped (...)` 而不是冒充跑过。在 `/tmp/realworld/ms` 上实测 `gate --heldout 10 --heldout-seed 42` → `held-out: 40/40 fresh calls match`。
   - 负向对照 53（`scripts/negative.sh`）：一个只对录到用例正确、对 11 字符的 fresh 字符串答错的端口，普通 `gate` 通过而 `gate --heldout 100 --heldout-seed 7` 报 `15 of 100 fresh calls differ` 并失败；`smoke.sh` 加 `gate --heldout` 行（`80/80 fresh calls match`）。
