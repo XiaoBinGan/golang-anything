@@ -465,7 +465,8 @@ func Run(opts Options) (Result, error) {
 		if err := os.WriteFile(script, []byte(phpDriver), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("php", script, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
+		cmd = exec.Command("php", script, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat),
+			filepath.Join(dir, "golang-anything.json"))
 		handled = true
 	}
 	if !handled && (strings.HasSuffix(m.Unit, ".ps1") || strings.HasSuffix(m.Unit, ".psm1")) {

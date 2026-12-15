@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（186 条）
+## 四、让检查本身可信（187 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: PHP PEAR XML_Util ported at 3,112 cases; PHP bench reaches static methods**
+  - 第五个千级真实项目端口：PEAR `XML_Util` 的 5 个静态方法（`apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName`）。3,001 条自写调用（随机 XML 字符串含 `]]>`、`<!--`、Unicode；`a:b:c`、`:`、`noColon` 等 qname）+ 生成器 111 条 → **3,112 例**；手写 Go 端口 `gate` **3,112/3,112**、`check` **6,224/6,224 calls**、`bench` 几何平均 **4.12x**、`report` 3.91x（2026-12-15 darwin/arm64）。
+  - 一处 PHP bench bug：`bench.php` 只认全局函数（`function_exists`），`XML_Util::createComment` 这类静态方法的原式侧返回空表、bench 误报「not implemented」——现在读 manifest 的 `receiver`，用 `Class::method` 的可调用名计时。
+  - 语义：PHP 的 `sprintf("%s")`/`strval` 转换（`null→""`、`true→"1"`、`false→""`、数字→十进制）、CDATA 中 `]]>` 断成 `]]]]><![CDATA[>`、`splitQualifiedName` 无冒号时保留原值类型。
+  - 文档：README/zh 的 PHP 状态改为 Verified（XML_Util），Results 加一行；`docs/real-projects.md` 加一节。
 - **feat: C# MathUtils ported at 3,683 cases; record --inputs, batching and bench fixes for C#**
   - 第四个千级真实项目端口：`Newtonsoft.Json` 的 `MathUtils` 三个不重载方法（`IntLength(ulong)` / `IntToHex(int)` / `ApproxEquals(double,double)`）。3,600 条自写调用（十进制边界、int32 全域、容差边界）+ 生成器 83 条 → **3,683 例**；手写 Go 端口 `gate` **3,683/3,683**、`check` **7,366/7,366 calls**、`bench` 几何平均 **1.02x**、`report` 1.13x（2026-12-15 darwin/arm64）。
   - C# 侧修了四个：① `record --inputs` 只是打印「未接线」并丢掉输入——现在生成 `Recorder.cs` 时按 plan 类型写进源码，并按 150 条一批拆进静态方法（绕开 64KB 方法体上限）；② `bench` 的 C# harness 没写 `using` 命名空间（MathUtils 找不到）、`javaPlan` 不过滤 `--only` 选中的导出导致 `Min`/`Max` 的 `int?` 收到 bool（CS1503）；③ `ulong` 从 `uint` 方言独立出来，`(uint)2^40` 不再触发 CS0221；④ `(char)` 语义：`IntToHex` 是回绕 int32 上的 16 位无符号强转（`-1 → '/'`、`2147483647 → 'V'`）。

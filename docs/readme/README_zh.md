@@ -125,6 +125,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | [shellwords](../real-projects.md) | Ruby 4.0 的 `shellwords.rb` —— split / escape / join | 2,484/2,484 | 反斜杠后跟换行保留（Ruby `gsub` 的 `.` 不匹配换行）；`Array#to_s` 是 inspect，`["a"]` 带引号 |
 | [escape-string-regexp](../real-projects.md) | 默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
 | [symfony/console](../real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | 尾部的反斜杠变成**等量的 NUL 字节**：`"x\" → "x\0"` |
+| [PEAR XML_Util](../real-projects.md) | `apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName` | 3,112/3,112 | PHP `sprintf("%s")` 的转换：`null → ""`、`true → "1"`、数组 → `"Array"`；CDATA 里的 `]]>` 会被拆成两段 |
 
 同一批仓库的**可搬率**（`analyze` 的数字，不是端口数）：`commons-lang` 1947/1947、`Pester` 616/616、
 `date-fns` 414/591、`okio` 2066/2155、`Newtonsoft.Json` 282/285、`symfony/console` 163/546、`rack` 65/77、`flask` 56/57。
@@ -173,7 +174,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
 | Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
 | Ruby | **Verified** | Ruby 4.0 的 `shellwords.rb`（3 个函数）：`gate` 2,484/2,484，`check` 走 `portctl` 4,719/4,719，`bench` 15.72x；本仓 fixture：`promote` 重开类 |
-| PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
+| PHP | **Verified** | PEAR `XML_Util`（5 个静态方法）：`gate` 3,112/3,112，`check` 走 `portctl` 6,224/6,224，`bench` 4.12x；本仓 fixture：代理类过 `php -l`；`enable` 字节一致 |
 | Java | **Verified** | `apache/commons-lang` 的 `CharUtils`（8 个静态方法）：`gate` 2,554/2,554，`check` 走 `portctl` 5,108/5,108，`bench` 4.14x；本仓 fixture：代理过 `javac`；`enable` 后答 7 |
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
 | C# | **Verified** | Newtonsoft.Json 的 `MathUtils`（`IntLength` / `IntToHex` / `ApproxEquals`）：`gate` 3,683/3,683，`check` 走 `portctl` 7,366/7,366，`report` 1.13x；本仓 fixture：代理过 `dotnet build`；`enable` 后答 7 |
@@ -197,7 +198,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
 | Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
 | Ruby | **Verified** | 有（重开类） | Ruby 4.0 `shellwords.rb` `gate` 2,484/2,484；本仓 fixture：`promote` 重开类原地加实例入口 |
-| PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
+| PHP | **Verified** | 有（重命名 + 包装） | PEAR `XML_Util` `gate` 3,112/3,112；本仓 fixture：`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
 | Java | **Verified** | 有（保持原返回类型） | `apache/commons-lang` `CharUtils` `gate` 2,554/2,554；本仓 fixture：`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
 | Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
 | C# | **Verified** | 有（类内块） | Newtonsoft.Json `MathUtils` `gate` 3,683/3,683；本仓 fixture：`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |

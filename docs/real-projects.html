@@ -131,6 +131,16 @@ Ruby 4.0 自带的 <code>shellwords.rb</code>（254 行，3 个导出 <code>shel
 <p>
 这一轮为 C# 补的：<code>record --inputs</code> 接通（输入写进 <code>Recorder.cs</code>）、调用按 150 条一批拆成静态方法（绕开 64KB 方法体上限）、<code>bench</code> 的 C# harness 加 <code>using</code> 命名空间、按返回类型保留结果、<code>javaPlan</code> 按 manifest 的导出过滤（<code>params.json</code> 里有未选中的 <code>Min</code>/<code>Max</code>，<code>int?</code> 收到 bool 参数编译失败）、<code>ulong</code> 从 <code>uint</code> 方言里独立出来（否则 <code>(uint)2^40</code> 是 CS0221）。<code>IntToHex</code> 的 <code>(char)</code> 是回绕 int32 后取低 16 位：<code>-1 → &#x27;/&#x27;</code>、<code>2147483647 → &#x27;V&#x27;</code>。
 </p>
+<h2>PHP <code>XML_Util</code>（PEAR）：5 个静态方法、3,112 例（2026-12-15）</h2>
+<p>
+PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error、不重载的静态方法：<code>apiVersion()</code>、
+<code>createComment($content)</code>、<code>createCDataSection($data)</code>、<code>createEndElement($qname)</code>、<code>splitQualifiedName($qname, $defaultNs)</code>：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>3,001 条自写调用（前三个各 750 条随机 XML 字符串，含 <code>]]&gt;</code>、<code>&lt;!--</code>、Unicode；<code>splitQualifiedName</code> 750 对 qname/defaultNs 含 <code>a:b:c</code>、<code>:</code>、<code>noColon</code>；<code>apiVersion</code> 1 条）经 <code>record --inputs</code>，加上生成器 111 条 → <strong>3,112 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>3,112 / 3,112</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>6,224 / 6,224 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>5 个函数，几何平均 <strong>4.12x</strong>（1.30x–44.51x）</td></tr><tr><td><code>report</code></td><td>3,112/3,112，含桥 <strong>3.91x</strong>（2026-12-15 17:50 darwin/arm64）</td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong>PHP 的字符串转换</strong>：<code>sprintf(&quot;%s&quot;)</code> / <code>strval</code> 对 <code>null → &quot;&quot;</code>、<code>true → &quot;1&quot;</code>、<code>false → &quot;&quot;</code>、<code>0 → &quot;0&quot;</code>； <code>createCDataSection</code> 里的 <code>preg_replace(&#x27;/\]\]&gt;/&#x27;, …)</code> 把 <code>]]&gt;</code> 断成 <code>]]]]&gt;&lt;![CDATA[&gt;</code>（再包一层 CDATA）。</li><li><strong><code>splitQualifiedName</code></strong>：<code>strstr($qname, &#x27;:&#x27;)</code> 存在冒号才 <code>explode(&#x27;:&#x27;, …)</code>（<code>a:b:c</code> 只取前两段）；不存在时 <code>namespace =&gt; $defaultNs</code>、<code>localPart =&gt; $qname</code>（保留原值类型：<code>0</code> 是 int、<code>true</code> 是 bool、<code>null</code> 仍是 null）。</li><li><strong>bench 的 PHP driver</strong> 原来只认全局函数（<code>function_exists</code>），类静态方法一行都测不到；现在读 manifest 的 <code>receiver</code>，用 <code>XML_Util::createComment</code> 这样的可调用名。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

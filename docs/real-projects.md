@@ -118,6 +118,28 @@ Ruby 4.0 自带的 `shellwords.rb`（254 行，3 个导出 `shellsplit` / `shell
 
 这一轮为 C# 补的：`record --inputs` 接通（输入写进 `Recorder.cs`）、调用按 150 条一批拆成静态方法（绕开 64KB 方法体上限）、`bench` 的 C# harness 加 `using` 命名空间、按返回类型保留结果、`javaPlan` 按 manifest 的导出过滤（`params.json` 里有未选中的 `Min`/`Max`，`int?` 收到 bool 参数编译失败）、`ulong` 从 `uint` 方言里独立出来（否则 `(uint)2^40` 是 CS0221）。`IntToHex` 的 `(char)` 是回绕 int32 后取低 16 位：`-1 → '/'`、`2147483647 → 'V'`。
 
+## PHP `XML_Util`（PEAR）：5 个静态方法、3,112 例（2026-12-15）
+
+PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载的静态方法：`apiVersion()`、
+`createComment($content)`、`createCDataSection($data)`、`createEndElement($qname)`、`splitQualifiedName($qname, $defaultNs)`：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 3,001 条自写调用（前三个各 750 条随机 XML 字符串，含 `]]>`、`<!--`、Unicode；`splitQualifiedName` 750 对 qname/defaultNs 含 `a:b:c`、`:`、`noColon`；`apiVersion` 1 条）经 `record --inputs`，加上生成器 111 条 → **3,112 例** |
+| `gate` | **3,112 / 3,112** |
+| `check`（走 `portctl`） | **6,224 / 6,224 calls** |
+| `bench`（50 ms × 两侧） | 5 个函数，几何平均 **4.12x**（1.30x–44.51x） |
+| `report` | 3,112/3,112，含桥 **3.91x**（2026-12-15 17:50 darwin/arm64） |
+
+语义点：
+
+- **PHP 的字符串转换**：`sprintf("%s")` / `strval` 对 `null → ""`、`true → "1"`、`false → ""`、`0 → "0"`；
+  `createCDataSection` 里的 `preg_replace('/\]\]>/', …)` 把 `]]>` 断成 `]]]]><![CDATA[>`（再包一层 CDATA）。
+- **`splitQualifiedName`**：`strstr($qname, ':')` 存在冒号才 `explode(':', …)`（`a:b:c` 只取前两段）；不存在时
+  `namespace => $defaultNs`、`localPart => $qname`（保留原值类型：`0` 是 int、`true` 是 bool、`null` 仍是 null）。
+- **bench 的 PHP driver** 原来只认全局函数（`function_exists`），类静态方法一行都测不到；现在读 manifest 的
+  `receiver`，用 `XML_Util::createComment` 这样的可调用名。
+
 ## 怎么重跑
 
 ```sh

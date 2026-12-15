@@ -121,6 +121,7 @@ Real code someone else wrote, through the whole chain (`record` → hand-written
 | [shellwords](docs/real-projects.md) | Ruby 4.0's `shellwords.rb` — split / escape / join | 2,484/2,484 | a backslash before a newline stays (Ruby's `gsub` `.` does not match newline); `Array#to_s` is inspect, so `["a"]` prints with its quotes |
 | [escape-string-regexp](docs/real-projects.md) | the default export | 10/10 | `-` must be written `\x2d`; the rest escape with a backslash |
 | [symfony/console](docs/real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | trailing backslashes become **the same number of NUL bytes**: `"x\" → "x\0"` |
+| [PEAR XML_Util](docs/real-projects.md) | `apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName` | 3,112/3,112 | PHP `sprintf("%s")` coercion: `null → ""`, `true → "1"`, arrays `"Array"`; `]]>` inside CDATA splits it into two sections |
 
 The same repositories' **portability** numbers (`analyze`, not port counts): commons-lang 1947/1947, Pester 616/616, date-fns 414/591, okio 2066/2155, Newtonsoft.Json 282/285, symfony/console 163/546, rack 65/77, flask 56/57. `lodash` is **0 units** — a UMD single file with no ESM exports.
 
@@ -156,7 +157,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | TypeScript / JavaScript | **Verified** | the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
 | Python | **Verified** | CPython's `colorsys.py` (6 functions): `gate` 3,828/3,828, `check` 6,288/6,288 through `portctl`, `bench` 3.81x; this repository's fixture: `record` 19 cases; 7 when enabled, 6 when disabled |
 | Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
-| PHP | Tested | this repository's fixture; the proxy passes `php -l`; `enable` byte-identical |
+| PHP | **Verified** | PEAR `XML_Util` (5 static methods): `gate` 3,112/3,112, `check` 6,224/6,224 calls through `portctl`, `bench` 4.12x; this repository's fixture: the proxy passes `php -l`; `enable` byte-identical |
 | Java | **Verified** | `apache/commons-lang` `CharUtils` (8 static methods): `gate` 2,554/2,554, `check` 5,108/5,108 calls through `portctl`, `bench` 4.14x; this repository's fixture: the proxy passes `javac`; answers 7 when enabled |
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
 | C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |

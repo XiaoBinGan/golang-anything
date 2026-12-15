@@ -43,6 +43,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **PHP bench 能测类静态方法**：`bench.php` 原来只走 `function_exists()`，`XML_Util::createComment` 这类静态方法的原式侧返回空表、bench 报「not implemented」；现在读 manifest 的 `receiver` 解析成 `Class::method` 可调用名。
 - **C# 的 `--inputs`、分批、bench 命名空间与返回类型**：`record --inputs` 写进 `Recorder.cs`（原来只说「未接线」）；调用按 150 条一批拆成静态方法；`bench` 的 C# harness 补 `using`，并按 manifest 过滤 `params.json` 中未被 `--only` 选中的导出；C# `ulong` 从 `uint` 方言里独立（否则 `(uint)2^40` 是 CS0221）。
 - **Java 的 `--inputs` 接通、大录制器分批、Java bench 按返回类型保留结果**：`record --inputs` 的调用写进同一份 `Recorder.java`（原来对 Java/C# 只说一句「未接线」）；2,454 条调用让 javac 报「try 语句的代码过长」，现在按 150 条一批拆成静态方法；`bench` 的 Java harness 原来把每个返回值都转成 `long`，boolean/String 返回的方法编译不过，现在按 manifest 的 `returns` 处理。
 - **Ruby 模块函数（`Shellwords.*`）的三个修**：`analyze` 的 Ruby 状态检测从「文本里找 `@`」改成按 AST 节点（`instance_variable` / `class_variable` / `self`）——`shellescape` 的正则字符类里有 `@`，曾被误判为有状态而阻塞；`bench.rb` 读 manifest 的 `receiver` 解析 `Shellwords.shellsplit`；`check` 用与 `diff` 相同的数值容差。
