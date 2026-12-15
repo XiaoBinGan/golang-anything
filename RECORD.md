@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（207 条）
+## 四、让检查本身可信（208 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile runs Java workloads under JFR**
+  - `internal/profile/java.go`：`isJavaWorkload` 识别 `java ...`；`profile.Run` 在命令前插 `-XX:StartFlightRecording=filename=<work>/cpuprofile/workload.jfr,settings=profile`，运行后用 `jfr print --json --events jdk.ExecutionSample` 解析 JFR JSON（`summariseJava` 取每条事件 `stackTrace.frames[0]` 的 `method.type.name`/`method.name`/`lineNumber`，share = 计数/事件数，`File = <Class>.java`）。分析后按文件基名把 Hot 映射到 `plan.Units`，给 `Work.java` 这类默认包类补上 Unit/Portable。
+  - 实测：`/tmp/jfrprof` 的 `public static long hot(int n)` + 2000×100000 次循环，`profile --command "java Work"` → `hot 100.0%`，`Work.java:4`，Unit=`Work.java`，0.34s 采样 5 次。
+  - 测试：`internal/profile/java_test.go`（`isJavaWorkload`、`summariseJava` 解析合成 JFR JSON）；`smoke.sh` 加「Java profile: JFR samples」段（javac 后 `profile --command 'java Work'` 断言输出含 `Work.java`）；`docs/manual.md` 性能段加 java 命令。
 - **feat: profile runs Ruby workloads under TracePoint**
   - `internal/profile/ruby.go` 的 `rubyProfiler` 脚本：`TracePoint.new(:call, :return)` 维护调用栈，`:return` 时计算 `dur - child` 作为 self 时间并按 (file, line, method) 累加；`inside_repo?` 用 `File.realpath`（`/tmp`→`/private/tmp` 的符号链接最初让 0 条样本，改成 realpath 后正常）；输出 `{file,line,function,calls,self_s}` 行数组到 `work/cpuprofile/python-profile.json`，Go 侧 `readPythonProfile` + `summarisePython` 复用。
   - `profile.Run` 识别 `ruby script.rb`、`ruby` 路径、裸 `script.rb`（`isRubyWorkload`）。

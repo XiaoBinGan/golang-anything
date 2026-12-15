@@ -80,8 +80,14 @@ func Run(opts Options) (Report, error) {
 
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
+	isJava := isJavaWorkload(opts.Command)
+	var jfrPath string
 	var cmd *exec.Cmd
-	if isRb {
+	if isJava {
+		jfrPath = filepath.Join(profDir, "workload.jfr")
+		jargs := append([]string{"-XX:StartFlightRecording=filename=" + jfrPath + ",settings=profile"}, opts.Command[1:]...)
+		cmd = exec.Command(opts.Command[0], jargs...)
+	} else if isRb {
 		wrapper := filepath.Join(profDir, "ruby_profile.rb")
 		if err := os.WriteFile(wrapper, []byte(rubyProfiler), 0o644); err != nil {
 			return Report{}, err
@@ -112,7 +118,17 @@ func Run(opts Options) (Report, error) {
 	var hot []Hot
 	var samples int
 	var path string
-	if isPy || isRb {
+	if isJava {
+		path = jfrPath
+		jraw, err := exec.Command("jfr", "print", "--json", "--events", "jdk.ExecutionSample", jfrPath).Output()
+		if err != nil {
+			return Report{}, fmt.Errorf("reading the JFR recording at %s: %w", jfrPath, err)
+		}
+		hot, samples, err = summariseJava(jraw)
+		if err != nil {
+			return Report{}, err
+		}
+	} else if isPy || isRb {
 		path = filepath.Join(profDir, "python-profile.json")
 		rows, err := readPythonProfile(path)
 		if err != nil {
@@ -160,6 +176,25 @@ func Run(opts Options) (Report, error) {
 			rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
 		} else if unit.Bridgeable == 0 {
 			rep.Hot[i].Portable = "no export a bridge can carry"
+		}
+	}
+	// Java frames name a class, not a file: match "<Class>.java" against the unit whose file has that base name.
+	byBase := map[string]analyze.Unit{}
+	for _, u := range plan.Units {
+		byBase[strings.TrimSuffix(filepath.Base(u.ID), filepath.Ext(u.ID))] = u
+	}
+	for i := range rep.Hot {
+		if rep.Hot[i].Unit != "" {
+			continue
+		}
+		base := strings.TrimSuffix(filepath.Base(rep.Hot[i].File), filepath.Ext(rep.Hot[i].File))
+		if unit, ok := byBase[base]; ok {
+			rep.Hot[i].Unit = unit.ID
+			if unit.Status == "keep" {
+				rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
+			} else if unit.Bridgeable == 0 {
+				rep.Hot[i].Portable = "no export a bridge can carry"
+			}
 		}
 	}
 	return rep, nil

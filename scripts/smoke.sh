@@ -131,6 +131,24 @@ try "Java bridge"                bash -c "cd '$WORK/javaprom' && $GO bridge go-p
 try "Java build"                 bash -c "cd '$WORK/javaprom' && $GO build --fast go-ports/j-go"
 try "Java gate"                  bash -c "cd '$WORK/javaprom' && $GO gate go-ports/j-go"
 try "Java fuzz fresh inputs"    bash -c "cd '$WORK/javaprom' && $GO fuzz --count 10 --seed 3 go-ports/j-go 2>&1 | grep -q 'fresh calls match'"
+echo
+echo "== Java profile: JFR samples =="
+mkdir -p "$WORK/jfrprof"
+cat > "$WORK/jfrprof/Work.java" <<'JAVAUNIT'
+public final class Work {
+    public static long hot(int n) {
+        long s = 0;
+        for (int i = 0; i < n; i++) s += i * 2;
+        return s;
+    }
+    public static void main(String[] args) {
+        long t = 0;
+        for (int i = 0; i < 2000; i++) t += hot(100000);
+        System.out.println(t);
+    }
+}
+JAVAUNIT
+try "java: profile finds the hot unit" bash -c "cd '$WORK/jfrprof' && javac Work.java && $GO profile --command 'java Work' '$WORK/jfrprof' 2>&1 | grep -q 'Work.java'"
 # Two classes in one file: two proxies, and a revert that finds both. A single-owner file would not have shown either.
 mkdir -p "$WORK/javatwo"
 printf 'public final class A {\n    public int twice(int n) { return n * 2; }\n}\n\npublic final class B {\n    public int thrice(int n) { return n * 3; }\n}\n' > "$WORK/javatwo/Two.java"

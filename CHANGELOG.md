@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`profile` 支持 Java**：`java ...` 命令自动加 `-XX:StartFlightRecording=filename=...settings=profile`，用 `jfr print --json --events jdk.ExecutionSample` 取每条事件栈顶帧（`method.type.name` + `method.name` + `lineNumber`）聚合 share，按 `<Class>.java` 基名映射到 analyze 单元。
 - **`profile` 支持 Ruby**：`--command "ruby workload.rb"` 或 `script.rb` 时用 `TracePoint.new(:call, :return)` 按方法累计 self 时间（用调用栈把子方法时间从父方法里减掉，`File.realpath` 判断是否在仓库内），写出与 Python 相同的 rows JSON，Go 侧共用 `summarisePython`。
 - **`fuzz` 的 PowerShell runner**：`internal/fuzz/powershell_driver.go` 的脚本 dot-source 单元、`ConvertFrom-Json` 读 calls、解码 `$number`/`$bigint`/`$undefined` 标记，用 `& $name @args` splatting 调用，`Wire` 打印与 recorder 相同的 JSON 行。
 - **`fuzz` 的 C/C++ runner**：生成包含单元的 `fuzz.c`/`fuzz.cpp`（`record.CLiteral`、`emit_int/float/str/bool/error`，C++ 带 try/catch），`clang`/`clang++ -O1` 编译运行；参数 JSON 用 `json.Marshal` 写进 C 字符串字面量。
