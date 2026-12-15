@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（199 条）
+## 四、让检查本身可信（200 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs PHP answers through a php runner**
+  - 新增 `internal/fuzz/php_driver.go`（`php fuzz-original.php <unit> <calls> <out>`）：`require` 加载原式；`resolve($path)` 把 `XML_Util.createComment` 拆成类与静态方法（`[class, method]` 并 `is_callable`），单段则 `function_exists`；`decode` 处理 `$number`/`$bigint`/`$undefined` 标记，`mark` 把 NaN/±Infinity/-0 写回标记；异常用 `ReflectionClass` 取短类名。`fuzz` 对 `.php` 走这条 runner。
+  - 实测：`/tmp/phpfuzz` 的 `Echoer::same` 静态方法 → `10/10 fresh calls match (seed 3)`；在 `/tmp/realworld/XML_Util` 上跑 `fuzz --count 20 --seed 3` 立刻抓到端口差 6/100 例——PHP `sprintf("%s")` 的浮点转字符串用 `precision=14`（`0.1312373049227733` 打印成 `0.13123730492277`），说明 runner 真的在比对。
+  - 测试：`smoke.sh` 加「PHP fuzz: fresh inputs on a static method」段（scaffold+record、写 Go 端口、`fuzz --count 10 --seed 3` 断言 `fresh calls match`）。
 - **feat: rate Ruby recordings with line coverage too**
   - `internal/record/coverage.go` 增加 `rubyTracer`（`TracePoint.new(:line)` 只听单元文件，`File.realpath` 比较并对 `<internal:...>` 类路径 rescue）、`writeRubyCoverage`；与 Python 共用 `writeTracerCoverage`。`record` 的 ruby 分支改为运行 `trace_record.rb` 包装器，录制后写同一个 `coverage.json` 格式；gate 的 `original coverage:` 对 Ruby 生效。
   - 实测：`/tmp/realworld/shellwords`（2,484 例）→ **17.5% (41/234 non-blank lines)**，带追踪录制 1.9s（原 ~1s）。

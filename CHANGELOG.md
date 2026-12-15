@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 的 PHP runner**：`internal/fuzz/php_driver.go` 用 `require` 加载原式，按 `XML_Util.method` 解析静态方法与函数，解码 wire 标记并标记答案（NaN/Infinity/-0），异常记 `类名: 消息`。
 - **Ruby 覆盖率**：录制 Ruby 时在 recorder 外包一层 `TracePoint.new(:line)` 包装器（只记单元文件的行，`File.realpath` 比较并 rescue 内部路径），写同样的 `coverage.json`；gate 的 `original coverage:` 对 Ruby 生效。
 - **Python 覆盖率**：录制 Python 时在 recorder 外包一层行 tracer（只看单元文件的行），把执行过的行号写入 `coverage.json` 同样的格式；gate 同样打印 `original coverage`。
 - **`known-diffs.json`**：gate 读取 crate 根下的已知差异（`fn`/`args`/`why`，按 `diff.CallKey` 匹配），命中的 mismatch 计入 accepted 并打印数量；没有 `why`、重复条目或条目已不再失配（stale）都会失败。

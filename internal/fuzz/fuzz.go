@@ -246,6 +246,12 @@ func Run(opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
 		}
 		cmd = nil
+	case strings.HasSuffix(m.Unit, ".php"):
+		script := filepath.Join(work, "fuzz-original.php")
+		if err := os.WriteFile(script, []byte(phpOriginal), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("php", script, filepath.Join(root, m.Unit), callsPath, origOut)
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
 		script := filepath.Join(work, "fuzz-original.py")
 		if err := os.WriteFile(script, []byte(pythonOriginal), 0o644); err != nil {

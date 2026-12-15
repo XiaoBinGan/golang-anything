@@ -1084,6 +1084,28 @@ GOPORT
 try "rust: fuzz pairs fresh calls" bash -c "cd '$WORK/rs' && $GO bridge go-ports/r-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 5 go-ports/r-go 2>&1 | grep -q 'fresh calls match'"
 
 echo
+echo "== PHP fuzz: fresh inputs on a static method =="
+mkdir -p "$WORK/phpfuzz"
+printf '<?php\nclass Echoer { public static function same($v) { return $v; } }\n' > "$WORK/phpfuzz/echoer.php"
+printf 'module smoke-phpfuzz\n\ngo 1.24\n' > "$WORK/phpfuzz/go.mod"
+try "php: scaffold + record" bash -c "cd '$WORK/phpfuzz' && $GO scaffold --unit echoer.php go-ports/e-go >/dev/null 2>&1 && sed -i '' 's|example.com/e-go|smoke-phpfuzz/go-ports/e-go|g' go-ports/e-go/*.go go-ports/e-go/golang-anything.json go-ports/e-go/cmd/*/main.go 2>/dev/null; $GO record --unit echoer.php go-ports/e-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/phpfuzz/go-ports/e-go/port.go" <<'GOPORT'
+package port
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"same": same}
+
+func same(args []any) (any, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	return args[0], nil
+}
+GOPORT
+try "php: fuzz pairs fresh calls" bash -c "cd '$WORK/phpfuzz' && $GO bridge go-ports/e-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/e-go 2>&1 | grep -q 'fresh calls match'"
+
+echo
 echo "== the other languages: one unit each, end to end =="
 try "ruby: analyze finds it"     bash -c "mkdir -p $WORK/rb && printf 'def snake(name)\n  name.to_s.downcase\nend\n' > $WORK/rb/s.rb && $GO analyze '$WORK/rb' | grep -q ruby"
 try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit s.rb go-ports/s-go >/dev/null 2>&1 && $GO record --unit s.rb go-ports/s-go 2>&1 | grep -q 'cases'"
