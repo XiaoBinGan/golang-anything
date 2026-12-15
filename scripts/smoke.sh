@@ -183,6 +183,7 @@ try "C# record"                  bash -c "cd '$WORK/csprom' && $GO record --unit
 try "C# bridge"                  bash -c "cd '$WORK/csprom' && $GO bridge go-ports/c-go"
 try "C# build"                   bash -c "cd '$WORK/csprom' && $GO build --fast go-ports/c-go"
 try "C# gate"                    bash -c "cd '$WORK/csprom' && $GO gate go-ports/c-go"
+try "C# fuzz fresh inputs"      bash -c "cd '$WORK/csprom' && $GO fuzz --count 10 --seed 3 go-ports/c-go 2>&1 | grep -q 'fresh calls match'"
 # Two classes in one C# file: one proxy file each, and a revert that removes both. The Java case covers the JVM route;
 # this one holds the C# route to the same promise.
 mkdir -p "$WORK/cstwo"

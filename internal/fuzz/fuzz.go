@@ -292,6 +292,71 @@ func Run(opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
 		}
 		cmd = nil
+	case strings.HasSuffix(m.Unit, ".cs"):
+		byFn := map[string][]string{}
+		for _, e := range m.Exports {
+			byFn[e.Name] = e.Params
+		}
+		unitPath := filepath.Join(root, m.Unit)
+		className := filepath.Base(unitPath)
+		className = strings.TrimSuffix(className, filepath.Ext(className))
+		dir := filepath.Join(work, "fuzzcs")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Result{}, err
+		}
+		src, err := os.ReadFile(unitPath)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Unit.cs"), src, 0o644); err != nil {
+			return Result{}, err
+		}
+		// A promoted unit's proxy instantiates the class in its sibling file: without it dotnet answers CS0246.
+		if siblings, err := filepath.Glob(filepath.Join(filepath.Dir(unitPath), "*.cs")); err == nil {
+			for _, f := range siblings {
+				if f == unitPath {
+					continue
+				}
+				body, err := os.ReadFile(f)
+				if err != nil {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(dir, "Sibling_"+filepath.Base(f)), body, 0o644); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		prog := csharpFuzzSource(className, record.CsNamespace(unitPath), calls, byFn)
+		if err := os.WriteFile(filepath.Join(dir, "Program.cs"), []byte(prog), 0o644); err != nil {
+			return Result{}, err
+		}
+		proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <Nullable>disable</Nullable>\n    <AssemblyName>fuzzrun</AssemblyName>\n  </PropertyGroup>\n</Project>\n"
+		if err := os.WriteFile(filepath.Join(dir, "fuzzrun.csproj"), []byte(proj), 0o644); err != nil {
+			return Result{}, err
+		}
+		outDir, absErr := filepath.Abs(filepath.Join(work, "fuzzcsbin"))
+		if absErr != nil {
+			return Result{}, absErr
+		}
+		build := exec.Command("dotnet", "build", "--nologo", "-c", "Release", "-o", outDir)
+		build.Dir = dir
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command("dotnet", filepath.Join(outDir, "fuzzrun.dll"))
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
 	case strings.HasSuffix(m.Unit, ".php"):
 		script := filepath.Join(work, "fuzz-original.php")
 		if err := os.WriteFile(script, []byte(phpOriginal), 0o644); err != nil {
@@ -490,6 +555,15 @@ func valueOf(gen *rand.Rand, kind string) any {
 		return randomString(gen)
 	case "number", "int", "long", "float", "double":
 		return randomNumber(gen)
+	case "uint", "ulong", "ushort", "byte", "size_t":
+		// Unsigned C/C#/Java kinds: an int64 (non-negative), so the literal's cast and the case's JSON agree.
+		n := int64(randomNumber(gen))
+		if n < 0 {
+			n = -n
+		}
+		return n
+	case "short", "sbyte", "ssize_t":
+		return int64(randomNumber(gen))
 	case "char":
 		s := randomString(gen)
 		if s == "" {

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 的 C# runner**：生成 `Program.cs`（`record.CsLiteral` + `ArgsJSONLiteral`，内嵌 `Json`/`Emit`/`Fail`），配 `Unit.cs` 与 csproj 用 `dotnet build` 后 `dotnet fuzzrun.dll` 运行；`valueOf` 新增 `uint`/`ulong`/`ushort`/`byte`/`size_t`/`short`/`sbyte`/`ssize_t` 的整数生成。
 - **`fuzz` 的 Java runner**：生成字面量版 `FuzzRunner.java`（`record.JavaLiteral` + `ArgsJSONLiteral`，带 `json()`/`quote()` 打印器）并用 `javac` 编译、`java` 运行原式；类型化语言（Java/C#/C/C++/Kotlin/PowerShell/Rust）的 fuzz 参数改用 `record.DialectType` 生成并把 `int`/`long` 截成整数、`char` 非 BMP 值换成 U+FFFD。
 - **`fuzz` 的 PHP runner**：`internal/fuzz/php_driver.go` 用 `require` 加载原式，按 `XML_Util.method` 解析静态方法与函数，解码 wire 标记并标记答案（NaN/Infinity/-0），异常记 `类名: 消息`。
 - **Ruby 覆盖率**：录制 Ruby 时在 recorder 外包一层 `TracePoint.new(:line)` 包装器（只记单元文件的行，`File.realpath` 比较并 rescue 内部路径），写同样的 `coverage.json`；gate 的 `original coverage:` 对 Ruby 生效。

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（201 条）
+## 四、让检查本身可信（202 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs C# answers too**
+  - `internal/fuzz/csharp.go` 的 `csharpFuzzSource` 生成 `Program.cs`（`record.CsLiteral` 写字面量、`record.ArgsJSONLiteral` 写参数 JSON、`Json`/`Emit`/`Fail` 打印器带 NaN/±Infinity marker），`fuzz` 的 `.cs` 分支把单元复制为 `Unit.cs`、`Program.cs` 与 `fuzzrun.csproj` 放 `work/fuzzcs`（并把同目录兄弟 `.cs` 复制成 `Sibling_*.cs`——promoted 代理实例化原类，缺了 dotnet 报 CS0246），`dotnet build -c Release -o <abs>` 后 `dotnet <abs>/fuzzrun.dll`，输出写 `fuzz-original.jsonl`。
+  - `valueOf` 新增无符号/窄整数方言的生成：`uint`/`ulong`/`ushort`/`byte`/`size_t` 取非负 `int64`，`short`/`sbyte`/`ssize_t` 为 `int64`——之前 `ulong` 掉进 `any` 生成字符串，`CsLiteral` 把字符串折成整数而 cases 仍记字符串，端口收到字符串得 0，`IntLength` 报 3 vs 1。
+  - 实测：`/tmp/realworld/newtonsoft/go-ports/mathutils-go` `fuzz --count 20 --seed 5` → **60/60 fresh calls match**（dotnet build + run 1.8s）。
+  - 测试：`internal/fuzz/csharp_test.go`（源生成断言）；`smoke.sh` 的 C# gate 后加 `C# fuzz fresh inputs`；`docs/manual.md` fuzz runner 列表加 c#。
 - **feat: fuzz pairs Java answers through a generated runner**
   - `internal/fuzz/java.go` 的 `javaFuzzSource` 生成 `FuzzRunner.java`（`record.JavaLiteral` 写字面量、`record.ArgsJSONLiteral` 写参数 JSON、内嵌 `json()`/`quote()` 打印器与 `emit`/`fail`），`fuzz` 的 `.java` 分支 `javac -d <classes> [-sourcepath] unit FuzzRunner.java` 后 `java -cp classes FuzzRunner`，输出写 `fuzz-original.jsonl`。
   - 类型化语言的生成值改走 `record.DialectType`（`.rs/.java/.cs/.kt/.c/.cc/.cpp/.cxx/.ps1/.psm1`），并扩展 `rustFuzzArg`：`uint`/`ulong` 取绝对值成 `int64`，`char` 的非 BMP 码点换成 U+FFFD（否则 javac 报「未结束的字符文字」）。
