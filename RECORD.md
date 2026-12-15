@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（205 条）
+## 四、让检查本身可信（206 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs PowerShell answers through a pwsh runner**
+  - 新增 `internal/fuzz/powershell_driver.go`（`pwsh -NoLogo -NoProfile -File fuzz-original.ps1 <unit> <calls> <out>`）：dot-source 单元；`ConvertFrom-Json` 逐行读 calls；`Decode` 把 `$number`（NaN/±Infinity/-0）、`$bigint`、`$undefined` 标记还原；`& $name @decoded` 用数组 splatting 调用（`$n` 型参数不会被逗号拼成单个数组）；`Wire` 复制 recorder 的 JSON 线格式与 NaN 标记；异常记 `Exception 类型: 消息`。
+  - 实测：`/tmp/psfuzz` 的 `function Same($n) { return $n }` → gate 通过且 `fuzz --count 10 --seed 3` **10/10 fresh calls match**。
+  - 测试：`smoke.sh` 加「PowerShell fuzz: identity on one value」段（scaffold+record、写 Go 端口、`fuzz --count 10 --seed 3` 断言 `fresh calls match`）；`docs/manual.md` fuzz runner 列表加 powershell。
 - **feat: fuzz pairs C and C++ answers with a generated harness**
   - `internal/fuzz/c_fuzz.go` 的 `cFuzzSource` 生成 `fuzz.c` / `fuzz.cpp`：`#include "单元绝对路径"`（unity build），`record.CLiteral` 写字面量，复制 `quote`/`emit_int`/`emit_float`/`emit_str`/`emit_bool`/`emit_error`（NaN/±Infinity/-0 与长整型折叠规则与 recorder 相同），参数 JSON 用 `json.Marshal` + `cStringLocal` 嵌入；C++ 用 `try`/`catch`。`fuzz` 的 `.c`/`.cc`/`.cpp`/`.cxx` 分支以 `clang`/`clang++ -O1` 编译运行，输出写 `fuzz-original.jsonl`。
   - 实测：`/tmp/cfuzz`（`int twice(int n)`）→ **10/10 fresh calls match (seed 3)**；`/tmp/cxfuzz`（`m.cpp` 的 `int same(int n)`）→ gate 通过且 **10/10**。

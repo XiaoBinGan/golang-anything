@@ -1182,6 +1182,28 @@ GOPORT
 try "c++: fuzz pairs fresh calls" bash -c "cd '$WORK/cxfuzz' && $GO bridge go-ports/cx-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/cx-go 2>&1 | grep -q 'fresh calls match'"
 
 echo
+echo "== PowerShell fuzz: identity on one value =="
+mkdir -p "$WORK/psfuzz"
+printf 'function Same($n) { return $n }\n' > "$WORK/psfuzz/m.ps1"
+printf 'module smoke-psfuzz\n\ngo 1.24\n' > "$WORK/psfuzz/go.mod"
+try "powershell: scaffold + record" bash -c "cd '$WORK/psfuzz' && $GO scaffold --unit m.ps1 go-ports/p-go >/dev/null 2>&1 && sed -i '' 's|example.com/p-go|smoke-psfuzz/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null; $GO record --unit m.ps1 go-ports/p-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/psfuzz/go-ports/p-go/port.go" <<'GOPORT'
+package port
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"Same": Same}
+
+func Same(args []any) (any, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	return args[0], nil
+}
+GOPORT
+try "powershell: fuzz pairs fresh calls" bash -c "cd '$WORK/psfuzz' && $GO bridge go-ports/p-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/p-go 2>&1 | grep -q 'fresh calls match'"
+
+echo
 echo "== the other languages: one unit each, end to end =="
 try "ruby: analyze finds it"     bash -c "mkdir -p $WORK/rb && printf 'def snake(name)\n  name.to_s.downcase\nend\n' > $WORK/rb/s.rb && $GO analyze '$WORK/rb' | grep -q ruby"
 try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit s.rb go-ports/s-go >/dev/null 2>&1 && $GO record --unit s.rb go-ports/s-go 2>&1 | grep -q 'cases'"

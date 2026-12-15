@@ -322,6 +322,13 @@ func Run(opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
 		}
 		cmd = nil
+	case strings.HasSuffix(m.Unit, ".ps1"), strings.HasSuffix(m.Unit, ".psm1"):
+		script := filepath.Join(work, "fuzz-original.ps1")
+		if err := os.WriteFile(script, []byte(powershellOriginal), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("pwsh", "-NoLogo", "-NoProfile", "-File", script,
+			filepath.Join(root, m.Unit), callsPath, origOut)
 	case strings.HasSuffix(m.Unit, ".java"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
