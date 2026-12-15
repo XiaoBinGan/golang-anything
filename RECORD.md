@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（183 条）
+## 四、让检查本身可信（184 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Ruby shellwords ported at 2,484 cases; Ruby state check, bench path and check tolerance fixed**
+  - 第二个千级真实项目端口：Ruby 4.0 的 `shellwords.rb`（254 行、`Shellwords.shellsplit` / `shellescape` / `shelljoin`）。`record --inputs` 喂 2,400 条自写调用（每函数 800：引号、反斜杠、换行、未闭合引号、NUL、Unicode），加上生成器 84 条 → **2,484 例**；手写 Go 端口 `gate` **2,484/2,484**、`check` **4,719/4,719 calls**、`bench` 几何平均 **15.72x**、`report` 16.13x（2026-12-15 darwin/arm64）。
+  - 三处真 bug：① `analyze` 的 Ruby 状态检测按文本找 `@`，`shellescape` 的正则字符类里有一个 `@`，被误判成实例变量、阻塞导出（改为按 AST 节点 `instance_variable`/`class_variable`/`self` 判断，`state_test.go` 增用例）；② `bench.rb` 只对 `Object` 发 `send`，到不了 `Shellwords.shellsplit`，原式侧计时空表——改读 manifest 的 `receiver` 解析路径；③ 反斜杠后跟换行：Ruby 的 `gsub(/\\\\(.)/, '\\1')` 没有 `/m`，`.` 不匹配换行，所以 `\` + 换行保留；`Array#to_s` 是 inspect（`["a"]` 带引号）。
+  - 文档：README/zh 的 Ruby 状态改为 Verified（shellwords），Results 表加一行；`docs/real-projects.md` 加 shellwords 一节。
 - **feat: CPython colorsys ported at 3,828 cases; check now uses diff's numeric tolerance**
   - 第一个**千级用例**的真实项目端口：CPython 3.14 的 `colorsys.py`（166 行、6 个导出）。`record --inputs` 喂 2,400 条自写调用（每函数 400 条随机浮点 + 边界值），加上生成器自己的 1,428 条 → **3,828 例**；手写 Go 端口 `gate` **3,828/3,828**、`check` **6,288/6,288 calls**、`bench` 几何平均 **3.81x**、`report` 3.65x（2026-12-15 darwin/arm64）。
   - 抓到两处 Python→Go 语义坑：① `bool` 是 `int` 子类且 `max`/`min` 返回原对象 —— `rgb_to_hsv(True,True,True)` 末尾是 `true` 不是 `1`，`hls_to_rgb(False,False,False)` 返回 `[false,false,false]`（`gate` 5 例）；端口保留原对象后全绿。② Go arm64 把 `0.74*(r-y) - 0.27*(b-y)` 融成 FMA，和 Python 分步舍入差 1 ulp —— `gate` 的 1e-9 容差放过，而 `check` 的字符串精确比较误报 **643 例**；现在 `check` 与 `diff` 共用同一容差比较（`-tolerance` 可调，-0/0 仍分开）。

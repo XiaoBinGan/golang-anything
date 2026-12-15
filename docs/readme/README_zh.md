@@ -120,6 +120,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10、6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null |
 | [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16、17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
 | [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
+| [shellwords](../real-projects.md) | Ruby 4.0 的 `shellwords.rb` —— split / escape / join | 2,484/2,484 | 反斜杠后跟换行保留（Ruby `gsub` 的 `.` 不匹配换行）；`Array#to_s` 是 inspect，`["a"]` 带引号 |
 | [escape-string-regexp](../real-projects.md) | 默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
 | [symfony/console](../real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | 尾部的反斜杠变成**等量的 NUL 字节**：`"x\" → "x\0"` |
 
@@ -169,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | --- | --- | --- |
 | TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
 | Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
-| Ruby | Tested | 本仓 fixture；`promote` 重开类 |
+| Ruby | **Verified** | Ruby 4.0 的 `shellwords.rb`（3 个函数）：`gate` 2,484/2,484，`check` 走 `portctl` 4,719/4,719，`bench` 15.72x；本仓 fixture：`promote` 重开类 |
 | PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
 | Java | Tested | 本仓 fixture；代理过 `javac`；`enable` 后答 7 |
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
@@ -193,7 +194,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | --- | --- | --- | --- |
 | TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
 | Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
-| Ruby | Tested | 有（重开类） | 本仓 fixture；`promote` 重开类原地加实例入口 |
+| Ruby | **Verified** | 有（重开类） | Ruby 4.0 `shellwords.rb` `gate` 2,484/2,484；本仓 fixture：`promote` 重开类原地加实例入口 |
 | PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
 | Java | Tested | 有（保持原返回类型） | 本仓 fixture；`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
 | Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |

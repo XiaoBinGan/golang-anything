@@ -66,6 +66,24 @@
 - **Python 的 `bool` 是 `int` 子类，`max`/`min` 返回原对象**：`rgb_to_hsv(True,True,True)` 的结果最后一项是 `true`（布尔），不是 `1`；`hls_to_rgb(False,False,False)` 直接返回 `[false,false,false]`。Go 端口若先把参数转成 `float64`，会得到 `[0,0,1]`——`gate` 把它逐例抓了出来（5 例）。
 - **浮点一丝不差地复现不可靠**：Go arm64 会把 `0.74*(r-y) - 0.27*(b-y)` 融成 FMA，和 Python 的双精度分步舍入差 1 ulp。`gate` 用 1e-9 容差判过；`check` 原先用字符串精确比对，于是同一端口 643 例判错。现在 **`check` 与 `diff` 用同一套数值容差**（`-tolerance` 可改，-0 与 0 仍分开）。
 
+## Ruby `shellwords`：一个模块、三个函数、2,484 例（2026-12-15）
+
+Ruby 4.0 自带的 `shellwords.rb`（254 行，3 个导出 `shellsplit` / `shellescape` / `shelljoin`，都在 `Shellwords` 模块上）：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,400 条自写调用（每函数 800：引号/反斜杠/换行/制表符/未闭合引号/NUL/Unicode 的随机字符串）经 `record --inputs`，加上生成器自己的 84 条 → **2,484 例** |
+| `gate` | **2,484 / 2,484** |
+| `check`（走 `portctl`） | **4,719 / 4,719 calls** |
+| `bench`（50 ms × 两侧） | 3 个函数，几何平均 **15.72x**（11.83x–19.66x） |
+| `report` | 2,484/2,484，含桥 **16.13x**（2026-12-15 14:06 darwin/arm64） |
+
+三处语义坑：
+
+- **反斜杠后跟换行不转义**：Ruby 的 `gsub(/\\(.)/, '\1')` 没有 `/m`，`.` 不匹配换行——`\` + 换行保留为两个字符；Go 版必须先判断下一个 rune 是不是 `\n`。
+- **`Array#to_s` 是 `inspect`**：`shellescape(["a"])` 的输入是 `["a"]`（带引号）再转义，不是 `[a]`。
+- **模块函数在 bench 里到不了**：记录/门禁走 `Shellwords.shellsplit`，旧 `bench.rb` 只对 `Object` 发 `send`，所以原式侧一行都没有——现在 bench 读 manifest 的 `receiver` 解析路径。另外 `analyze` 的 Ruby 状态检测旧版按文本找 `@`，把 `shellescape` 的正则字符类里的 `@` 当成实例变量而阻塞了它；改为按 AST 节点（`instance_variable` / `class_variable` / `self`）判断。
+
 ## 怎么重跑
 
 ```sh

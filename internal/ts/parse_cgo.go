@@ -475,7 +475,7 @@ func rbExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, in
 					fn.Method = true
 					fn.Receiver = owner
 				}
-				if rbTouchesState(rbBody(child, text)) {
+				if rbTouchesState(rbBodyNode(child)) {
 					fn.State = true
 				}
 				out = append(out, fn)
@@ -491,7 +491,7 @@ func rbExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, in
 					// name.
 					// A body that touches no state is the only kind that could ever be promoted, and counting
 					// those separately is what ROADMAP's first item needs to start from.
-					if !rbTouchesState(rbBody(child, text)) {
+					if !rbTouchesState(rbBodyNode(child)) {
 						free++
 						// A class can be instantiated without its initialize (`allocate`); a module cannot be
 						// instantiated at all, so its state-free methods are the one case promotion cannot
@@ -509,7 +509,7 @@ func rbExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, in
 					fn.Method = true
 					fn.Receiver = owner
 				}
-				if rbTouchesState(rbBody(child, text)) {
+				if rbTouchesState(rbBodyNode(child)) {
 					fn.State = true
 				}
 				out = append(out, fn)
@@ -1509,16 +1509,36 @@ func hasYield(n *sitter.Node) bool {
 }
 
 // rbTouchesState reports whether a Ruby method body reads or writes state outside its arguments: an
-// instance variable, a class variable, or an explicit self call.
-func rbTouchesState(body string) bool {
-	// Coarse on purpose: `@` anywhere in the body means an instance variable may be involved, and a false
-	// block is cheap (a person reads the reason) while a false pass records answers that depend on state.
-	for _, marker := range []string{"@", "self."} {
-		if strings.Contains(body, marker) {
+// instance variable, a class variable, or an explicit `self` receiver. It walks the tree rather than the
+// body text: the first version looked for "@" anywhere, and shellwords' pure `shellescape` has an "@"
+// inside its regex character class — the export was blocked as stateful when it touches no state at all.
+func rbTouchesState(body *sitter.Node) bool {
+	if body == nil {
+		return false
+	}
+	switch body.Type() {
+	case "instance_variable", "class_variable", "self":
+		return true
+	}
+	for i := 0; i < int(body.NamedChildCount()); i++ {
+		if rbTouchesState(body.NamedChild(i)) {
 			return true
 		}
 	}
 	return false
+}
+
+// rbBodyNode answers the method's body node the way rbBody answers its text.
+func rbBodyNode(n *sitter.Node) *sitter.Node {
+	for _, field := range []string{"body", "body_statement"} {
+		if b := n.ChildByFieldName(field); b != nil {
+			return b
+		}
+	}
+	if n.NamedChildCount() > 0 {
+		return n.NamedChild(int(n.NamedChildCount()) - 1)
+	}
+	return nil
 }
 
 // phpTouchesState reports whether a PHP method body reads or writes class state.

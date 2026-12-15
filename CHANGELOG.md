@@ -43,6 +43,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Ruby 模块函数（`Shellwords.*`）的三个修**：`analyze` 的 Ruby 状态检测从「文本里找 `@`」改成按 AST 节点（`instance_variable` / `class_variable` / `self`）——`shellescape` 的正则字符类里有 `@`，曾被误判为有状态而阻塞；`bench.rb` 读 manifest 的 `receiver` 解析 `Shellwords.shellsplit`；`check` 用与 `diff` 相同的数值容差。
 - **`check` 用与 `diff` 一致的数值容差**（默认 1e-9，`-tolerance` 可改；`-0` 与 `0` 仍分开）：Go arm64 的 FMA 会让浮点端口与 Python 的双精度分步舍入差 1 ulp，`gate` 放过 3,828/3,828 而旧 `check` 用字符串精确比较误报 643 例。
 
 - `bench` 把框架开销算进比值：计时循环里每次 `toInt(args[0])`，写完的端口并不付这笔钱——C/C++ 从「慢 1.7–2.1x」变回 **1.03–1.17x（打平）**，kt/java/php 同步变快。

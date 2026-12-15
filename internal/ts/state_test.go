@@ -678,3 +678,38 @@ func TestPHPParamLosesItsDollar(t *testing.T) {
 		t.Errorf("promotable params: %+v", file.Promotable)
 	}
 }
+
+// A regex character class holding `@` is not an instance variable: shellwords' pure shellescape was blocked
+// as stateful by the old text scan, which looked for "@" anywhere in the body.
+func TestRubyRegexAtIsNotState(t *testing.T) {
+	src := []byte(`module Shellwords
+  def self.shellescape(str)
+    str.gsub!(/[^A-Za-z0-9_\-.,:+\/@\n]/, "\\\\\\&")
+    str
+  end
+  def self.bump(n)
+    @count += n
+  end
+  def self.viaSelf(n)
+    self.double(n)
+  end
+end
+`)
+	file, err := ParseSource(src, Ruby, "shellwords.rb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, fn := range file.Fns {
+		got[fn.Name] = fn.State
+	}
+	if got["shellescape"] {
+		t.Error("shellescape is pure: the @ is inside a regex literal")
+	}
+	if !got["bump"] {
+		t.Error("an instance variable write must still be stateful")
+	}
+	if !got["viaSelf"] {
+		t.Error("an explicit self call must still be stateful")
+	}
+}

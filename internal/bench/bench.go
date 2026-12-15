@@ -481,7 +481,8 @@ func Run(opts Options) (Result, error) {
 		if err := os.WriteFile(rb, []byte(rubyDriver), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("ruby", rb, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
+		cmd = exec.Command("ruby", rb, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat),
+			filepath.Join(dir, "golang-anything.json"))
 	} else if !handled && (strings.HasSuffix(m.Unit, ".py") || strings.HasSuffix(m.Unit, ".pyi")) {
 		// Python units are timed by python3: the original has to be the original.
 		py := filepath.Join(work, "bench.py")

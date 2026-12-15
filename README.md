@@ -116,6 +116,7 @@ Real code someone else wrote, through the whole chain (`record` → hand-written
 | [commons-lang](docs/real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10, 6/6 | `Boolean` can be **null**: `negate(null)` is null |
 | [Newtonsoft.Json](docs/real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16, 17/17 | `(char)` is a **16-bit unsigned** cast: `-13 → '#'`, `1048576 → 'W'` |
 | [rack](docs/real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35, 30/30 | `split('=', 2)` yields **`nil`** for a single element; how `to_s` spells numbers |
+| [shellwords](docs/real-projects.md) | Ruby 4.0's `shellwords.rb` — split / escape / join | 2,484/2,484 | a backslash before a newline stays (Ruby's `gsub` `.` does not match newline); `Array#to_s` is inspect, so `["a"]` prints with its quotes |
 | [escape-string-regexp](docs/real-projects.md) | the default export | 10/10 | `-` must be written `\x2d`; the rest escape with a backslash |
 | [symfony/console](docs/real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | trailing backslashes become **the same number of NUL bytes**: `"x\" → "x\0"` |
 
@@ -152,7 +153,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | --- | --- | --- |
 | TypeScript / JavaScript | **Verified** | the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
 | Python | **Verified** | CPython's `colorsys.py` (6 functions): `gate` 3,828/3,828, `check` 6,288/6,288 through `portctl`, `bench` 3.81x; this repository's fixture: `record` 19 cases; 7 when enabled, 6 when disabled |
-| Ruby | Tested | this repository's fixture; `promote` reopens the class |
+| Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
 | PHP | Tested | this repository's fixture; the proxy passes `php -l`; `enable` byte-identical |
 | Java | Tested | this repository's fixture; the proxy passes `javac`; answers 7 when enabled |
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |

@@ -103,6 +103,15 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 两处语义坑：
 </p>
 <ul><li><strong>Python 的 <code>bool</code> 是 <code>int</code> 子类，<code>max</code>/<code>min</code> 返回原对象</strong>：<code>rgb_to_hsv(True,True,True)</code> 的结果最后一项是 <code>true</code>（布尔），不是 <code>1</code>；<code>hls_to_rgb(False,False,False)</code> 直接返回 <code>[false,false,false]</code>。Go 端口若先把参数转成 <code>float64</code>，会得到 <code>[0,0,1]</code>——<code>gate</code> 把它逐例抓了出来（5 例）。</li><li><strong>浮点一丝不差地复现不可靠</strong>：Go arm64 会把 <code>0.74*(r-y) - 0.27*(b-y)</code> 融成 FMA，和 Python 的双精度分步舍入差 1 ulp。<code>gate</code> 用 1e-9 容差判过；<code>check</code> 原先用字符串精确比对，于是同一端口 643 例判错。现在 <strong><code>check</code> 与 <code>diff</code> 用同一套数值容差</strong>（<code>-tolerance</code> 可改，-0 与 0 仍分开）。</li></ul>
+<h2>Ruby <code>shellwords</code>：一个模块、三个函数、2,484 例（2026-12-15）</h2>
+<p>
+Ruby 4.0 自带的 <code>shellwords.rb</code>（254 行，3 个导出 <code>shellsplit</code> / <code>shellescape</code> / <code>shelljoin</code>，都在 <code>Shellwords</code> 模块上）：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,400 条自写调用（每函数 800：引号/反斜杠/换行/制表符/未闭合引号/NUL/Unicode 的随机字符串）经 <code>record --inputs</code>，加上生成器自己的 84 条 → <strong>2,484 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,484 / 2,484</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,719 / 4,719 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>3 个函数，几何平均 <strong>15.72x</strong>（11.83x–19.66x）</td></tr><tr><td><code>report</code></td><td>2,484/2,484，含桥 <strong>16.13x</strong>（2026-12-15 14:06 darwin/arm64）</td></tr></tbody></table>
+<p>
+三处语义坑：
+</p>
+<ul><li><strong>反斜杠后跟换行不转义</strong>：Ruby 的 <code>gsub(/\\(.)/, &#x27;\1&#x27;)</code> 没有 <code>/m</code>，<code>.</code> 不匹配换行——<code>\</code> + 换行保留为两个字符；Go 版必须先判断下一个 rune 是不是 <code>\n</code>。</li><li><strong><code>Array#to_s</code> 是 <code>inspect</code></strong>：<code>shellescape([&quot;a&quot;])</code> 的输入是 <code>[&quot;a&quot;]</code>（带引号）再转义，不是 <code>[a]</code>。</li><li><strong>模块函数在 bench 里到不了</strong>：记录/门禁走 <code>Shellwords.shellsplit</code>，旧 <code>bench.rb</code> 只对 <code>Object</code> 发 <code>send</code>，所以原式侧一行都没有——现在 bench 读 manifest 的 <code>receiver</code> 解析路径。另外 <code>analyze</code> 的 Ruby 状态检测旧版按文本找 <code>@</code>，把 <code>shellescape</code> 的正则字符类里的 <code>@</code> 当成实例变量而阻塞了它；改为按 AST 节点（<code>instance_variable</code> / <code>class_variable</code> / <code>self</code>）判断。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod
