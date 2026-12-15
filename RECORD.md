@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（203 条）
+## 四、让检查本身可信（204 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs Kotlin answers through a generated runner**
+  - `internal/fuzz/kotlin.go` 的 `kotlinFuzzSource` 写 `FuzzRunner.kt`：`record.KotlinLiteral(v, dialect)` 写字面量、`kotlinQuote` 把参数 JSON 写成 Kotlin 字符串（`$` 转义、非 ASCII 保留原字符）、内嵌 `emit`/`fail`/`json`/`quote`（NaN/±Infinity/-0 标记）；Receiver 非空时按 `Receiver.name` 调用（如 `TimerPromoted.doubled`）。`fuzz` 的 `.kt`/`.kts` 分支把单元、harness 与同目录兄弟 `.kt` 交给 `kotlinc -include-runtime -d work/fuzzkotlin.jar`，再 `java -jar`，输出写 `fuzz-original.jsonl`。
+  - 实测：`/tmp/ktfuzz` 的顶层 `fun twice(n: Int)` → **10/10 fresh calls match (seed 3)**；模拟 `TimerPromoted` 单例代理 fixture 同样 **10/10**（kotlinc+java 3.1s）。
+  - 测试：`internal/fuzz/kotlin_test.go`（生成源断言与 `$` 转义）；`smoke.sh` 的 Kotlin gate 后加 `Kotlin fuzz fresh inputs` 断言 `fresh calls match`；`docs/manual.md` fuzz runner 列表加 kotlin。
 - **feat: fuzz pairs Rust answers inside a cargo crate**
   - `internal/fuzz/fuzz.go` 的 `.rs` 分支：`record.RustCrateRoot(unitPath)` 非空时用 `record.RustHarnessManifest(crateRoot, unitPath, "ga-fuzz")` 在 `<crateRoot>/.golang-anything/fuzz` 写 `Cargo.toml` 与 `src/main.rs`（`RustAnswersSource` 产物，含 `#[path]` 的 `mod unit`），`cargo run --quiet --manifest-path` 拿原式输出写入 `fuzz-original.jsonl`；独立 `.rs` 仍走 `rustc`。
   - 实测：临时 cargo crate（`pub fn shout(s: &str) -> String`）→ `10/10 fresh calls match (seed 5)`；`twice(i64)` cargo crate 也跑通（fuzz 10/10）。

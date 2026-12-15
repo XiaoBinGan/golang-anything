@@ -26,7 +26,7 @@ golang-anything gate    go-ports/text-go             # 完成的定义
 | `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
 | `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S`；crate 根可放 `known-diffs.json` | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由；另外 cheat guard 拒绝在端口里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec` 或读 `cases.jsonl`（用 `go/parser` 扫非生成文件，`answer.go`/`cmd/` 除外）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，没有 fresh-input runner 的语言打印 `held-out: skipped`；node 单元录制时收集 V8 覆盖、Python 单元与 Ruby 单元走行 tracer，`coverage.json` 存在且 measured 时 gate 打印 `original coverage: X% (N/M non-blank lines)`；`known-diffs.json` 列出接受的差异（`fn`/`args`/`why`），命中的 mismatch 计为 accepted 并打印数量，条目不再失配则报 `stale known-diff` 失败 |
 | `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
-| `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放；原式 runner 支持 node、ruby、python3、php、java、c#；Rust 独立 `.rs` 走 `rustc` 生成源码 harness，cargo crate 里的单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`） |
+| `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放；原式 runner 支持 node、ruby、python3、php、java、c#、kotlin；Rust 独立 `.rs` 走 `rustc` 生成源码 harness，cargo crate 里的单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`） |
 
 ```
 $ golang-anything record --unit src/text.ts testdata/sample/port-rs

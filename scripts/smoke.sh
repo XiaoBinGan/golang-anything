@@ -158,6 +158,7 @@ try "Kotlin record"              bash -c "cd '$WORK/ktprom' && $GO record --unit
 try "Kotlin bridge"              bash -c "cd '$WORK/ktprom' && $GO bridge go-ports/k-go"
 try "Kotlin build"               bash -c "cd '$WORK/ktprom' && $GO build --fast go-ports/k-go"
 try "Kotlin gate"                bash -c "cd '$WORK/ktprom' && $GO gate go-ports/k-go"
+try "Kotlin fuzz fresh inputs" bash -c "cd '$WORK/ktprom' && $GO fuzz --count 10 --seed 3 go-ports/k-go 2>&1 | grep -q 'fresh calls match'"
 # Two classes in one Kotlin file: one proxy each, both compile with the unit, and a revert removes both. That finishes the
 # two-owner case in all four proxy languages.
 mkdir -p "$WORK/kttwo"

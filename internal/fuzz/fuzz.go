@@ -279,6 +279,49 @@ func Run(opts Options) (Result, error) {
 			}
 			cmd = nil
 		}
+	case strings.HasSuffix(m.Unit, ".kt"), strings.HasSuffix(m.Unit, ".kts"):
+		byFn := map[string][]string{}
+		paths := map[string]string{}
+		for _, e := range m.Exports {
+			byFn[e.Name] = e.Params
+			path := e.Name
+			if e.Receiver != "" {
+				path = e.Receiver + "." + e.Name
+			}
+			paths[e.Name] = path
+		}
+		src := kotlinFuzzSource(calls, paths, byFn)
+		harness := filepath.Join(work, "FuzzRunner.kt")
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Result{}, err
+		}
+		sources := []string{filepath.Join(root, m.Unit), harness}
+		if siblings, err := filepath.Glob(filepath.Join(filepath.Dir(filepath.Join(root, m.Unit)), "*.kt")); err == nil {
+			for _, f := range siblings {
+				if f != filepath.Join(root, m.Unit) {
+					sources = append(sources, f)
+				}
+			}
+		}
+		jar := filepath.Join(work, "fuzzkotlin.jar")
+		build := exec.Command("kotlinc", append(sources, "-include-runtime", "-d", jar)...)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command("java", "-jar", jar)
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
 	case strings.HasSuffix(m.Unit, ".java"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
