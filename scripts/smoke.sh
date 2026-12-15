@@ -943,6 +943,7 @@ try "bench --json"              bash -c "$GO bench --json '$CRATE' | python3 -c 
 # both real measurements of the same crate.
 try "bench --json says typed"   bash -c "$GO bench --json '$CRATE' | python3 -c 'import json,sys; rows=json.load(sys.stdin)[\"rows\"]; sys.exit(0 if any(r.get(\"typed\") for r in rows) else 1)'"
 try "fuzz --count --seed"       "$GO" fuzz --count 20 --seed 7 "$CRATE"
+try "gate --heldout"          bash -c "$GO gate --heldout 20 --heldout-seed 7 '$CRATE' | grep -q 'held-out: 80/80 fresh calls match'"
 try "fuzz --keep"               "$GO" fuzz --count 20 --seed 8 --keep "$CRATE"
 # diff has no --json: --json belongs to analyze and doctor, and writing a test for a flag that does not
 # exist says nothing about either. The report is what carries diff's numbers.

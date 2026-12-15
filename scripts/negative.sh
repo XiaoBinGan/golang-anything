@@ -938,6 +938,62 @@ cp ${NEG}/negative-pkg.go internal/pkg/pkg.go
 GO=${NEG}/negative-go-badloader ./scripts/npm-install-check.sh >/dev/null 2>&1
 expect_fail "npm-install-check notices a loader that answers wrongly" $?
 
+# 53. gate --heldout: a port that passes every recorded case but answers a fresh input differently must fail the
+#     held-out check, and the recorded gate must still pass for this fixture (otherwise the control proves nothing).
+mkdir -p ${NEG}/negative-heldout && cd ${NEG}/negative-heldout
+cat > len.ts <<'TS'
+export function utf16len(s: string): number {
+  return s.length
+}
+TS
+printf 'module negheldout\n\ngo 1.24\n' > go.mod
+"$GO" scaffold --unit len.ts go-ports/len-go >/dev/null 2>&1
+sed -i '' "s|example.com/len-go|negheldout/go-ports/len-go|g" go-ports/len-go/*.go go-ports/len-go/golang-anything.json go-ports/len-go/cmd/*/main.go 2>/dev/null
+"$GO" record --unit len.ts go-ports/len-go >/dev/null 2>&1
+cat > go-ports/len-go/port.go <<'GO'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"utf16len": utf16len}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+func utf16len(args []any) (any, error) {
+	s, ok := args[0].(string)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a string")
+	}
+	n := utf16Len(s)
+	if n == 11 {
+		return 0, nil // no recorded case has an 11-unit string; fuzz does
+	}
+	return n, nil
+}
+GO
+gofmt -w go-ports/len-go/port.go
+"$GO" bridge go-ports/len-go >/dev/null 2>&1
+"$GO" gate go-ports/len-go >/dev/null 2>&1
+expect_ok "the held-out fixture gates on its recorded cases" $?
+"$GO" gate --heldout 100 --heldout-seed 7 go-ports/len-go >${NEG}/negative-heldout/heldout.err 2>&1
+expect_fail "gate --heldout rejects a port that only matches its recorded cases" $?
+grep -q 'held-out check' ${NEG}/negative-heldout/heldout.err ||
+  { printf 'FAIL  gate --heldout failed for some other reason: %s\n' "$(head -1 ${NEG}/negative-heldout/heldout.err)"; failures=$((failures + 1)); }
+cd "$ROOT"
+rm -rf ${NEG}/negative-heldout
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

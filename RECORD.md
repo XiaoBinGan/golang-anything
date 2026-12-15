@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（189 条）
+## 四、让检查本身可信（190 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: gate --heldout asks the original fresh calls; flag-order hint no longer counts a flag's value as a path**
+  - `gate` 新增 `--heldout N [--heldout-seed S]`：录到的用例全对上后再用 `fuzz` 的生成器从新种子向原式与端口各问 N 次/导出，分歧即 gate 红并打印可重放的 `--seed`；没有 fresh-input runner 的语言（Python/Rust 等）打印 `held-out: skipped (...)` 而不是冒充跑过。在 `/tmp/realworld/ms` 上实测 `gate --heldout 10 --heldout-seed 42` → `held-out: 40/40 fresh calls match`。
+  - 负向对照 53（`scripts/negative.sh`）：一个只对录到用例正确、对 11 字符的 fresh 字符串答错的端口，普通 `gate` 通过而 `gate --heldout 100 --heldout-seed 7` 报 `15 of 100 fresh calls differ` 并失败；`smoke.sh` 加 `gate --heldout` 行（`80/80 fresh calls match`）。
+  - 顺带修 `misplacedFlag` 的误报：它把带值 flag 的值（`--unit src/a.ts` 的 `src/a.ts`）当成路径，于是 `--unit X --only f` 在命令失败时总附带一句错误的顺序提示；现在跳过带值 flag 的值，`cli_test.go` 加 `TestMisplacedFlagSkipsAFlagsValue`。
 - **feat: Fuse.js typeGuards ported at 3,405 cases**
   - 第七个千级真实项目端口（TS/JS 第二个）：`Fuse.js` 的 `src/helpers/typeGuards.ts` 10 个导出（`isArray` / `baseToString` / `toString` / `isString` / `isNumber` / `isBoolean` / `isObject` / `isObjectLike` / `isDefined` / `isBlank`）。3,320 条自写调用（每函数 30 个特殊值 + 300 个唯一随机字符串：NBSP/BOM/U+2028/中文/`\t\n`；数组、嵌套数组、对象、`null`、`-0`、`1e21`、`1e-7`）→ 去重后 **3,405 例**；手写 Go 端口 `gate` **3,405/3,405**、`check` **6,788/6,788 calls**、`bench` 几何平均 **3.14x**、`report` 3.11x（2026-12-15 darwin/arm64）。
   - 语义：`typeof null === "object"`（`isObject(null)=true`、`isObjectLike(null)=false`）、`baseToString(-0)` 是 `"-0"`（`value + ''` 的 "0" 被 `1/value == -Infinity` 改回）、`[null]+''` 是 `""`、嵌套数组 join、`isBlank` 用 ECMAScript trim 规则且非字符串抛 `TypeError`（22 例）。

@@ -93,3 +93,17 @@ func TestSizeTextKeepsTwoSignificantDigits(t *testing.T) {
 		}
 	}
 }
+
+// `--unit src/lib.ts --only f crate` has a flag after a non-flag token, but that token is --unit's value, not a
+// path: the order note must not fire on it (it did, on a failed record with two value flags).
+func TestMisplacedFlagSkipsAFlagsValue(t *testing.T) {
+	if bad := misplacedFlag([]string{"--unit", "src/lib.ts", "--only", "f", "crate"}); bad != "" {
+		t.Errorf("misplacedFlag reported %q for flags in valid order", bad)
+	}
+	if bad := misplacedFlag([]string{"crate", "--only", "f"}); bad != "--only" {
+		t.Errorf("misplacedFlag = %q, want --only", bad)
+	}
+	if bad := misplacedFlag([]string{"--tolerance", "1e-9", "crate", "--json"}); bad != "--json" {
+		t.Errorf("misplacedFlag = %q, want --json", bad)
+	}
+}

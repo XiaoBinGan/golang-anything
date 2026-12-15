@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`gate --heldout N [--heldout-seed S]`**：录到的用例全对上后再用新种子的 fresh 调用问原式和端口（`fuzz` 的同一套生成器），分歧即 gate 红并打印可重放的 `--seed`；没有 fresh-input runner 的语言打印 `held-out: skipped` 而不冒充跑过。
 - **`synth` 从源码翻译**：在 Python 与 Rust 的纯函数子集上，`synth` 读原式源码写出强类型 Go（`format!` 命名参数、
   字符串方法、集合成员、`re.fullmatch`、`if/else` 表达式、闭包；f-string 不在子集里），翻不动的构造**拒绝并说原因**，该导出退回决定表。
   `golang-anything go --unit <id> <repo>` 现在自动跑完 `scaffold → record → synth → gate → build → check → report`。Rust 的 `record --inputs`
@@ -43,6 +44,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **flag 顺序提示不再把 flag 的值当路径**：`misplacedFlag` 现在跳过 `--unit src/a.ts` 这类带值 flag 的值，`--unit X --only f` 在命令失败时不再误报 `--only came after an argument`；`cli_test.go` 加用例。
 - **PHP bench 能测类静态方法**：`bench.php` 原来只走 `function_exists()`，`XML_Util::createComment` 这类静态方法的原式侧返回空表、bench 报「not implemented」；现在读 manifest 的 `receiver` 解析成 `Class::method` 可调用名。
 - **C# 的 `--inputs`、分批、bench 命名空间与返回类型**：`record --inputs` 写进 `Recorder.cs`（原来只说「未接线」）；调用按 150 条一批拆成静态方法；`bench` 的 C# harness 补 `using`，并按 manifest 过滤 `params.json` 中未被 `--only` 选中的导出；C# `ulong` 从 `uint` 方言里独立（否则 `(uint)2^40` 是 CS0221）。
 - **Java 的 `--inputs` 接通、大录制器分批、Java bench 按返回类型保留结果**：`record --inputs` 的调用写进同一份 `Recorder.java`（原来对 Java/C# 只说一句「未接线」）；2,454 条调用让 javac 报「try 语句的代码过长」，现在按 150 条一批拆成静态方法；`bench` 的 Java harness 原来把每个返回值都转成 `long`，boolean/String 返回的方法编译不过，现在按 manifest 的 `returns` 处理。

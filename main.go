@@ -167,16 +167,40 @@ func realMain() {
 	}
 }
 
+// flagValueFlags are the flags in this file that take a value, so misplacedFlag can tell a flag's argument
+// from a path. Without this table `--unit src/a.ts --only f` looked misordered: src/a.ts is not a path.
+var flagValueFlags = map[string]bool{
+	"tolerance": true, "count": true, "heldout": true, "heldout-seed": true, "min-ms": true, "repeat": true,
+	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
+	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
+	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
+	"unit": true, "version": true,
+}
+
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
+// A value-taking flag's value is skipped: it is the flag's argument, not a path.
 func misplacedFlag(args []string) string {
 	seenPath := false
+	expectValue := false
 	for _, a := range args {
-		if strings.HasPrefix(a, "-") && seenPath {
-			return a
+		if expectValue {
+			expectValue = false
+			continue
 		}
-		if !strings.HasPrefix(a, "-") {
-			seenPath = true
+		if a == "--" {
+			break
 		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			if seenPath {
+				return a
+			}
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(name, "=") && flagValueFlags[name] {
+				expectValue = true
+			}
+			continue
+		}
+		seenPath = true
 	}
 	return ""
 }
@@ -547,6 +571,8 @@ func runDiff(args []string, gate bool) error {
 	fs := flag.NewFlagSet("diff", flag.ExitOnError)
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	shown := fs.Int("shown", 20, "mismatches to print")
+	heldout := fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
+	heldoutSeed := fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("diff takes one crate folder")
@@ -590,6 +616,28 @@ func runDiff(args []string, gate bool) error {
 	if len(allError) > 0 {
 		sort.Strings(allError)
 		fmt.Printf("note: every recorded case for %s raised, so the port only has to repeat that answer — see `cases.jsonl`\n", strings.Join(allError, ", "))
+	}
+	// Held-out check: recorded cases prove what was recorded; this asks the original and the port fresh calls
+	// from a new seed. A port that memorised the table fails here — and a language with no fresh-input runner
+	// says it was skipped rather than claiming it ran.
+	if *heldout > 0 {
+		res, err := fuzz.Run(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
+			Tolerance: *tolerance, Shown: *shown})
+		if err != nil {
+			if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
+				strings.Contains(err.Error(), "nothing to fuzz") {
+				fmt.Printf("held-out: skipped (%v)\n", err)
+			} else {
+				return fmt.Errorf("gate: held-out check: %w", err)
+			}
+		} else {
+			bad := res.Calls - res.Matched - res.Skipped
+			fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, res.Calls-res.Skipped, res.Seed)
+			if bad > 0 {
+				return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
+					bad, res.Calls-res.Skipped, res.Seed, res.Seed, crate)
+			}
+		}
 	}
 	fmt.Println("\ngate: every case matches, every export is in the port, and every throw path has a failing case.")
 	return nil

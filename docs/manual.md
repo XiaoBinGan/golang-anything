@@ -24,7 +24,7 @@ golang-anything gate    go-ports/text-go             # 完成的定义
 | `scaffold --unit U <crate>` | 单元 id + crate 目录 | 写 `port.go` 桩、`wire.go`、`cmd/godriver`、`golang-anything.json` |
 | `record --unit U <crate>` | 同上；可选 `--inputs f.jsonl`、`--test-coverage "npx jest"`、`--only a,b` | `Recorded N cases for M functions (fingerprint) from U` |
 | `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
-| `gate <crate>` | crate 目录 | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由 |
+| `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S` | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，没有 fresh-input runner 的语言打印 `held-out: skipped` |
 | `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
 | `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放 |
 
