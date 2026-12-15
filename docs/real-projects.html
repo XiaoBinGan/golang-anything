@@ -112,6 +112,16 @@ Ruby 4.0 自带的 <code>shellwords.rb</code>（254 行，3 个导出 <code>shel
 三处语义坑：
 </p>
 <ul><li><strong>反斜杠后跟换行不转义</strong>：Ruby 的 <code>gsub(/\\(.)/, &#x27;\1&#x27;)</code> 没有 <code>/m</code>，<code>.</code> 不匹配换行——<code>\</code> + 换行保留为两个字符；Go 版必须先判断下一个 rune 是不是 <code>\n</code>。</li><li><strong><code>Array#to_s</code> 是 <code>inspect</code></strong>：<code>shellescape([&quot;a&quot;])</code> 的输入是 <code>[&quot;a&quot;]</code>（带引号）再转义，不是 <code>[a]</code>。</li><li><strong>模块函数在 bench 里到不了</strong>：记录/门禁走 <code>Shellwords.shellsplit</code>，旧 <code>bench.rb</code> 只对 <code>Object</code> 发 <code>send</code>，所以原式侧一行都没有——现在 bench 读 manifest 的 <code>receiver</code> 解析路径。另外 <code>analyze</code> 的 Ruby 状态检测旧版按文本找 <code>@</code>，把 <code>shellescape</code> 的正则字符类里的 <code>@</code> 当成实例变量而阻塞了它；改为按 AST 节点（<code>instance_variable</code> / <code>class_variable</code> / <code>self</code>）判断。</li></ul>
+<h2>Java <code>CharUtils</code>（apache/commons-lang）：8 个静态方法、2,554 例（2026-12-15）</h2>
+<p>
+<code>apache/commons-lang</code> 的 <code>CharUtils</code> 里挑出 8 个不重载的方法（<code>isAscii</code> / <code>isAsciiAlpha</code> / <code>isAsciiAlphaLower</code> /
+<code>isAsciiAlphanumeric</code> / <code>isAsciiAlphaUpper</code> / <code>isAsciiControl</code> / <code>isAsciiPrintable</code> / <code>compare(char, char)</code>）：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,454 条自写调用（每个字符判断 200 条：可打印 ASCII、控制字符、Unicode；<code>compare</code> 200 对）经 <code>record --inputs</code>，加上生成器 100 条 → <strong>2,554 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,554 / 2,554</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,108 / 5,108 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>8 个函数，几何平均 <strong>4.14x</strong>（1.57x–17.03x）</td></tr><tr><td><code>report</code></td><td>2,554/2,554，含桥 <strong>8.04x</strong>（2026-12-15 15:35 darwin/arm64）</td></tr></tbody></table>
+<p>
+为了能喂 2,454 条手工用例，这一轮补了 Java 的两处：
+</p>
+<ul><li><strong><code>record --inputs</code> 对 Java 接通</strong>：<code>Recorder.java</code> 是生成源码、不是运行时读文件的 driver，所以输入在生成时写进同一份源码。</li><li><strong>javac 的 64 KB 方法限制</strong>：所有调用塞进 <code>main</code> 时 javac 报「try 语句的代码过长」——调用按 150 条一批拆进 <code>batchN()</code> 静态方法，<code>main</code> 依次调用。</li><li><strong><code>bench</code> 的 Java harness</strong> 原来假设返回类型都是数值（<code>sink += (long) call</code>），遇到 <code>boolean</code> 返回的方法编译失败；现在按 manifest 的 <code>returns</code> 决定怎么保留结果（boolean → <code>if (call) sink++</code>，String → 长度）。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

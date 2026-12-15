@@ -114,6 +114,7 @@ Real code someone else wrote, through the whole chain (`record` → hand-written
 | [click](docs/real-projects.md) | `join_options` / `measure_table` | 28/28, 31/31 | two-character prefixes; a **zero-width** column still appears (`[['','']] → (0, 0)`) |
 | [colorsys](docs/real-projects.md) | CPython `colorsys.py` — 6 colour conversions | 3,828/3,828 | Python `bool` is an `int`: `rgb_to_hsv(True,True,True)` answers `[0,0,true]`; float `%` keeps the divisor's sign |
 | [commons-lang](docs/real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10, 6/6 | `Boolean` can be **null**: `negate(null)` is null |
+| [commons-lang](docs/real-projects.md) | `CharUtils` — 8 character tests and `compare` | 2,554/2,554 | Java `char` is a 16-bit unsigned code unit: `compare` is `x - y` on those units, not on bytes |
 | [Newtonsoft.Json](docs/real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16, 17/17 | `(char)` is a **16-bit unsigned** cast: `-13 → '#'`, `1048576 → 'W'` |
 | [rack](docs/real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35, 30/30 | `split('=', 2)` yields **`nil`** for a single element; how `to_s` spells numbers |
 | [shellwords](docs/real-projects.md) | Ruby 4.0's `shellwords.rb` — split / escape / join | 2,484/2,484 | a backslash before a newline stays (Ruby's `gsub` `.` does not match newline); `Array#to_s` is inspect, so `["a"]` prints with its quotes |
@@ -155,7 +156,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Python | **Verified** | CPython's `colorsys.py` (6 functions): `gate` 3,828/3,828, `check` 6,288/6,288 through `portctl`, `bench` 3.81x; this repository's fixture: `record` 19 cases; 7 when enabled, 6 when disabled |
 | Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
 | PHP | Tested | this repository's fixture; the proxy passes `php -l`; `enable` byte-identical |
-| Java | Tested | this repository's fixture; the proxy passes `javac`; answers 7 when enabled |
+| Java | **Verified** | `apache/commons-lang` `CharUtils` (8 static methods): `gate` 2,554/2,554, `check` 5,108/5,108 calls through `portctl`, `bench` 4.14x; this repository's fixture: the proxy passes `javac`; answers 7 when enabled |
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
 | C# | Tested | this repository's fixture; the proxy passes `dotnet build`; answers 7 when enabled |
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |

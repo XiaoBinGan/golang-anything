@@ -84,6 +84,25 @@ Ruby 4.0 自带的 `shellwords.rb`（254 行，3 个导出 `shellsplit` / `shell
 - **`Array#to_s` 是 `inspect`**：`shellescape(["a"])` 的输入是 `["a"]`（带引号）再转义，不是 `[a]`。
 - **模块函数在 bench 里到不了**：记录/门禁走 `Shellwords.shellsplit`，旧 `bench.rb` 只对 `Object` 发 `send`，所以原式侧一行都没有——现在 bench 读 manifest 的 `receiver` 解析路径。另外 `analyze` 的 Ruby 状态检测旧版按文本找 `@`，把 `shellescape` 的正则字符类里的 `@` 当成实例变量而阻塞了它；改为按 AST 节点（`instance_variable` / `class_variable` / `self`）判断。
 
+## Java `CharUtils`（apache/commons-lang）：8 个静态方法、2,554 例（2026-12-15）
+
+`apache/commons-lang` 的 `CharUtils` 里挑出 8 个不重载的方法（`isAscii` / `isAsciiAlpha` / `isAsciiAlphaLower` /
+`isAsciiAlphanumeric` / `isAsciiAlphaUpper` / `isAsciiControl` / `isAsciiPrintable` / `compare(char, char)`）：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,454 条自写调用（每个字符判断 200 条：可打印 ASCII、控制字符、Unicode；`compare` 200 对）经 `record --inputs`，加上生成器 100 条 → **2,554 例** |
+| `gate` | **2,554 / 2,554** |
+| `check`（走 `portctl`） | **5,108 / 5,108 calls** |
+| `bench`（50 ms × 两侧） | 8 个函数，几何平均 **4.14x**（1.57x–17.03x） |
+| `report` | 2,554/2,554，含桥 **8.04x**（2026-12-15 15:35 darwin/arm64） |
+
+为了能喂 2,454 条手工用例，这一轮补了 Java 的两处：
+
+- **`record --inputs` 对 Java 接通**：`Recorder.java` 是生成源码、不是运行时读文件的 driver，所以输入在生成时写进同一份源码。
+- **javac 的 64 KB 方法限制**：所有调用塞进 `main` 时 javac 报「try 语句的代码过长」——调用按 150 条一批拆进 `batchN()` 静态方法，`main` 依次调用。
+- **`bench` 的 Java harness** 原来假设返回类型都是数值（`sink += (long) call`），遇到 `boolean` 返回的方法编译失败；现在按 manifest 的 `returns` 决定怎么保留结果（boolean → `if (call) sink++`，String → 长度）。
+
 ## 怎么重跑
 
 ```sh

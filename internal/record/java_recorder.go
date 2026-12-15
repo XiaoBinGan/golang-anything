@@ -12,7 +12,7 @@ import (
 // be a second thing to get wrong; the literals come from values.go, which reads the same pool.
 //
 // The harness answers the same shape the other recorders do: {"fn":…,"ok":…} or {"fn":…,"error":…}.
-func javaRecorder(plan map[string]planEntry, className, classPackage string, only map[string]bool) string {
+func javaRecorder(plan map[string]planEntry, className, classPackage string, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
 	b.WriteString("import java.util.*;\n")
 	// A unit from a real project lives in a package, and the recorder is in the default one: without this line javac answers "找不到符号 CharUtils" for every call site.
@@ -58,8 +58,14 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	b.WriteString("\t\t}\n")
 	b.WriteString("\t\treturn o.append('\"').toString();\n")
 	b.WriteString("\t}\n")
-	b.WriteString("\tpublic static void main(String[] args) {\n")
-
+	// Each call is a try/catch pair. They are not all written into main: a method's bytecode is limited to 64 KB,
+	// and 2,454 --inputs calls made javac answer "try 语句的代码过长". Batches of 150 calls go into separate
+	// static methods that main calls in order.
+	var lines []string
+	addCall := func(name, invocation string, argsJSON string) {
+		lines = append(lines, "\t\ttry { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+"); }")
+		lines = append(lines, "\t\tcatch (Throwable t) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t); }")
+	}
 	// `--only` has to reach this loop: it is written as Go source here, not as a driver that could read an
 	// argument, so the filter belongs at generation time. Without it `record --only isAsciiPrintable` on a
 	// real class still recorded all 411 cases of all 16 functions.
@@ -68,22 +74,48 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 			continue
 		}
 		types := entry.Types
-		calls := planCalls(types)
-		for _, args := range calls {
+		for _, args := range planCalls(types) {
 			call := make([]string, len(args))
 			for i, v := range args {
-				if types[i] == "char" {
-					call[i] = JavaLiteral(v)
-					continue
-				}
 				call[i] = JavaLiteral(v)
 			}
 			invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(call, ", "))
-			// The args go out with the answer: a case is a call, and gate matches on the arguments.
-			argsJSON := ArgsJSONLiteral(args, types)
-			b.WriteString("\t\ttry { emit(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", " + invocation + "); }\n")
-			b.WriteString("\t\tcatch (Throwable t) { fail(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", t); }\n")
+			addCall(name, invocation, ArgsJSONLiteral(args, types))
 		}
+	}
+	// Calls from --inputs: the ones a person supplies when the generator's values cannot reach a branch.
+	for _, list := range extras {
+		for _, c := range list {
+			entry, ok := plan[c.Fn]
+			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+				continue
+			}
+			call := make([]string, len(c.Args))
+			for i, v := range c.Args {
+				call[i] = JavaLiteral(v)
+			}
+			invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(call, ", "))
+			addCall(c.Fn, invocation, ArgsJSONLiteral(c.Args, entry.Types))
+		}
+	}
+	const perMethod = 300 // 150 calls: two lines each
+	var methods []string
+	var names []string
+	for start := 0; start < len(lines); start += perMethod {
+		end := start + perMethod
+		if end > len(lines) {
+			end = len(lines)
+		}
+		n := len(names)
+		names = append(names, fmt.Sprintf("batch%d", n))
+		methods = append(methods, fmt.Sprintf("\tstatic void batch%d() {\n%s\n\t}\n", n, strings.Join(lines[start:end], "\n")))
+	}
+	for _, m := range methods {
+		b.WriteString(m)
+	}
+	b.WriteString("\tpublic static void main(String[] args) {\n")
+	for _, n := range names {
+		b.WriteString("\t\t" + n + "();\n")
 	}
 	b.WriteString("\t}\n}\n")
 	return b.String()

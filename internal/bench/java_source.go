@@ -41,14 +41,38 @@ func javaPlan(work string) map[string][]string {
 	return out
 }
 
+// javaReturns reads each function's return type from the recorder's params.json so the timing harness can
+// keep the answer alive without assuming it is numeric.
+func javaReturns(work string) map[string]string {
+	raw, err := os.ReadFile(filepath.Join(work, "params.json"))
+	if err != nil {
+		return map[string]string{}
+	}
+	var plan map[string]struct {
+		Returns string `json:"returns"`
+	}
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return map[string]string{}
+	}
+	out := map[string]string{}
+	for name, entry := range plan {
+		out[name] = entry.Returns
+	}
+	return out
+}
+
 // literalValues and javaLit are the recorder's own, reused so a literal cannot be written two ways.
 func literalValues(t string) []any { return record.LiteralValues(t) }
 func javaLit(v any) string         { return record.JavaLiteral(v) }
 
 // javaBenchSource writes Bench.java for one Java unit: the calls come from the same literal tables the
 // recorder uses, so the workload is the recorded workload.
-func javaBenchSource(className string, plan map[string][]string, values func(string) []any, literal func(any) string) string {
+func javaBenchSource(className, classPackage string, plan map[string][]string, returns map[string]string, values func(string) []any, literal func(any) string) string {
 	var b strings.Builder
+	// The unit lives in its own package: without the import javac answers "找不到符号 CharUtils" for every call.
+	if classPackage != "" {
+		b.WriteString("import " + classPackage + "." + className + ";\n")
+	}
 	b.WriteString(javaDriverHeader)
 	first := true
 	for name, types := range plan {
@@ -59,9 +83,24 @@ func javaBenchSource(className string, plan map[string][]string, values func(str
 			for i, v := range args {
 				parts[i] = literal(v)
 			}
-			// The answer is a primitive: calling it is the work, and adding it to sink keeps the JIT from
-			// proving the call is dead.
-			body.WriteString("\t\t\ttry { sink += (long) " + className + "." + name + "(" + strings.Join(parts, ", ") + "); } catch (Throwable ignored) {}\n")
+			// Calling it is the work, and touching the answer keeps the JIT from proving the call is dead.
+			// The first version cast every answer to long: a boolean-returning unit (CharUtils.isAscii)
+			// made javac answer "不兼容的类型: boolean无法转换为long".
+			call := className + "." + name + "(" + strings.Join(parts, ", ") + ")"
+			var effect string
+			switch ret := returns[name]; ret {
+			case "boolean":
+				effect = "if (" + call + ") sink++;"
+			case "String":
+				effect = "String __r = " + call + "; if (__r != null) sink += __r.length();"
+			case "void":
+				effect = call + ";"
+			case "char", "Character":
+				effect = "sink += (long) " + call + ";"
+			default:
+				effect = "sink += (long) " + call + ";"
+			}
+			body.WriteString("\t\t\ttry { " + effect + " } catch (Throwable ignored) {}\n")
 		}
 		if first {
 			first = false

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（184 条）
+## 四、让检查本身可信（185 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Java CharUtils ported at 2,554 cases; record --inputs, batch splitting and bench return types for Java**
+  - 第三个千级真实项目端口：`apache/commons-lang` 的 `CharUtils` 8 个不重载的静态方法（7 个字符判断 + `compare(char,char)`）。2,454 条自写调用（每个判断 200 条：可打印 ASCII、控制字符、Unicode；`compare` 200 对）+ 生成器 100 条 → **2,554 例**；手写 Go 端口 `gate` **2,554/2,554**、`check` **5,108/5,108 calls**、`bench` 几何平均 **4.14x**、`report` 8.04x（2026-12-15 darwin/arm64）。
+  - 三个 Java 侧 bug：① `record --inputs` 对 Java 只是打印「未接线」并扔掉输入——现在在生成 `Recorder.java` 时把输入调用按 plan 类型写进源码（2,454 条才录得到）；② 调用全塞进 `main` 时 javac 报「try 语句的代码过长」（64KB 方法上限）——按 150 条一批拆进 `batchN()` 静态方法；③ `bench` 的 Java harness 把每个返回值 `(long)` 强制转换，boolean/String 返回的方法编译失败——现在按 manifest 的 `returns` 决定怎么保留结果（boolean → `if (call) sink++`，String → 长度）。
+  - 文档：README/zh 的 Java 状态改为 Verified（CharUtils），Results 加一行；`docs/real-projects.md` 加一节。
 - **feat: Ruby shellwords ported at 2,484 cases; Ruby state check, bench path and check tolerance fixed**
   - 第二个千级真实项目端口：Ruby 4.0 的 `shellwords.rb`（254 行、`Shellwords.shellsplit` / `shellescape` / `shelljoin`）。`record --inputs` 喂 2,400 条自写调用（每函数 800：引号、反斜杠、换行、未闭合引号、NUL、Unicode），加上生成器 84 条 → **2,484 例**；手写 Go 端口 `gate` **2,484/2,484**、`check` **4,719/4,719 calls**、`bench` 几何平均 **15.72x**、`report` 16.13x（2026-12-15 darwin/arm64）。
   - 三处真 bug：① `analyze` 的 Ruby 状态检测按文本找 `@`，`shellescape` 的正则字符类里有一个 `@`，被误判成实例变量、阻塞导出（改为按 AST 节点 `instance_variable`/`class_variable`/`self` 判断，`state_test.go` 增用例）；② `bench.rb` 只对 `Object` 发 `send`，到不了 `Shellwords.shellsplit`，原式侧计时空表——改读 manifest 的 `receiver` 解析路径；③ 反斜杠后跟换行：Ruby 的 `gsub(/\\\\(.)/, '\\1')` 没有 `/m`，`.` 不匹配换行，所以 `\` + 换行保留；`Array#to_s` 是 inspect（`["a"]` 带引号）。

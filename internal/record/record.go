@@ -356,18 +356,18 @@ func Run(opts Options) (Summary, error) {
 		// A Rust unit that sits in a crate is recorded through cargo, so `use serde_json::Value` and
 		// `use crate::Engine` resolve the way they do in the project; a standalone file still goes through
 		// plain `rustc`, which is faster and needs no network.
-		var rustExtras []rustExtra
+		var inputCalls []inputCall
 		if extra != "" {
-			rustExtras, err = readRustExtras(extra)
+			inputCalls, err = readInputCalls(extra)
 			if err != nil {
 				return Summary{}, err
 			}
 		}
 		if root := rustCrateRoot(unitPath); root != "" {
-			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, rustExtras)
+			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, inputCalls)
 		}
 		harness := filepath.Join(work, "record.rs")
-		body, err := rustRecorder(plan, rustExtras)
+		body, err := rustRecorder(plan, inputCalls)
 		if err != nil {
 			return Summary{}, err
 		}
@@ -447,15 +447,18 @@ func Run(opts Options) (Summary, error) {
 		}
 		return summarise(list, unitPath, opts, work, throws)
 	case "java":
-		if extra != "" {
-			// The Java and C# recorders are generated source, not drivers, so they cannot read the file at run
-			// time: `--inputs` was accepted and silently dropped. Say so rather than pretend.
-			fmt.Fprintf(os.Stderr, "golang-anything: --inputs is not wired into the %s recorder yet; those calls are not recorded\n", runtime)
-		}
 		// A JVM has no JSON in its standard library, so the calls are written out as source and compiled
 		// with the unit. javac is asked to put the classes in work/, and java runs the harness from there.
+		// `--inputs` calls are written into the same source: the harness cannot read a file at run time.
+		var javaExtras []inputCall
+		if extra != "" {
+			javaExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
 		recorder := filepath.Join(work, "Recorder.java")
-		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]), javaPackage(unitPath), onlySet(opts.Only))), 0o644); err != nil {
+		if err := os.WriteFile(recorder, []byte(javaRecorder(plan, javaClassName(opts.Unit.Files[0]), javaPackage(unitPath), onlySet(opts.Only), javaExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		classes := filepath.Join(work, "classes")
@@ -1016,7 +1019,7 @@ var _ = ts.Param{} // the type table above is what makes a Param useful; keep th
 // recordRustCargo builds a small cargo package beside the unit's crate, with the crate's dependency table, and runs
 // the generated harness through it. `cargo run` puts its own progress on stderr, so stdout stays the case file.
 func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot string, plan map[string]planEntry,
-	throws int, staged, out string, extras []rustExtra) (Summary, error) {
+	throws int, staged, out string, extras []inputCall) (Summary, error) {
 	body, err := rustRecorder(plan, extras)
 	if err != nil {
 		return Summary{}, err
@@ -1114,6 +1117,13 @@ func javaSourceRoot(unitPath string) string {
 	}
 	return dir
 }
+
+// JavaSourceRoot is the source root of a Java unit, for bench to pass -sourcepath to javac the way the
+// recorder does. A real project's unit imports its siblings, and javac only ever sees the one file.
+func JavaSourceRoot(unitPath string) string { return javaSourceRoot(unitPath) }
+
+// JavaPackage is the unit's package declaration, for a harness that has to import the class.
+func JavaPackage(unitPath string) string { return javaPackage(unitPath) }
 
 // javaPackage answers the file's `package` declaration, or "" for the default package.
 func javaPackage(unitPath string) string {

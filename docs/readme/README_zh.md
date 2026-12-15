@@ -118,6 +118,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | [click](../real-projects.md) | `join_options` / `measure_table` | 28/28、31/31 | 双字符前缀；宽为 **0** 的列也要出现（`[['','']] → (0, 0)`） |
 | [colorsys](../real-projects.md) | CPython `colorsys.py` —— 6 个颜色转换 | 3,828/3,828 | Python 的 `bool` 是 `int`：`rgb_to_hsv(True,True,True)` 答 `[0,0,true]`；浮点 `%` 取除数的符号 |
 | [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10、6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null |
+| [commons-lang](../real-projects.md) | `CharUtils` —— 8 个字符判断与 `compare` | 2,554/2,554 | Java 的 `char` 是 16 位无符号码元：`compare` 是码元相减，不是按字节 |
 | [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16、17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
 | [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
 | [shellwords](../real-projects.md) | Ruby 4.0 的 `shellwords.rb` —— split / escape / join | 2,484/2,484 | 反斜杠后跟换行保留（Ruby `gsub` 的 `.` 不匹配换行）；`Array#to_s` 是 inspect，`["a"]` 带引号 |
@@ -172,7 +173,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
 | Ruby | **Verified** | Ruby 4.0 的 `shellwords.rb`（3 个函数）：`gate` 2,484/2,484，`check` 走 `portctl` 4,719/4,719，`bench` 15.72x；本仓 fixture：`promote` 重开类 |
 | PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
-| Java | Tested | 本仓 fixture；代理过 `javac`；`enable` 后答 7 |
+| Java | **Verified** | `apache/commons-lang` 的 `CharUtils`（8 个静态方法）：`gate` 2,554/2,554，`check` 走 `portctl` 5,108/5,108，`bench` 4.14x；本仓 fixture：代理过 `javac`；`enable` 后答 7 |
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
 | C# | Tested | 本仓 fixture；代理过 `dotnet build`；`enable` 后答 7 |
 | PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
@@ -196,7 +197,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
 | Ruby | **Verified** | 有（重开类） | Ruby 4.0 `shellwords.rb` `gate` 2,484/2,484；本仓 fixture：`promote` 重开类原地加实例入口 |
 | PHP | Tested | 有（重命名 + 包装） | 本仓 fixture；`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |
-| Java | Tested | 有（保持原返回类型） | 本仓 fixture；`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
+| Java | **Verified** | 有（保持原返回类型） | `apache/commons-lang` `CharUtils` `gate` 2,554/2,554；本仓 fixture：`promote` 代理过 `javac`；`enable` 后 `java` 答 7 |
 | Kotlin | Tested | 有（顶层与 `object`） | 本仓 fixture；含 `object`/companion/`@JvmStatic`；`enable` 两条链 |
 | C# | Tested | 有（类内块） | 本仓 fixture；`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
 | C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |

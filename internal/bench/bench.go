@@ -364,7 +364,7 @@ func Run(opts Options) (Result, error) {
 	if !handled && strings.HasSuffix(m.Unit, ".java") {
 		// Java is timed from source too: Bench.java is generated beside the unit and compiled with it.
 		bridge := filepath.Join(work, "Bench.java")
-		src := javaBenchSource(javaClass(m.Unit), javaPlan(work), literalValues, javaLit)
+		src := javaBenchSource(javaClass(m.Unit), record.JavaPackage(unitPath), javaPlan(work), javaReturns(work), literalValues, javaLit)
 		if err := os.WriteFile(bridge, []byte(src), 0o644); err != nil {
 			return Result{}, err
 		}
@@ -372,7 +372,12 @@ func Run(opts Options) (Result, error) {
 		if err := os.MkdirAll(classes, 0o755); err != nil {
 			return Result{}, err
 		}
-		build := exec.Command("javac", "-d", classes, unitPath, bridge)
+		javacArgs := []string{"-d", classes}
+		if root := record.JavaSourceRoot(unitPath); root != "" {
+			javacArgs = append(javacArgs, "-sourcepath", root)
+		}
+		javacArgs = append(javacArgs, unitPath, bridge)
+		build := exec.Command("javac", javacArgs...)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the timing harness: %w", err)

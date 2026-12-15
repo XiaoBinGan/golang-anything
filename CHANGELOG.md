@@ -43,6 +43,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Java 的 `--inputs` 接通、大录制器分批、Java bench 按返回类型保留结果**：`record --inputs` 的调用写进同一份 `Recorder.java`（原来对 Java/C# 只说一句「未接线」）；2,454 条调用让 javac 报「try 语句的代码过长」，现在按 150 条一批拆成静态方法；`bench` 的 Java harness 原来把每个返回值都转成 `long`，boolean/String 返回的方法编译不过，现在按 manifest 的 `returns` 处理。
 - **Ruby 模块函数（`Shellwords.*`）的三个修**：`analyze` 的 Ruby 状态检测从「文本里找 `@`」改成按 AST 节点（`instance_variable` / `class_variable` / `self`）——`shellescape` 的正则字符类里有 `@`，曾被误判为有状态而阻塞；`bench.rb` 读 manifest 的 `receiver` 解析 `Shellwords.shellsplit`；`check` 用与 `diff` 相同的数值容差。
 - **`check` 用与 `diff` 一致的数值容差**（默认 1e-9，`-tolerance` 可改；`-0` 与 `0` 仍分开）：Go arm64 的 FMA 会让浮点端口与 Python 的双精度分步舍入差 1 ulp，`gate` 放过 3,828/3,828 而旧 `check` 用字符串精确比较误报 643 例。
 

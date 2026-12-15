@@ -19,8 +19,8 @@ import (
 // What is out of reach in this version, and says so: a method that takes `&self` (the port has to own the
 // struct first), a parameter whose type is not one of the six the generator writes, and a return type that
 // is neither a value nor `Result`/`Option` of one.
-func rustRecorder(plan map[string]planEntry, extras ...[]rustExtra) (string, error) {
-	var extraCalls []rustExtra
+func rustRecorder(plan map[string]planEntry, extras ...[]inputCall) (string, error) {
+	var extraCalls []inputCall
 	for _, e := range extras {
 		extraCalls = append(extraCalls, e...)
 	}
@@ -78,25 +78,25 @@ func rustRecorder(plan map[string]planEntry, extras ...[]rustExtra) (string, err
 	return b.String(), nil
 }
 
-// rustExtra is one hand-written call from --inputs. Inputs are JSON; numbers decode as float64, which rustInt
+// inputCall is one hand-written call from --inputs. Inputs are JSON; numbers decode as float64, which rustInt
 // and rustFloat already accept.
-type rustExtra struct {
+type inputCall struct {
 	Fn   string `json:"fn"`
 	Args []any  `json:"args"`
 }
 
-// readRustExtras parses an inputs file: one {fn, args} per line, blank lines ignored.
-func readRustExtras(path string) ([]rustExtra, error) {
+// readInputCalls parses an inputs file: one {fn, args} per line, blank lines ignored.
+func readInputCalls(path string) ([]inputCall, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var out []rustExtra
+	var out []inputCall
 	for _, line := range strings.Split(string(raw), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		var ex rustExtra
+		var ex inputCall
 		if err := json.Unmarshal([]byte(line), &ex); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
