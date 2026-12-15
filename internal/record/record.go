@@ -337,6 +337,7 @@ func Run(opts Options) (Summary, error) {
 	// of one.
 	staged := out + ".staged"
 	var cmd *exec.Cmd
+	var nodeCovDir string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -674,7 +675,13 @@ func Run(opts Options) (Summary, error) {
 	default:
 		args := append(nodeflags.Args(), "--import", hooksPath, script, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
+		nodeCovDir = filepath.Join(work, "v8cov")
+		_ = os.RemoveAll(nodeCovDir)
+		_ = os.MkdirAll(nodeCovDir, 0o755)
 		cmd = exec.CommandContext(ctx, "node", args...)
+		// V8 writes one coverage file per process; reading it after the run says how much of the unit the
+		// recorded cases actually reached.
+		cmd.Env = append(os.Environ(), "NODE_V8_COVERAGE="+nodeCovDir)
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -686,6 +693,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if err := os.Rename(staged, out); err != nil {
 		return Summary{}, fmt.Errorf("moving the finished recording into place: %w", err)
+	}
+	if nodeCovDir != "" {
+		writeNodeCoverage(nodeCovDir, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {

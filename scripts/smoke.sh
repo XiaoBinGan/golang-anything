@@ -931,6 +931,7 @@ cp testdata/sample/port-rs/port.go "$CRATE/port.go"
 # comparing against the stubs, which reads as 328 differences in a port that is right.
 "$GO" build --fast "$CRATE" >/dev/null 2>&1
 try "gate (finished port)"      "$GO" gate "$CRATE"
+try "gate reports original coverage" bash -c "$GO gate '$CRATE' | grep -q 'original coverage:'"
 try "diff"                      "$GO" diff "$CRATE"
 try "check (in-process)"        "$GO" check "$CRATE"
 try "bench"                     "$GO" bench "$CRATE"

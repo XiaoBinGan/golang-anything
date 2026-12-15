@@ -1,0 +1,43 @@
+package record
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestWriteNodeCoverageKeepsTheSmallestRangeCount(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "u.ts")
+	src := "function f(x) {\n  if (x) {\n    return 1\n  }\n  return 2\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	covDir := filepath.Join(dir, "v8cov")
+	if err := os.MkdirAll(covDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lineStart := strings.Index(src, "    return 1")
+	lineEnd := lineStart + len("    return 1")
+	doc := fmt.Sprintf(`{"result":[{"url":"file://%s","functions":[{"ranges":[{"startOffset":0,"endOffset":%d,"count":1},{"startOffset":%d,"endOffset":%d,"count":0}]}]}]}`,
+		unit, len(src), lineStart, lineEnd)
+	if err := os.WriteFile(filepath.Join(covDir, "1.json"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeNodeCoverage(covDir, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov recordedCoverage
+	if err := json.Unmarshal(raw, &cov); err != nil {
+		t.Fatal(err)
+	}
+	// Six non-blank lines; the "return 1" line's innermost range has count 0, so five are covered.
+	if !cov.Measured || cov.Total != 6 || cov.Covered != 5 {
+		t.Fatalf("coverage = %+v, want measured 5/6", cov)
+	}
+}

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（194 条）
+## 四、让检查本身可信（195 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures V8 line coverage of the original; gate prints it**
+  - node 录制分支设置 `NODE_V8_COVERAGE=<work>/v8cov`，录制成功后 `writeNodeCoverage` 读 V8 JSON、取单元文件的 ranges（`file://` URL 与 `EvalSymlinks` 比对）、只统计非空行、每行按包含其首个非空白字符的最小 range 定 count（嵌套 block range 的 innermost 计数），写 crate 根的 `coverage.json`（`covered`/`total`/`percent`/`measured`）。
+  - `gate`（`runDiff`）在全部检查通过后读 `coverage.json`，`measured && total>0` 时打印 `original coverage: 97.8% (222/227 non-blank lines)`；老 crate 或非 node 语言没有文件就不打印。实测：`/tmp/realworld/ms` 重录 → **97.8% (222/227)**。
+  - 测试：`internal/record/coverage_test.go` 构造带嵌套零计数 range 的合成 V8 JSON，断言 `5/6`；`smoke.sh` 在 `gate (finished port)` 后加断言 `gate` 输出含 `original coverage:`。
 - **feat: fuzz pairs Rust answers for standalone .rs units**
   - 原因：`fuzz` 里 Rust 生成参数全用 `any` 表（字符串/数字/布尔混合），`RustAnswersSource` 的 `rustLiteral` 对不上类型；且 `i64` 生成的是 `3.47` 而被写进 harness 的字面量是 `3`，两侧参数列表不一致，出现「the port did not answer」。修法：① 导出 `record.DialectType`，`fuzz` 对 `.rs` 用 manifest 的原始 Rust 类型做 dialect；② `rustFuzzArg` 把 `int`/`long` 生成值转成 `int64`（与字面量一致）；③ `.rs` 分支改用 `record.RustAnswersSource` + `rustc` 编译运行，独立 `.rs` 直接支持，cargo crate 里的单元明说需要 cargo harness。
   - 实测：`/tmp/rsprobe/go-ports/lib`（`notice`/`parse`，含 panic）`fuzz --count 20 --seed 5` → `40/40 fresh calls match`；`/tmp/rs-fuzz-test` 的 `twice(i64)` → `10/10 fresh calls match`。

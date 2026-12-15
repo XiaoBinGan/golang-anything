@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording 时量原式覆盖率**：node 录制时设置 `NODE_V8_COVERAGE`，`writeNodeCoverage` 把单元文件的 V8 ranges 映射到非空行（每行取包含其首个非空白字符的最小 range 的 count），写 `coverage.json`；gate 在通过前打印 `original coverage: X% (N/M non-blank lines)`。
 - **`fuzz` 的 Rust 配对（独立 `.rs`）**：按 manifest 的原始 Rust 类型（`&str`/`bool`/`i64`…）用 `record.DialectType` 生成参数，`i64`/`int` 参数先被截成整数以匹配 `rustLiteral` 写出的字面量，再用 `RustAnswersSource` + `rustc` 编译并运行原式 harness，两侧按调用对齐。
 - **`profile` 支持 Python**：`--command "python3 workload.py"` 或 `script.py` 时用 `cProfile` 采样（包装脚本写出每函数 self 秒数与调用数），映射回仓库相对路径并按 share 排序；脚本目录会加入 `sys.path`（`runpy.run_path` 默认不加）。
 - **`fuzz` 有 Python runner 了**：`internal/fuzz/python_driver.go` 用 `importlib` 加载原式模块、按 wire 标记解码参数并标记答案（NaN/Infinity/-0/大整数/UTF-16）；`fuzz` 对 `.py` 不再说「没有 runner」。

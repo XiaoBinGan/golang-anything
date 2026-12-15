@@ -644,8 +644,32 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
+	if cov, ok := readCoverage(crate); ok {
+		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
+	}
 	fmt.Println("\ngate: every case matches, every export is in the port, and every throw path has a failing case.")
 	return nil
+}
+
+// readCoverage reads the coverage.json `record` writes for a node unit. A crate recorded before this file
+// existed, or a language without coverage, simply has no line to print.
+func readCoverage(crateDir string) (struct {
+	Covered  int     `json:"covered"`
+	Total    int     `json:"total"`
+	Percent  float64 `json:"percent"`
+	Measured bool    `json:"measured"`
+}, bool) {
+	var cov struct {
+		Covered  int     `json:"covered"`
+		Total    int     `json:"total"`
+		Percent  float64 `json:"percent"`
+		Measured bool    `json:"measured"`
+	}
+	raw, err := os.ReadFile(filepath.Join(crateDir, "coverage.json"))
+	if err != nil || json.Unmarshal(raw, &cov) != nil || !cov.Measured || cov.Total == 0 {
+		return cov, false
+	}
+	return cov, true
 }
 
 // joinInts prints line numbers the way a person reads them.
