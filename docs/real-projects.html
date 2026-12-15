@@ -141,6 +141,15 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义点：
 </p>
 <ul><li><strong>PHP 的字符串转换</strong>：<code>sprintf(&quot;%s&quot;)</code> / <code>strval</code> 对 <code>null → &quot;&quot;</code>、<code>true → &quot;1&quot;</code>、<code>false → &quot;&quot;</code>、<code>0 → &quot;0&quot;</code>； <code>createCDataSection</code> 里的 <code>preg_replace(&#x27;/\]\]&gt;/&#x27;, …)</code> 把 <code>]]&gt;</code> 断成 <code>]]]]&gt;&lt;![CDATA[&gt;</code>（再包一层 CDATA）。</li><li><strong><code>splitQualifiedName</code></strong>：<code>strstr($qname, &#x27;:&#x27;)</code> 存在冒号才 <code>explode(&#x27;:&#x27;, …)</code>（<code>a:b:c</code> 只取前两段）；不存在时 <code>namespace =&gt; $defaultNs</code>、<code>localPart =&gt; $qname</code>（保留原值类型：<code>0</code> 是 int、<code>true</code> 是 bool、<code>null</code> 仍是 null）。</li><li><strong>bench 的 PHP driver</strong> 原来只认全局函数（<code>function_exists</code>），类静态方法一行都测不到；现在读 manifest 的 <code>receiver</code>，用 <code>XML_Util::createComment</code> 这样的可调用名。</li></ul>
+<h2>TypeScript <code>vercel/ms</code>：4 个导出、4,470 例（2026-12-15）</h2>
+<p>
+<code>vercel/ms</code> 的 <code>src/index.ts</code>（244 行）：<code>ms(value, options)</code>、<code>parse(str)</code>、<code>parseStrict(value)</code>、<code>format(ms, options)</code>：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>4,800 条自写调用（<code>parse</code>/<code>parseStrict</code> 各 1,200 条：全部单位写法、<code>1foo</code>、<code>.5s</code>、<code>+5s</code>、空串、101 字符；<code>format</code> 1,200 条：边界毫秒值 + <code>{long:true/false}</code>/<code>null</code>/<code>{}</code>/<code>{long:1}</code>/<code>{long:&quot;&quot;}</code> + 非数字触发 throw；<code>ms</code> 1,200 条字符串/数字分支）经 <code>record --inputs</code> → <strong>4,470 例</strong>（去重后）</td></tr><tr><td><code>gate</code></td><td><strong>4,470 / 4,470</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>8,820 / 8,820 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>4 个函数，几何平均 <strong>1.48x slower</strong>（<code>parse</code> 184→255 ns，正则大小写不敏感匹配在 Go 上比 V8 慢）</td></tr><tr><td><code>report</code></td><td>4,470/4,470，含桥 0.73x（2026-12-15 18:17 darwin/arm64）</td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong>JS 数字转字符串</strong>：<code>${0.1+0.2}</code> → <code>0.30000000000000004</code>、<code>${1e6}</code> → <code>1000000</code>、<code>${1e-7}</code> → <code>1e-7</code>、<code>${5e-324}</code> → <code>5e-324</code>——按 ECMAScript <code>Number::toString</code> 的位数规则手写，Go 的 <code>%g</code> 会给出 <code>1e+06</code> 与 <code>1e-07</code>。</li><li><strong><code>Math.round</code> 逢 .5 向 +∞</strong>：<code>-2.5 → -2</code>（Go 的 <code>math.Round</code> 是 -3）。</li><li><strong>长度按 UTF-16 码元</strong>：<code>parse</code> 在空串或超过 100 个 UTF-16 单元时 <code>throw Error</code>。</li><li><strong><code>format</code> 的 throw 路径</strong>：<code>number</code> 表里没有 NaN/Infinity，用 <code>--inputs format(&quot;x&quot;)</code> 这类非数字调用触发。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

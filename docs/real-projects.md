@@ -140,6 +140,25 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **bench 的 PHP driver** 原来只认全局函数（`function_exists`），类静态方法一行都测不到；现在读 manifest 的
   `receiver`，用 `XML_Util::createComment` 这样的可调用名。
 
+## TypeScript `vercel/ms`：4 个导出、4,470 例（2026-12-15）
+
+`vercel/ms` 的 `src/index.ts`（244 行）：`ms(value, options)`、`parse(str)`、`parseStrict(value)`、`format(ms, options)`：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 4,800 条自写调用（`parse`/`parseStrict` 各 1,200 条：全部单位写法、`1foo`、`.5s`、`+5s`、空串、101 字符；`format` 1,200 条：边界毫秒值 + `{long:true/false}`/`null`/`{}`/`{long:1}`/`{long:""}` + 非数字触发 throw；`ms` 1,200 条字符串/数字分支）经 `record --inputs` → **4,470 例**（去重后） |
+| `gate` | **4,470 / 4,470** |
+| `check`（走 `portctl`） | **8,820 / 8,820 calls** |
+| `bench`（50 ms × 两侧） | 4 个函数，几何平均 **1.48x slower**（`parse` 184→255 ns，正则大小写不敏感匹配在 Go 上比 V8 慢） |
+| `report` | 4,470/4,470，含桥 0.73x（2026-12-15 18:17 darwin/arm64） |
+
+语义点：
+
+- **JS 数字转字符串**：`${0.1+0.2}` → `0.30000000000000004`、`${1e6}` → `1000000`、`${1e-7}` → `1e-7`、`${5e-324}` → `5e-324`——按 ECMAScript `Number::toString` 的位数规则手写，Go 的 `%g` 会给出 `1e+06` 与 `1e-07`。
+- **`Math.round` 逢 .5 向 +∞**：`-2.5 → -2`（Go 的 `math.Round` 是 -3）。
+- **长度按 UTF-16 码元**：`parse` 在空串或超过 100 个 UTF-16 单元时 `throw Error`。
+- **`format` 的 throw 路径**：`number` 表里没有 NaN/Infinity，用 `--inputs format("x")` 这类非数字调用触发。
+
 ## 怎么重跑
 
 ```sh

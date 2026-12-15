@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（187 条）
+## 四、让检查本身可信（188 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: TS/JS vercel/ms ported at 4,470 cases**
+  - 第六个千级真实项目端口（TS/JS 第一个千级）：`vercel/ms` 的 `src/index.ts` 4 个导出（`ms` / `parse` / `parseStrict` / `format`）。4,800 条自写调用（单位写法、`1foo`、`.5s`、空串、101 字符；边界毫秒值 + `long` 选项；非数字触发 throw）→ 去重后 **4,470 例**；手写 Go 端口 `gate` **4,470/4,470**、`check` **8,820/8,820 calls**、`bench` 几何平均 **1.48x slower**、`report` 0.73x（2026-12-15 darwin/arm64）。
+  - 语义：ECMAScript `Number::toString`（`1e6→1000000`、`1e-7→1e-7`、`5e-324→5e-324`）、`Math.round` 逢 .5 向 +∞（`-2.5→-2`）、`parse` 长度按 UTF-16 码元且空串/超 100 抛 Error、`format` 对非数字与 NaN/Inf 抛 Error。
+  - 文档：README/zh 的 TS/JS 状态更新（加入 vercel/ms），Results 加一行；`docs/real-projects.md` 加一节。
 - **feat: PHP PEAR XML_Util ported at 3,112 cases; PHP bench reaches static methods**
   - 第五个千级真实项目端口：PEAR `XML_Util` 的 5 个静态方法（`apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName`）。3,001 条自写调用（随机 XML 字符串含 `]]>`、`<!--`、Unicode；`a:b:c`、`:`、`noColon` 等 qname）+ 生成器 111 条 → **3,112 例**；手写 Go 端口 `gate` **3,112/3,112**、`check` **6,224/6,224 calls**、`bench` 几何平均 **4.12x**、`report` 3.91x（2026-12-15 darwin/arm64）。
   - 一处 PHP bench bug：`bench.php` 只认全局函数（`function_exists`），`XML_Util::createComment` 这类静态方法的原式侧返回空表、bench 误报「not implemented」——现在读 manifest 的 `receiver`，用 `Class::method` 的可调用名计时。

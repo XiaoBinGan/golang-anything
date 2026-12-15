@@ -124,6 +124,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
 | [shellwords](../real-projects.md) | Ruby 4.0 的 `shellwords.rb` —— split / escape / join | 2,484/2,484 | 反斜杠后跟换行保留（Ruby `gsub` 的 `.` 不匹配换行）；`Array#to_s` 是 inspect，`["a"]` 带引号 |
 | [escape-string-regexp](../real-projects.md) | 默认导出 | 10/10 | `-` 要写成 `\x2d`，其余特殊字符反斜杠转义 |
+| [vercel/ms](../real-projects.md) | `parse` / `parseStrict` / `format` / `ms` | 4,470/4,470 | JS 数字转字符串：`${0.1+0.2}` 是 `0.30000000000000004`，`1e6` 是 `1000000`；`Math.round(-2.5)` 是 `-2`；长度按 UTF-16 码元计 |
 | [symfony/console](../real-projects.md) | `OutputFormatter::escapeTrailingBackslash` | 29/29 | 尾部的反斜杠变成**等量的 NUL 字节**：`"x\" → "x\0"` |
 | [PEAR XML_Util](../real-projects.md) | `apiVersion` / `createComment` / `createCDataSection` / `createEndElement` / `splitQualifiedName` | 3,112/3,112 | PHP `sprintf("%s")` 的转换：`null → ""`、`true → "1"`、数组 → `"Array"`；CDATA 里的 `]]>` 会被拆成两段 |
 
@@ -171,7 +172,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 语言 | 状态 | 核对在什么上 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
+| TypeScript / JavaScript | **Verified** | `vercel/ms`（`parse` / `parseStrict` / `format` / `ms`）：`gate` 4,470/4,470，`check` 走 `portctl` 8,820/8,820；真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
 | Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
 | Ruby | **Verified** | Ruby 4.0 的 `shellwords.rb`（3 个函数）：`gate` 2,484/2,484，`check` 走 `portctl` 4,719/4,719，`bench` 15.72x；本仓 fixture：`promote` 重开类 |
 | PHP | **Verified** | PEAR `XML_Util`（5 个静态方法）：`gate` 3,112/3,112，`check` 走 `portctl` 6,224/6,224，`bench` 4.12x；本仓 fixture：代理类过 `php -l`；`enable` 字节一致 |
