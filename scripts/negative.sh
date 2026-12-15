@@ -1012,6 +1012,51 @@ rm -f testdata/sample/port-rs/cheat_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate still gates after the cheat guard" $?
 
+# 55. fuzz (python): the original side runs through python3 now; a port that is right on every recorded case
+#     but wrong on a fresh 11-character string must make fuzz fail (and the recorded gate must still pass).
+mkdir -p ${NEG}/negative-pyfuzz && cd ${NEG}/negative-pyfuzz
+cat > m.py <<'PYUNIT'
+def runelen(s):
+    return len(s)
+PYUNIT
+printf 'module negpyfuzz\n\ngo 1.24\n' > go.mod
+"$GO" scaffold --unit m.py go-ports/m-go >/dev/null 2>&1
+sed -i '' "s|example.com/m-go|negpyfuzz/go-ports/m-go|g" go-ports/m-go/*.go go-ports/m-go/golang-anything.json go-ports/m-go/cmd/*/main.go 2>/dev/null
+"$GO" record --unit m.py go-ports/m-go >/dev/null 2>&1
+cat > go-ports/m-go/port.go <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"runelen": runelen}
+
+func runelen(args []any) (any, error) {
+	switch x := args[0].(type) {
+	case string:
+		r := []rune(x)
+		if len(r) == 11 {
+			return 0, nil // no recorded case has an 11-rune string; fuzz does
+		}
+		return len(r), nil
+	case []any:
+		return len(x), nil
+	}
+	return nil, fmt.Errorf("TypeError: object has no len()")
+}
+GOPORT
+gofmt -w go-ports/m-go/port.go
+"$GO" bridge go-ports/m-go >/dev/null 2>&1
+"$GO" gate go-ports/m-go >/dev/null 2>&1
+expect_ok "the python fuzz fixture gates on its recorded cases" $?
+"$GO" fuzz --count 200 --seed 7 go-ports/m-go >${NEG}/negative-pyfuzz/fuzz.err 2>&1
+expect_fail "fuzz (python) rejects a port that only matches its recorded cases" $?
+grep -q 'fresh calls differ' ${NEG}/negative-pyfuzz/fuzz.err ||
+  { printf 'FAIL  python fuzz failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-pyfuzz/fuzz.err)"; failures=$((failures + 1)); }
+cd "$ROOT"
+rm -rf ${NEG}/negative-pyfuzz
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

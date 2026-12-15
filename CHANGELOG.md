@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 有 Python runner 了**：`internal/fuzz/python_driver.go` 用 `importlib` 加载原式模块、按 wire 标记解码参数并标记答案（NaN/Infinity/-0/大整数/UTF-16）；`fuzz` 对 `.py` 不再说「没有 runner」。
 - **gate 的 cheat guard**：用 Go 源码解析器扫描端口手写 Go 源，拒绝 `os/exec` / `plugin` / `os.StartProcess` / `syscall.Exec` 以及 `cases.jsonl` 字面量——端口不能借原式或录制文件作答；生成的 `answer.go`、`wire.go`、`cmd/`、`work/` 与测试文件除外。
 - **`gate --heldout N [--heldout-seed S]`**：录到的用例全对上后再用新种子的 fresh 调用问原式和端口（`fuzz` 的同一套生成器），分歧即 gate 红并打印可重放的 `--seed`；没有 fresh-input runner 的语言打印 `held-out: skipped` 而不冒充跑过。
 - **`synth` 从源码翻译**：在 Python 与 Rust 的纯函数子集上，`synth` 读原式源码写出强类型 Go（`format!` 命名参数、

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（191 条）
+## 四、让检查本身可信（192 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Python fuzz runner answers fresh calls on the original**
+  - 新增 `internal/fuzz/python_driver.go`（`python3 fuzz-original.py <unit> <calls> <out>`）：`importlib` 从文件加载原式模块，`resolve(path)` 走 `mod.a.b` 找到导出（兼容 Receiver.method），把 cases 的 wire 标记（`$number` NaN/±Infinity/-0、`$bigint`、`$utf16`、`$undefined`）解码成 Python 值再把答案按同一套标记写回；异常记录为 `类名: 消息`。`fuzz` 对 `.py` 走这条 runner，不再返回「Python runner」错误。
+  - 实测：`/tmp/realworld/colorsys` 的 `colorsys-go` 上 `fuzz --count 10 --seed 42` → `60/60 fresh calls match`。
+  - 测试：负向对照 55（`scripts/negative.sh`）：Python 单元 `runelen(s)` 的 Go 端口在录到用例全对（`gate` 通过）但对 11 字符字符串答错时，`fuzz --count 200 --seed 7` 必须失败并报 `fresh calls differ`；`smoke.sh` 的「fuzz says why not yet」行改为「python: fuzz runs the fresh calls」。
 - **feat: gate cheat guard rejects ports that spawn the original or read cases.jsonl**
   - `internal/diff/guard.go` 新增 `CheatGuard`：用 `go/parser` 扫 crate 顶层的手写 Go 文件（排除 `answer.go`、`wire.go`、`*_test.go`），拒绝 `import "os/exec"` / `plugin`、调用 `os.StartProcess` / `syscall.Exec` / `ForkExec` / `StartProcess`、以及任何含 `cases.jsonl` 的字符串字面量。理由：端口若在运行时调原式或读录制文件，录到的用例就什么也证明不了。`gate` 在录到用例全对上之后、held-out 之前调用它，命中即 `gate: cheat guard: ...`。
   - 测试：`internal/diff/guard_test.go` 两个用例（报告 spawn+读取；干净端口与 `answer.go` 放行）；负向对照 54（`scripts/negative.sh`）：在 `testdata/sample/port-rs` 临时放一个 `import "os/exec"` + `"cases.jsonl"` 的 `cheat_tmp.go`，`gate` 必须失败并提到 `cheat guard`，删掉后样例 crate 仍全绿。

@@ -26,7 +26,7 @@ golang-anything gate    go-ports/text-go             # 完成的定义
 | `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
 | `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S` | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由；另外 cheat guard 拒绝在端口里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec` 或读 `cases.jsonl`（用 `go/parser` 扫非生成文件，`answer.go`/`cmd/` 除外）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，没有 fresh-input runner 的语言打印 `held-out: skipped` |
 | `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
-| `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放 |
+| `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放；原式 runner 支持 node、ruby、python3（Rust 仍明说不配对） |
 
 ```
 $ golang-anything record --unit src/text.ts testdata/sample/port-rs

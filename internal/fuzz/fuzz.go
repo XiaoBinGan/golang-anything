@@ -190,8 +190,11 @@ func Run(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("fuzz does not pair Rust answers yet: the runner compiles and answers fresh calls, " +
 			"but the two sides do not line up. `record` with `--inputs` adds cases by hand meanwhile")
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
-		return Result{}, fmt.Errorf("fuzz does not have a Python runner yet: Python units record and diff, " +
-			"but fresh inputs need a python3 runner. Use `record` with `--inputs` to add cases by hand meanwhile")
+		script := filepath.Join(work, "fuzz-original.py")
+		if err := os.WriteFile(script, []byte(pythonOriginal), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
 	default:
 		script := filepath.Join(work, "fuzz-original.mjs")
 		if err := os.WriteFile(script, []byte(originalScript), 0o644); err != nil {

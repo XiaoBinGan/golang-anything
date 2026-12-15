@@ -1047,7 +1047,7 @@ printf 'module pyroot\n\ngo 1.24\n' > "$WORK/pyroot/go.mod"
 try "record a .py unit"         "$GO" record --unit mathx.py "$WORK/pyroot/go-ports/mathx-go"
 try "record caught the raise"   bash -c "grep -q 'division by zero' '$WORK/pyroot/go-ports/mathx-go/cases.jsonl'"
 # It must refuse with the reason, not fail with node's error: the check is that the sentence is there.
-try "fuzz says why not yet"     bash -c "$GO fuzz --count 5 '$WORK/pyroot/go-ports/mathx-go' 2>&1 | grep -q 'Python runner'"
+try "python: fuzz runs the fresh calls" bash -c "$GO bridge '$WORK/pyroot/go-ports/mathx-go' >/dev/null 2>&1; $GO fuzz --count 5 '$WORK/pyroot/go-ports/mathx-go' 2>&1 | grep -q 'fresh calls match'"
 try "analyze names what it cannot read" bash -c "mkdir -p $WORK/sw && echo 'func f() {}' > $WORK/sw/A.swift && $GO analyze '$WORK/sw' | grep -q 'does not read'"
 
 echo
