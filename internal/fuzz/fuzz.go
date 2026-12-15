@@ -126,10 +126,17 @@ func Run(opts Options) (Result, error) {
 	}
 	gen := newSource(seed)
 	calls := make([]cases.Case, 0, count*len(m.Exports))
-	// Rust's manifest carries source spellings (&str, bool, i64 ...): the recorder's dialect mapping is the
-	// one that knows them. For the other languages dialectType below is that same mapping.
+	// Typed sources carry their own spellings (&str, bool, i64, char, int ...): the recorder's dialect mapping
+	// is the one that knows them. For the dynamic languages dialectType below is that same mapping.
 	typeOf := dialectType
-	if strings.HasSuffix(m.Unit, ".rs") {
+	typed := false
+	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".ps1", ".psm1"} {
+		if strings.HasSuffix(m.Unit, ext) {
+			typed = true
+			break
+		}
+	}
+	if typed {
 		typeOf = record.DialectType
 	}
 	for _, e := range m.Exports {
@@ -144,7 +151,7 @@ func Run(opts Options) (Result, error) {
 			args := make([]any, len(types))
 			for j, t := range types {
 				args[j] = valueOf(gen, t)
-				if strings.HasSuffix(m.Unit, ".rs") {
+				if typed {
 					args[j] = rustFuzzArg(args[j], t)
 				}
 			}
@@ -238,6 +245,45 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		run := exec.Command(binary)
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
+	case strings.HasSuffix(m.Unit, ".java"):
+		byFn := map[string][]string{}
+		for _, e := range m.Exports {
+			byFn[e.Name] = e.Params
+		}
+		className := filepath.Base(m.Unit)
+		className = strings.TrimSuffix(className, filepath.Ext(className))
+		src := javaFuzzSource(className, record.JavaPackage(filepath.Join(root, m.Unit)), calls, byFn)
+		harness := filepath.Join(work, "FuzzRunner.java")
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Result{}, err
+		}
+		classes := filepath.Join(work, "fuzzclasses")
+		if err := os.MkdirAll(classes, 0o755); err != nil {
+			return Result{}, err
+		}
+		javacArgs := []string{"-d", classes}
+		if sr := record.JavaSourceRoot(filepath.Join(root, m.Unit)); sr != "" {
+			javacArgs = append(javacArgs, "-sourcepath", sr)
+		}
+		javacArgs = append(javacArgs, filepath.Join(root, m.Unit), harness)
+		build := exec.Command("javac", javacArgs...)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command("java", "-cp", classes, "FuzzRunner")
 		run.Stdout = out
 		run.Stderr = os.Stderr
 		runErr := run.Run()
@@ -412,6 +458,22 @@ func rustFuzzArg(v any, dialect string) any {
 	case "int", "long":
 		if f, ok := v.(float64); ok {
 			return int64(f)
+		}
+	case "uint", "ulong":
+		if f, ok := v.(float64); ok {
+			n := int64(f)
+			if n < 0 {
+				n = -n
+			}
+			return n
+		}
+	case "char":
+		// A Java/C# char is one UTF-16 code unit: an emoji drawn from the alphabet cannot be a char literal.
+		if s, ok := v.(string); ok {
+			if rs := []rune(s); len(rs) > 0 && rs[0] > 0xFFFF {
+				return string(rune(0xFFFD))
+			}
+			return s
 		}
 	}
 	return v

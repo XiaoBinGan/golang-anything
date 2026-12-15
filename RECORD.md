@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（200 条）
+## 四、让检查本身可信（201 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs Java answers through a generated runner**
+  - `internal/fuzz/java.go` 的 `javaFuzzSource` 生成 `FuzzRunner.java`（`record.JavaLiteral` 写字面量、`record.ArgsJSONLiteral` 写参数 JSON、内嵌 `json()`/`quote()` 打印器与 `emit`/`fail`），`fuzz` 的 `.java` 分支 `javac -d <classes> [-sourcepath] unit FuzzRunner.java` 后 `java -cp classes FuzzRunner`，输出写 `fuzz-original.jsonl`。
+  - 类型化语言的生成值改走 `record.DialectType`（`.rs/.java/.cs/.kt/.c/.cc/.cpp/.cxx/.ps1/.psm1`），并扩展 `rustFuzzArg`：`uint`/`ulong` 取绝对值成 `int64`，`char` 的非 BMP 码点换成 U+FFFD（否则 javac 报「未结束的字符文字」）。
+  - 实测：`/tmp/realworld/commons-lang/go-ports/charutils-go`（8 个 `CharUtils` 方法）`fuzz --count 20 --seed 5` → **160/160 fresh calls match**，javac+java 共 2.1s。
+  - 测试：`internal/fuzz/java_test.go`（`TestJavaFuzzSourceWritesTheCallsAndTheHelpers`）；`smoke.sh` 的 Java 段 gate 后加 `Java fuzz fresh inputs` 断言 `fresh calls match`；`docs/manual.md` 的 fuzz runner 列表加 java。
+  - 顺带 `internal/fuzz/fuzz_test.go` 已有 `TestRustFuzzArgCoercesNumbers` 覆盖数值转换。
 - **feat: fuzz pairs PHP answers through a php runner**
   - 新增 `internal/fuzz/php_driver.go`（`php fuzz-original.php <unit> <calls> <out>`）：`require` 加载原式；`resolve($path)` 把 `XML_Util.createComment` 拆成类与静态方法（`[class, method]` 并 `is_callable`），单段则 `function_exists`；`decode` 处理 `$number`/`$bigint`/`$undefined` 标记，`mark` 把 NaN/±Infinity/-0 写回标记；异常用 `ReflectionClass` 取短类名。`fuzz` 对 `.php` 走这条 runner。
   - 实测：`/tmp/phpfuzz` 的 `Echoer::same` 静态方法 → `10/10 fresh calls match (seed 3)`；在 `/tmp/realworld/XML_Util` 上跑 `fuzz --count 20 --seed 3` 立刻抓到端口差 6/100 例——PHP `sprintf("%s")` 的浮点转字符串用 `precision=14`（`0.1312373049227733` 打印成 `0.13123730492277`），说明 runner 真的在比对。

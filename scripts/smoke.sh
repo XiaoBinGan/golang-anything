@@ -130,6 +130,7 @@ try "Java record"                bash -c "cd '$WORK/javaprom' && $GO record --un
 try "Java bridge"                bash -c "cd '$WORK/javaprom' && $GO bridge go-ports/j-go"
 try "Java build"                 bash -c "cd '$WORK/javaprom' && $GO build --fast go-ports/j-go"
 try "Java gate"                  bash -c "cd '$WORK/javaprom' && $GO gate go-ports/j-go"
+try "Java fuzz fresh inputs"    bash -c "cd '$WORK/javaprom' && $GO fuzz --count 10 --seed 3 go-ports/j-go 2>&1 | grep -q 'fresh calls match'"
 # Two classes in one file: two proxies, and a revert that finds both. A single-owner file would not have shown either.
 mkdir -p "$WORK/javatwo"
 printf 'public final class A {\n    public int twice(int n) { return n * 2; }\n}\n\npublic final class B {\n    public int thrice(int n) { return n * 3; }\n}\n' > "$WORK/javatwo/Two.java"
