@@ -578,14 +578,56 @@ func runDiff(args []string, gate bool) error {
 		return fmt.Errorf("diff takes one crate folder")
 	}
 	crate := fs.Arg(0)
-	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: *shown})
+	var known map[string]string
+	var err error
+	if gate {
+		known, err = loadKnownDiffs(crate)
+		if err != nil {
+			return err
+		}
+	}
+	runShown := *shown
+	if len(known) > 0 {
+		runShown = 1 << 20 // every mismatch must be seen to match known-diffs against them
+	}
+	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
+	}
+	var staleKnown []string
+	if gate && len(known) > 0 {
+		kept := out.Mismatch[:0]
+		used := map[string]bool{}
+		accepted := 0
+		for _, m := range out.Mismatch {
+			key := diff.CallKey(m.Fn, m.Args)
+			if _, ok := known[key]; ok {
+				used[key] = true
+				accepted++
+				continue
+			}
+			kept = append(kept, m)
+		}
+		out.Mismatch = kept
+		out.Matched += accepted
+		for key := range known {
+			if !used[key] {
+				staleKnown = append(staleKnown, key)
+			}
+		}
+		sort.Strings(staleKnown)
+		if accepted > 0 {
+			fmt.Printf("known differences accepted: %d (see known-diffs.json)\n", accepted)
+		}
 	}
 	fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
 	if text := out.Markdown(); text != "" {
 		fmt.Println()
 		fmt.Print(text)
+	}
+	if len(staleKnown) > 0 {
+		return fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
+			strings.Join(staleKnown, "; "))
 	}
 	if !gate {
 		return nil
@@ -2373,4 +2415,40 @@ func runWasm(args []string) error {
 	}
 	fmt.Println("`index.wasm.mjs` calls it in-process: no pipe, no addon, one function call per call.")
 	return nil
+}
+
+// knownDiff is one accepted difference between the recording and the port: the exact call, and why it is
+// accepted. The file sits beside cases.jsonl. An entry that no longer mismatches is stale and fails the gate:
+// otherwise a fixed difference would stay accepted forever.
+type knownDiff struct {
+	Fn   string `json:"fn"`
+	Args []any  `json:"args"`
+	Why  string `json:"why"`
+}
+
+// loadKnownDiffs reads known-diffs.json, or returns nil when the crate has none.
+func loadKnownDiffs(crateDir string) (map[string]string, error) {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "known-diffs.json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list []knownDiff
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("known-diffs.json: %w", err)
+	}
+	out := map[string]string{}
+	for _, d := range list {
+		if strings.TrimSpace(d.Why) == "" {
+			return nil, fmt.Errorf("known-diffs.json: the entry for %s has no why", d.Fn)
+		}
+		key := diff.CallKey(d.Fn, d.Args)
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("known-diffs.json: duplicate entry for %s", d.Fn)
+		}
+		out[key] = d.Why
+	}
+	return out, nil
 }

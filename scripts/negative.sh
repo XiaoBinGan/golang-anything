@@ -1057,6 +1057,74 @@ grep -q 'fresh calls differ' ${NEG}/negative-pyfuzz/fuzz.err ||
 cd "$ROOT"
 rm -rf ${NEG}/negative-pyfuzz
 
+# 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
+#     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
+mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff
+cat > u.ts <<'TSUNIT'
+export function twice(n: number): number {
+  return n * 2
+}
+TSUNIT
+printf 'module negknowndiff\n\ngo 1.24\n' > go.mod
+"$GO" scaffold --unit u.ts go-ports/u-go >/dev/null 2>&1
+sed -i '' "s|example.com/u-go|negknowndiff/go-ports/u-go|g" go-ports/u-go/*.go go-ports/u-go/golang-anything.json go-ports/u-go/cmd/*/main.go 2>/dev/null
+"$GO" record --unit u.ts go-ports/u-go >/dev/null 2>&1
+cat > go-ports/u-go/port.go <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice}
+
+func twice(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	if n == 7 {
+		return 0, nil
+	}
+	return n * 2, nil
+}
+GOPORT
+gofmt -w go-ports/u-go/port.go
+"$GO" bridge go-ports/u-go >/dev/null 2>&1
+"$GO" gate go-ports/u-go >/dev/null 2>&1
+expect_fail "gate rejects a wrong port before any known-diff" $?
+cat > go-ports/u-go/known-diffs.json <<'JSONKNOWN'
+[{"fn":"twice","args":[7],"why":"the recorded call is accepted for this control"}]
+JSONKNOWN
+"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/accept.err 2>&1
+expect_ok "gate passes with the accepted known-diff" $?
+grep -q 'known differences accepted:' ${NEG}/negative-knowndiff/accept.err ||
+  { printf 'FAIL  gate did not report the accepted known-diff: %s\n' "$(head -1 ${NEG}/negative-knowndiff/accept.err)"; failures=$((failures + 1)); }
+cat > go-ports/u-go/port.go <<'GOPORT2'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice}
+
+func twice(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	return n * 2, nil
+}
+GOPORT2
+gofmt -w go-ports/u-go/port.go
+"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/stale.err 2>&1
+expect_fail "gate rejects a stale known-diff after the port is fixed" $?
+grep -q 'stale known-diff' ${NEG}/negative-knowndiff/stale.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/stale.err)"; failures=$((failures + 1)); }
+cd "$ROOT"
+rm -rf ${NEG}/negative-knowndiff
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

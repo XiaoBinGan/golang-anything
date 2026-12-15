@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`known-diffs.json`**：gate 读取 crate 根下的已知差异（`fn`/`args`/`why`，按 `diff.CallKey` 匹配），命中的 mismatch 计入 accepted 并打印数量；没有 `why`、重复条目或条目已不再失配（stale）都会失败。
 - **recording 时量原式覆盖率**：node 录制时设置 `NODE_V8_COVERAGE`，`writeNodeCoverage` 把单元文件的 V8 ranges 映射到非空行（每行取包含其首个非空白字符的最小 range 的 count），写 `coverage.json`；gate 在通过前打印 `original coverage: X% (N/M non-blank lines)`。
 - **`fuzz` 的 Rust 配对（独立 `.rs`）**：按 manifest 的原始 Rust 类型（`&str`/`bool`/`i64`…）用 `record.DialectType` 生成参数，`i64`/`int` 参数先被截成整数以匹配 `rustLiteral` 写出的字面量，再用 `RustAnswersSource` + `rustc` 编译并运行原式 harness，两侧按调用对齐。
 - **`profile` 支持 Python**：`--command "python3 workload.py"` 或 `script.py` 时用 `cProfile` 采样（包装脚本写出每函数 self 秒数与调用数），映射回仓库相对路径并按 share 排序；脚本目录会加入 `sys.path`（`runpy.run_path` 默认不加）。
