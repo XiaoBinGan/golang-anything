@@ -126,18 +126,27 @@ func Run(opts Options) (Result, error) {
 	}
 	gen := newSource(seed)
 	calls := make([]cases.Case, 0, count*len(m.Exports))
+	// Rust's manifest carries source spellings (&str, bool, i64 ...): the recorder's dialect mapping is the
+	// one that knows them. For the other languages dialectType below is that same mapping.
+	typeOf := dialectType
+	if strings.HasSuffix(m.Unit, ".rs") {
+		typeOf = record.DialectType
+	}
 	for _, e := range m.Exports {
 		if e.Blocked != "" {
 			continue
 		}
 		types := make([]string, len(e.Params))
 		for i, t := range e.Params {
-			types[i] = dialectType(t)
+			types[i] = typeOf(t)
 		}
 		for i := 0; i < count; i++ {
 			args := make([]any, len(types))
 			for j, t := range types {
 				args[j] = valueOf(gen, t)
+				if strings.HasSuffix(m.Unit, ".rs") {
+					args[j] = rustFuzzArg(args[j], t)
+				}
 			}
 			// The path is how the runner reaches the function; it is the export name for a free function
 			// and Owner.name for a module or class method.
@@ -183,12 +192,60 @@ func Run(opts Options) (Result, error) {
 		}
 		cmd = exec.Command("ruby", script, filepath.Join(root, m.Unit), callsPath, origOut)
 	case strings.HasSuffix(m.Unit, ".rs"):
-		// The harness compiles and answers fresh calls — that part works — but pairing those answers with the
-		// port's line by line does not: the two sides end up with different argument lists (a bool parameter
-		// arrives as a string on one side), and a comparison of mismatched pairs reports differences that are
-		// the harness's, not the port's. Saying so is better than a red page that means nothing.
-		return Result{}, fmt.Errorf("fuzz does not pair Rust answers yet: the runner compiles and answers fresh calls, " +
-			"but the two sides do not line up. `record` with `--inputs` adds cases by hand meanwhile")
+		// The Rust runner is generated source: a free function's calls are compiled in, since Rust has no
+		// JSON in its stdlib. Types come from the manifest's raw Rust spellings (&str, bool, i64 ...).
+		unitPath := filepath.Join(root, m.Unit)
+		if record.RustCrateRoot(unitPath) != "" {
+			return Result{}, fmt.Errorf("fuzz for a Rust unit inside a cargo crate needs a cargo harness; " +
+				"a standalone .rs file fuzzes with rustc, and `record --inputs` adds cases by hand meanwhile")
+		}
+		exports := map[string]struct {
+			params   []string
+			returns  string
+			receiver string
+		}{}
+		for _, e := range m.Exports {
+			exports[e.Name] = struct {
+				params   []string
+				returns  string
+				receiver string
+			}{e.Params, e.Returns, e.Receiver}
+		}
+		var rcalls []record.RustCall
+		for _, c := range calls {
+			e, ok := exports[c.Fn]
+			if !ok || e.receiver != "" {
+				continue // a method needs an instance the literal harness cannot build
+			}
+			rcalls = append(rcalls, record.RustCall{Fn: c.Fn, Path: c.Fn, Types: e.params, Returns: e.returns, Args: c.Args})
+		}
+		src, err := record.RustAnswersSource(unitPath, rcalls)
+		if err != nil {
+			return Result{}, err
+		}
+		harness := filepath.Join(work, "fuzz-original.rs")
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Result{}, err
+		}
+		binary := filepath.Join(work, "fuzz-original-bin")
+		build := exec.Command("rustc", "--edition", "2021", "-O", "-A", "warnings", "-o", binary, harness)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command(binary)
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
 		script := filepath.Join(work, "fuzz-original.py")
 		if err := os.WriteFile(script, []byte(pythonOriginal), 0o644); err != nil {
@@ -339,6 +396,19 @@ func dialectType(t string) string {
 		return "object"
 	}
 	return "any"
+}
+
+// rustFuzzArg turns a generated number into the value the Rust literal will spell: an int/long becomes an
+// integer (the literal truncates), so the port is asked the call the original actually got. Without it the
+// harness called twice(3) while the port's case still carried 3.47 and the pair never matched.
+func rustFuzzArg(v any, dialect string) any {
+	switch dialect {
+	case "int", "long":
+		if f, ok := v.(float64); ok {
+			return int64(f)
+		}
+	}
+	return v
 }
 
 // valueOf draws one value of a family from the seeded generator.

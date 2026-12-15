@@ -1057,6 +1057,31 @@ try "python: profile finds the hot unit" bash -c "$GO profile --command 'python3
 try "analyze names what it cannot read" bash -c "mkdir -p $WORK/sw && echo 'func f() {}' > $WORK/sw/A.swift && $GO analyze '$WORK/sw' | grep -q 'does not read'"
 
 echo
+echo "== Rust fuzz: a standalone .rs unit =="
+mkdir -p "$WORK/rs"
+printf 'pub fn twice(n: i64) -> i64 { n * 2 }\n' > "$WORK/rs/lib.rs"
+printf 'module rs\n\ngo 1.24\n' > "$WORK/rs/go.mod"
+try "rust: scaffold + record" bash -c "cd '$WORK/rs' && $GO scaffold --unit lib.rs go-ports/r-go >/dev/null 2>&1 && sed -i '' 's|example.com/r-go|rs/go-ports/r-go|g' go-ports/r-go/*.go go-ports/r-go/golang-anything.json go-ports/r-go/cmd/*/main.go 2>/dev/null; $GO record --unit lib.rs go-ports/r-go 2>&1 | grep -q 'cases'"
+cat > "$WORK/rs/go-ports/r-go/port.go" <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice}
+
+func twice(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	return int64(n) * 2, nil
+}
+GOPORT
+try "rust: fuzz pairs fresh calls" bash -c "cd '$WORK/rs' && $GO bridge go-ports/r-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 5 go-ports/r-go 2>&1 | grep -q 'fresh calls match'"
+
+echo
 echo "== the other languages: one unit each, end to end =="
 try "ruby: analyze finds it"     bash -c "mkdir -p $WORK/rb && printf 'def snake(name)\n  name.to_s.downcase\nend\n' > $WORK/rb/s.rb && $GO analyze '$WORK/rb' | grep -q ruby"
 try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit s.rb go-ports/s-go >/dev/null 2>&1 && $GO record --unit s.rb go-ports/s-go 2>&1 | grep -q 'cases'"

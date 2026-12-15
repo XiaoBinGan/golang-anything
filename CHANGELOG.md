@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz` 的 Rust 配对（独立 `.rs`）**：按 manifest 的原始 Rust 类型（`&str`/`bool`/`i64`…）用 `record.DialectType` 生成参数，`i64`/`int` 参数先被截成整数以匹配 `rustLiteral` 写出的字面量，再用 `RustAnswersSource` + `rustc` 编译并运行原式 harness，两侧按调用对齐。
 - **`profile` 支持 Python**：`--command "python3 workload.py"` 或 `script.py` 时用 `cProfile` 采样（包装脚本写出每函数 self 秒数与调用数），映射回仓库相对路径并按 share 排序；脚本目录会加入 `sys.path`（`runpy.run_path` 默认不加）。
 - **`fuzz` 有 Python runner 了**：`internal/fuzz/python_driver.go` 用 `importlib` 加载原式模块、按 wire 标记解码参数并标记答案（NaN/Infinity/-0/大整数/UTF-16）；`fuzz` 对 `.py` 不再说「没有 runner」。
 - **gate 的 cheat guard**：用 Go 源码解析器扫描端口手写 Go 源，拒绝 `os/exec` / `plugin` / `os.StartProcess` / `syscall.Exec` 以及 `cases.jsonl` 字面量——端口不能借原式或录制文件作答；生成的 `answer.go`、`wire.go`、`cmd/`、`work/` 与测试文件除外。

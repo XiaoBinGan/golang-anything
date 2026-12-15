@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（193 条）
+## 四、让检查本身可信（194 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs Rust answers for standalone .rs units**
+  - 原因：`fuzz` 里 Rust 生成参数全用 `any` 表（字符串/数字/布尔混合），`RustAnswersSource` 的 `rustLiteral` 对不上类型；且 `i64` 生成的是 `3.47` 而被写进 harness 的字面量是 `3`，两侧参数列表不一致，出现「the port did not answer」。修法：① 导出 `record.DialectType`，`fuzz` 对 `.rs` 用 manifest 的原始 Rust 类型做 dialect；② `rustFuzzArg` 把 `int`/`long` 生成值转成 `int64`（与字面量一致）；③ `.rs` 分支改用 `record.RustAnswersSource` + `rustc` 编译运行，独立 `.rs` 直接支持，cargo crate 里的单元明说需要 cargo harness。
+  - 实测：`/tmp/rsprobe/go-ports/lib`（`notice`/`parse`，含 panic）`fuzz --count 20 --seed 5` → `40/40 fresh calls match`；`/tmp/rs-fuzz-test` 的 `twice(i64)` → `10/10 fresh calls match`。
+  - 测试：`internal/fuzz/fuzz_test.go` 加 `TestRustFuzzArgCoercesNumbers`；`smoke.sh` 加「Rust fuzz: a standalone .rs unit」段（scaffold+record、写 Go 端口、`fuzz --count 10 --seed 5` 断言 `fresh calls match`）。
 - **feat: profile runs Python workloads under cProfile**
   - `internal/profile/python.go` 的包装脚本用 `cProfile.Profile` 包住 `runpy.run_path(script, run_name='__main__')`，把脚本目录插入 `sys.path`（`run_path` 默认不加，否则 `import mathx` 报 ModuleNotFoundError），fixture 退出码经 `SystemExit` 保留，stats 里每函数的 `tt`（self 秒）与调用数写成 JSON；`profile.Run` 识别 `python3 script.py`、`python script.py`、裸 `script.py` 走这条路径。
   - `internal/profile/python_parse.go`：`isPythonWorkload`、`readPythonProfile`、`summarisePython`（只保留仓库内文件，share 按全体 self 时间算，`SelfMS` = `tt*1000`，与 JS 的 `summarise` 共用 `sortHot`）。

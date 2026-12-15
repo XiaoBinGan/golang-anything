@@ -828,6 +828,10 @@ func typePlan(u analyze.Unit) (map[string]planEntry, int) {
 	return plan, throws
 }
 
+// DialectType is the recorder's type-to-table mapping, exported so fuzz draws the values the recorder would
+// accept (Rust's &str, bool, i64 ... were all "any" in fuzz before this existed).
+func DialectType(t string) string { return dialectType(t) }
+
 // dialectType narrows a TypeScript annotation to one of the generator's tables.
 func dialectType(t string) string {
 	t = strings.TrimSpace(t)

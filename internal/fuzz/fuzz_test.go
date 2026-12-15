@@ -63,3 +63,12 @@ func TestTheAlphabetHasLoadBearingPunctuation(t *testing.T) {
 		}
 	}
 }
+
+func TestRustFuzzArgCoercesNumbers(t *testing.T) {
+	if got := rustFuzzArg(3.47, "long"); got != int64(3) {
+		t.Errorf("rustFuzzArg(3.47, long) = %#v, want int64(3)", got)
+	}
+	if got := rustFuzzArg(3.47, "float"); got != 3.47 {
+		t.Errorf("rustFuzzArg(3.47, float) = %#v, want 3.47", got)
+	}
+}
