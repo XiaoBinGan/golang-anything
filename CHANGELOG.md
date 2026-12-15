@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Ruby 覆盖率**：录制 Ruby 时在 recorder 外包一层 `TracePoint.new(:line)` 包装器（只记单元文件的行，`File.realpath` 比较并 rescue 内部路径），写同样的 `coverage.json`；gate 的 `original coverage:` 对 Ruby 生效。
 - **Python 覆盖率**：录制 Python 时在 recorder 外包一层行 tracer（只看单元文件的行），把执行过的行号写入 `coverage.json` 同样的格式；gate 同样打印 `original coverage`。
 - **`known-diffs.json`**：gate 读取 crate 根下的已知差异（`fn`/`args`/`why`，按 `diff.CallKey` 匹配），命中的 mismatch 计入 accepted 并打印数量；没有 `why`、重复条目或条目已不再失配（stale）都会失败。
 - **recording 时量原式覆盖率**：node 录制时设置 `NODE_V8_COVERAGE`，`writeNodeCoverage` 把单元文件的 V8 ranges 映射到非空行（每行取包含其首个非空白字符的最小 range 的 count），写 `coverage.json`；gate 在通过前打印 `original coverage: X% (N/M non-blank lines)`。

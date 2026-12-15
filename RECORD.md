@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（198 条）
+## 四、让检查本身可信（199 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: rate Ruby recordings with line coverage too**
+  - `internal/record/coverage.go` 增加 `rubyTracer`（`TracePoint.new(:line)` 只听单元文件，`File.realpath` 比较并对 `<internal:...>` 类路径 rescue）、`writeRubyCoverage`；与 Python 共用 `writeTracerCoverage`。`record` 的 ruby 分支改为运行 `trace_record.rb` 包装器，录制后写同一个 `coverage.json` 格式；gate 的 `original coverage:` 对 Ruby 生效。
+  - 实测：`/tmp/realworld/shellwords`（2,484 例）→ **17.5% (41/234 non-blank lines)**，带追踪录制 1.9s（原 ~1s）。
+  - 测试：`internal/record/coverage_test.go` 加 `TestWriteRubyCoverageCountsNonBlankLines`（3/4）；`smoke.sh` 的 Ruby 段加断言 `coverage.json` 里 `"measured": true`。
 - **feat: rate Python recordings with line coverage too**
   - `internal/record/coverage.go` 增加 `pythonTracer`（`sys.settrace` 只对单元文件返回行 tracer，其他帧返回 None 不做行级开销）、`pyLines`、`writePythonCoverage`；`record` 的 python 分支改为运行 `trace_record.py` 包装器，录制后把行号转成非空行覆盖并写同一个 `coverage.json` 格式，gate 的 `original coverage:` 行对 Python 生效。
   - 实测：`/tmp/pyroot-test` 的 `mathx.py` → **6/6 (100%)**；`/tmp/realworld/colorsys`（3,828 例）→ **72.2% (104/144)**，且追踪录制仍只需 0.7s（单元函数外的帧不逐行追踪）。

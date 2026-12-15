@@ -66,3 +66,28 @@ func TestWritePythonCoverageCountsNonBlankLines(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 2/4", cov)
 	}
 }
+
+func TestWriteRubyCoverageCountsNonBlankLines(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "m.rb")
+	if err := os.WriteFile(unit, []byte("def f\n  x = 1\n\n  x + 1\nend\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines := filepath.Join(dir, "ruby-lines.json")
+	if err := os.WriteFile(lines, []byte(`{"lines":[1,2,4]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeRubyCoverage(lines, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov recordedCoverage
+	if err := json.Unmarshal(raw, &cov); err != nil {
+		t.Fatal(err)
+	}
+	// Four non-blank lines; lines 1, 2 and 4 ran, so 3/4.
+	if !cov.Measured || cov.Total != 4 || cov.Covered != 3 {
+		t.Fatalf("coverage = %+v, want measured 3/4", cov)
+	}
+}

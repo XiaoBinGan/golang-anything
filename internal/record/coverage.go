@@ -167,9 +167,19 @@ type pyLines struct {
 	Lines []int `json:"lines"`
 }
 
-// writePythonCoverage turns the tracer's executed line numbers into coverage.json over the unit's non-blank
-// lines. A line that never ran is a branch the recording did not prove.
+// writePythonCoverage turns the Python tracer's executed line numbers into coverage.json.
 func writePythonCoverage(path, unitPath, crateDir string) {
+	writeTracerCoverage(path, unitPath, crateDir)
+}
+
+// writeRubyCoverage does the same for the Ruby TracePoint wrapper: both tracers write {"lines": [...]}.
+func writeRubyCoverage(path, unitPath, crateDir string) {
+	writeTracerCoverage(path, unitPath, crateDir)
+}
+
+// writeTracerCoverage turns the tracer's executed line numbers into coverage.json over the unit's non-blank
+// lines. A line that never ran is a branch the recording did not prove.
+func writeTracerCoverage(path, unitPath, crateDir string) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -211,3 +221,30 @@ func writeCoverageJSON(covered, total int, measured bool, note, crateDir string)
 	}
 	_ = os.WriteFile(filepath.Join(crateDir, "coverage.json"), raw, 0o644)
 }
+
+// rubyTracer wraps the Ruby recorder with a TracePoint :line listener that records only the unit file and
+// writes {"lines": [...]}; it runs the recorder script with the arguments that follow it.
+const rubyTracer = `require 'json'
+
+out_path = ARGV[0]
+unit = File.realpath(ARGV[1])
+driver = ARGV[2]
+driver_args = ARGV[3..]
+lines = {}
+tp = TracePoint.new(:line) do |t|
+  begin
+    next unless File.realpath(t.path) == unit
+  rescue StandardError
+    next
+  end
+  lines[t.lineno] = true
+end
+ARGV.replace(driver_args)
+tp.enable
+begin
+  load driver
+ensure
+  tp.disable
+end
+File.write(out_path, JSON.generate({'lines' => lines.keys.sort}))
+`

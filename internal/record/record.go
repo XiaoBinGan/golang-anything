@@ -339,6 +339,7 @@ func Run(opts Options) (Summary, error) {
 	var cmd *exec.Cmd
 	var nodeCovDir string
 	var pyCovPath string
+	var rbCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -677,7 +678,13 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(rb, []byte(rubyDriver), 0o644); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "ruby", rb, unitPath, staged, planPath, extra,
+		// TracePoint records the unit's executed lines while the recorder runs.
+		rbWrapper := filepath.Join(work, "trace_record.rb")
+		if err := os.WriteFile(rbWrapper, []byte(rubyTracer), 0o644); err != nil {
+			return Summary{}, err
+		}
+		rbCovPath = filepath.Join(work, "ruby-lines.json")
+		cmd = exec.CommandContext(ctx, "ruby", rbWrapper, rbCovPath, unitPath, rb, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
 	default:
 		args := append(nodeflags.Args(), "--import", hooksPath, script, unitPath, staged, planPath, extra,
@@ -706,6 +713,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if pyCovPath != "" {
 		writePythonCoverage(pyCovPath, unitPath, opts.CrateDir)
+	}
+	if rbCovPath != "" {
+		writeRubyCoverage(rbCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {
