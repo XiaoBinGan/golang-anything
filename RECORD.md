@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（206 条）
+## 四、让检查本身可信（207 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile runs Ruby workloads under TracePoint**
+  - `internal/profile/ruby.go` 的 `rubyProfiler` 脚本：`TracePoint.new(:call, :return)` 维护调用栈，`:return` 时计算 `dur - child` 作为 self 时间并按 (file, line, method) 累加；`inside_repo?` 用 `File.realpath`（`/tmp`→`/private/tmp` 的符号链接最初让 0 条样本，改成 realpath 后正常）；输出 `{file,line,function,calls,self_s}` 行数组到 `work/cpuprofile/python-profile.json`，Go 侧 `readPythonProfile` + `summarisePython` 复用。
+  - `profile.Run` 识别 `ruby script.rb`、`ruby` 路径、裸 `script.rb`（`isRubyWorkload`）。
+  - 实测：`/tmp/rbprof` 的 `lib.rb`（`work(300000)`）→ `work 100.0%`，映射到 `lib.rb`，耗时 0.06s。
+  - 测试：`internal/profile/ruby_test.go`（`isRubyWorkload` 五例）；`smoke.sh` 的 Ruby 段加 `ruby workload.rb` profile 并断言输出含 `s.rb`；`docs/manual.md` 性能段加 Ruby 命令。
 - **feat: fuzz pairs PowerShell answers through a pwsh runner**
   - 新增 `internal/fuzz/powershell_driver.go`（`pwsh -NoLogo -NoProfile -File fuzz-original.ps1 <unit> <calls> <out>`）：dot-source 单元；`ConvertFrom-Json` 逐行读 calls；`Decode` 把 `$number`（NaN/±Infinity/-0）、`$bigint`、`$undefined` 标记还原；`& $name @decoded` 用数组 splatting 调用（`$n` 型参数不会被逗号拼成单个数组）；`Wire` 复制 recorder 的 JSON 线格式与 NaN 标记；异常记 `Exception 类型: 消息`。
   - 实测：`/tmp/psfuzz` 的 `function Same($n) { return $n }` → gate 通过且 `fuzz --count 10 --seed 3` **10/10 fresh calls match**。

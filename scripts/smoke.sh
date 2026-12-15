@@ -1288,6 +1288,11 @@ try "ruby: enable, call through the port, disable" takeover_ruby
 # fuzz runs the original through its own runtime: Ruby has a runner now, and a fresh call has to reach a
 # module function through its owner.
 try "ruby: fuzz fresh inputs"     bash -c "cd '$WORK/rbt' && '$GO' fuzz --count 10 --seed 3 go-ports/u-go 2>&1 | grep -q 'fresh calls match'"
+cat > "$WORK/rb/workload.rb" <<'RBWORK'
+require_relative 's'
+snake('ABC')
+RBWORK
+try "ruby: profile finds the hot unit" bash -c "$GO profile --command 'ruby workload.rb' '$WORK/rb' 2>&1 | grep -q 's.rb'"
 
 echo
 echo "== agents =="

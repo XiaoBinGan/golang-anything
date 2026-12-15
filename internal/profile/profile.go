@@ -79,8 +79,16 @@ func Run(opts Options) (Report, error) {
 	}
 
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
+	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	var cmd *exec.Cmd
-	if isPy {
+	if isRb {
+		wrapper := filepath.Join(profDir, "ruby_profile.rb")
+		if err := os.WriteFile(wrapper, []byte(rubyProfiler), 0o644); err != nil {
+			return Report{}, err
+		}
+		args := append([]string{wrapper, filepath.Join(profDir, "python-profile.json"), repo, rbScript}, rbArgs...)
+		cmd = exec.Command("ruby", args...)
+	} else if isPy {
 		wrapper := filepath.Join(profDir, "python_profile.py")
 		if err := os.WriteFile(wrapper, []byte(pythonProfiler), 0o644); err != nil {
 			return Report{}, err
@@ -104,11 +112,11 @@ func Run(opts Options) (Report, error) {
 	var hot []Hot
 	var samples int
 	var path string
-	if isPy {
+	if isPy || isRb {
 		path = filepath.Join(profDir, "python-profile.json")
 		rows, err := readPythonProfile(path)
 		if err != nil {
-			return Report{}, fmt.Errorf("no python profile at %s: %w", path, err)
+			return Report{}, fmt.Errorf("no profile at %s: %w", path, err)
 		}
 		hot, samples = summarisePython(rows, repo)
 	} else {

@@ -145,6 +145,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 </p>
 <pre><code>golang-anything profile --command workload.mjs --top 5 .   # 按自身耗时排（不是总耗时）
 golang-anything profile --command &quot;python3 workload.py&quot; .  # Python 原式走 cProfile（脚本、python3 script.py 都认）
+golang-anything profile --command &quot;ruby workload.rb&quot; .      # Ruby 原式走 TracePoint :call/:return 计时
 golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
 golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍</code></pre>
 <pre><code>$ golang-anything profile --command workload.mjs --top 5 testdata/sample
