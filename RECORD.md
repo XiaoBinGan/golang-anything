@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（192 条）
+## 四、让检查本身可信（193 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile runs Python workloads under cProfile**
+  - `internal/profile/python.go` 的包装脚本用 `cProfile.Profile` 包住 `runpy.run_path(script, run_name='__main__')`，把脚本目录插入 `sys.path`（`run_path` 默认不加，否则 `import mathx` 报 ModuleNotFoundError），fixture 退出码经 `SystemExit` 保留，stats 里每函数的 `tt`（self 秒）与调用数写成 JSON；`profile.Run` 识别 `python3 script.py`、`python script.py`、裸 `script.py` 走这条路径。
+  - `internal/profile/python_parse.go`：`isPythonWorkload`、`readPythonProfile`、`summarisePython`（只保留仓库内文件，share 按全体 self 时间算，`SelfMS` = `tt*1000`，与 JS 的 `summarise` 共用 `sortHot`）。
+  - 实测：`/tmp/realworld/colorsys` 的 `workload.py`（20 万次 `rgb_to_hsv`/`rgb_to_hls`）→ `rgb_to_hls 19.8%`、`rgb_to_hsv 17.8%`，都映射到 `src/colorsys.py`；`/tmp/pyroot-test` 的 `mathx.add` → `add 26.9%`，映射 `mathx.py`。
+  - 测试：`internal/profile/python_parse_test.go`（识别与汇总两个用例）；`smoke.sh` 的 Python 段加 `profile --command 'python3 workload.py'` 断言找到 `mathx.py`。
 - **feat: Python fuzz runner answers fresh calls on the original**
   - 新增 `internal/fuzz/python_driver.go`（`python3 fuzz-original.py <unit> <calls> <out>`）：`importlib` 从文件加载原式模块，`resolve(path)` 走 `mod.a.b` 找到导出（兼容 Receiver.method），把 cases 的 wire 标记（`$number` NaN/±Infinity/-0、`$bigint`、`$utf16`、`$undefined`）解码成 Python 值再把答案按同一套标记写回；异常记录为 `类名: 消息`。`fuzz` 对 `.py` 走这条 runner，不再返回「Python runner」错误。
   - 实测：`/tmp/realworld/colorsys` 的 `colorsys-go` 上 `fuzz --count 10 --seed 42` → `60/60 fresh calls match`。

@@ -1048,6 +1048,12 @@ try "record a .py unit"         "$GO" record --unit mathx.py "$WORK/pyroot/go-po
 try "record caught the raise"   bash -c "grep -q 'division by zero' '$WORK/pyroot/go-ports/mathx-go/cases.jsonl'"
 # It must refuse with the reason, not fail with node's error: the check is that the sentence is there.
 try "python: fuzz runs the fresh calls" bash -c "$GO bridge '$WORK/pyroot/go-ports/mathx-go' >/dev/null 2>&1; $GO fuzz --count 5 '$WORK/pyroot/go-ports/mathx-go' 2>&1 | grep -q 'fresh calls match'"
+cat > "$WORK/pyroot/workload.py" <<'PYWORK'
+import mathx
+for _ in range(100000):
+    mathx.add(1, 2)
+PYWORK
+try "python: profile finds the hot unit" bash -c "$GO profile --command 'python3 workload.py' '$WORK/pyroot' 2>&1 | grep -q 'mathx.py'"
 try "analyze names what it cannot read" bash -c "mkdir -p $WORK/sw && echo 'func f() {}' > $WORK/sw/A.swift && $GO analyze '$WORK/sw' | grep -q 'does not read'"
 
 echo

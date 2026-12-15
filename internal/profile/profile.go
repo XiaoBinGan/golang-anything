@@ -78,9 +78,20 @@ func Run(opts Options) (Report, error) {
 		timeout = 5 * time.Minute
 	}
 
-	args := append([]string{"--cpu-prof", "--cpu-prof-dir=" + profDir}, opts.NodeArgs...)
-	args = append(args, opts.Command...)
-	cmd := exec.Command("node", args...)
+	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
+	var cmd *exec.Cmd
+	if isPy {
+		wrapper := filepath.Join(profDir, "python_profile.py")
+		if err := os.WriteFile(wrapper, []byte(pythonProfiler), 0o644); err != nil {
+			return Report{}, err
+		}
+		args := append([]string{wrapper, filepath.Join(profDir, "python-profile.json"), script}, scriptArgs...)
+		cmd = exec.Command("python3", args...)
+	} else {
+		args := append([]string{"--cpu-prof", "--cpu-prof-dir=" + profDir}, opts.NodeArgs...)
+		args = append(args, opts.Command...)
+		cmd = exec.Command("node", args...)
+	}
 	cmd.Dir = repo
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
@@ -90,22 +101,33 @@ func Run(opts Options) (Report, error) {
 	}
 	elapsed := time.Since(started).Seconds()
 
-	files, err := filepath.Glob(filepath.Join(profDir, "*.cpuprofile"))
-	if err != nil || len(files) == 0 {
-		return Report{}, fmt.Errorf("no .cpuprofile in %s: did the workload start node?", profDir)
+	var hot []Hot
+	var samples int
+	var path string
+	if isPy {
+		path = filepath.Join(profDir, "python-profile.json")
+		rows, err := readPythonProfile(path)
+		if err != nil {
+			return Report{}, fmt.Errorf("no python profile at %s: %w", path, err)
+		}
+		hot, samples = summarisePython(rows, repo)
+	} else {
+		files, err := filepath.Glob(filepath.Join(profDir, "*.cpuprofile"))
+		if err != nil || len(files) == 0 {
+			return Report{}, fmt.Errorf("no .cpuprofile in %s: did the workload start node?", profDir)
+		}
+		sort.Strings(files)
+		path = files[len(files)-1]
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return Report{}, err
+		}
+		var prof cpuProfile
+		if err := json.Unmarshal(raw, &prof); err != nil {
+			return Report{}, fmt.Errorf("%s: %w", path, err)
+		}
+		hot, samples = summarise(prof, repo)
 	}
-	sort.Strings(files)
-	path := files[len(files)-1]
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return Report{}, err
-	}
-	var prof cpuProfile
-	if err := json.Unmarshal(raw, &prof); err != nil {
-		return Report{}, fmt.Errorf("%s: %w", path, err)
-	}
-
-	hot, samples := summarise(prof, repo)
 	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path}
 	if opts.Top > 0 && len(rep.Hot) > opts.Top {
 		rep.Hot = rep.Hot[:opts.Top]
@@ -201,13 +223,18 @@ func summarise(prof cpuProfile, repo string) ([]Hot, int) {
 	for _, h := range merged {
 		out = append(out, *h)
 	}
+	sortHot(out)
+	return out, total
+}
+
+// sortHot orders hot functions by share, then by name, so two runs print the same order for ties.
+func sortHot(out []Hot) {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Share != out[j].Share {
 			return out[i].Share > out[j].Share
 		}
 		return out[i].Function < out[j].Function
 	})
-	return out, total
 }
 
 // relTo keeps a path relative when it is inside the repository, and says `<outside>` otherwise.
