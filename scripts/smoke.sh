@@ -1047,6 +1047,7 @@ sed -i '' "s|example.com/mathx-go|pyroot/go-ports/mathx-go|g" "$WORK/pyroot/go-p
 printf 'module pyroot\n\ngo 1.24\n' > "$WORK/pyroot/go.mod"
 try "record a .py unit"         "$GO" record --unit mathx.py "$WORK/pyroot/go-ports/mathx-go"
 try "record caught the raise"   bash -c "grep -q 'division by zero' '$WORK/pyroot/go-ports/mathx-go/cases.jsonl'"
+try "python: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/pyroot/go-ports/mathx-go/coverage.json'"
 # It must refuse with the reason, not fail with node's error: the check is that the sentence is there.
 try "python: fuzz runs the fresh calls" bash -c "$GO bridge '$WORK/pyroot/go-ports/mathx-go' >/dev/null 2>&1; $GO fuzz --count 5 '$WORK/pyroot/go-ports/mathx-go' 2>&1 | grep -q 'fresh calls match'"
 cat > "$WORK/pyroot/workload.py" <<'PYWORK'

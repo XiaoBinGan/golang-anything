@@ -129,3 +129,85 @@ func lineCoveredAt(spans []v8Range, off int64) bool {
 	}
 	return found && count > 0
 }
+
+// pythonTracer runs the Python recorder under a line tracer that only records lines of the unit file, then
+// writes {"lines": [...]} to the first argument. It wraps the recorder script so coverage needs no change to
+// the recorder itself.
+const pythonTracer = `import json, os, runpy, sys
+
+out_path = sys.argv[1]
+unit_path = os.path.realpath(sys.argv[2])
+driver = sys.argv[3]
+driver_args = sys.argv[3:]
+
+covered = set()
+
+def tracer(frame, event, arg):
+    if event == 'line':
+        covered.add(frame.f_lineno)
+    return tracer
+
+def local_tracer(frame, event, arg):
+    if os.path.realpath(frame.f_code.co_filename) != unit_path:
+        return None
+    return tracer
+
+sys.argv = driver_args
+sys.settrace(local_tracer)
+try:
+    runpy.run_path(driver, run_name='__main__')
+finally:
+    sys.settrace(None)
+with open(out_path, 'w') as f:
+    json.dump({'lines': sorted(covered)}, f)
+`
+
+// pyLines is what pythonTracer writes: the line numbers of the unit the recorder executed.
+type pyLines struct {
+	Lines []int `json:"lines"`
+}
+
+// writePythonCoverage turns the tracer's executed line numbers into coverage.json over the unit's non-blank
+// lines. A line that never ran is a branch the recording did not prove.
+func writePythonCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var doc pyLines
+	if json.Unmarshal(raw, &doc) != nil {
+		return
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	set := map[int]bool{}
+	for _, l := range doc.Lines {
+		set[l] = true
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if set[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir)
+}
+
+// writeCoverageJSON writes coverage.json beside cases.jsonl; node and python share the format gate reads.
+func writeCoverageJSON(covered, total int, measured bool, note, crateDir string) {
+	cov := recordedCoverage{Covered: covered, Total: total, Measured: measured, Note: note}
+	if total > 0 {
+		cov.Percent = math.Round(float64(covered)/float64(total)*1000) / 10
+	}
+	raw, err := json.MarshalIndent(cov, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(crateDir, "coverage.json"), raw, 0o644)
+}

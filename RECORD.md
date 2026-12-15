@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（197 条）
+## 四、让检查本身可信（198 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: rate Python recordings with line coverage too**
+  - `internal/record/coverage.go` 增加 `pythonTracer`（`sys.settrace` 只对单元文件返回行 tracer，其他帧返回 None 不做行级开销）、`pyLines`、`writePythonCoverage`；`record` 的 python 分支改为运行 `trace_record.py` 包装器，录制后把行号转成非空行覆盖并写同一个 `coverage.json` 格式，gate 的 `original coverage:` 行对 Python 生效。
+  - 实测：`/tmp/pyroot-test` 的 `mathx.py` → **6/6 (100%)**；`/tmp/realworld/colorsys`（3,828 例）→ **72.2% (104/144)**，且追踪录制仍只需 0.7s（单元函数外的帧不逐行追踪）。
+  - 测试：`internal/record/coverage_test.go` 加 `TestWritePythonCoverageCountsNonBlankLines`（2/4）；`smoke.sh` 在 Python 段加断言：`coverage.json` 里 `"measured": true`。
 - **feat: gate accepts known-diffs.json and rejects stale entries**
   - `main.go` 新增 `loadKnownDiffs` 与 `knownDiff`：读 crate 根 `known-diffs.json`（数组，`{"fn":"twice","args":[7],"why":"..."}`），按 `diff.CallKey` 建 map；缺 `why`、重复条目报错。`runDiff` 在 `gate` 且有已知差异时把 `Shown` 放大到全部 mismatch，过滤命中条目（`out.Matched` 加上 accepted、`out.Mismatch` 只留其它），打印 `known differences accepted: N (see known-diffs.json)`；条目在本次不再命中则报 `gate: stale known-diff: <key> — it matches now or is not a recorded call; remove it from known-diffs.json` 并失败。
   - 负向对照 56（`scripts/negative.sh`）：临时 TS 单元 `twice(n)`，端口对 `7` 返回 0（其余正确）→ 普通 gate 失败；写 `known-diffs.json` 后 gate 通过并 grep `known differences accepted: 1`；修好端口后同一文件变 stale，gate 必须失败并报 `stale known-diff`。

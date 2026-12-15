@@ -41,3 +41,28 @@ func TestWriteNodeCoverageKeepsTheSmallestRangeCount(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 5/6", cov)
 	}
 }
+
+func TestWritePythonCoverageCountsNonBlankLines(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "m.py")
+	if err := os.WriteFile(unit, []byte("def f():\n    return 1\n\ndef g():\n    return 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines := filepath.Join(dir, "python-lines.json")
+	if err := os.WriteFile(lines, []byte(`{"lines":[1,2,3]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writePythonCoverage(lines, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov recordedCoverage
+	if err := json.Unmarshal(raw, &cov); err != nil {
+		t.Fatal(err)
+	}
+	// Four non-blank lines; lines 1 and 2 ran (3 is the blank one), so 2/4.
+	if !cov.Measured || cov.Total != 4 || cov.Covered != 2 {
+		t.Fatalf("coverage = %+v, want measured 2/4", cov)
+	}
+}

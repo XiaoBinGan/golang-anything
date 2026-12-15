@@ -338,14 +338,21 @@ func Run(opts Options) (Summary, error) {
 	staged := out + ".staged"
 	var cmd *exec.Cmd
 	var nodeCovDir string
+	var pyCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
 		if err := os.WriteFile(pyScript, []byte(pythonDriver), 0o644); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "python3", pyScript, unitPath, staged, planPath, extra,
-			strings.Join(opts.Only, ","))
+		// Run the recorder under a line tracer so the recording also says which lines of the unit ran.
+		wrapper := filepath.Join(work, "trace_record.py")
+		if err := os.WriteFile(wrapper, []byte(pythonTracer), 0o644); err != nil {
+			return Summary{}, err
+		}
+		pyCovPath = filepath.Join(work, "python-lines.json")
+		cmd = exec.CommandContext(ctx, "python3", wrapper, pyCovPath, unitPath, pyScript,
+			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","))
 		// A Python module in a package is imported by name, so its relative imports resolve; that needs the
 		// root the package sits under, which is the plan root this tool already knows.
 		if root := planRoot(opts.CrateDir, opts.Unit.Files[0]); root != "" {
@@ -696,6 +703,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if nodeCovDir != "" {
 		writeNodeCoverage(nodeCovDir, unitPath, opts.CrateDir)
+	}
+	if pyCovPath != "" {
+		writePythonCoverage(pyCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {
