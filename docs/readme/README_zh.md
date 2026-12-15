@@ -116,6 +116,7 @@ golang-anything gate    testdata/sample/port-rs            # 完成的定义
 | --- | --- | --- | --- |
 | [Pester](../real-projects.md) | PowerShell 的 `Is-CollectionSubsequence` | 13/13 | `foreach ($x in "abc")` **只迭代一次**；`$true -eq "a b  c"` 为真 |
 | [click](../real-projects.md) | `join_options` / `measure_table` | 28/28、31/31 | 双字符前缀；宽为 **0** 的列也要出现（`[['','']] → (0, 0)`） |
+| [colorsys](../real-projects.md) | CPython `colorsys.py` —— 6 个颜色转换 | 3,828/3,828 | Python 的 `bool` 是 `int`：`rgb_to_hsv(True,True,True)` 答 `[0,0,true]`；浮点 `%` 取除数的符号 |
 | [commons-lang](../real-projects.md) | `CharUtils.isAsciiPrintable` / `BooleanUtils.negate` | 10/10、6/6 | `Boolean` 可为 **null**：`negate(null)` 是 null |
 | [Newtonsoft.Json](../real-projects.md) | `MathUtils.IntLength(ulong)` / `IntToHex` | 16/16、17/17 | `(char)` 是 **16 位无符号**强转：`-13 → '#'`、`1048576 → 'W'` |
 | [rack](../real-projects.md) | `Rack::Utils.parse_query` / `escape_html` | 35/35、30/30 | `split('=', 2)` 单元素时值为 **`nil`**；`to_s` 的拼法 |
@@ -167,7 +168,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | 语言 | 状态 | 核对在什么上 |
 | --- | --- | --- |
 | TypeScript / JavaScript | **Verified** | 真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
-| Python | Tested | 本仓 fixture；`record` 19 例；启用答 7、关闭答 6 |
+| Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
 | Ruby | Tested | 本仓 fixture；`promote` 重开类 |
 | PHP | Tested | 本仓 fixture；代理类过 `php -l`；`enable` 字节一致 |
 | Java | Tested | 本仓 fixture；代理过 `javac`；`enable` 后答 7 |

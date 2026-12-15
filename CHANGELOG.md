@@ -43,6 +43,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`check` 用与 `diff` 一致的数值容差**（默认 1e-9，`-tolerance` 可改；`-0` 与 `0` 仍分开）：Go arm64 的 FMA 会让浮点端口与 Python 的双精度分步舍入差 1 ulp，`gate` 放过 3,828/3,828 而旧 `check` 用字符串精确比较误报 643 例。
 
 - `bench` 把框架开销算进比值：计时循环里每次 `toInt(args[0])`，写完的端口并不付这笔钱——C/C++ 从「慢 1.7–2.1x」变回 **1.03–1.17x（打平）**，kt/java/php 同步变快。
 - 「代理造不出对象」整族：`private` 构造器、`abstract`、`interface`、`sealed`、Kotlin 泛型类。

@@ -49,6 +49,23 @@
 - **关键字**：PHP 的 `default()` 生成 `func default(...)`，Go 不解析。
 - **默认导出**：`export default function f()` 在解析器里叫 `f`，在模块上是 `default`，一整个包的 API 录不到。
 
+## CPython `colorsys`：一个文件、六个函数、3,828 例（2026-12-15）
+
+`python3.14` 自带的 `colorsys.py`（166 行，6 个导出 `rgb_to_yiq` / `yiq_to_rgb` / `rgb_to_hls` / `hls_to_rgb` / `rgb_to_hsv` / `hsv_to_rgb`）：
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,400 条自写调用（每函数 400：随机浮点 + 边界 `0/1/0.5`）经 `record --inputs`，加上生成器自己的 1,428 条 → **3,828 例** |
+| `gate` | **3,828 / 3,828** |
+| `check`（走 `portctl`） | **6,288 / 6,288 calls** |
+| `bench`（50 ms × 两侧） | 6 个函数，几何平均 **3.81x**；逐函数 2.92x–4.49x |
+| `report` | 3,828/3,828，含桥 **3.65x**（2026-12-15 12:53 darwin/arm64） |
+
+两处语义坑：
+
+- **Python 的 `bool` 是 `int` 子类，`max`/`min` 返回原对象**：`rgb_to_hsv(True,True,True)` 的结果最后一项是 `true`（布尔），不是 `1`；`hls_to_rgb(False,False,False)` 直接返回 `[false,false,false]`。Go 端口若先把参数转成 `float64`，会得到 `[0,0,1]`——`gate` 把它逐例抓了出来（5 例）。
+- **浮点一丝不差地复现不可靠**：Go arm64 会把 `0.74*(r-y) - 0.27*(b-y)` 融成 FMA，和 Python 的双精度分步舍入差 1 ulp。`gate` 用 1e-9 容差判过；`check` 原先用字符串精确比对，于是同一端口 643 例判错。现在 **`check` 与 `diff` 用同一套数值容差**（`-tolerance` 可改，-0 与 0 仍分开）。
+
 ## 怎么重跑
 
 ```sh

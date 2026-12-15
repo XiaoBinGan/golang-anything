@@ -94,6 +94,15 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 真实项目不是「跑一遍就过」——它们一个接一个地把工具的<strong>静默错误</strong>照出来，全部已修并带负向验证：
 </p>
 <ul><li><strong>命名空间</strong>：Java 缺 <code>-sourcepath</code> 与 <code>import</code>、C# 缺 <code>using</code> 且完全不进 <code>namespace</code> 块（22 MB 的库出 <strong>0 单元</strong>）、Ruby 的 <code>module A; module B</code> 丢了外层、PHP 的 <code>\</code> 前缀丢了——四门语言，同一种错。</li><li><strong><code>--only</code></strong>：Java 与 C# 生成器完全忽略它；PHP/Ruby 的 <code>--inputs</code> 用裸名字被静默跳过。</li><li><strong>重载</strong>：Java 三个 <code>toChar</code> 生成三个同名 Go 函数，crate <strong>根本编不过</strong>。</li><li><strong>空壳用例</strong>：PowerShell 两个同类型参数永远拿到同一个值，<code>gate</code> 因此能被「忽略入参」的端口骗过；全部参数全是异常时也没有提示。</li><li><strong>关键字</strong>：PHP 的 <code>default()</code> 生成 <code>func default(...)</code>，Go 不解析。</li><li><strong>默认导出</strong>：<code>export default function f()</code> 在解析器里叫 <code>f</code>，在模块上是 <code>default</code>，一整个包的 API 录不到。</li></ul>
+<h2>CPython <code>colorsys</code>：一个文件、六个函数、3,828 例（2026-12-15）</h2>
+<p>
+<code>python3.14</code> 自带的 <code>colorsys.py</code>（166 行，6 个导出 <code>rgb_to_yiq</code> / <code>yiq_to_rgb</code> / <code>rgb_to_hls</code> / <code>hls_to_rgb</code> / <code>rgb_to_hsv</code> / <code>hsv_to_rgb</code>）：
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,400 条自写调用（每函数 400：随机浮点 + 边界 <code>0/1/0.5</code>）经 <code>record --inputs</code>，加上生成器自己的 1,428 条 → <strong>3,828 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>3,828 / 3,828</strong></td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>6,288 / 6,288 calls</strong></td></tr><tr><td><code>bench</code>（50 ms × 两侧）</td><td>6 个函数，几何平均 <strong>3.81x</strong>；逐函数 2.92x–4.49x</td></tr><tr><td><code>report</code></td><td>3,828/3,828，含桥 <strong>3.65x</strong>（2026-12-15 12:53 darwin/arm64）</td></tr></tbody></table>
+<p>
+两处语义坑：
+</p>
+<ul><li><strong>Python 的 <code>bool</code> 是 <code>int</code> 子类，<code>max</code>/<code>min</code> 返回原对象</strong>：<code>rgb_to_hsv(True,True,True)</code> 的结果最后一项是 <code>true</code>（布尔），不是 <code>1</code>；<code>hls_to_rgb(False,False,False)</code> 直接返回 <code>[false,false,false]</code>。Go 端口若先把参数转成 <code>float64</code>，会得到 <code>[0,0,1]</code>——<code>gate</code> 把它逐例抓了出来（5 例）。</li><li><strong>浮点一丝不差地复现不可靠</strong>：Go arm64 会把 <code>0.74*(r-y) - 0.27*(b-y)</code> 融成 FMA，和 Python 的双精度分步舍入差 1 ulp。<code>gate</code> 用 1e-9 容差判过；<code>check</code> 原先用字符串精确比对，于是同一端口 643 例判错。现在 <strong><code>check</code> 与 <code>diff</code> 用同一套数值容差</strong>（<code>-tolerance</code> 可改，-0 与 0 仍分开）。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

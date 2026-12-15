@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1128,6 +1129,32 @@ const show = v => {
   return JSON.stringify(v)
 }
 
+// Numbers compare with the same tolerance diff uses (1e-9 relative, default): a Go port of float arithmetic
+// can be one ulp away from the original's double (arm64 FMA, a different evaluation order) and still be the same
+// port. canon alone compared the decimal strings exactly and a Python colorsys port failed check on 643 cases
+// that diff had passed. -0 and 0 still differ, as they do in diff.
+const tol = Number(process.argv[4] || '1e-9')
+const sameValue = (want, got) => {
+  if (typeof want === 'number' && typeof got === 'number') {
+    if (Number.isNaN(want) || Number.isNaN(got)) return Number.isNaN(want) && Number.isNaN(got)
+    if (Object.is(want, got)) return true
+    if (want === 0 || got === 0) return false
+    if (!Number.isFinite(want) || !Number.isFinite(got)) return false
+    const scale = Math.max(1, Math.abs(want), Math.abs(got))
+    return Math.abs(want - got) <= tol * scale
+  }
+  if (Array.isArray(want) && Array.isArray(got)) {
+    return want.length === got.length && want.every((w, i) => sameValue(w, got[i]))
+  }
+  if (want && got && typeof want === 'object' && typeof got === 'object') {
+    const kw = Object.keys(want).sort()
+    const kg = Object.keys(got).sort()
+    if (kw.length !== kg.length || kw.some((k, i) => k !== kg[i])) return false
+    return kw.every(k => sameValue(want[k], got[k]))
+  }
+  return canon(want) === canon(got)
+}
+
 const inProcess = port.inProcess === true
 const cases = (await readFile(process.argv[3], 'utf8')).split('\n').filter(Boolean).map(JSON.parse)
 // Two calls per case, so matched counts calls, not cases: reporting it against the case count is how the
@@ -1156,7 +1183,7 @@ for (const c of cases) {
     for (const args of [asRecorded, asValue]) {
       calls++
       const got = inProcess ? port.callSync(c.fn, ...args) : await port.call(c.fn, args)
-      if (canon(got) === canon(want)) { matched++; continue }
+      if (sameValue(want, got)) { matched++; continue }
       // A mismatch has to be readable: "want 0, got 0" is what a -0 against 0 looks like when the values
       // are printed the ordinary way.
       const why = show(got)
@@ -1192,6 +1219,7 @@ func errorLine(stderr string) string {
 // runCheck runs the replay above and reports what the wrapper answered.
 func runCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance, as in diff")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("check takes one crate folder")
@@ -1208,7 +1236,7 @@ func runCheck(args []string) error {
 	if err := os.WriteFile(script, []byte(text), 0o644); err != nil {
 		return err
 	}
-	cmd := exec.Command("node", script, dir, filepath.Join(dir, "cases.jsonl"))
+	cmd := exec.Command("node", script, dir, filepath.Join(dir, "cases.jsonl"), strconv.FormatFloat(*tolerance, 'g', -1, 64))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（182 条）
+## 四、让检查本身可信（183 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: CPython colorsys ported at 3,828 cases; check now uses diff's numeric tolerance**
+  - 第一个**千级用例**的真实项目端口：CPython 3.14 的 `colorsys.py`（166 行、6 个导出）。`record --inputs` 喂 2,400 条自写调用（每函数 400 条随机浮点 + 边界值），加上生成器自己的 1,428 条 → **3,828 例**；手写 Go 端口 `gate` **3,828/3,828**、`check` **6,288/6,288 calls**、`bench` 几何平均 **3.81x**、`report` 3.65x（2026-12-15 darwin/arm64）。
+  - 抓到两处 Python→Go 语义坑：① `bool` 是 `int` 子类且 `max`/`min` 返回原对象 —— `rgb_to_hsv(True,True,True)` 末尾是 `true` 不是 `1`，`hls_to_rgb(False,False,False)` 返回 `[false,false,false]`（`gate` 5 例）；端口保留原对象后全绿。② Go arm64 把 `0.74*(r-y) - 0.27*(b-y)` 融成 FMA，和 Python 分步舍入差 1 ulp —— `gate` 的 1e-9 容差放过，而 `check` 的字符串精确比较误报 **643 例**；现在 `check` 与 `diff` 共用同一容差比较（`-tolerance` 可调，-0/0 仍分开）。
+  - 文档：README/zh 的 Python 状态改为 **Verified**（colorsys），Results 表加一行；`docs/real-projects.md` 新增 colorsys 一节。
 - **fix: the decision table answers the wire markers, and bench falls back to the registry**
   - `synth` 的决定表原先不认 `{"$number":"-0"}` 等 wire 标记：driver 的 `DecodeArgs` 把它解成 float64 -0，而表里的 key 是 `$number` map → 13/328 的 `-0` 用例永远命中不了（`make check` 的 smoke 在做「`go` 全自动」检查时把它暴露了）。现在 `keyValue` 与 `goValue` 都解码这些标记：`-0`/`NaN`/`Infinity`/`$utf16`。
   - `bench` 的 typed 驱动在没有强类型入口（只有 `Registry` 的表端口）时编译失败；现在回退到 `Registry` 路径（`typedTable(nil)`）再测，`go` 的 report 于是对示例 crate 也能跑完。
