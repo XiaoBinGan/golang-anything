@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（208 条）
+## 四、让检查本身可信（209 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: PowerShell --inputs reaches the recording**
+  - `internal/record/powershell_recorder.go` 的驱动一直声明了 `$ExtraPath` 却从没读它，`record --inputs` 对 PowerShell 静默丢输入。现于计划调用之后：`Get-Content $ExtraPath` 逐行、`ConvertFrom-Json`、`$onlyList` 过滤、`$call = @($case.args)` 用数组 splatting `& $name @call`（勿用逗号拼接），`Wire $a` 拼 `args` JSON，try/catch 沿用计划调用的格式写 `ok`/`error` 行。
+  - 实测：`/tmp/psfuzz` 的 `Same($n)` 喂 `{"fn":"Same","args":["zzz-unique-input"]}` → `Recorded 14 cases`（原 13），cases 里出现该字符串，gate 仍通过。
+  - 测试：`smoke.sh` PowerShell fuzz 段加断言：`record --inputs` 后 `grep -q 'zzz-unique-input' cases.jsonl`。
 - **feat: profile runs Java workloads under JFR**
   - `internal/profile/java.go`：`isJavaWorkload` 识别 `java ...`；`profile.Run` 在命令前插 `-XX:StartFlightRecording=filename=<work>/cpuprofile/workload.jfr,settings=profile`，运行后用 `jfr print --json --events jdk.ExecutionSample` 解析 JFR JSON（`summariseJava` 取每条事件 `stackTrace.frames[0]` 的 `method.type.name`/`method.name`/`lineNumber`，share = 计数/事件数，`File = <Class>.java`）。分析后按文件基名把 Hot 映射到 `plan.Units`，给 `Work.java` 这类默认包类补上 Unit/Portable。
   - 实测：`/tmp/jfrprof` 的 `public static long hot(int n)` + 2000×100000 次循环，`profile --command "java Work"` → `hot 100.0%`，`Work.java:4`，Unit=`Work.java`，0.34s 采样 5 次。

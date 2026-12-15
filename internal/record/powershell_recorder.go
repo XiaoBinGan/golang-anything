@@ -115,6 +115,29 @@ foreach ($entry in $plan.PSObject.Properties) {
     }
   }
 }
+if ($ExtraPath -and (Test-Path $ExtraPath)) {
+  foreach ($line in Get-Content $ExtraPath) {
+    if ($line.Trim() -eq '') { continue }
+    $case = $line | ConvertFrom-Json
+    $name = [string]$case.fn
+    if ($onlyList.Count -gt 0 -and $onlyList -notcontains $name) { continue }
+    $call = @()
+    if ($null -ne $case.args) { $call = @($case.args) }
+    $wires = @()
+    foreach ($a in $call) { $wires += (Wire $a) }
+    $argsJson = '[' + ($wires -join ',') + ']'
+    try {
+      $answer = & $name @call
+      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
+      $written++
+    } catch {
+      $kind = $_.Exception.GetType().Name
+      $msg = $_.Exception.Message.Replace('\', '\\').Replace('"', '\"').Replace([string][char]10, '\n')
+      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
+      $written++
+    }
+  }
+}
 Set-Content -Path $OutPath -Value $lines -Encoding utf8
 [Console]::Error.WriteLine("$written cases from $Unit")
 `

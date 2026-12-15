@@ -1220,6 +1220,7 @@ func Same(args []any) (any, error) {
 }
 GOPORT
 try "powershell: fuzz pairs fresh calls" bash -c "cd '$WORK/psfuzz' && $GO bridge go-ports/p-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 3 go-ports/p-go 2>&1 | grep -q 'fresh calls match'"
+try "powershell: --inputs reaches the recording" bash -c "cd '$WORK/psfuzz' && printf '{\"fn\":\"Same\",\"args\":[\"zzz-unique-input\"]}\n' > inputs.jsonl && $GO record --unit m.ps1 --inputs inputs.jsonl go-ports/p-go >/dev/null 2>&1 && grep -q 'zzz-unique-input' go-ports/p-go/cases.jsonl"
 
 echo
 echo "== the other languages: one unit each, end to end =="

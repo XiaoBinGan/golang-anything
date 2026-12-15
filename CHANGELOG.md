@@ -61,6 +61,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **PowerShell 的 `--inputs` 接通**：`record.ps1` 之前收了 `$ExtraPath` 参数却从不读取，输入调用被静默丢弃；现在在计划调用之后逐行 `ConvertFrom-Json`、按 `--only` 过滤、用 `& $name @call` splatting 调用并按 `Wire` 写同一行 JSON。
 - **flag 顺序提示不再把 flag 的值当路径**：`misplacedFlag` 现在跳过 `--unit src/a.ts` 这类带值 flag 的值，`--unit X --only f` 在命令失败时不再误报 `--only came after an argument`；`cli_test.go` 加用例。
 - **PHP bench 能测类静态方法**：`bench.php` 原来只走 `function_exists()`，`XML_Util::createComment` 这类静态方法的原式侧返回空表、bench 报「not implemented」；现在读 manifest 的 `receiver` 解析成 `Class::method` 可调用名。
 - **C# 的 `--inputs`、分批、bench 命名空间与返回类型**：`record --inputs` 写进 `Recorder.cs`（原来只说「未接线」）；调用按 150 条一批拆成静态方法；`bench` 的 C# harness 补 `using`，并按 manifest 过滤 `params.json` 中未被 `--only` 选中的导出；C# `ulong` 从 `uint` 方言里独立（否则 `(uint)2^40` 是 CS0221）。
