@@ -226,7 +226,40 @@ func Run(opts Options) (Report, error) {
 			}
 		}
 	}
+	// Kotlin top-level functions compile into a facade class named after the file: M.kt becomes MKt, and the
+	// JFR frame says "MKt.java". Map that back to M.kt; a Kotlin class named like its file already matched
+	// byBase above (Foo.java -> Foo.kt).
+	byKt := map[string]analyze.Unit{}
+	for _, u := range plan.Units {
+		if strings.HasSuffix(u.ID, ".kt") {
+			byKt[strings.TrimSuffix(filepath.Base(u.ID), ".kt")] = u
+		}
+	}
+	for i := range rep.Hot {
+		if rep.Hot[i].Unit != "" {
+			continue
+		}
+		if unit, ok := kotlinFacadeUnit(byKt, rep.Hot[i].File); ok {
+			rep.Hot[i].Unit = unit.ID
+			if unit.Status == "keep" {
+				rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
+			} else if unit.Bridgeable == 0 {
+				rep.Hot[i].Portable = "no export a bridge can carry"
+			}
+		}
+	}
 	return rep, nil
+}
+
+// kotlinFacadeUnit maps a Kotlin file-facade class frame back to its .kt unit: "MKt.java" -> the unit
+// whose base is "M" and whose file ends in .kt.
+func kotlinFacadeUnit(byKt map[string]analyze.Unit, file string) (analyze.Unit, bool) {
+	base := filepath.Base(file)
+	if !strings.HasSuffix(base, "Kt.java") {
+		return analyze.Unit{}, false
+	}
+	u, ok := byKt[strings.TrimSuffix(base, "Kt.java")]
+	return u, ok
 }
 
 // cpuProfile is the part of the V8 profile format this needs.

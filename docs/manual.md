@@ -104,7 +104,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | Ruby | 有 | 有（ruby） | 有 | `TracePoint(:line)` 行 tracer | `TracePoint(:call/:return)` 计时 | 有 |
 | PHP | 有 | 有（php） | 有 | phpdbg opcode log | —（无 xhprof/pcov） | 有 |
 | Java | 有 | 有（javac+java） | 有 | 内置 ASM `-javaagent` | JFR `jdk.ExecutionSample` | 有 |
-| Kotlin | 有 | 有（kotlinc+java） | 有 | 内置 ASM `-javaagent`（`<File>Kt` facade） | —（JVM 负载可用 `java -jar` 走 JFR） | 有 |
+| Kotlin | 有 | 有（kotlinc+java） | 有 | 内置 ASM `-javaagent`（`<File>Kt` facade） | JFR（`java` workload；`MKt` facade 帧映回 `M.kt`） | 有 |
 | C# | 有 | 有（dotnet） | 有 | —（dotnet-coverage 在本机 recorder 上输出空 `packages`，阻塞） | 有（dotnet-trace，可选工具） | 有 |
 | PowerShell | 有 | 有（pwsh） | 有 | `Set-PSBreakpoint` 逐行断点 | — | 有 |
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |

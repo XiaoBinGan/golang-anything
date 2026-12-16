@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（257 条）
+## 四、让检查本身可信（258 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Kotlin top-level frames from JFR map back to their .kt unit**
+  - 探针 `/tmp/ktprof`（`M.kt` 的 `twice`/`main`，`kotlinc M.kt -include-runtime -d M.jar`，`golang-anything profile --command "java -jar /tmp/ktprof/M.jar" --top 5 .`）：JFR 已能采到帧，但报表显示 `main | MKt.java:2 | Unit —`——Kotlin 顶层函数编译成 `<File>Kt` facade 类，`summariseJava` 给的文件名是 `MKt.java`，`profile.go` 的 `byBase` 用 `M` 找不到 `M.kt`。
+  - 修复：`internal/profile/profile.go` 在 byBase 之后建 `.kt` 单元 map，并新增 `kotlinFacadeUnit(byKt, file)`：以 `Kt.java` 结尾的帧去掉该后缀查 `.kt` 单元（`MKt.java` → `M/kt` 基名 → `M.kt`）；命中后写 `Unit`/`Portable`。Kotlin 类与文件同名的帧仍走原 base 匹配（`Foo.java`→`Foo.kt`）。
+  - 实测：同一条 profile 命令现在输出 `main | MKt.java:2 | 100.0% | M.kt | yes`（`/tmp/ktprof` 的 M.kt 有可搬导出）。
+  - 测试：新增 `internal/profile/kotlin_test.go` 的 `TestKotlinFacadeUnitMapsKtClassBackToFile`（MKt.java→src/M.kt；MKt.kt 与 OtherKt.java 不匹配）。文档：manual Kotlin 矩阵行与 PARITY Kotlin 行改为 JFR+facade 映射。
 - **fix: the missing-answer.go hint is shared by gate, fuzz and report**
   - 同一段 `runDriver` 的 answer.go 提示在 `/tmp/bencht1`（已填 port、未 bridge）跑 `fuzz` 和 `report` 时也出现，文本却写「once before gate」；用户从 fuzz/report 看到这句会觉得跑错了命令。
   - 修改：`internal/diff/diff.go` 的提示去掉 before gate，改为 `run \`golang-anything bridge <crate>\` once (it writes the driver's helpers)`；`internal/diff/bridge_hint_test.go` 的 `TestRunDriverNamesTheMissingBridgeStep` 增加断言：错误不含 `before gate`。实测 `/tmp/bencht1` 的 fuzz/report 提示更新（gate/check/build 各自专属提示不受影响）。
