@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（239 条）
+## 四、让检查本身可信（240 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java and C# float parameters get float32 literals**
+  - 探针 `/tmp/probes6`（Java `f(float)`/`d(double)`、C# `F(float)`/`D(double)`）两边都编不过：`javaDialect`/`csDialect` 把 float 与 double 都映成 `float`，写出的 `0.5` 是 double 字面量（Java「possible lossy conversion from double to float」、C# 报 double→float 不能隐式转换）。
+  - 修复：`javaDialect` `float`/`Float`→`float32`（double/Double/BigDecimal→`float`）；`csDialect` `float`/`Single`→`float32`（double/Double/decimal→`float`）；`LiteralValues` 已让 `float32` 共用浮点表；`JavaLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`Float.NaN`/±Infinity，并把 `< SmallestNonzeroFloat32` 的非零值夹成 `0.0f`/`-0.0f`（第一次修完 Java 仍剩 1 个错误「浮点数过小」，来自 5e-324f）；`CsLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`float.NaN`/`float.PositiveInfinity`。
+  - 实测：`/tmp/probe_jvfl` 修后 `Recorded 38 cases for 2 functions`，`/tmp/probe_csfl`（重新 scaffold）**38 cases**，manifest 的 `f`/`F` 参数与返回均为 `float32`。
+  - 测试：`internal/ts/width_test.go` 加 Java/C# float 映射；`internal/record/java_literal_test.go` 追加 `TestJavaAndCSharpFloat32Literals`（0.5f、2.0f、Float.NaN、下溢夹 0.0f、float.NaN）。
 - **fix: Rust narrow integer literals check the raw width; char returns record**
   - 探针 `/tmp/probe_rsn`（`i16`/`i8`/`u8`/`u32`/`char` 五函数）编译失败：`rustLiteral` 的 int 分支把共享 int 表按 raw 后缀写成 `-1_u8`、`-1_u32` 等，rustc 报 E0600 "cannot apply unary operator `-` to type `u32`"（`i8` 的越界值同样会炸）。
   - 修复：新增 `rustIntFits(raw, n)`（i8/i16/i32/u8/u16/u32/u64/usize/isize 范围），`rustLiteral` 越界返回 error → `rustEmitCall` 跳过该调用并让其它调用继续；`rustReturnKind` 增加 `char` kind，`emitExpr`/Result/直接返回路径用 `x.to_string()` 调 `emit_str`（此前 char 返回被判 unknown、`ch` 整个函数被 eprintln 跳过）。

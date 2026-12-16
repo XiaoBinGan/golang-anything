@@ -125,6 +125,28 @@ func JavaLiteral(v any, dialect ...string) string {
 		}
 		return strconv.FormatInt(x, 10)
 	case float64:
+		if d == "float32" {
+			// Java needs an f suffix for a float parameter: a double literal is a lossy conversion error.
+			switch {
+			case math.IsNaN(x):
+				return "Float.NaN"
+			case math.IsInf(x, 1), x > math.MaxFloat32:
+				return "Float.POSITIVE_INFINITY"
+			case math.IsInf(x, -1), x < -math.MaxFloat32:
+				return "Float.NEGATIVE_INFINITY"
+			case x != 0 && math.Abs(x) < math.SmallestNonzeroFloat32:
+				// 5e-324f is "浮点数过小" in javac; (float) of the double is 0.0.
+				if x < 0 {
+					return "-0.0f"
+				}
+				return "0.0f"
+			}
+			lit := strconv.FormatFloat(x, 'g', -1, 64)
+			if !strings.ContainsAny(lit, ".eE") {
+				lit += ".0"
+			}
+			return lit + "f"
+		}
 		switch {
 		case math.IsNaN(x):
 			return "Double.NaN"

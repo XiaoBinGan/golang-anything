@@ -150,6 +150,22 @@ func CsLiteral(v any, dialect string) string {
 	case int64:
 		return fmt.Sprintf("%d", x)
 	case float64:
+		if dialect == "float32" {
+			// A C# float parameter has no implicit conversion from a double literal: write 0.5f / float.NaN.
+			switch {
+			case x != x:
+				return "float.NaN"
+			case x > 1e308:
+				return "float.PositiveInfinity"
+			case x < -1e308:
+				return "float.NegativeInfinity"
+			}
+			lit := fmt.Sprintf("%v", x)
+			if !strings.ContainsAny(lit, ".eE") {
+				lit += ".0"
+			}
+			return lit + "f"
+		}
 		switch {
 		case x != x:
 			return "double.NaN"

@@ -2,6 +2,7 @@ package record
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -65,5 +66,32 @@ func TestJavaLiteralWritesNarrowIntegerLiterals(t *testing.T) {
 		if got := JavaLiteral(c.n, c.dialect); got != c.want {
 			t.Errorf("JavaLiteral(%d, %q) = %s, want %s", c.n, c.dialect, got, c.want)
 		}
+	}
+}
+
+func TestJavaAndCSharpFloat32Literals(t *testing.T) {
+	jcases := []struct {
+		v    float64
+		want string
+	}{
+		{0.5, "0.5f"},
+		{2.0, "2.0f"},
+		{math.NaN(), "Float.NaN"},
+		{math.Inf(1), "Float.POSITIVE_INFINITY"},
+		{math.SmallestNonzeroFloat64, "0.0f"},
+	}
+	for _, c := range jcases {
+		if got := JavaLiteral(c.v, "float32"); got != c.want {
+			t.Errorf("JavaLiteral(%v, float32) = %s, want %s", c.v, got, c.want)
+		}
+	}
+	if got := CsLiteral(0.5, "float32"); got != "0.5f" {
+		t.Errorf("CsLiteral(0.5, float32) = %s, want 0.5f", got)
+	}
+	if got := CsLiteral(2.0, "float32"); got != "2.0f" {
+		t.Errorf("CsLiteral(2.0, float32) = %s, want 2.0f", got)
+	}
+	if got := CsLiteral(math.NaN(), "float32"); got != "float.NaN" {
+		t.Errorf("CsLiteral(NaN, float32) = %s, want float.NaN", got)
 	}
 }

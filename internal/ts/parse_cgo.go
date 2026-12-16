@@ -745,7 +745,9 @@ func javaDialect(t string) string {
 		return "short"
 	case "byte":
 		return "byte"
-	case "double", "float", "Double", "Float", "BigDecimal":
+	case "float", "Float":
+		return "float32"
+	case "double", "Double", "BigDecimal":
 		return "float"
 	case "boolean":
 		return "boolean"
@@ -1498,7 +1500,9 @@ func csDialect(t string) string {
 		return "byte"
 	case "sbyte", "SByte":
 		return "sbyte"
-	case "double", "float", "decimal", "Double", "Single":
+	case "float", "Single":
+		return "float32"
+	case "double", "decimal", "Double":
 		return "float"
 	case "bool", "Boolean":
 		return "boolean"
