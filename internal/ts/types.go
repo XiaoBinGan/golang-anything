@@ -13,6 +13,8 @@ type Param struct {
 	Type     string `json:"type"`     // "any" when the source does not say
 	Optional bool   `json:"optional"` // `a?: T` or a default
 	Rest     bool   `json:"rest"`     // `...rest: T[]`
+	// Label is Swift's external label: `text s: String` is called as `text:`; "_" means no label.
+	Label string `json:"label,omitempty"`
 }
 
 // Fn is one callable a bridge can carry.

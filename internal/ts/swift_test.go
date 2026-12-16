@@ -33,12 +33,18 @@ public struct Math {
 	if twice.Receiver != "" || twice.Returns != "int" || len(twice.Params) != 1 || twice.Params[0].Type != "int" {
 		t.Errorf("twice = %+v", twice)
 	}
+	if twice.Params[0].Label != "_" || twice.Params[0].Name != "n" {
+		t.Errorf("twice parameter = %+v, want _ label with name n", twice.Params[0])
+	}
 	add, ok := got["add"]
 	if !ok {
 		t.Fatalf("add not found; got %v", got)
 	}
 	if add.Receiver != "Math" || len(add.Params) != 2 || add.Params[1].Name != "b" || add.Returns != "int" {
 		t.Errorf("add = %+v", add)
+	}
+	if add.Params[0].Label != "a" || add.Params[1].Label != "b" {
+		t.Errorf("add labels = %q, %q, want a and b", add.Params[0].Label, add.Params[1].Label)
 	}
 }
 

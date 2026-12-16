@@ -317,7 +317,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 `user_type` 子节点上，返回类型是 `function_body` 之前最后一个 `user_type`。接线时要写的正是把
 `Int` / `String` / `Bool` / `Double` 映射到本工具的 dialect 名，其余照 Java 那一套（静态方法形状最接近）。
 
-**已定**：Swift 已按「甲」接线为 `analyze only`（grammar 与导出提取已接，`analyze` 能读；`record` 与接管未做，见 README 语言表）。
+**已定**：Swift 已按「甲」开始接线（先 `analyze only`），现 `record` 也已接（生成 `main.swift` 按外部标签调用、`swiftc` 编译运行，状态 Tested）；接管仍未做。
 
 **接一个语言前要先定的口径**：只做「接线 + 导出提取」时，
 `analyze` 能列出单元但 `record` 跑不了（没有该语言的驱动器）。这时 README 那张表该给什么状态？

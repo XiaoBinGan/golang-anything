@@ -103,16 +103,20 @@ func swiftParam(n *sitter.Node, text func(*sitter.Node) string) (Param, bool) {
 		return Param{}, false
 	}
 	name := ""
+	external := ""
 	parts := strings.Fields(label)
 	if len(parts) == 1 {
-		name = parts[0]
+		external, name = parts[0], parts[0]
 	} else if len(parts) >= 2 {
-		name = parts[len(parts)-1]
+		external, name = parts[0], parts[len(parts)-1]
 	}
 	if name == "_" || name == "" {
 		name = "arg"
 	}
-	return Param{Name: name, Type: swiftType(typ)}, true
+	if external == "" {
+		external = "_"
+	}
+	return Param{Name: name, Type: swiftType(typ), Label: external}, true
 }
 
 // swiftType narrows Swift's spellings to the recorder dialects.

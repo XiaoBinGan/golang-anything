@@ -633,6 +633,40 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		return summarise(list, unitPath, opts, work, throws)
+	case "swift":
+		harness := filepath.Join(work, "main.swift")
+		var swiftExtras []inputCall
+		if extra != "" {
+			swiftExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		src := swiftRecorder(plan, onlySet(opts.Only), swiftExtras)
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Summary{}, err
+		}
+		binary := filepath.Join(work, "recorder-bin")
+		build := exec.CommandContext(ctx, "swiftc", "-O", unitPath, harness, "-o", binary)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+		}
+		stdout, err := exec.CommandContext(ctx, binary).Output()
+		if err != nil {
+			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
+			return Summary{}, err
+		}
+		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		list, err := cases.Read(out)
+		if err != nil {
+			return Summary{}, err
+		}
+		return summarise(list, unitPath, opts, work, throws)
 	case "kotlin":
 		// Kotlin is compiled: the recorder is a source file beside the unit, and kotlinc builds both.
 		recorder := filepath.Join(work, "Recorder.kt")
@@ -852,6 +886,8 @@ type planEntry struct {
 	// `Result<T, E>` decides whether the recorder prints an answer or an error.
 	Raw        []string `json:"raw,omitempty"`
 	RawReturns string   `json:"raw_returns,omitempty"`
+	// Labels are Swift external labels, one per parameter; "_" means the argument is unlabelled.
+	Labels []string `json:"labels,omitempty"`
 }
 
 func typePlan(u analyze.Unit) (map[string]planEntry, int) {
@@ -876,8 +912,12 @@ func typePlan(u analyze.Unit) (map[string]planEntry, int) {
 		for i, p := range e.Params {
 			raw[i] = p.Type
 		}
+		labels := make([]string, len(e.Params))
+		for i, p := range e.Params {
+			labels[i] = p.Label
+		}
 		plan[e.Name] = planEntry{Path: path, Types: types, Returns: dialectType(e.Returns),
-			Raw: raw, RawReturns: e.Returns}
+			Raw: raw, RawReturns: e.Returns, Labels: labels}
 		throws += len(e.ThrowLines)
 	}
 	return plan, throws
@@ -1139,6 +1179,8 @@ func runtimeFor(file string) (string, error) {
 		return "php", nil
 	case strings.HasSuffix(file, ".kt"), strings.HasSuffix(file, ".kts"):
 		return "kotlin", nil
+	case strings.HasSuffix(file, ".swift"):
+		return "swift", nil
 	case strings.HasSuffix(file, ".cs"):
 		return "csharp", nil
 	case strings.HasSuffix(file, ".ps1"), strings.HasSuffix(file, ".psm1"):

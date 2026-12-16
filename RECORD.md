@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（213 条）
+## 四、让检查本身可信（214 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift records through a generated main.swift**
+  - `internal/record/swift_recorder.go`：`swiftRecorder(plan, only, extras...)` 生成 `main.swift`，头部是 `jq`（JSON 字符串转义）、`jd`（Double 的 NaN/±Infinity/-0 标记与整值折叠）、`emit`；每个计划调用写 `let rN = callee(lit...)` + `emit(...)`，字面量由 `swiftLiteral` 给出（Int→十进制、Double→`Double.nan`/`infinity` 或 `strconv`、Bool→true/false、String/Character→Swift 字符串字面量），参数用 `planEntry.Labels` 的外部标签（`"_"` 无标签，`text`→`text: `）。
+  - `ts.Param` 新增 `Label`（`omitempty`，`swiftParam` 从 `text s: String`/`_ n: Int` 取外/内部名），`planEntry` 新增 `Labels` 由 `typePlan` 填充；`runtimeFor` 加 `.swift`→"swift"；record 的 swift 分支读 `--inputs`、按 `--only` 过滤，`swiftc -O unit.swift main.swift -o recorder-bin` 编译运行并写 `cases.jsonl`。
+  - 实测：`/tmp/swf`（`public func twice(_ n: Int) -> Int`、`public func pad(text s: String, width w: Int) -> String`）→ **Recorded 138 cases for 2 functions**（含带标签调用）；Go 端口 `twice`/`pad` 后 gate 通过；`--only twice --inputs` 喂 99 → 18 例、cases 含 `"args":[99]`。
+  - 测试：`internal/record/swift_recorder_test.go`（外部标签 `text:`/`width:`、输入调用进入源码、`--only` 排除、`swiftQuote`）；`internal/ts/swift_test.go` 加标签断言；`smoke.sh` 加「Swift: record and gate」段（scaffold+record、写 Go 端口、bridge+gate 断言 every case matches）；README（en/zh）Swift 行改为 Tested、十二种已接线；ROADMAP 注记更新。
 - **fix: C/C++ and Kotlin recorders honour --only and --inputs**
   - `cRecorder(plan, cpp, only, extras...)` 与 `kotlinRecorder(plan, className, only, extras...)` 新增 `only map[string]bool` 与 `extras ...[]inputCall`；计划调用循环按 `only` 跳过不需要的导出，额外输入调用按 `CLiteral`/`cArgsLiteral`（C/C++，含 C++ try/catch）或 `KotlinLiteral`/`wireArgsJSON`（Kotlin `try { emit } catch`）写入生成源码。`record.Run` 的 c/cpp 与 kotlin 分支读 `readInputCalls(extra)` 并传 `onlySet(opts.Only)`。
   - 实测：`/tmp/cinp`（`m.c` 的 `twice`/`triple`，`--only twice --inputs` 喂 `[5]`）→ 只录 `twice`（18 例），cases 含 `"args":[5]` 且 `ok=10`；`/tmp/ktinp` 的 `M.kt` 同样只录 `twice`、`args [5]` 在 cases 里。

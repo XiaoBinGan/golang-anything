@@ -1236,6 +1236,41 @@ try "c: --inputs and --only reach the recorder" bash -c "cd '$WORK/cc' && printf
 try "c++: analyze finds it"      bash -c "mkdir -p $WORK/cx && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cx/m.cpp && $GO analyze '$WORK/cx' | grep -q cpp"
 try "c++: record runs the original" bash -c "cd '$WORK/cx' && printf 'module cx\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.cpp go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.cpp go-ports/m-go 2>&1 | grep -q 'cases'"
 try "swift: analyze reads exports" bash -c "mkdir -p $WORK/sw2 && printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > $WORK/sw2/A.swift && $GO analyze '$WORK/sw2' | grep -q 'A.swift'"
+echo
+echo "== Swift: record and gate =="
+mkdir -p "$WORK/swiftf"
+cat > "$WORK/swiftf/lib.swift" <<'SWIFTUNIT'
+public func twice(_ n: Int) -> Int { return n * 2 }
+public func pad(text s: String, width w: Int) -> String { return s }
+SWIFTUNIT
+printf 'module smoke-swiftf\n\ngo 1.24\n' > "$WORK/swiftf/go.mod"
+try "swift: scaffold + record" bash -c "cd '$WORK/swiftf' && $GO scaffold --unit lib.swift go-ports/s-go >/dev/null 2>&1 && sed -i '' 's|example.com/s-go|smoke-swiftf/go-ports/s-go|g' go-ports/s-go/*.go go-ports/s-go/golang-anything.json go-ports/s-go/cmd/*/main.go 2>/dev/null; $GO record --unit lib.swift go-ports/s-go 2>&1 | grep -q Recorded"
+cat > "$WORK/swiftf/go-ports/s-go/port.go" <<'GOPORT'
+package port
+
+import "fmt"
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice, "pad": pad}
+
+func twice(args []any) (any, error) {
+	n, ok := args[0].(float64)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a number")
+	}
+	return int64(n) * 2, nil
+}
+
+func pad(args []any) (any, error) {
+	s, ok := args[0].(string)
+	if !ok {
+		return nil, fmt.Errorf("TypeError: expected a string")
+	}
+	return s, nil
+}
+GOPORT
+try "swift: record -> bridge -> gate" bash -c "cd '$WORK/swiftf' && $GO bridge go-ports/s-go >/dev/null 2>&1 && $GO gate go-ports/s-go 2>&1 | grep -q 'every case matches'"
 
 echo
 echo "== the four that arrived last =="

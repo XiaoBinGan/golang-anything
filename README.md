@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**Sixteen languages are on this tool's roadmap**: eleven are wired (parse → record → gate runs — Rust records scalar functions, see its row), Swift is analyze-only (grammar and export extraction, no recorder yet), four have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**Sixteen languages are on this tool's roadmap**: twelve are wired (parse → record → gate runs — Rust and Swift record scalar functions, see their rows), four have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
 | Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today |
-| Swift | analyze only | grammar and export extraction wired (`analyze` reads it); no recorder or takeover yet — ROADMAP §6 |
+| Swift | Tested | record compiles a generated `main.swift` with the external labels; no takeover yet |
 | Scala | Planned | same |
 | Lua | Planned | same |
 | Bash | Planned | same |
