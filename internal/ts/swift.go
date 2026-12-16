@@ -45,6 +45,12 @@ func swiftExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 				} else if fn.Method {
 					continue
 				}
+				// Arrays and custom classes have no literal the Swift recorder writes; the same blocking the
+				// typed languages use keeps one unsupported export from producing zero cases and a failing gate.
+				blockUnsupportedTypes(&fn)
+				if fn.Returns == "" && fn.Blocked == "" {
+					fn.Blocked = "returns Void: the recorder prints a value per call, so a void function stays in the original"
+				}
 				out = append(out, fn)
 			}
 		}

@@ -23,6 +23,10 @@ func TestUnsupportedTypesAreBlockedNotPlanned(t *testing.T) {
 			"fun first(xs: List<Int>): Int { return xs.size }\n", "first"},
 		{"csharp list param", CSharp, "M.cs",
 			"public static class M {\n  public static int First(List<int> xs) { return xs.Count; }\n}\n", "First"},
+		{"swift array param", Swift, "M.swift",
+			"public func first(_ xs: [Int]) -> Int { return xs.count }\n", "first"},
+		{"swift void return", Swift, "M.swift",
+			"public func noop(_ n: Int) { }\n", "noop"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -51,5 +55,12 @@ func TestSupportedTypesStayUnblocked(t *testing.T) {
 	}
 	if len(file.Fns) != 1 || file.Fns[0].Blocked != "" {
 		t.Errorf("supported Java export was blocked: %+v", file.Fns)
+	}
+	swift, err := ParseSource([]byte("public func good(_ n: Int) -> Int { return n + 1 }\n"), Swift, "M.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(swift.Fns) != 1 || swift.Fns[0].Blocked != "" {
+		t.Errorf("supported Swift export was blocked: %+v", swift.Fns)
 	}
 }

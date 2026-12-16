@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（242 条）
+## 四、让检查本身可信（243 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Swift unsupported and Void exports are blocked too**
+  - 探针 `/tmp/probe_swb`（`first(_ xs: [Int])`、`noop(_ n: Int)`、`good(_ n: Int) -> Int`）：`swiftType("[Int]")` 落 `any`、`noop` 的 Returns 为空，`swiftExports` 把它们当导出，但 `swiftRecorder` 对 `any`/空返回的调用全部跳过，结果是「只录 0 例、gate 还要报没覆盖」；与上一轮 Java/C#/Kotlin 的 `blockUnsupportedTypes` 不一致。
+  - 修复：`internal/ts/swift.go` 的 `swiftExports` 在 append 前调用 `blockUnsupportedTypes(&fn)`；无返回且未被标的函数再加 `returns Void: the recorder prints a value per call, so a void function stays in the original` 的 Blocked。
+  - 实测：`/tmp/probe_swb` 的 manifest 里 `first`/`noop` 带 blocked、`good` 为空；`record` 报 `Recorded 17 cases for 1 functions`（只录 good）。
+  - 测试：`internal/ts/blocked_types_test.go` 增加 Swift array 参数、Swift void 返回两例；`TestSupportedTypesStayUnblocked` 增加 Swift `good` 不 Blocked 的断言。
 - **fix: unsupported Java/C#/Kotlin types block one export instead of the unit**
   - 探针 `/tmp/probe_arr`（Java `public static int first(int[] xs)`）：数组参数被 `javaDialect` 压成 `any`，typed recorder 写出 `0`/`"a"`/`true` 等字面量，javac 报 19 个错误，整个 record 失败（Kotlin `List<Int>`、C# `List<int>`、Java `void` 返回同理）。
   - 修复：`internal/ts/parse_cgo.go` 新增 `blockUnsupportedTypes(&fn)`——参数类型或返回类型为 `any` 时把该导出标为 Blocked 并写明原因（参数类：`has a parameter type the recorder has no literal for (arrays, collections and unknown classes stay in the original)`；返回类：`returns a type the recorder cannot print (...)`）；Java 的 static 方法（在 native 检查后）、Kotlin/C# 的 `typedExports` 构造处都调用它。`typePlan` 本就跳过 Blocked，scaffold 的 manifest 带 blocked 字段，analyze 显示「stays in the original」。
