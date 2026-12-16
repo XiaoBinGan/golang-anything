@@ -92,7 +92,7 @@ golang-anything doctor     # 检查原式需要的运行时，每条都给修法
 
 ```text
 用 `go install github.com/XiaoBinGan/golang-anything@latest` 装好，跑 `golang-anything setup`，
-然后 `golang-anything analyze .` 选一个单元，`record` → `scaffold` → 填 `port.go` → `gate`，
+然后 `golang-anything analyze .` 选一个单元，`scaffold` → `record` → 填 `port.go` → `bridge` → `gate`，
 直到 gate 通过再 `enable`。
 ```
 

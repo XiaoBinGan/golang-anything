@@ -83,6 +83,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`gate` 在缺 `answer.go` 时给出可执行的下一步，文档生命周期补上 `bridge`**：按 manual/README 的 `scaffold → record → 填 port.go → gate` 走，`gate` 会报 `undefined: port.DecodeArgs/port.Undefined`（这些助手在 `bridge` 生成的 `answer.go` 里），用户看不出缺了哪一步；`diff.runDriver` 现在在 `port.go` 检查后检查 `answer.go`，缺失时直接报 `has no answer.go yet: run \`golang-anything bridge <crate>\` once before gate (it writes the driver's helpers)`。同时 manual 的生命周期与 Rust 示例、两份 README 的快速上手都补上 `bridge` 一步并修正 `record → scaffold` 的笔误顺序。
 - **Swift 的 optional 参数/返回**：`swiftFn` 只看 `user_type` 返回节点，`-> String?` 的 `optional_type` 没被读到，Returns 为空后被当成 Void 报错原因；`String?` 参数里的 `?` 也被 `swiftType` 静默剥掉，recorder 打印 `Optional("…")` 而非值。现在 `swiftFn` 识别 `optional_type` 与参数里的 `?`，以 `uses an optional type (String?/Int?): the recorder prints plain values, not Optionals` 标记 Blocked（不再是错误原因的 Void）。
 - **`fuzz` 的窄整数取值收敛到方言范围**：`valueOf("byte"/"ushort"/"short"/"sbyte")` 原来直接用 ±999000 的随机数，C# 的 `(byte)999999`（CS0031）与 Swift 的 Int8 字面量溢出（integer literal overflows）会让 fuzz harness 编译失败；现在用 `randomIntBetween` 按 0..255、0..65535、-32768..32767、-128..127 取值（`uint/ulong/size_t` 仍非负随机、`ssize_t` 有符号）。
 - **C/C++ 的 `struct` 等未知类型改为 Blocked**：`cDialect` 对 `struct Row` 返回 `any`，recorder 为 `any` 写字面量，clang++ 对 `get(Row r)` / `make() -> Row` 报 20 个错误导致整个单元录不了；`cExports` 现在在 append 前调 `blockUnsupportedTypes(&fn)`（参数类型无字面量/返回类型不可打印两类原因），同文件的 `twice(int)` 照常录制。

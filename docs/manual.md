@@ -15,6 +15,7 @@ golang-anything analyze .                            # 排序后的计划：单�
 golang-anything scaffold --unit src/text.ts go-ports/text-go
 golang-anything record  --unit src/text.ts go-ports/text-go
 #   填 go-ports/text-go/port.go
+golang-anything bridge  go-ports/text-go             # 写 answer.go（gate 的 driver 需要它）
 golang-anything gate    go-ports/text-go             # 完成的定义
 ```
 
@@ -199,6 +200,7 @@ golang-anything analyze .
 golang-anything scaffold --unit src/lib.rs go-ports/lib
 golang-anything record   --unit src/lib.rs go-ports/lib
 #   填 go-ports/lib/port.go（导出 Registry）
+golang-anything bridge   go-ports/lib
 golang-anything gate     go-ports/lib
 ```
 

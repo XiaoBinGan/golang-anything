@@ -90,7 +90,7 @@ Paste this into your coding agent, once:
 
 ```text
 Install golang-anything with `go install github.com/XiaoBinGan/golang-anything@latest`, run `golang-anything setup`,
-then `golang-anything analyze .`, pick one unit, `record` → `scaffold` → fill in port.go → `gate`,
+then `golang-anything analyze .`, pick one unit, `scaffold` → `record` → fill in port.go → `bridge` → `gate`,
 and only `enable` once gate passes.
 ```
 

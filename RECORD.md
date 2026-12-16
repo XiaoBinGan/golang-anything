@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（253 条）
+## 四、让检查本身可信（254 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: gate names the missing bridge step instead of undefined port.Undefined**
+  - 按 manual「一个单元的完整生命周期」和 Rust 示例（`scaffold → record → 填 port.go → gate`，没有 `bridge`）在 `/tmp/gatetest`（Java `twice`）复现：`gate` 的 driver 编不过，报 `cmd/godriver/main.go:92:12: undefined: port.Undefined`。原因是 `scaffold` 写的 `cmd/godriver` 调 `port.DecodeArgs`/`port.Undefined`/`mark`，这些助手在 `bridge` 生成的 `answer.go` 里（`internal/bridge/bridge.go` 的 Undefined 等）；`gate` 没提示缺的是哪一步。
+  - 修复：`internal/diff/diff.go` 的 `runDriver` 在 `port.go` 检查后加 `answer.go` 检查，缺失返回 `%s has no answer.go yet: run \`golang-anything bridge %s\` once before gate (it writes the driver's helpers)`。文档：manual 的生命周期代码块与 Rust 示例加 `golang-anything bridge ...` 一行，README.md/README_zh.md 快速上手顺序改为 `scaffold → record → 填 port.go → bridge → gate`（原来还写成 `record → scaffold`）。
+  - 实测：`/tmp/gatetest` 新 hint 原文如上报错；补 `bridge` 后 driver 正常编译并开始比对（返回 3/17 mismatch 是我们的临时 port 语义简化，与编译无关）。
+  - 测试：新增 `internal/diff/bridge_hint_test.go`：`TestRunDriverNamesTheMissingBridgeStep`（无 answer.go 报错含 `golang-anything bridge` 与 `answer.go`）、`TestRunDriverStillNamesTheMissingPort`（无 port.go 仍报原消息）。
 - **docs: enable takeover grep command and README Rust multi-crate claim**
   - `docs/enable.md` 写「`./scripts/smoke.sh | grep -E 'takes over through its own block|takes over too'` 会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell / Swift / Rust——九条」。实际 `scripts/smoke.sh` 里该模式只有 7 条 `try`（Python/ PHP/ C#/ Java/ Kotlin/ Kotlin object/ PowerShell）；Swift/Rust/Ruby 的接管在 `== takeover in Swift/Rust/Ruby ==` 小节（行 1314/1345/1384/1435 附近）；列表还漏了 Ruby，十种接管（含 TS/JS）没覆盖全。
   - README 的 Rust 行仍写「a unit that names other crates … Blocked / other crates stay Blocked」，与 ROADMAP/manual 刚改的「真实 cargo crate 内单元走 record.RustHarnessManifest 可录」矛盾；同时该行漏了 `&[u8]` 参数（/tmp/probe_rsbytes 4 例已验证）。
