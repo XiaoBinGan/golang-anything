@@ -123,6 +123,7 @@ printf 'def twice(n):\n    return n * 2\n' > $W/src/m.py
 printf 'public final class M {\n  public static int twice(int n) { return n * 2; }\n}\n' > $W/src/M.java
 printf 'int twice(int n) { return n * 2; }\n' > $W/src/m.c
 printf 'int twice(int n) { return n * 2; }\n' > $W/src/m.cpp
+printf 'public func twice(_ n: Int) -> Int { return n * 2 }\n' > $W/src/M.swift
 run kt $W/src/M.kt M.kt
 run cs $W/src/M.cs M.cs
 run ps $W/src/M.ps1 M.ps1
@@ -132,6 +133,7 @@ run py $W/src/m.py m.py
 run java $W/src/M.java M.java
 run c $W/src/m.c m.c
 run cpp $W/src/m.cpp m.cpp
+run swift $W/src/M.swift M.swift
 
 echo
 if [ "$bad" -eq 0 ]; then

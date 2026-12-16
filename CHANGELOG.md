@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`bench` 支持 Swift**：`internal/bench/swift_bench.go` 从 `work/params.json` 读 `path`/`types`/`labels` 并按 manifest 过滤，生成 `main.swift`（`DispatchTime` 计时循环、`record.SwiftLiteral` + 外部标签调用、输出与 Kotlin 相同的 `{"name","cases","ns"}` 行），`swiftc -O` 编译运行；`scripts/bench-all-languages.sh` 加入 Swift 单元。
 - **`fuzz` 的 Swift runner**：生成 `main.swift`（`record.SwiftLiteral` 字面量、`record.SwiftQuote` 字符串、`jq`/`jd`/`emit` 助手），外部标签从 `analyze.Run(root)` 的单元参数重读；`swiftc -O` 与单元一起编译运行；`.swift` 加入 typed 参数列表。
 - **Swift 录制器**：`record` 增加 `.swift` 分支——`swiftRecorder` 生成 `main.swift`（`jq`/`jd`/`emit` 助手、`swiftLiteral` 字面量、按参数的 Swift 外部标签调用 `label:`），`swiftc -O` 与源文件一起编译后运行；`planEntry` 新增 `Labels`（来自 `ts.Param.Label`），并支持 `--only`/`--inputs`。
 - **Swift 接线（analyze only）**：`internal/ts` 新增 `Swift` 常量、`.swift` 的 `LangOf`、`swift` grammar 与 `swiftExports`（顶层 public func、类型里的 public static func；`Int`/`Double`/`Bool`/`String`/`Character` 映射为 dialect）；`planned.go` 与 ROADMAP §6 去掉 Swift，README 状态改为 `analyze only`，doccheck 规则 37 认可该状态。

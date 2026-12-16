@@ -460,6 +460,32 @@ func Run(opts Options) (Result, error) {
 		}
 		handled = true
 	}
+	if !handled && strings.HasSuffix(m.Unit, ".swift") {
+		dir := filepath.Join(work, "swiftbench")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Result{}, err
+		}
+		harness := filepath.Join(dir, "main.swift")
+		if err := os.WriteFile(harness, []byte(swiftBenchSource(swiftBenchPlan(work))), 0o644); err != nil {
+			return Result{}, err
+		}
+		binary := filepath.Join(dir, "bench-bin")
+		build := exec.Command("swiftc", "-O", unitPath, harness, "-o", binary)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the timing harness: %w", err)
+		}
+		run := exec.Command(binary, fmt.Sprint(minMS), fmt.Sprint(repeat))
+		run.Stderr = os.Stderr
+		stdout, err := run.Output()
+		if err != nil {
+			return Result{}, fmt.Errorf("timing the original: %w", err)
+		}
+		if err := os.WriteFile(origOut, stdout, 0o644); err != nil {
+			return Result{}, err
+		}
+		handled = true
+	}
 	if !handled && strings.HasSuffix(m.Unit, ".php") {
 		script := filepath.Join(work, "bench.php")
 		if err := os.WriteFile(script, []byte(phpDriver), 0o644); err != nil {

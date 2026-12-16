@@ -1272,6 +1272,7 @@ func pad(args []any) (any, error) {
 GOPORT
 try "swift: record -> bridge -> gate" bash -c "cd '$WORK/swiftf' && $GO bridge go-ports/s-go >/dev/null 2>&1 && $GO gate go-ports/s-go 2>&1 | grep -q 'every case matches'"
 try "swift: fuzz pairs fresh calls" bash -c "cd '$WORK/swiftf' && $GO fuzz --count 10 --seed 3 go-ports/s-go 2>&1 | grep -q 'fresh calls match'"
+try "swift: bench measures both sides" bash -c "cd '$WORK/swiftf' && $GO bench --json go-ports/s-go 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"rows\"] and d[\"rows\"][0][\"port_ns\"] > 0 else 1)'"
 
 echo
 echo "== the four that arrived last =="

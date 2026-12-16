@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（215 条）
+## 四、让检查本身可信（216 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: bench times Swift originals through a generated harness**
+  - 新增 `internal/bench/swift_bench.go`：`swiftBenchPlan(work)` 读 `work/params.json`（`path`/`types`/`labels`）并按 `golang-anything.json` 的导出过滤；`swiftBenchSource` 生成 `main.swift`，为每个导出写一个 `repeat { for _ in 0..<repeatCount { sink &+= String(describing: callee(...)).count } } while elapsed < minMs && rounds < 10000` 循环，`DispatchTime.now().uptimeNanoseconds` 计时，调用用 `record.SwiftLiteral` 与外部标签，结果打印 `{"name","cases","ns"}` 数组（与 Kotlin 的 bench 行格式一致）。
+  - `internal/bench/bench.go` 的 `.swift` 分支用 `swiftc -O <unit> <work>/swiftbench/main.swift -o bench-bin` 编译，运行 `bench-bin <minMS> <repeat>` 取 stdout 为 `bench-original.json`。
+  - 实测：`/tmp/swf`（`twice(_ n:)`、`pad(text:width:)`）`bench --json go-ports/s-go` 正常出 speedup 行；`scripts/bench-all-languages.sh` 加 Swift 后 `swift: 10.74x faster over 1 function(s)`，整脚本 21.5s 全过。
+  - 测试：`internal/bench/swift_bench_test.go`（源含标签调用/计时循环、plan 按 manifest 过滤）；`smoke.sh` 的 Swift 段加 `bench --json` 断言 `port_ns > 0`。
 - **feat: fuzz pairs Swift answers through a generated main.swift**
   - `internal/record/swift_recorder.go` 导出 `SwiftLiteral` 与 `SwiftQuote`，供 fuzz 复用录制器的字面量与字符串转义；`internal/fuzz/swift.go` 的 `swiftFuzzSource` 生成包含 `jq`/`jd`/`emit` 的 `main.swift`，按调用写 `let rN = callee(label: lit…)` 与 `emit(...)`，返回类型决定打印机（int→`String`、boolean→三元、float→`jd(Double())`、String/char→`jq(String())`）。
   - `internal/fuzz/fuzz.go` 的 `.swift` 分支从 `analyze.Run(root)` 重新读 Swift 单元参数的 `Label`（manifest 只存类型）、从 manifest 取路径/参数类型/返回类型；`swiftc -O <unit> <work>/swiftfuzz/main.swift -o fuzz-bin` 编译运行，输出写 `fuzz-original.jsonl`；`.swift` 加入 typed 参数列表。
