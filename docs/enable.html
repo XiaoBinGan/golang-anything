@@ -88,11 +88,14 @@ Java / Kotlin / PowerShell / Swift 走 <strong>tab 协议</strong>（<code>name\
 这也是为什么手工删掉那一行会让 <code>disable</code> <strong>拒绝执行</strong>而不是假装成功（对照 38）。
 </p>
 <h2>怎么验证（每条都是一条 smoke 链）</h2>
-<pre><code>./scripts/smoke.sh | grep -E &#x27;takes over through its own block|takes over too&#x27;</code></pre>
+<pre><code>./scripts/smoke.sh | grep -E &#x27;takes over through its own block|takes over too|takeover in (Swift|Rust|Ruby)&#x27;</code></pre>
 <p>
-那一行会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell / Swift / Rust——<strong>九条</strong>。第十种（TypeScript/JavaScript）的链在别处，名字不同：
+前七条（Python / PHP / C# / Java / Kotlin 两个 / PowerShell）的测试名是 <code>…takes over through its own block</code> 或 <code>takes over too</code>；Swift、Rust、Ruby 在 <code>== takeover in Swift/Rust/Ruby ==</code> 小节里验证（三条 <code>try</code> 不叫这个名字）。第十种（TypeScript/JavaScript）的链在别处，名字不同：
 </p>
 <pre><code>./scripts/smoke.sh | grep -E &#x27;^ok +enable|^ok +disable \(byte for byte\)&#x27;</code></pre>
+<p>
+合起来覆盖全部十种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust）。
+</p>
 <p>
 每条链都证明<strong>可区分的答案</strong>，而不是「两边都等于 6」：
 </p>

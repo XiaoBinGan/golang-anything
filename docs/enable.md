@@ -28,14 +28,16 @@ Java / Kotlin / PowerShell / Swift 走 **tab 协议**（`name\targ` 进、`ok\tv
 ## 怎么验证（每条都是一条 smoke 链）
 
 ```sh
-./scripts/smoke.sh | grep -E 'takes over through its own block|takes over too'
+./scripts/smoke.sh | grep -E 'takes over through its own block|takes over too|takeover in (Swift|Rust|Ruby)'
 ```
 
-那一行会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell / Swift / Rust——**九条**。第十种（TypeScript/JavaScript）的链在别处，名字不同：
+前七条（Python / PHP / C# / Java / Kotlin 两个 / PowerShell）的测试名是 `…takes over through its own block` 或 `takes over too`；Swift、Rust、Ruby 在 `== takeover in Swift/Rust/Ruby ==` 小节里验证（三条 `try` 不叫这个名字）。第十种（TypeScript/JavaScript）的链在别处，名字不同：
 
 ```sh
 ./scripts/smoke.sh | grep -E '^ok +enable|^ok +disable \(byte for byte\)'
 ```
+
+合起来覆盖全部十种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust）。
 
 每条链都证明**可区分的答案**，而不是「两边都等于 6」：
 

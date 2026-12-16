@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（252 条）
+## 四、让检查本身可信（253 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: enable takeover grep command and README Rust multi-crate claim**
+  - `docs/enable.md` 写「`./scripts/smoke.sh | grep -E 'takes over through its own block|takes over too'` 会列出 Python / PHP / C# / Java / Kotlin（两个）/ PowerShell / Swift / Rust——九条」。实际 `scripts/smoke.sh` 里该模式只有 7 条 `try`（Python/ PHP/ C#/ Java/ Kotlin/ Kotlin object/ PowerShell）；Swift/Rust/Ruby 的接管在 `== takeover in Swift/Rust/Ruby ==` 小节（行 1314/1345/1384/1435 附近）；列表还漏了 Ruby，十种接管（含 TS/JS）没覆盖全。
+  - README 的 Rust 行仍写「a unit that names other crates … Blocked / other crates stay Blocked」，与 ROADMAP/manual 刚改的「真实 cargo crate 内单元走 record.RustHarnessManifest 可录」矛盾；同时该行漏了 `&[u8]` 参数（/tmp/probe_rsbytes 4 例已验证）。
+  - 修改：enable.md 的 grep 加 `takeover in (Swift|Rust|Ruby)` 并解释 7 条命名 + 3 个小节覆盖全部十种；README Rust 行改为 cargo crate 可录、独立不可编译文件仍是错误不是 Blocked，并补 `&[u8]`/`Vec<u8>`、`rustBlockUnsupported` 文案。站点重建 21 页（docs/index.html、docs/enable.html 更新）。
+  - 检查：doccheck 通过；make check、negative.sh、make gate 见本轮结果。
 - **docs: manual Rust capability and --inputs notes catch up**
   - `docs/manual.md` 的 Rust 一节仍写「`bench`/`report` 还没有 Rust 计时器，会明说」（同节后面又说 bench/report 能用）、「返回 `Option<T>` 等 JSON 打印器」「参数 `&[u8]`/`Vec<T>` 没做」「会点名跳过、走 stderr 不写 cases」「cargo crate 的 fuzz 仍明说 needs a cargo harness」——实测/代码：`internal/bench/bench.go` 有 `rustBenchRows`（standalone rustc + cargo 包）；`/tmp/probe_rsopt` Option<i64> 10 例、`/tmp/probe_rsbytes` &[u8] 4 例；`rustBlockUnsupported` 在 analyze/manifest 标 Blocked（`takes &self…`、`returns a type the recorder cannot print (Row)`、`has a parameter type the Rust recorder has no literal for`）；`internal/fuzz/fuzz.go` 第 238 行用 `record.RustHarnessManifest` 生成 cargo 包。`常见坑` 的「`--inputs` 不是每种语言都读，Java 与 C# 没接线」也过期：`javaRecorder`/`csharpRecorder` 均有 `extras ...[]inputCall`，C/C++/Kotlin/PowerShell/Rust/Swift 也都有 extras 或 driver。
   - 修改：重写 Rust 的 Blocked 表（去掉 Option/&[u8]/Vec<T> 参数三行，补 reason 文案与 crate 编不过的说明）、bench/fuzz 段落；`--inputs` 一条改为「所有已接线录制器都读（驱动器式运行时读 inputs.jsonl，生成源码式写进 harness）」。
