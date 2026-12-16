@@ -564,6 +564,26 @@ func rbFn(n *sitter.Node, name string, text func(*sitter.Node) string) Fn {
 
 // javaExports reads the public static methods of the classes in a file: those are the ones a bridge can
 // call without an instance.
+// blockUnsupportedTypes marks an export whose parameter or return type fell through to "any" as blocked
+// for the typed languages: their recorders write literals, and a literal for an array, a collection or an
+// unknown class cannot be written. Leaving such an export in the plan made the whole unit's recording fail to
+// compile (Java int[] produced 19 javac errors, C# List<int> similar). The export is listed with the reason,
+// not silently dropped — the same rule generics and native methods follow.
+func blockUnsupportedTypes(fn *Fn) {
+	if fn.Blocked != "" {
+		return
+	}
+	for _, p := range fn.Params {
+		if p.Type == "any" {
+			fn.Blocked = "has a parameter type the recorder has no literal for (arrays, collections and unknown classes stay in the original)"
+			return
+		}
+	}
+	if fn.Returns == "any" {
+		fn.Blocked = "returns a type the recorder cannot print (arrays, collections, void and unknown classes stay in the original)"
+	}
+}
+
 func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, int, []Promotable) {
 	var out []Fn
 	// Java is the language where a library is a set of classes full of instance methods (jadx is one), and the plan
@@ -631,6 +651,7 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 					fn.Blocked = "is native: its implementation is not in this file, so there is nothing to record"
 				}
 				walkRaises(child, func(line int) { fn.ThrowLines = append(fn.ThrowLines, line) })
+				blockUnsupportedTypes(&fn)
 				out = append(out, fn)
 			}
 		}
@@ -1113,6 +1134,7 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 					// UnsatisfiedLinkError. Same reason Java's `native` carries now.
 					fn.Blocked = "is external: its implementation is not in this file, so there is nothing to record"
 				}
+				blockUnsupportedTypes(&fn)
 				out = append(out, fn)
 				if className != "" && countInstances {
 					instances++
@@ -1182,6 +1204,7 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 					// answers an EntryPointNotFoundException.
 					fn.Blocked = "is extern: its implementation is not in this file, so there is nothing to record"
 				}
+				blockUnsupportedTypes(&fn)
 				out = append(out, fn)
 			case "companion_object":
 				// A `companion object` holds functions reachable as `Owner.name(...)` only when they are annotated

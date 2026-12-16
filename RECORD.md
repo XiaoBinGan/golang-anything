@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（241 条）
+## 四、让检查本身可信（242 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: unsupported Java/C#/Kotlin types block one export instead of the unit**
+  - 探针 `/tmp/probe_arr`（Java `public static int first(int[] xs)`）：数组参数被 `javaDialect` 压成 `any`，typed recorder 写出 `0`/`"a"`/`true` 等字面量，javac 报 19 个错误，整个 record 失败（Kotlin `List<Int>`、C# `List<int>`、Java `void` 返回同理）。
+  - 修复：`internal/ts/parse_cgo.go` 新增 `blockUnsupportedTypes(&fn)`——参数类型或返回类型为 `any` 时把该导出标为 Blocked 并写明原因（参数类：`has a parameter type the recorder has no literal for (arrays, collections and unknown classes stay in the original)`；返回类：`returns a type the recorder cannot print (...)`）；Java 的 static 方法（在 native 检查后）、Kotlin/C# 的 `typedExports` 构造处都调用它。`typePlan` 本就跳过 Blocked，scaffold 的 manifest 带 blocked 字段，analyze 显示「stays in the original」。
+  - 实测：`/tmp/probe_arr` 从 19 个 javac 错误变为 `Recorded 0 cases for 0 functions`（无崩溃、无编译错误），`analyze` 输出「0 units with something a bridge can carry, 1 with only blocked exports」并列出原因。
+  - 测试：新增 `internal/ts/blocked_types_test.go`：Java array 参数、Java void 返回、Kotlin `List<Int>`、C# `List<int>` 四例 Blocked 且原因含 recorder，另有 `TestSupportedTypesStayUnblocked`（`int tw(int)` 不受影响）。
 - **fix: Java BigDecimal and C# decimal get a decimal dialect**
   - 探针 `/tmp/probes7`（C# `decimal Dec(decimal)`、Java `BigDecimal Dec(BigDecimal)`）两边都编不过：`csDialect` 把 decimal 折 `float`、`Decimal` 落 `any`；`javaDialect` 把 `BigDecimal` 折 `float`，写出 `0.5` double 字面量（Java 19 errors，dotnet 报 double→decimal 不可隐式转换）。
   - `internal/record/values.go`：新增 `decimal` 表（0,1,-1,2,0.5,-0.5,1000,-1000,3,12345.6789，有限值，避开 NaN/Inf）；`JavaLiteral` 对 `decimal` 写 `new java.math.BigDecimal("0.5")`（第二次修：`new BigDecimal(...)` 报「找不到符号」，生成的 Recorder.java 不 import java.math）；`CsLiteral` 对 `decimal` 写 `0.5m`/`1000m`（`strconv.FormatFloat(x,'f',-1,64)+"m"`，无指数）；`dialectType` 白名单加 `decimal`，`fuzz.valueOf` 认 `decimal` 生成随机数。
