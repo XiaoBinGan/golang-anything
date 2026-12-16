@@ -94,6 +94,24 @@ golang-anything front-door wire /tmp/appcli --command /tmp/textcli --call count
 golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go 程序
 ```
 
+## 各语言运行时能力一览
+
+| 语言 | record / gate | fuzz | bench | 覆盖率（`coverage.json`） | profile | enable（接管） |
+| --- | --- | --- | --- | --- | --- | --- |
+| TypeScript / JavaScript | 有 | 有（node） | 有 | V8（`NODE_V8_COVERAGE`） | `node --cpu-prof` | 有 |
+| Python | 有 | 有（python3） | 有 | `sys.settrace` 行 tracer | cProfile | 有 |
+| Ruby | 有 | 有（ruby） | 有 | `TracePoint(:line)` 行 tracer | `TracePoint(:call/:return)` 计时 | 有 |
+| PHP | 有 | 有（php） | 有 | phpdbg opcode log | —（无 xhprof/pcov） | 有 |
+| Java | 有 | 有（javac+java） | 有 | 内置 ASM `-javaagent` | JFR `jdk.ExecutionSample` | 有 |
+| Kotlin | 有 | 有（kotlinc+java） | 有 | — | —（JVM 负载可用 `java -jar` 走 JFR） | 有 |
+| C# | 有 | 有（dotnet） | 有 | —（dotnet-coverage 在本机 recorder 上输出空 `packages`，阻塞） | 有（dotnet-trace，可选工具） | 有 |
+| PowerShell | 有 | 有（pwsh） | 有 | — | — | 有 |
+| C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |
+| Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | —（rustc LLVM 23 与已装 llvm-profdata 20 不匹配，rustup `llvm-tools` 下载未完成） | — | 有（顶层函数，Display 参数） |
+| Swift | 有 | 有（swiftc） | 有 | — | —（本机无 `xctrace`，`sample` 在沙箱里抓不到） | 有（顶层函数与单个类型内 static/class func） |
+
+**覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet）都在本机检查，缺失时命令给出安装提示或跳过测量。
+
 ## 性能
 
 按真实负载决定先移植谁：

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（223 条）
+## 四、让检查本身可信（224 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: manual carries the per-language runtime capability matrix**
+  - 在 `docs/manual.md` 新增「各语言运行时能力一览」表：11 种语言的 record/gate、fuzz runner、bench、coverage 手段（TS/JS V8、Python trace、Ruby TracePoint、PHP phpdbg、Java ASM agent、C/C++ LLVM）、profile 手段（node --cpu-prof、Python cProfile、Ruby TracePoint、Java JFR、C# dotnet-trace）与 enable 状态；并注明未测量项的当前阻塞：C# `dotnet-coverage` 对本项目 recorder 输出空 `packages`、Rust 的 rustc LLVM 23 与已装 llvm-profdata 20 版本不匹配且 rustup llvm-tools 下载未完成、本机无 `xctrace` 且 `sample` 在沙箱里取不到 Swift 样本、PHP 无 xhprof/pcov。
+  - 表格强调「缺失 = 未测量，不是 0%」，并说明缺失工具时命令给安装提示或跳过测量。
+  - 本轮没有代码改动：per 规则把已经验证的阻塞写清楚，不再把未测项包装成 0%。
 - **feat: profile runs C# workloads under dotnet-trace**
   - 新增 `internal/profile/csharp.go`：`isDotnetWorkload` 识别 `dotnet <assembly.dll> ...`；`dotnetTrace()` 依次查 `GOLANG_ANYTHING_DOTNET_TRACE`、PATH、`~/.dotnet/tools/dotnet-trace`；`summariseDotnetTrace` 解析 dotnet-trace 的 evented SpeedScope JSON：`O`/`C` 事件维护栈，合成帧 `CPU_TIME` 关闭时把时长记给最近的非合成祖先（`isDotnetSynthetic` 跳过 `CPU_TIME`/`UNMANAGED_CODE_TIME`/`(Non-Activities)`/线程与 Process 帧）；`parseDotnetFrame` 把 `Work!Math2.Hot(int32)` 拆成类 `Math2` 与方法 `Hot`，`File=<Class>.cs`，Share = 时长/总采样时长；`record.DotnetRoot()` 导出给 profile 设置 `DOTNET_ROOT`。
   - `internal/profile/profile.go`：`Run` 识别 dotnet 后以 `dotnet-trace collect --profile dotnet-sampled-thread-time --format Speedscope -o <profDir>/workload -- <command>` 运行，产物为 `<profDir>/workload.speedscope.json`；dotnet-trace 缺失时返回带安装提示的错误；`byBase` 映射让 `<Class>.cs` 对上 analyze 的单元。
