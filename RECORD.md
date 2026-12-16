@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（226 条）
+## 四、让检查本身可信（227 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: profile refuses dotnet run instead of hanging under dotnet-trace**
+  - `internal/profile/csharp.go`：`isDotnetWorkload` 之前只要第一个参数是 dotnet 就成立，于是 `profile --command "dotnet run -c Release"` 让 `dotnet-trace collect ... -- dotnet run` 追的是 CLI 进程，等到 5 分钟超时（实测 `/tmp/csprof2` 挂满 5m0s 后失败）；现在拆出 `isDotnetCommand`（任意 dotnet 调用）与 `isDotnetWorkload`（第二个非选项参数必须 `.dll`/`.exe`，对应 dotnet-trace 能追的编译产物）。
+  - `internal/profile/profile.go` 在 `isDotnetCommand && !isDotnet` 时立即返回错误并提示改用 `dotnet path/to/App.dll`，不再调用任何外部工具。
+  - 测试：`internal/profile/csharp_test.go` 加断言：`dotnet run -c Release`、`dotnet --info` 不算 workload，`isDotnetCommand("dotnet run")` 为真、`node` 为假；`go test ./internal/profile/` 通过。
+  - 实测：`/tmp/csprof2` 上 `profile --command "dotnet run -c Release" .` 立即输出 "profiling C# runs a compiled assembly: pass `dotnet path/to/App.dll`…"；`docs/manual.md` C# profile 行补上「只接受编译好的 .dll」。
 - **fix: runtimeFor accepts every JS/TS extension LangOf reads**
   - `internal/record/record.go` 的 `runtimeFor` 原先只认 `.ts/.tsx/.js/.mjs/.cjs`，漏掉了 `LangOf` 接受的 `.jsx`（TSX）、`.mts`/`.cts`（TypeScript），这些文件在 record 一开始就被报 `no recorder for this language yet`；现在三者都返回 `"node"`。
   - 同一函数的错误文案还停在「TypeScript, JavaScript, Python, Ruby and Java」，现在列出全部 11 种有录制器的语言及扩展名（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C/C++、Rust、Swift）。

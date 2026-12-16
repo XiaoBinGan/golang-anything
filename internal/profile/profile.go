@@ -83,6 +83,9 @@ func Run(opts Options) (Report, error) {
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
+	if isDotnetCommand(opts.Command) && !isDotnet {
+		return Report{}, fmt.Errorf("profiling C# runs a compiled assembly: pass `dotnet path/to/App.dll`, not `%s` — `dotnet run` would trace the CLI process, not the app", strings.Join(opts.Command, " "))
+	}
 	var jfrPath string
 	var speedPath string
 	var cmd *exec.Cmd

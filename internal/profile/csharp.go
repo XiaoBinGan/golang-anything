@@ -7,9 +7,10 @@ import (
 	"strings"
 )
 
-// isDotnetWorkload recognises `dotnet <assembly.dll> ...`. The wrapper traces the same command.
-func isDotnetWorkload(command []string) bool {
-	if len(command) < 2 {
+// isDotnetCommand says the program is the dotnet muxer, whatever it is asked to run. dotnet-trace wraps a
+// compiled assembly; `dotnet run` would trace the CLI and its wait, not the app.
+func isDotnetCommand(command []string) bool {
+	if len(command) == 0 {
 		return false
 	}
 	base := command[0]
@@ -17,6 +18,18 @@ func isDotnetWorkload(command []string) bool {
 		base = base[i+1:]
 	}
 	return base == "dotnet" || base == "dotnet.exe"
+}
+
+// isDotnetWorkload recognises `dotnet <assembly.dll> ...`: the shape dotnet-trace can trace.
+func isDotnetWorkload(command []string) bool {
+	if len(command) < 2 || !isDotnetCommand(command) {
+		return false
+	}
+	arg := command[1]
+	if strings.HasPrefix(arg, "-") {
+		return false
+	}
+	return strings.HasSuffix(arg, ".dll") || strings.HasSuffix(arg, ".exe")
 }
 
 // dotnetTrace locates dotnet-trace on PATH (or GOLANG_ANYTHING_DOTNET_TRACE); a tool installed with

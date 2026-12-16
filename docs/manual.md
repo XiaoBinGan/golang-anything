@@ -121,7 +121,7 @@ golang-anything profile --command workload.mjs --top 5 .   # 按自身耗时排�
 golang-anything profile --command "python3 workload.py" .  # Python 原式走 cProfile（脚本、python3 script.py 都认）
 golang-anything profile --command "ruby workload.rb" .      # Ruby 原式走 TracePoint :call/:return 计时
 golang-anything profile --command "java Work" .              # Java 原式走 JFR（jdk.ExecutionSample 栈顶帧）
-golang-anything profile --command "dotnet out/App.dll" .      # C# 原式走 dotnet-trace（需要 PATH 或 GOLANG_ANYTHING_DOTNET_TRACE 里的 dotnet-trace）
+golang-anything profile --command "dotnet out/App.dll" .      # C# 原式走 dotnet-trace（需要 PATH 或 GOLANG_ANYTHING_DOTNET_TRACE 里的 dotnet-trace；只接受编译好的 .dll，dotnet run 会被立即拒绝）
 golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
 golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍
 ```

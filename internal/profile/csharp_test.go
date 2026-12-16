@@ -15,6 +15,12 @@ func TestIsDotnetWorkloadAndFrameParsing(t *testing.T) {
 	if isDotnetWorkload([]string{"dotnet"}) || isDotnetWorkload([]string{"node", "app.js"}) {
 		t.Error("a bare dotnet or node command should not be a dotnet workload")
 	}
+	if isDotnetWorkload([]string{"dotnet", "run", "-c", "Release"}) || isDotnetWorkload([]string{"dotnet", "--info"}) {
+		t.Error("dotnet run and dotnet --info are not compiled-assembly workloads")
+	}
+	if !isDotnetCommand([]string{"dotnet", "run"}) || isDotnetCommand([]string{"node", "app.js"}) {
+		t.Error("isDotnetCommand should accept all dotnet commands and reject node")
+	}
 	class, method, ok := parseDotnetFrame("Work!Math2.Hot(int32)")
 	if !ok || class != "Math2" || method != "Hot" {
 		t.Errorf("parseDotnetFrame = %q %q %v", class, method, ok)
