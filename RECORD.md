@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（248 条）
+## 四、让检查本身可信（249 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: README FAQs and PARITY summaries catch up to twelve wired languages**
+  - 用户问题区（英文 `README.md`、中文 `docs/readme/README_zh.md`）仍写「Ten wired (... C, C++)」与「另有五种 grammar…」，漏掉本会话接线的 Swift 与 Rust（实际 12 种已接线、4 种未接线：Scala、Lua、Bash、Elixir）；`PARITY.md` 第 47 行还留着「当前：31 行全部 ✅（含 6 条自创）」，语言节标题仍写「十种已接线…另有五种在路线图上」。三处一并修正为 12 种/4 种与 32 行/7 条自创，其余 PARITY 计数（doccheck 读第一处「当前：32 行」与 enable 行数）保持成立。
+  - 站点重建：`python3 scripts/build-site.py` → 21 页，`docs/index.html` 与 `docs/zh.html` 有更新。
+  - 检查：`doccheck` 通过；`make check`、`negative.sh`、`make gate` 见本轮结果。
 - **docs: PARITY language table catches up with the runtime work**
   - `PARITY.md` 的引言仍写着「那五种语言」与「fuzz/shadow 只有 TypeScript/JavaScript」、表里 Python/Ruby 仍标 fuzz 未接入、Swift 接管只写顶层、Rust/C 的覆盖率与 profile 全缺。更新为：剩下四种（Scala、Bash、Lua、Elixir）、十二行 `analyze → record → gate → check` 都有、`enable` 十种、`fuzz` 十一种（TS/JS 共用 node）、`shadow` 仍只有 TS/JS；每行补上覆盖率（Python trace、Ruby TracePoint、Java/Kotlin ASM agent、PHP phpdbg、C/C++ LLVM、PowerShell 断点、Rust instrument-coverage）与 profile（node、Python cProfile、Ruby TracePoint、Java JFR、C# dotnet-trace）及阻塞项（C# 覆盖率空结果、PHP/Swift profile 缺工具）。C/C++ 行改写时避开 `enable` 字样以免触发规则 22 的表格计数。
   - 规则 22（PARITY 里带 enable 的行数 == takeover kinds=10）与 doccheck 全绿；站点重建（无页面变化）。

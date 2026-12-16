@@ -278,8 +278,8 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
 `go install` 与原式需要的包管理器。
 
-**支持哪些语言？** 十种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++），
-另有五种 grammar 已在依赖里、接线未做（Scala、Lua、Bash、Elixir），见 [语言](#语言)。
+**支持哪些语言？** 十二种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust），
+另有四种 grammar 已在依赖里、接线未做（Scala、Lua、Bash、Elixir），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
 逐项对照见 [PARITY.md](../../PARITY.md)。
