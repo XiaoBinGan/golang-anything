@@ -186,3 +186,9 @@ func swiftQuote(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// SwiftLiteral and SwiftQuote are exported for the fuzz runner, which writes the same literals and string
+// quoting as the recorder's generated main.swift.
+func SwiftLiteral(v any, dialect string) (string, bool) { return swiftLiteral(v, dialect) }
+
+func SwiftQuote(s string) string { return swiftQuote(s) }

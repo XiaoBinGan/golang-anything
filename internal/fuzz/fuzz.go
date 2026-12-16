@@ -8,6 +8,7 @@ package fuzz
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -130,7 +131,7 @@ func Run(opts Options) (Result, error) {
 	// is the one that knows them. For the dynamic languages dialectType below is that same mapping.
 	typeOf := dialectType
 	typed := false
-	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".ps1", ".psm1"} {
+	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".ps1", ".psm1", ".swift"} {
 		if strings.HasSuffix(m.Unit, ext) {
 			typed = true
 			break
@@ -279,6 +280,63 @@ func Run(opts Options) (Result, error) {
 			}
 			cmd = nil
 		}
+	case strings.HasSuffix(m.Unit, ".swift"):
+		byFn := map[string][]string{}
+		paths := map[string]string{}
+		rets := map[string]string{}
+		for _, e := range m.Exports {
+			byFn[e.Name] = e.Params
+			rets[e.Name] = e.Returns
+			path := e.Name
+			if e.Receiver != "" {
+				path = e.Receiver + "." + e.Name
+			}
+			paths[e.Name] = path
+		}
+		// Swift's call-site labels live in the parsed parameters, not the manifest: re-read the unit.
+		labels := map[string][]string{}
+		if rep, err := analyze.Run(root); err == nil {
+			for _, u := range rep.Units {
+				if u.ID != m.Unit {
+					continue
+				}
+				for _, e := range u.Exports {
+					ls := make([]string, len(e.Params))
+					for i, p := range e.Params {
+						ls[i] = p.Label
+					}
+					labels[e.Name] = ls
+				}
+			}
+		}
+		src := swiftFuzzSource(calls, paths, byFn, labels, rets)
+		dir := filepath.Join(work, "swiftfuzz")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Result{}, err
+		}
+		harness := filepath.Join(dir, "main.swift")
+		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
+			return Result{}, err
+		}
+		binary := filepath.Join(dir, "fuzz-bin")
+		build := exec.Command("swiftc", "-O", filepath.Join(root, m.Unit), harness, "-o", binary)
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		}
+		out, err := os.Create(origOut)
+		if err != nil {
+			return Result{}, err
+		}
+		run := exec.Command(binary)
+		run.Stdout = out
+		run.Stderr = os.Stderr
+		runErr := run.Run()
+		out.Close()
+		if runErr != nil {
+			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
+		}
+		cmd = nil
 	case strings.HasSuffix(m.Unit, ".kt"), strings.HasSuffix(m.Unit, ".kts"):
 		byFn := map[string][]string{}
 		paths := map[string]string{}

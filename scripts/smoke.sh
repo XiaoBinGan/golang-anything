@@ -1271,6 +1271,7 @@ func pad(args []any) (any, error) {
 }
 GOPORT
 try "swift: record -> bridge -> gate" bash -c "cd '$WORK/swiftf' && $GO bridge go-ports/s-go >/dev/null 2>&1 && $GO gate go-ports/s-go 2>&1 | grep -q 'every case matches'"
+try "swift: fuzz pairs fresh calls" bash -c "cd '$WORK/swiftf' && $GO fuzz --count 10 --seed 3 go-ports/s-go 2>&1 | grep -q 'fresh calls match'"
 
 echo
 echo "== the four that arrived last =="

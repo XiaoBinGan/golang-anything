@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（214 条）
+## 四、让检查本身可信（215 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz pairs Swift answers through a generated main.swift**
+  - `internal/record/swift_recorder.go` 导出 `SwiftLiteral` 与 `SwiftQuote`，供 fuzz 复用录制器的字面量与字符串转义；`internal/fuzz/swift.go` 的 `swiftFuzzSource` 生成包含 `jq`/`jd`/`emit` 的 `main.swift`，按调用写 `let rN = callee(label: lit…)` 与 `emit(...)`，返回类型决定打印机（int→`String`、boolean→三元、float→`jd(Double())`、String/char→`jq(String())`）。
+  - `internal/fuzz/fuzz.go` 的 `.swift` 分支从 `analyze.Run(root)` 重新读 Swift 单元参数的 `Label`（manifest 只存类型）、从 manifest 取路径/参数类型/返回类型；`swiftc -O <unit> <work>/swiftfuzz/main.swift -o fuzz-bin` 编译运行，输出写 `fuzz-original.jsonl`；`.swift` 加入 typed 参数列表。
+  - 实测：`/tmp/swf`（`twice(_ n:)`、`pad(text:width:)`）`fuzz --count 10 --seed 3` → **20/20 fresh calls match**（2 个函数，1.6s 含 swiftc 编译）。
+  - 测试：`internal/fuzz/swift_test.go`（标签调用、`jq`/`jd` 助手、emit 行）；`smoke.sh` 的 Swift 段加 `fuzz --count 10 --seed 3` 断言 `fresh calls match`；`docs/manual.md` fuzz runner 列表加 swift。
 - **feat: Swift records through a generated main.swift**
   - `internal/record/swift_recorder.go`：`swiftRecorder(plan, only, extras...)` 生成 `main.swift`，头部是 `jq`（JSON 字符串转义）、`jd`（Double 的 NaN/±Infinity/-0 标记与整值折叠）、`emit`；每个计划调用写 `let rN = callee(lit...)` + `emit(...)`，字面量由 `swiftLiteral` 给出（Int→十进制、Double→`Double.nan`/`infinity` 或 `strconv`、Bool→true/false、String/Character→Swift 字符串字面量），参数用 `planEntry.Labels` 的外部标签（`"_"` 无标签，`text`→`text: `）。
   - `ts.Param` 新增 `Label`（`omitempty`，`swiftParam` 从 `text s: String`/`_ n: Int` 取外/内部名），`planEntry` 新增 `Labels` 由 `typePlan` 填充；`runtimeFor` 加 `.swift`→"swift"；record 的 swift 分支读 `--inputs`、按 `--only` 过滤，`swiftc -O unit.swift main.swift -o recorder-bin` 编译运行并写 `cases.jsonl`。
