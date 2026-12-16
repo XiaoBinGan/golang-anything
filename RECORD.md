@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（236 条）
+## 四、让检查本身可信（237 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java, C# and Swift narrow numbers get their own dialects**
+  - 宽度探针：Java `short`/`byte`、C# `Short`/`Tiny`、Swift `Int8`/`UInt8`/`Float` 三个 fixture 全编不过：Java「从int转换到short可能会有损失」（`javaDialect` 把 short/byte/Long 折成 `int` 且 `JavaLiteral` 写裸字面量）、C# `short`/`byte` 同理（`csDialect` 折叠，`ushort` 与 uint 共享的 4294967295 表还会 CS0221）、Swift `Int8` 溢出且 `Float` 参数收到 `Double` 字面量（`swiftType` 把 Float 映成 `float`、`SwiftLiteral` 只认 int/float）。
+  - `internal/ts/parse_cgo.go`：`javaDialect` 加 `long`/`short`/`byte`；`csDialect` 加 `long`/`short`/`ushort`/`byte`/`sbyte`；`swift.go` 的 `swiftType` 把 Int8→sbyte、UInt8→byte、Int16→short、UInt16→ushort、Int32→int、UInt32→uint、Int64→long、UInt64→ulong、Float→float32、Double→float；`Int` 仍留 `int`（曾先改成 `long`，smoke 的 `pad(text:width:)` 立刻红在 `width: Int64.min` 不能传给 Swift `Int`；Swift `Int` 是平台字长、与 `Int64` 不是同一类型），`UInt` 用 `uint`。
+  - `internal/record/values.go`：`uint` 与 `ushort` 表拆开（ushort → 0..65535）。`JavaLiteral` 按 dialect 写 `(short)7`/`(byte)7`/`7L`/`Long.MIN_VALUE`；`SwiftLiteral` 接受所有整数 dialect（`Int64.min` 特判）并把 `float32` 包成 `Float(...)`；`swiftSupported`/`swiftOK` 与 `fuzz/swiftFuzzOK` 支持这些整数/浮点返回；`dialectType` 白名单加 `float32`。
+  - 实测修复后：`/tmp/probe_jvn` M.java（short/byte）**29 cases**、`/tmp/probe_csn` M.cs **29 cases**、`/tmp/probe_swn` lib.swift（Int8/UInt8/Float）**32 cases**（修复前 0 cases：swiftSupported 不认 sbyte/byte/float32 返回，全部被跳过）。
+  - 测试：`internal/ts/width_test.go`；`java_literal_test.go` 追加 `TestJavaLiteralWritesNarrowIntegerLiterals`；`swift_recorder_test.go` 追加 `TestSwiftLiteralHandlesNarrowNumbersAndFloat32`；`values_test.go` 追加 `TestUshortTableFitsSixteenBits`。
 - **fix: Kotlin integer widths get their own dialects and literals**
   - 宽度探针（`fun wide(n: Long)`, `small(n: Short)`, `tiny(n: Byte)`, `ch(c: Char)`）让 Kotlin recorder 编译失败：`ktDialect` 把 Long/Short 都映射成 `int`、Byte 落 `any`，`KotlinLiteral` 写裸整数，于是 kotlinc 报 `actual type is 'Short', but 'Short' was expected`（以及 Byte 参数收到 Boolean/String）；即便保住 Long，`-9223372036854775808L` 在 Kotlin 里也是 value out of range。
   - 修复：`ktDialect` 拆出 `Long→long`、`Short→short`、`Byte→byte`（`Int` 仍 `int`）；`dialectType` 白名单加 `short`；`LiteralValues` 新增 `short` 表 `[-32768,32767]`，`byte`/`sbyte` 从 `uint/ushort` 共享表（含 4294967295）拆出单字节 `[0,1,9,10,99,100,127]`；`KotlinLiteral` 用 `kotlinIntLiteral(n, dialect)`：`long`→`7L`（`MinInt64`→`Long.MIN_VALUE`）、`short`→`(7).toShort()`、`byte`→`(7).toByte()`，float64 的 `--inputs` 值同样走该 helper。

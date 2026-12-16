@@ -49,7 +49,9 @@ public struct Math {
 }
 
 func TestSwiftTypeNarrowing(t *testing.T) {
-	cases := map[string]string{"Int": "int", "UInt64": "int", "Double": "float", "Bool": "boolean", "String": "String", "Character": "char", "URL": "any", "String?": "String", "[Int]": "any"}
+	cases := map[string]string{"Int": "int", "Int64": "long", "Int8": "sbyte", "UInt8": "byte", "Int16": "short", "Int32": "int",
+		"UInt16": "ushort", "UInt32": "uint", "UInt64": "ulong", "Double": "float", "Float": "float32",
+		"Bool": "boolean", "String": "String", "Character": "char", "URL": "any", "String?": "String", "[Int]": "any"}
 	for in, want := range cases {
 		if got := swiftType(in); got != want {
 			t.Errorf("swiftType(%q) = %q, want %q", in, got, want)

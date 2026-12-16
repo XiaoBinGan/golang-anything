@@ -737,8 +737,14 @@ func javaParams(n *sitter.Node, text func(*sitter.Node) string) []Param {
 // javaDialect narrows a Java type to one of the generator's tables, the way dialectType does for TypeScript.
 func javaDialect(t string) string {
 	switch strings.TrimSpace(t) {
-	case "int", "long", "short", "byte", "Integer", "Long":
+	case "int", "Integer":
 		return "int"
+	case "long", "Long":
+		return "long"
+	case "short":
+		return "short"
+	case "byte":
+		return "byte"
 	case "double", "float", "Double", "Float", "BigDecimal":
 		return "float"
 	case "boolean":
@@ -1472,14 +1478,24 @@ func csDialect(t string) string {
 	switch strings.TrimSpace(t) {
 	// `ulong` was missing, so `MathUtils.IntLength(ulong)` came out with the type "any" and the recorder handed
 	// it `1`, `-1` and `true` — dotnet answered CS1503 for every case. Found on `Newtonsoft.Json`.
-	case "int", "long", "short", "Int32", "Int64":
+	case "int", "Int32":
 		return "int"
+	case "long", "Int64":
+		return "long"
+	case "short", "Int16":
+		return "short"
 	case "ulong", "UInt64":
 		// ulong was folded into uint, and CsLiteral then wrote (uint)1099511627776 — a literal the C#
 		// compiler refuses (CS0221). Keeping it as its own dialect gives the recorder the 64-bit value table.
 		return "ulong"
-	case "uint", "ushort", "byte", "sbyte", "UInt32", "UInt16", "Byte", "SByte":
+	case "uint", "UInt32":
 		return "uint"
+	case "ushort", "UInt16":
+		return "ushort"
+	case "byte", "Byte":
+		return "byte"
+	case "sbyte", "SByte":
+		return "sbyte"
 	case "double", "float", "decimal", "Double", "Single":
 		return "float"
 	case "bool", "Boolean":

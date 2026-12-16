@@ -28,3 +28,23 @@ func TestSwiftRecorderUsesExternalLabelsAndInputs(t *testing.T) {
 		t.Errorf("swiftQuote = %s", got)
 	}
 }
+
+func TestSwiftLiteralHandlesNarrowNumbersAndFloat32(t *testing.T) {
+	cases := []struct {
+		v       any
+		dialect string
+		want    string
+	}{
+		{int64(7), "long", "7"},
+		{int64(7), "sbyte", "7"},
+		{int64(-9223372036854775808), "long", "Int64.min"},
+		{0.5, "float32", "Float(0.5)"},
+		{0.5, "float", "0.5"},
+	}
+	for _, c := range cases {
+		got, ok := SwiftLiteral(c.v, c.dialect)
+		if !ok || got != c.want {
+			t.Errorf("SwiftLiteral(%v, %q) = (%s, %v), want %s", c.v, c.dialect, got, ok, c.want)
+		}
+	}
+}

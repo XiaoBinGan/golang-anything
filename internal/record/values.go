@@ -31,10 +31,16 @@ func LiteralValues(dialect string) []any {
 			3.0, math.SmallestNonzeroFloat64} {
 			out = append(out, f)
 		}
-	case "uint", "ushort":
-		// 32 bits and narrower: a value past the width is a literal the compiler refuses (CS0221 on
+	case "uint":
+		// 32 bits: a value past the width is a literal the compiler refuses (CS0221 on
 		// `(uint)1099511627776`), so the big ones belong to `ulong` alone.
 		for _, n := range []int64{0, 1, 9, 10, 99, 100, 1000, 12345, 1 << 20, 4294967295} {
+			out = append(out, n)
+		}
+	case "ushort":
+		// 16 bits: 4294967295 in this table came from sharing it with uint, and C# answered CS0221 on
+		// `(ushort)4294967295` while Swift's UInt16 could not hold it either.
+		for _, n := range []int64{0, 1, 9, 10, 99, 100, 1000, 12345, 65535} {
 			out = append(out, n)
 		}
 	case "byte", "sbyte":
@@ -97,8 +103,23 @@ func LiteralValues(dialect string) []any {
 // whether a one-rune string is a char literal or a String literal; without it the old one-rune heuristic is
 // kept for callers that do not know the parameter type.
 func JavaLiteral(v any, dialect ...string) string {
+	d := ""
+	if len(dialect) > 0 {
+		d = dialect[0]
+	}
 	switch x := v.(type) {
 	case int64:
+		switch d {
+		case "long":
+			if x == math.MinInt64 {
+				return "Long.MIN_VALUE"
+			}
+			return fmt.Sprintf("%dL", x)
+		case "short":
+			return fmt.Sprintf("(short)%d", x)
+		case "byte":
+			return fmt.Sprintf("(byte)%d", x)
+		}
 		if x > math.MaxInt32 || x < math.MinInt32 {
 			return fmt.Sprintf("(int)%dL", x)
 		}
@@ -116,10 +137,6 @@ func JavaLiteral(v any, dialect ...string) string {
 	case bool:
 		return strconv.FormatBool(x)
 	case string:
-		d := ""
-		if len(dialect) > 0 {
-			d = dialect[0]
-		}
 		if d == "char" || (d == "" && len([]rune(x)) == 1) {
 			return javaCharOrString(x)
 		}

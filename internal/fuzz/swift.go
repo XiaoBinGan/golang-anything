@@ -92,11 +92,11 @@ func emit(_ fn: String, _ args: String, _ ok: String) {
 
 func swiftFuzzOK(returns, v string) (string, bool) {
 	switch returns {
-	case "int":
+	case "int", "long", "short", "sbyte", "uint", "ulong", "ushort", "byte":
 		return "String(" + v + ")", true
 	case "boolean":
 		return v + ` ? "true" : "false"`, true
-	case "float":
+	case "float", "float32":
 		return "jd(Double(" + v + "))", true
 	case "String", "char":
 		return "jq(String(" + v + "))", true

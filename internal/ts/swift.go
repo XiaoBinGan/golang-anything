@@ -127,10 +127,30 @@ func swiftType(t string) string {
 		t = t[:i]
 	}
 	switch t {
-	case "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64":
+	case "Int":
 		return "int"
-	case "Double", "Float", "CGFloat":
+	case "Int64":
+		return "long"
+	case "Int32":
+		return "int"
+	case "Int16":
+		return "short"
+	case "Int8":
+		return "sbyte"
+	case "UInt":
+		return "uint"
+	case "UInt64":
+		return "ulong"
+	case "UInt32":
+		return "uint"
+	case "UInt16":
+		return "ushort"
+	case "UInt8":
+		return "byte"
+	case "Double", "CGFloat":
 		return "float"
+	case "Float":
+		return "float32"
 	case "Bool":
 		return "boolean"
 	case "String":

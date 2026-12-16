@@ -102,7 +102,8 @@ func swiftRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]
 
 func swiftSupported(returns string) bool {
 	switch returns {
-	case "int", "float", "boolean", "String", "char":
+	case "int", "long", "short", "sbyte", "uint", "ulong", "ushort", "byte", "float", "float32",
+		"boolean", "String", "char":
 		return true
 	}
 	return false
@@ -110,11 +111,11 @@ func swiftSupported(returns string) bool {
 
 func swiftOK(returns, v string) string {
 	switch returns {
-	case "int":
+	case "int", "long", "short", "sbyte", "uint", "ulong", "ushort", "byte":
 		return "String(" + v + ")"
 	case "boolean":
 		return v + ` ? "true" : "false"`
-	case "float":
+	case "float", "float32":
 		return "jd(Double(" + v + "))"
 	default:
 		return "jq(String(" + v + "))"
@@ -123,14 +124,21 @@ func swiftOK(returns, v string) string {
 
 func swiftLiteral(v any, dialect string) (string, bool) {
 	switch dialect {
-	case "int":
+	case "int", "long", "short", "sbyte", "uint", "ulong", "ushort", "byte":
 		switch n := v.(type) {
 		case int64:
+			if n == math.MinInt64 {
+				return "Int64.min", true
+			}
 			return fmt.Sprintf("%d", n), true
 		case float64:
-			return fmt.Sprintf("%d", int64(n)), true
+			nn := int64(n)
+			if nn == math.MinInt64 {
+				return "Int64.min", true
+			}
+			return fmt.Sprintf("%d", nn), true
 		}
-	case "float":
+	case "float", "float32":
 		var f float64
 		switch n := v.(type) {
 		case float64:
@@ -140,15 +148,22 @@ func swiftLiteral(v any, dialect string) (string, bool) {
 		default:
 			return "", false
 		}
+		var lit string
 		switch {
 		case math.IsNaN(f):
-			return "Double.nan", true
+			lit = "Double.nan"
 		case math.IsInf(f, 1):
-			return "Double.infinity", true
+			lit = "Double.infinity"
 		case math.IsInf(f, -1):
-			return "-Double.infinity", true
+			lit = "-Double.infinity"
+		default:
+			lit = strconv.FormatFloat(f, 'g', -1, 64)
 		}
-		return strconv.FormatFloat(f, 'g', -1, 64), true
+		if dialect == "float32" {
+			// A Swift Float parameter cannot take a Double literal (1e+06, Double.nan): wrap the value.
+			return "Float(" + lit + ")", true
+		}
+		return lit, true
 	case "boolean":
 		if b, ok := v.(bool); ok {
 			if b {

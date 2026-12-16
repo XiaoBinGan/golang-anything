@@ -78,3 +78,12 @@ func TestByteTableStaysInOneByte(t *testing.T) {
 		}
 	}
 }
+
+func TestUshortTableFitsSixteenBits(t *testing.T) {
+	for _, v := range LiteralValues("ushort") {
+		n, ok := v.(int64)
+		if !ok || n < 0 || n > 65535 {
+			t.Errorf("ushort table has %v, want 0..65535", v)
+		}
+	}
+}

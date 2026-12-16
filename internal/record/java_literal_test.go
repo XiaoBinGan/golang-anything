@@ -49,3 +49,21 @@ func TestStringJSONKeepsAstralRunesValid(t *testing.T) {
 		t.Errorf("round trip = %q, want %q", back, emoji)
 	}
 }
+
+func TestJavaLiteralWritesNarrowIntegerLiterals(t *testing.T) {
+	cases := []struct {
+		n       int64
+		dialect string
+		want    string
+	}{
+		{7, "short", "(short)7"},
+		{7, "byte", "(byte)7"},
+		{7, "long", "7L"},
+		{-9223372036854775808, "long", "Long.MIN_VALUE"},
+	}
+	for _, c := range cases {
+		if got := JavaLiteral(c.n, c.dialect); got != c.want {
+			t.Errorf("JavaLiteral(%d, %q) = %s, want %s", c.n, c.dialect, got, c.want)
+		}
+	}
+}
