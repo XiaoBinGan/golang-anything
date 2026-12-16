@@ -62,6 +62,7 @@ func swiftExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 func swiftFn(n *sitter.Node, text func(*sitter.Node) string) (Fn, bool) {
 	fn := Fn{Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1}
 	public := false
+	optional := false
 	for i := 0; i < int(n.NamedChildCount()); i++ {
 		c := n.NamedChild(i)
 		switch c.Type() {
@@ -80,11 +81,19 @@ func swiftFn(n *sitter.Node, text func(*sitter.Node) string) (Fn, bool) {
 				fn.Name = text(c)
 			}
 		case "parameter":
+			if strings.Contains(text(c), "?") {
+				// `s: String?` — swiftType strips the ?, but the recorder's printers print plain values,
+				// not Optionals, so the export is blocked below with a reason that says optional.
+				optional = true
+			}
 			if p, ok := swiftParam(c, text); ok {
 				fn.Params = append(fn.Params, p)
 			}
 		case "user_type":
 			fn.Returns = swiftType(text(c))
+		case "optional_type":
+			fn.Returns = swiftType(text(c))
+			optional = true
 		case "type_parameters":
 			fn.Generic = true
 		case "function_body":
@@ -93,6 +102,9 @@ func swiftFn(n *sitter.Node, text func(*sitter.Node) string) (Fn, bool) {
 	}
 	if !public || fn.Name == "" {
 		return Fn{}, false
+	}
+	if optional && fn.Blocked == "" {
+		fn.Blocked = "uses an optional type (String?/Int?): the recorder prints plain values, not Optionals"
 	}
 	return fn, true
 }

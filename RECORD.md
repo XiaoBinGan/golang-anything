@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（246 条）
+## 四、让检查本身可信（247 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Swift optional parameters and returns are blocked as optional, not called Void**
+  - 探针 `/tmp/probe_swopt`（`maybe(_ s: String?) -> String?`、`num(_ n: Int?) -> Int?`）：`swiftFn` 只匹配 `user_type`，`optional_type` 的返回被漏掉导致 Returns 为空，被上一轮新加的 Void 规则误标；`swiftParam`/`swiftType` 又把 `String?` 的 `?` 剥掉，若放行 Swift 打印器会得到 `Optional("…")` 而非值。
+  - 修复：`internal/ts/swift.go` 的 `swiftFn` 初始化 `optional` 标志，参数节点文本含 `?` 或遇到 `optional_type` 子节点时置位并读取 `swiftType(text(c))`，结束时在未 Blocked 的情况下写 `uses an optional type (String?/Int?): the recorder prints plain values, not Optionals`。
+  - 实测：`/tmp/probe_swopt` 的 manifest 里两者的 blocked 都是 optional 原因（不再是 Void），Returns 为 String/int（带 blocked）。
+  - 测试：`internal/ts/blocked_types_test.go` 增加 Swift optional 参数、optional 返回两例（Blocked 含 recorder 字样）。
 - **fix: fuzz draws narrow integer dialects inside their ranges**
   - Swift 窄宽度探针（`/tmp/probe_swn`: Int8/UInt8/Float）跑 fuzz 时暴露：`valueOf("sbyte"/"byte"/"short"/"ushort")` 仍从 ±999000 的随机数取值，Swift 生成 `i8(999999)` 报 "integer literal overflows when stored into Int8"，C# 的 `(byte)999999` 会 CS0031（Kotlin 的 `(x).toByte()` 靠运行时截断才没炸）。新增 `randomIntBetween` 并把四个窄 dialect 的取值限制为 0..255、0..65535、-32768..32767、-128..127；`uint/ulong/size_t` 保持非负随机、`ssize_t` 有符号随机。
   - 实测：`/tmp/probe_swn` 的 Go 端口（i8/u8/f32，模拟 32 位截断）后 `fuzz --count 10 --seed 3` 输出 **30/30 fresh calls match**。
