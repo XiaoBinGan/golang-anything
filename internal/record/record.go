@@ -661,12 +661,17 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		binary := filepath.Join(work, "recorder-bin")
-		build := exec.CommandContext(ctx, "swiftc", "-O", unitPath, harness, "-o", binary)
+		// Swift's -profile-generate + -profile-coverage-mapping produce an LLVM profraw and mapping that
+		// xcrun's llvm-profdata/llvm-cov export carries line counts for the unit, the same shape C/C++ use.
+		build := exec.CommandContext(ctx, "swiftc", "-O", "-profile-generate", "-profile-coverage-mapping", unitPath, harness, "-o", binary)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
-		stdout, err := exec.CommandContext(ctx, binary).Output()
+		profPath := filepath.Join(work, "swift.profraw")
+		run := exec.CommandContext(ctx, binary)
+		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
+		stdout, err := run.Output()
 		if err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -680,6 +685,7 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
+		writeSwiftCoverage(binary, profPath, unitPath, opts.CrateDir)
 		return summarise(list, unitPath, opts, work, throws)
 	case "kotlin":
 		// Kotlin is compiled: the recorder is a source file beside the unit, and kotlinc builds both.

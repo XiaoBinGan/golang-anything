@@ -471,3 +471,23 @@ func writeRustCoverage(binary, profPath, unitPath, crateDir string) {
 	}
 	writeLCOVCoverage(raw, unitPath, crateDir)
 }
+
+// writeSwiftCoverage turns the Swift recorder's profraw (swiftc -profile-generate -profile-coverage-mapping)
+// into an LCOV trace through the llvm-profdata/llvm-cov that match the Swift toolchain (xcrun finds the
+// CommandLineTools copies), then counts the unit's executed non-blank lines into coverage.json.
+func writeSwiftCoverage(binary, profPath, unitPath, crateDir string) {
+	profdata := llvmTool("llvm-profdata")
+	cov := llvmTool("llvm-cov")
+	if profdata == "" || cov == "" {
+		return
+	}
+	merged := filepath.Join(filepath.Dir(profPath), "swift.profdata")
+	if exec.Command(profdata, "merge", "-sparse", profPath, "-o", merged).Run() != nil {
+		return
+	}
+	raw, err := exec.Command(cov, "export", binary, "-instr-profile="+merged, "-format=lcov").Output()
+	if err != nil {
+		return
+	}
+	writeLCOVCoverage(raw, unitPath, crateDir)
+}

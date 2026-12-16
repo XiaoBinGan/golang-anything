@@ -1282,6 +1282,7 @@ public func pad(text s: String, width w: Int) -> String { return s }
 SWIFTUNIT
 printf 'module smoke-swiftf\n\ngo 1.24\n' > "$WORK/swiftf/go.mod"
 try "swift: scaffold + record" bash -c "cd '$WORK/swiftf' && $GO scaffold --unit lib.swift go-ports/s-go >/dev/null 2>&1 && sed -i '' 's|example.com/s-go|smoke-swiftf/go-ports/s-go|g' go-ports/s-go/*.go go-ports/s-go/golang-anything.json go-ports/s-go/cmd/*/main.go 2>/dev/null; $GO record --unit lib.swift go-ports/s-go 2>&1 | grep -q Recorded"
+try "swift: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/swiftf/go-ports/s-go/coverage.json'"
 cat > "$WORK/swiftf/go-ports/s-go/port.go" <<'GOPORT'
 package port
 

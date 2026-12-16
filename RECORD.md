@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（259 条）
+## 四、让检查本身可信（260 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift record measures line coverage through swiftc profile flags**
+  - Swift profile 仍无 `xctrace`，但 `swiftc -help` 有 `-profile-generate -profile-coverage-mapping`。实测 `/tmp/swcov`：`swiftc -O -profile-generate -profile-coverage-mapping M.swift main.swift -o app2`，运行 `LLVM_PROFILE_FILE=app2.profraw`，用 rustup 的 LLVM 23 `llvm-profdata` 合并报 `raw profile version mismatch: Profile uses raw profile format version = 10; expected version = 11`；改用 `xcrun llvm-profdata`/`llvm-cov`（`/Library/Developer/CommandLineTools/usr/bin`，与 Swift 6.1.2 同版本）成功导出 `SF:/tmp/swcov/M.swift`、`DA:1,1` 等 LCOV 行。
+  - 实现：`internal/record/record.go` swift 分支编译加 `-profile-generate -profile-coverage-mapping`，运行时 `LLVM_PROFILE_FILE=<work>/swift.profraw`；`internal/record/coverage.go` 新增 `writeSwiftCoverage(binary, profPath, unitPath, crateDir)`（`llvmTool` 优先 `xcrun -f`，merge 到 `swift.profdata`，`llvm-cov export -format=lcov`，`writeLCOVCoverage` 写 coverage.json）。注意这是 LLVM 基于源码行计数、不是采样 profile，`profile` 子命令仍无 Swift（Swift 的 `-profile-generate` 不产生采样栈）。
+  - 实测：`/tmp/swfcov`（`twice` 与带分支的 `maybe`）record 34 例后 `coverage.json` 为 `covered:2, total:2, percent:100, measured:true`。
+  - 测试/门禁：`scripts/smoke.sh` 在 `swift: scaffold + record` 后加 `swift: record measures coverage`（grep `"measured": true`），smoke 计数 225→226。manual Swift 能力矩阵与 PARITY Swift 行补上覆盖率工具链与 profile 未测原因。
 - **feat: PHP profile through xhprof, with parent==>child edges folded into self time**
   - 先试 `pcov`（失败：pcre2.h 未在默认 include 路径，加 `CFLAGS=-I/opt/homebrew/include` 可解决）与 `xhprof`（成功：`CFLAGS="-I/opt/homebrew/include" pecl install xhprof` 装出 xhprof 2.3.10 并在 php.ini 启用）；Xdebug 仍不支持 PHP 8.6。
   - 实现 `internal/profile/php.go`：`isPhpWorkload` 认 `php script.php args`；`phpNeedsXhprof` 用 `php -r "exit(extension_loaded('xhprof')?0:1);"` 给出安装提示；`phpProfiler` 包装脚本启用 `XHPROF_FLAGS_CPU|MEMORY|NO_BUILTINS`，`register_shutdown_function` 里 `xhprof_disable()` + 反射（get_defined_functions / get_declared_classes）写 `{xhprof, locs}` JSON；`summarisePHP` 先解开 repo 的符号链接（/tmp→/private/tmp，第一次实测 0 samples 就因为 /private/tmp 被 Rel 判定在仓库外），再把 xhprof 的 `main()==>run`、`run==>twice` 边：inclusive[child]+=wt、outgoing[parent]+=wt，self=inclusive-outgoing，按 self 归一 Share，locs 定位 File/Line，过滤仓库外帧。
