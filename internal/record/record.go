@@ -340,6 +340,7 @@ func Run(opts Options) (Summary, error) {
 	var nodeCovDir string
 	var pyCovPath string
 	var rbCovPath string
+	var phpCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -671,8 +672,15 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(script, []byte(phpDriver), 0o644); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "php", script, unitPath, staged, planPath, extra,
-			strings.Join(opts.Only, ","))
+		if phpdbg, lookErr := exec.LookPath("phpdbg"); lookErr == nil {
+			// The phpdbg SAPI exposes the opcode log, which gives line coverage. Plain php has no such API.
+			phpCovPath = filepath.Join(work, "php-lines.json")
+			cmd = exec.CommandContext(ctx, phpdbg, "-qrr", script, unitPath, staged, planPath, extra,
+				strings.Join(opts.Only, ","), phpCovPath)
+		} else {
+			cmd = exec.CommandContext(ctx, "php", script, unitPath, staged, planPath, extra,
+				strings.Join(opts.Only, ","))
+		}
 	case "ruby":
 		rb := filepath.Join(work, "record.rb")
 		if err := os.WriteFile(rb, []byte(rubyDriver), 0o644); err != nil {
@@ -716,6 +724,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if rbCovPath != "" {
 		writeRubyCoverage(rbCovPath, unitPath, opts.CrateDir)
+	}
+	if phpCovPath != "" {
+		writePHPCoverage(phpCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {

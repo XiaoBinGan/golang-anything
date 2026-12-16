@@ -2,6 +2,7 @@ package record
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/url"
 	"os"
@@ -248,3 +249,52 @@ ensure
 end
 File.write(out_path, JSON.generate({'lines' => lines.keys.sort}))
 `
+
+// writePHPCoverage reads phpdbg's opcode log: {file: {line: count}}, keeps the unit's file, and writes
+// coverage.json over its non-blank lines.
+func writePHPCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var doc map[string]map[string]int
+	if json.Unmarshal(raw, &doc) != nil {
+		return
+	}
+	unitAbs, _ := filepath.Abs(unitPath)
+	unitReal, _ := filepath.EvalSymlinks(unitAbs)
+	executed := map[int]bool{}
+	for f, counts := range doc {
+		p := f
+		if rp, err := filepath.EvalSymlinks(f); err == nil {
+			p = rp
+		}
+		if p != unitReal && f != unitAbs {
+			continue
+		}
+		for ln, cnt := range counts {
+			if cnt <= 0 {
+				continue
+			}
+			var n int
+			if _, err := fmt.Sscanf(ln, "%d", &n); err == nil {
+				executed[n] = true
+			}
+		}
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if executed[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir)
+}

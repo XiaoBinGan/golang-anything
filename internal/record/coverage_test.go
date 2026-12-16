@@ -91,3 +91,30 @@ func TestWriteRubyCoverageCountsNonBlankLines(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 3/4", cov)
 	}
 }
+
+func TestWritePHPCoverageCountsExecutedLines(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "m.php")
+	src := "<?php\nfunction f($x) {\n    if ($x) {\n        return 1;\n    }\n    return 0;\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cov := filepath.Join(dir, "php-lines.json")
+	doc := fmt.Sprintf(`{%q: {"2": 1, "3": 1}}`, unit)
+	if err := os.WriteFile(cov, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writePHPCoverage(cov, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recordedCoverage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	// Seven non-blank lines; phpdbg reported lines 2 and 3 executed, so 2/7.
+	if !got.Measured || got.Total != 7 || got.Covered != 2 {
+		t.Fatalf("coverage = %+v, want measured 2/7", got)
+	}
+}

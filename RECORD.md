@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（209 条）
+## 四、让检查本身可信（210 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures PHP line coverage through phpdbg**
+  - `phpDriver` 接受第 6 个参数 `$cov_path`：调用前 `phpdbg_start_oplog()`、`fclose($out)` 后 `phpdbg_end_oplog()` 写 JSON；`record.Run` 的 php 分支用 `exec.LookPath("phpdbg")`，找到时以 `phpdbg -qrr record.php … <cov>` 运行，否则退回 `php`。`writePHPCoverage` 解析 `{file: {line: count}}`，按 realpath/abspath 匹配单元，执行过的行号折成非空行覆盖写 `coverage.json`（gate 的 `original coverage:` 对 PHP 生效）。
+  - 实测：临时 `/tmp/phpcov/m.php`（`function same($n) { if ($n === 0) { return 0; } return $n; }`）→ **3/7 (42.9%)**，gate 可打印 `original coverage:`。
+  - 测试：`internal/record/coverage_test.go` 加 `TestWritePHPCoverageCountsExecutedLines`（2/7）；`smoke.sh` 的 PHP gate 后加断言 `coverage.json` 里 `"measured": true`。
 - **fix: PowerShell --inputs reaches the recording**
   - `internal/record/powershell_recorder.go` 的驱动一直声明了 `$ExtraPath` 却从没读它，`record --inputs` 对 PowerShell 静默丢输入。现于计划调用之后：`Get-Content $ExtraPath` 逐行、`ConvertFrom-Json`、`$onlyList` 过滤、`$call = @($case.args)` 用数组 splatting `& $name @call`（勿用逗号拼接），`Wire $a` 拼 `args` JSON，try/catch 沿用计划调用的格式写 `ok`/`error` 行。
   - 实测：`/tmp/psfuzz` 的 `Same($n)` 喂 `{"fn":"Same","args":["zzz-unique-input"]}` → `Recorded 14 cases`（原 13），cases 里出现该字符串，gate 仍通过。

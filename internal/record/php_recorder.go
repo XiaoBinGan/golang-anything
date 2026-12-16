@@ -15,6 +15,7 @@ $out_path = $argv[2];
 $plan_path = $argv[3];
 $extra_path = $argv[4] ?? '';
 $only = array_filter(explode(',', $argv[5] ?? ''));
+$cov_path = $argv[6] ?? '';
 
 const MAX_BYTES = 65536;
 const PAIRWISE_HEAD = 6;
@@ -101,6 +102,8 @@ if ($extra_path) {
     }
 }
 
+// phpdbg's SAPI exposes phpdbg_start_oplog/phpdbg_end_oplog: the opcode log gives line -> exec count per file.
+if ($cov_path !== '' && function_exists('phpdbg_start_oplog')) { phpdbg_start_oplog(); }
 $out = fopen($out_path, 'w');
 $written = 0;
 foreach ($calls as [$name, $target, $args]) {
@@ -120,5 +123,8 @@ foreach ($calls as [$name, $target, $args]) {
     $written++;
 }
 fclose($out);
+if ($cov_path !== '' && function_exists('phpdbg_end_oplog')) {
+    file_put_contents($cov_path, json_encode(phpdbg_end_oplog()));
+}
 fwrite(STDERR, "$written cases from $unit\n");
 `

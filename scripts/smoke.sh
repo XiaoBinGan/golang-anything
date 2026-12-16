@@ -105,6 +105,7 @@ try "PHP record"                bash -c "cd '$WORK/phpprom' && $GO record --unit
 try "PHP bridge"                bash -c "cd '$WORK/phpprom' && $GO bridge go-ports/p-go"
 try "PHP build"                 bash -c "cd '$WORK/phpprom' && $GO build --fast go-ports/p-go"
 try "PHP gate"                  bash -c "cd '$WORK/phpprom' && $GO gate go-ports/p-go"
+try "PHP record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/phpprom/go-ports/p-go/coverage.json'"
 # Two classes in one PHP file: both proxies land in promoted.php, the file still parses, and a revert removes both.
 mkdir -p "$WORK/phptwo"
 printf '<?php\nclass A { public function twice(int $n): int { return $n * 2; } }\nclass B { public function thrice(int $n): int { return $n * 3; } }\n' > "$WORK/phptwo/two.php"
