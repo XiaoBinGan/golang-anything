@@ -107,3 +107,14 @@ func TestMisplacedFlagSkipsAFlagsValue(t *testing.T) {
 		t.Errorf("misplacedFlag = %q, want --json", bad)
 	}
 }
+
+func TestCheckNamesTheMissingBridgeStep(t *testing.T) {
+	dir := t.TempDir()
+	err := runCheck([]string{dir})
+	if err == nil {
+		t.Fatal("runCheck succeeded without index.cjs")
+	}
+	if !strings.Contains(err.Error(), "golang-anything bridge") || !strings.Contains(err.Error(), "index.cjs") {
+		t.Fatalf("error does not name the missing bridge step: %v", err)
+	}
+}

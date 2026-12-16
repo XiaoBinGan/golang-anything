@@ -1347,6 +1347,11 @@ func runCheck(args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, err := os.Stat(filepath.Join(dir, "index.cjs")); err != nil {
+		// bridge writes index.cjs (and answer.go); before that check died with "Cannot find module
+		// '…/index.cjs'", which does not tell a person which command creates it.
+		return fmt.Errorf("check: %s has no index.cjs yet: run `golang-anything bridge %s` once before check (it writes the wrappers and answer.go)", fs.Arg(0), fs.Arg(0))
+	}
 	script := filepath.Join(dir, "work", "check.mjs")
 	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
 		return err

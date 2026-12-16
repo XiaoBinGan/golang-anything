@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（254 条）
+## 四、让检查本身可信（255 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: check names the missing bridge step instead of Cannot find module index.cjs**
+  - 紧接着 gate 的提示：在 `/tmp/checktest`（Java `twice`，scaffold+record 未 bridge）执行 `check`，报 `replaying through the wrapper: exit status 1 (Error: Cannot find module '/tmp/checktest/go-ports/p-go/index.cjs')`——`index.cjs` 是 `bridge` 写的 wrapper（Java 也有一份供 `check` 走 portctl），错误没说是缺命令。
+  - 修复：`main.go` 的 `runCheck` 在拿到绝对目录后检查 `index.cjs`，缺失返回 `check: <crate> has no index.cjs yet: run \`golang-anything bridge <crate>\` once before check (it writes the wrappers and answer.go)`。实测 `/tmp/checktest` 由原来的 node MODULE_NOT_FOUND 变为这条提示。
+  - 测试：`cli_test.go` 追加 `TestCheckNamesTheMissingBridgeStep`（空目录调用 runCheck，错误包含 `golang-anything bridge` 与 `index.cjs`）。
 - **fix: gate names the missing bridge step instead of undefined port.Undefined**
   - 按 manual「一个单元的完整生命周期」和 Rust 示例（`scaffold → record → 填 port.go → gate`，没有 `bridge`）在 `/tmp/gatetest`（Java `twice`）复现：`gate` 的 driver 编不过，报 `cmd/godriver/main.go:92:12: undefined: port.Undefined`。原因是 `scaffold` 写的 `cmd/godriver` 调 `port.DecodeArgs`/`port.Undefined`/`mark`，这些助手在 `bridge` 生成的 `answer.go` 里（`internal/bridge/bridge.go` 的 Undefined 等）；`gate` 没提示缺的是哪一步。
   - 修复：`internal/diff/diff.go` 的 `runDriver` 在 `port.go` 检查后加 `answer.go` 检查，缺失返回 `%s has no answer.go yet: run \`golang-anything bridge %s\` once before gate (it writes the driver's helpers)`。文档：manual 的生命周期代码块与 Rust 示例加 `golang-anything bridge ...` 一行，README.md/README_zh.md 快速上手顺序改为 `scaffold → record → 填 port.go → bridge → gate`（原来还写成 `record → scaffold`）。
