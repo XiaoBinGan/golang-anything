@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（260 条）
+## 四、让检查本身可信（261 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift profile through macOS sample output**
+  - Swift profile 缺口（无 `xctrace`）用 `/usr/bin/sample` 补上：先试 `/tmp/swprof`（`swiftc -g -Onone` 的 `outer/hot` 循环）——sample 的 call graph 有 Swift 帧（`outer`/`hot` 在 `main.swift:6/2`），但 Sort by top of stack 阈值 >=5 只列库函数（hot 的自耗时太小），第一次按 summary 解析得到 0 行；随后改用 `/tmp/swprof2` 的递归 `fib`（自耗时高，`fib(_:)` 出现在 summary）验证解析与单元映射：`profile --command "/tmp/swprof2/app"` 输出 `fib | lib.swift:4 | 23.4% | Unit lib.swift`。注意 `main.swift` 无 public 导出时 Unit 为「—」是预期（analyze 不把它当单元）。
+  - 实现 `internal/profile/swift.go`：`isSwiftWorkload`（darwin + `otool -L` 含 `libswiftCore`，排除 `swift script.swift` 解释器）；`summariseSwiftSample` 从 Call graph 的 `(in app)` 行用 `file:line` 建符号位置表（相对仓库路径按 repo 解析并 EvalSymlinks），从 "Sort by top of stack, same collapsed" 行取最后一个字段为自采样数，只保留有仓库位置且 `(in app)` 的符号，share=count/所有 summary 行总和×100，sample 总数=summary 总和。
+  - `internal/profile/profile.go` 检测 isSwift、缺 `sample` 报安装提示；构造 `sh -c '"$@" & pid=$!; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid'` 包装（环境变量 SAMPLE_OUT，workload 输出走 os.Stderr，退出码由 wait 传播）；采样后读文件走 summariseSwiftSample。
+  - 测试：新增 `internal/profile/swift_test.go`：`TestSummariseSwiftSampleUsesTopOfStackSelfCounts`（仓库外 `/outside/main.swift` 被过滤、samples=120）、`TestSummariseSwiftSampleMapsRepositoryLocation`（hot 自采样 40/50=80%，Function `hot`、File main.swift:1）。
+  - 文档：manual Swift 能力矩阵与 PARITY Swift 行改为 `sample` profile；manual 底部的 profile 工具提示加入 xhprof、sample。
 - **feat: Swift record measures line coverage through swiftc profile flags**
   - Swift profile 仍无 `xctrace`，但 `swiftc -help` 有 `-profile-generate -profile-coverage-mapping`。实测 `/tmp/swcov`：`swiftc -O -profile-generate -profile-coverage-mapping M.swift main.swift -o app2`，运行 `LLVM_PROFILE_FILE=app2.profraw`，用 rustup 的 LLVM 23 `llvm-profdata` 合并报 `raw profile version mismatch: Profile uses raw profile format version = 10; expected version = 11`；改用 `xcrun llvm-profdata`/`llvm-cov`（`/Library/Developer/CommandLineTools/usr/bin`，与 Swift 6.1.2 同版本）成功导出 `SF:/tmp/swcov/M.swift`、`DA:1,1` 等 LCOV 行。
   - 实现：`internal/record/record.go` swift 分支编译加 `-profile-generate -profile-coverage-mapping`，运行时 `LLVM_PROFILE_FILE=<work>/swift.profraw`；`internal/record/coverage.go` 新增 `writeSwiftCoverage(binary, profPath, unitPath, crateDir)`（`llvmTool` 优先 `xcrun -f`，merge 到 `swift.profdata`，`llvm-cov export -format=lcov`，`writeLCOVCoverage` 写 coverage.json）。注意这是 LLVM 基于源码行计数、不是采样 profile，`profile` 子命令仍无 Swift（Swift 的 `-profile-generate` 不产生采样栈）。

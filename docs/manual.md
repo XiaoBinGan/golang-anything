@@ -109,9 +109,9 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | PowerShell | 有 | 有（pwsh） | 有 | `Set-PSBreakpoint` 逐行断点 | — | 有 |
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |
 | Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | rustc `-C instrument-coverage` + rustup `llvm-tools`（与 rustc 的 LLVM 版本匹配） | — | 有（顶层函数，Display 参数） |
-| Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | —（本机无 `xctrace`，`sample` 在沙箱里抓不到） | 有（顶层函数与单个类型内 static/class func） |
+| Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | `sample`（macOS：call graph 定位 + Sort by top of stack 自耗时，仅 `(in app)` 的仓库内帧） | 有（顶层函数与单个类型内 static/class func） |
 
-**覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet）都在本机检查，缺失时命令给出安装提示或跳过测量。
+**覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace、xhprof、`sample`）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet）都在本机检查，缺失时命令给出安装提示或跳过测量。
 
 ## 性能
 

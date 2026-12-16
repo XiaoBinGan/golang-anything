@@ -84,6 +84,12 @@ func Run(opts Options) (Report, error) {
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
+	isSwift := isSwiftWorkload(opts.Command)
+	if isSwift {
+		if _, err := exec.LookPath("sample"); err != nil {
+			return Report{}, fmt.Errorf("profiling a Swift executable needs macOS `sample`: %w", err)
+		}
+	}
 	if isPhp {
 		if err := phpNeedsXhprof(opts.Command[0]); err != nil {
 			return Report{}, err
@@ -94,8 +100,15 @@ func Run(opts Options) (Report, error) {
 	}
 	var jfrPath string
 	var speedPath string
+	var swiftSamplePath string
 	var cmd *exec.Cmd
-	if isDotnet {
+	if isSwift {
+		swiftSamplePath = filepath.Join(profDir, "swift-sample.txt")
+		script := `"$@" & pid=$!; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid`
+		args := append([]string{"-c", script, "sh"}, opts.Command...)
+		cmd = exec.Command("sh", args...)
+		cmd.Env = append(os.Environ(), "SAMPLE_OUT="+swiftSamplePath)
+	} else if isDotnet {
 		dt := dotnetTrace()
 		if dt == "" {
 			return Report{}, fmt.Errorf("profiling a C# workload needs dotnet-trace on PATH (or GOLANG_ANYTHING_DOTNET_TRACE): `dotnet tool install --global dotnet-trace`")
@@ -168,6 +181,16 @@ func Run(opts Options) (Report, error) {
 			return Report{}, fmt.Errorf("no dotnet-trace speedscope at %s: %w", speedPath, err)
 		}
 		hot, samples, err = summariseDotnetTrace(raw)
+		if err != nil {
+			return Report{}, err
+		}
+	} else if isSwift {
+		path = swiftSamplePath
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return Report{}, fmt.Errorf("no Swift sample at %s: %w", path, err)
+		}
+		hot, samples, err = summariseSwiftSample(raw, repo)
 		if err != nil {
 			return Report{}, err
 		}
