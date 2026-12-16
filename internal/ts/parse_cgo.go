@@ -1445,8 +1445,14 @@ func kotlinClassHasProps(class *sitter.Node) bool {
 // ktDialect narrows a Kotlin type.
 func ktDialect(t string) string {
 	switch strings.TrimSpace(t) {
-	case "Int", "Long", "Short":
+	case "Int":
 		return "int"
+	case "Long":
+		return "long"
+	case "Short":
+		return "short"
+	case "Byte":
+		return "byte"
 	case "Double", "Float":
 		return "float"
 	case "Boolean":

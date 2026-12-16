@@ -47,3 +47,34 @@ func TestKotlinLiteralWritesWholeFloatAsDouble(t *testing.T) {
 		t.Errorf("KotlinLiteral(5, int) = %s, want 5", got)
 	}
 }
+
+func TestKotlinIntegerLiteralsCarryTheWidth(t *testing.T) {
+	cases := []struct {
+		n       int64
+		dialect string
+		want    string
+	}{
+		{7, "int", "7"},
+		{7, "long", "7L"},
+		{-9223372036854775808, "long", "Long.MIN_VALUE"},
+		{7, "short", "(7).toShort()"},
+		{7, "byte", "(7).toByte()"},
+	}
+	for _, c := range cases {
+		if got := KotlinLiteral(c.n, c.dialect); got != c.want {
+			t.Errorf("KotlinLiteral(%d, %q) = %s, want %s", c.n, c.dialect, got, c.want)
+		}
+	}
+	if got := KotlinLiteral(float64(5), "long"); got != "5L" {
+		t.Errorf("KotlinLiteral(5.0, long) = %s, want 5L", got)
+	}
+}
+
+func TestByteTableStaysInOneByte(t *testing.T) {
+	for _, v := range LiteralValues("byte") {
+		n, ok := v.(int64)
+		if !ok || n < 0 || n > 255 {
+			t.Errorf("byte table has %v, want 0..255", v)
+		}
+	}
+}

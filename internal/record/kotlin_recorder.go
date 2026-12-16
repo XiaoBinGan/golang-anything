@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -104,7 +105,7 @@ fun main() {
 func KotlinLiteral(v any, dialect string) string {
 	switch x := v.(type) {
 	case int64:
-		return fmt.Sprintf("%d", x)
+		return kotlinIntLiteral(x, dialect)
 	case float64:
 		switch {
 		case x != x:
@@ -114,9 +115,9 @@ func KotlinLiteral(v any, dialect string) string {
 		case x < -1e308:
 			return "Double.NEGATIVE_INFINITY"
 		}
-		if dialect == "int" || dialect == "long" || dialect == "short" {
+		if dialect == "int" || dialect == "long" || dialect == "short" || dialect == "byte" {
 			// --inputs numbers decode as float64: an Int parameter still needs an Int literal, not 5.0.
-			return fmt.Sprintf("%d", int64(x))
+			return kotlinIntLiteral(int64(x), dialect)
 		}
 		lit := fmt.Sprintf("%v", x)
 		// Kotlin does not widen an Int literal to Double: a whole float like 2 must be written 2.0, or
@@ -218,4 +219,23 @@ func rawJSONString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// kotlinIntLiteral writes an integer for the declared Kotlin width: Kotlin does not widen integer literals,
+// so a Long parameter needs 7L, a Short parameter (7).toShort() and a Byte parameter (7).toByte(). A plain
+// 7 reached them as an Int literal and kotlinc answered "actual type is 'Int', but 'Long'/'Short' was expected".
+func kotlinIntLiteral(n int64, dialect string) string {
+	switch dialect {
+	case "long":
+		if n == math.MinInt64 {
+			// `-9223372036854775808L` is out of range in Kotlin: unary minus applies after the literal.
+			return "Long.MIN_VALUE"
+		}
+		return fmt.Sprintf("%dL", n)
+	case "short":
+		return fmt.Sprintf("(%d).toShort()", n)
+	case "byte":
+		return fmt.Sprintf("(%d).toByte()", n)
+	}
+	return fmt.Sprintf("%d", n)
 }

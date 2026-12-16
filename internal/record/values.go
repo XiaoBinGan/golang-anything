@@ -31,10 +31,16 @@ func LiteralValues(dialect string) []any {
 			3.0, math.SmallestNonzeroFloat64} {
 			out = append(out, f)
 		}
-	case "uint", "ushort", "byte", "sbyte":
+	case "uint", "ushort":
 		// 32 bits and narrower: a value past the width is a literal the compiler refuses (CS0221 on
 		// `(uint)1099511627776`), so the big ones belong to `ulong` alone.
 		for _, n := range []int64{0, 1, 9, 10, 99, 100, 1000, 12345, 1 << 20, 4294967295} {
+			out = append(out, n)
+		}
+	case "byte", "sbyte":
+		// One byte only: 4294967295 was in this table (shared with uint/ushort) and Kotlin's
+		// `(4294967295).toByte()` failed with "value out of range" — the literal itself does not fit an Int.
+		for _, n := range []int64{0, 1, 9, 10, 99, 100, 127} {
 			out = append(out, n)
 		}
 	case "ulong":
@@ -43,6 +49,10 @@ func LiteralValues(dialect string) []any {
 		}
 	case "long":
 		for _, n := range []int64{0, 1, -1, 2, 7, -13, 100, 12345, math.MinInt64, math.MaxInt64} {
+			out = append(out, n)
+		}
+	case "short":
+		for _, n := range []int64{0, 1, -1, 2, 7, -13, 100, 12345, -32768, 32767} {
 			out = append(out, n)
 		}
 	case "boolean":

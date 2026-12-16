@@ -966,7 +966,7 @@ func dialectType(t string) string {
 	switch t {
 	// `uint` and friends are C#'s unsigned kinds: without them here the type fell through to "any", the
 	// literal lost its cast, and dotnet answered CS1503 for `IntLength(ulong)` on every case.
-	case "int", "float", "boolean", "boolean?", "String", "char", "long", "double", "size_t", "ssize_t",
+	case "int", "float", "boolean", "boolean?", "String", "char", "long", "short", "double", "size_t", "ssize_t",
 		"uint", "ulong", "ushort", "byte", "sbyte":
 		return t
 	// Rust's numeric and reference spellings: `&str` and `String` are one dialect with two literals,

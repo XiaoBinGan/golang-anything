@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（235 条）
+## 四、让检查本身可信（236 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Kotlin integer widths get their own dialects and literals**
+  - 宽度探针（`fun wide(n: Long)`, `small(n: Short)`, `tiny(n: Byte)`, `ch(c: Char)`）让 Kotlin recorder 编译失败：`ktDialect` 把 Long/Short 都映射成 `int`、Byte 落 `any`，`KotlinLiteral` 写裸整数，于是 kotlinc 报 `actual type is 'Short', but 'Short' was expected`（以及 Byte 参数收到 Boolean/String）；即便保住 Long，`-9223372036854775808L` 在 Kotlin 里也是 value out of range。
+  - 修复：`ktDialect` 拆出 `Long→long`、`Short→short`、`Byte→byte`（`Int` 仍 `int`）；`dialectType` 白名单加 `short`；`LiteralValues` 新增 `short` 表 `[-32768,32767]`，`byte`/`sbyte` 从 `uint/ushort` 共享表（含 4294967295）拆出单字节 `[0,1,9,10,99,100,127]`；`KotlinLiteral` 用 `kotlinIntLiteral(n, dialect)`：`long`→`7L`（`MinInt64`→`Long.MIN_VALUE`）、`short`→`(7).toShort()`、`byte`→`(7).toByte()`，float64 的 `--inputs` 值同样走该 helper。
+  - 实测：`/tmp/probe_ktw`（Long/Short/Byte/Char 四函数）修复前多条 kotlinc 错误，修复后 `Recorded 55 cases for 4 functions`。
+  - 测试：`internal/ts/kotlin_width_test.go`（ktDialect 宽度表）；`internal/record/values_test.go` 新增 `TestKotlinIntegerLiteralsCarryTheWidth`（含 Long.MIN_VALUE 与 float64→5L）与 `TestByteTableStaysInOneByte`。
 - **fix: Java fuzz passes dialects and stringJSON keeps astral runes**
   - `internal/fuzz/java.go` 的 `javaFuzzSource` 调 `record.JavaLiteral(v)` 不传参数类型，String 参数的单字符值（"a"、"$" 等）被写成 char 字面量 —— 与上一轮 Java recorder 修的同一处；改为 `record.JavaLiteral(v, ts[i])`。
   - 修完在 `/tmp/jstr`（`public static String echo(String s)`）跑 fuzz 仍 2/10 不一致：`echo("ß中}\u003eὠ0 {")` 期望 emoji 而端口报错。根因是 `internal/record/java_recorder.go` 的 `stringJSON` 对所有 `r > 0x7e` 用 `\u%04x`，U+1F600 输出 5 位 `\u1f600`，Go JSON 解成 `\u1f60`+`0` = "ὠ0"，录制参数被改坏（原式返回仍是 emoji）。现只转义 `<0x20` 控制字符，其余保留 UTF-8（JSON 与 Java 源均合法）。
