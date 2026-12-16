@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（228 条）
+## 四、让检查本身可信（229 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C++ header units reach bench and fuzz too**
+  - `internal/bench/bench.go` 的 C/C++ 编译计时条件补 `.hpp`/`.hh`；`internal/fuzz/fuzz.go` 的 C/C++ 分支与 typed 扩展名列表同样补上。`analyze`（`ReadableExtensions` / `LangOf`）与 `record`（`runtimeFor`）本来就接受这两个扩展名，中间两层却把它们落到 bench/fuzz 的 node 默认分支（报 Unknown file extension 或把头文件当 JS 跑）。
+  - 实测：`/tmp/hppf/m.hpp`（`inline int twice(int n) { return n * 2; }`）scaffold → record **17 cases**；Go 端口后 `fuzz --count 10 --seed 3` 报 **10/10 fresh calls match**；`bench --json` 产出含 `port_ns` 的行。（gate 在该临时端口上 2/17 不匹配因为端口用 int64 模拟而 C++ 是 32 位，与本次路由修复无关。）
 - **feat: record measures PowerShell line coverage through breakpoints**
   - `internal/record/powershell_recorder.go` 的驱动新增 `[string]$CovPath = ''`（第 6 个参数）：dot-source 单元后遍历 `@(Get-Content $Unit)`（单行文件时 `Get-Content` 返回单个 string，`[i]` 取到 char 报 `[System.Char]` 没有 `Trim`，smoke 的 `function Same($n) { return $n }` 因此失败；套 `@()` 稳定成数组），跳过空白/`}`/`{`/`#`/`function`/`param` 行，对其余行设 `Set-PSBreakpoint -Script (Resolve-Path $Unit).Path -Line $lineNo -Action { [void]$global:__gaHitLines.Add($lineNo) }.GetNewClosure()`（`$PSBreakpoint` 在 Action 里为空，实测 `[int]$PSBreakpoint.Line` 全为 0；`GetNewClosure()` 才捕获 `$lineNo`；不对不可执行行过滤时断点会命中下一语句导致假行号），结束时 `Get-PSBreakpoint | Remove-PSBreakpoint` 并把行号排序写 `powershell-lines.txt`。
   - `internal/record/record.go`：PowerShell 分支传 `work/powershell-lines.txt`，通用运行后调用 `writePowerShellCoverage`；`internal/record/coverage.go` 解析行号（去 BOM/CRLF、非数字跳过），按单元非空行写 `coverage.json`。

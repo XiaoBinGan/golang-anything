@@ -76,6 +76,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`.hpp` / `.hh` 单元在 `bench` 与 `fuzz` 走 C++ 分支**：`analyze` 与 `record` 早已接受头文件里的 `inline` C++ 函数，但 bench 的编译计时分支和 fuzz 的 C/C++ 分支只列了 `.c/.cc/.cpp/.cxx`，`.hpp/.hh` 会落到 node 默认分支；两处补齐，typed 参数列表也加上这两个扩展名。
 - **`profile` 不再把 `dotnet run` 交给 dotnet-trace**：`isDotnetWorkload` 现在要求第二个参数是 `.dll`/`.exe`，`profile.Run` 对其它 dotnet 调用立即报错并提示传编译好的 `dotnet path/to/App.dll`；之前 `dotnet run -c Release` 会包住 CLI 进程一直等到 5 分钟超时。
 - **`.jsx` / `.mts` / `.cts` 的 `record` 不再报 no recorder**：`runtimeFor` 漏了 `LangOf` 接受的这三个扩展名，合法的 JS/TS 单元在 record 前就被拒；现在都映射到 node，并把过时的「只有 TS/JS/Python/Ruby/Java」错误文案改成当前全部有录制器的语言清单（含 PHP/Kotlin/C#/PowerShell/C/C++/Rust/Swift）。
 - **Rust 的 `--only` 接通**：`rustRecorder` 之前收了 `extras` 却从不收 `only`，`record --only` 对 `.rs` 静默录了所有导出；现在函数签名新增 `only map[string]bool`，计划调用循环与 `--inputs` 循环都按它过滤，`record.go` 的独立 `.rs` 分支与 cargo 分支传 `onlySet(opts.Only)`。

@@ -131,7 +131,7 @@ func Run(opts Options) (Result, error) {
 	// is the one that knows them. For the dynamic languages dialectType below is that same mapping.
 	typeOf := dialectType
 	typed := false
-	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".ps1", ".psm1", ".swift"} {
+	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".ps1", ".psm1", ".swift"} {
 		if strings.HasSuffix(m.Unit, ext) {
 			typed = true
 			break
@@ -427,7 +427,7 @@ func Run(opts Options) (Result, error) {
 		}
 		cmd = nil
 	case strings.HasSuffix(m.Unit, ".c"), strings.HasSuffix(m.Unit, ".cc"), strings.HasSuffix(m.Unit, ".cpp"),
-		strings.HasSuffix(m.Unit, ".cxx"):
+		strings.HasSuffix(m.Unit, ".cxx"), strings.HasSuffix(m.Unit, ".hpp"), strings.HasSuffix(m.Unit, ".hh"):
 		byFn := map[string][]string{}
 		rets := map[string]string{}
 		for _, e := range m.Exports {

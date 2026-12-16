@@ -329,7 +329,8 @@ func Run(opts Options) (Result, error) {
 		handled = true
 	}
 	if strings.HasSuffix(m.Unit, ".c") || strings.HasSuffix(m.Unit, ".cpp") ||
-		strings.HasSuffix(m.Unit, ".cc") || strings.HasSuffix(m.Unit, ".cxx") {
+		strings.HasSuffix(m.Unit, ".cc") || strings.HasSuffix(m.Unit, ".cxx") ||
+		strings.HasSuffix(m.Unit, ".hpp") || strings.HasSuffix(m.Unit, ".hh") {
 		cpp := !strings.HasSuffix(m.Unit, ".c")
 		ext, compiler := ".c", "clang"
 		if cpp {
