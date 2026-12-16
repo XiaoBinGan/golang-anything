@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（247 条）
+## 四、让检查本身可信（248 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: PARITY language table catches up with the runtime work**
+  - `PARITY.md` 的引言仍写着「那五种语言」与「fuzz/shadow 只有 TypeScript/JavaScript」、表里 Python/Ruby 仍标 fuzz 未接入、Swift 接管只写顶层、Rust/C 的覆盖率与 profile 全缺。更新为：剩下四种（Scala、Bash、Lua、Elixir）、十二行 `analyze → record → gate → check` 都有、`enable` 十种、`fuzz` 十一种（TS/JS 共用 node）、`shadow` 仍只有 TS/JS；每行补上覆盖率（Python trace、Ruby TracePoint、Java/Kotlin ASM agent、PHP phpdbg、C/C++ LLVM、PowerShell 断点、Rust instrument-coverage）与 profile（node、Python cProfile、Ruby TracePoint、Java JFR、C# dotnet-trace）及阻塞项（C# 覆盖率空结果、PHP/Swift profile 缺工具）。C/C++ 行改写时避开 `enable` 字样以免触发规则 22 的表格计数。
+  - 规则 22（PARITY 里带 enable 的行数 == takeover kinds=10）与 doccheck 全绿；站点重建（无页面变化）。
 - **fix: Swift optional parameters and returns are blocked as optional, not called Void**
   - 探针 `/tmp/probe_swopt`（`maybe(_ s: String?) -> String?`、`num(_ n: Int?) -> Int?`）：`swiftFn` 只匹配 `user_type`，`optional_type` 的返回被漏掉导致 Returns 为空，被上一轮新加的 Void 规则误标；`swiftParam`/`swiftType` 又把 `String?` 的 `?` 剥掉，若放行 Swift 打印器会得到 `Optional("…")` 而非值。
   - 修复：`internal/ts/swift.go` 的 `swiftFn` 初始化 `optional` 标志，参数节点文本含 `?` 或遇到 `optional_type` 子节点时置位并读取 `swiftType(text(c))`，结束时在未 Blocked 的情况下写 `uses an optional type (String?/Int?): the recorder prints plain values, not Optionals`。

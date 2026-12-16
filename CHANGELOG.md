@@ -65,6 +65,7 @@
 - Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；C#/Java/Kotlin 的块写在**类型里面**，PHP 的写在同一文件顶层函数之后，`disable` 按改名清单逐字节还原。
 
 ### 工具与文档
+- **PARITY 的逐语言表同步到当前状态**：原文仍写「五种语言落后、analyze 十种、fuzz 只有 TS/JS、Python/Ruby 没有 fuzz 驱动、Swift 接管只两层」；现在写清剩下四种（Scala/Bash/Lua/Elixir）、十二行 analyze/record/gate/check、十种 enable、十一种 fuzz、各语言覆盖率/profile 的实测状态（C# dotnet-coverage 空结果、PHP/Swift profile 缺工具都如实标注）。
 - **manual 增加各语言能力矩阵**：列出 11 种语言的 record/gate、fuzz runner、bench、覆盖率手段、profile 手段与 enable 状态，并写明未测量项及当前阻塞（C# dotnet-coverage 空结果、Rust LLVM 版本不匹配、macOS 无 xctrace）。
 - **修正 README 的「没有转译器」说法**：`synth` 已能对 Rust/Python 子集做源码翻译或按录到的调用建决定表，English README、中文及 13 份翻译里的「golang-anything 里没有转译器」改为如实描述 `synth` 的范围，其余仍由编码助手写。
 

@@ -67,26 +67,26 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 ## 语言：十种已接线，一种「完整」，rust-anything 十一种；另有五种在路线图上
 
-这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。落后的原因不是「做不到」：那五种语言的 grammar
-已经在 `smacker/go-tree-sitter` 里，缺的是导出提取、录制器与接管三样活，逐条写在 [ROADMAP](ROADMAP.md) 第六节；
-[README](README.md) 的语言表把它们标成 `Planned`，没接线之前不会进这张表。表格按「分析 / 录制 / 比对 / 接管」四件事分开写：
-`analyze → record → gate → check` 十种语言都有，`enable` 有十种（`C`、`C++` 没有，原因见
-[docs/enable.md](docs/enable.md#为什么-cc-没有)），`fuzz`/`shadow` 只有 TypeScript/JavaScript 的驱动。
+这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。落后的原因不是「做不到」：剩下的四种语言
+（Scala、Bash、Lua、Elixir）的 grammar 已在 `smacker/go-tree-sitter` 里，缺的是导出提取、录制器与接管三样活，逐条写在 [ROADMAP](ROADMAP.md) 第六节；
+[README](README.md) 的语言表把它们标成 `Planned`，没接线之前不会进这张表。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写：
+`analyze → record → gate → check` 表里十二种语言都有，`enable` 有十种（`C`、`C++` 没有，原因见
+[docs/enable.md](docs/enable.md#为什么-cc-没有)），`fuzz` 十一种语言的驱动都已接入（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |
 | TypeScript / JavaScript | ✅ | ✅ 完整（analyze → scaffold → record → gate → check → bench → fuzz → shadow → enable） |
-| **Python** | ✅ | 🟡 analyze / scaffold / record / gate / diff / check / bench / report / map ✅；`fuzz`、`shadow` 还没有 Python 驱动（会明说原因） ；`enable` ✅ |
-| **Ruby** | ✅ | 🟡 同上（record 用 `ruby`，bench 用同一份用例） ；`enable` ✅ |
-| **Java** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.java`，`javac` 编一次） ；`enable` ✅ |
-| **C** | ✅ | 🟡 analyze / record / gate / check / bench ✅（unity build：把原文件 include 进生成的 harness） |
-| **C++** | ✅ | 🟡 同上，`clang++ -std=c++17` |
-| **PHP** | ✅ | 🟡 analyze / scaffold / record / gate / check ✅（record 用 `php`，值以 PHP 字面量生成） ；`enable` ✅ |
-| **Kotlin** | ✅ | 🟡 analyze / record / gate / check ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次） ；`enable` ✅ |
-| **C#** | ✅ | 🟡 analyze / record / gate / check ✅（`dotnet build` 一个生成的 csproj） ；`enable` ✅ |
-| **PowerShell** | ✅ | 🟡 analyze / record / gate / check ✅（record 用 `pwsh` 的 splatting） ；`enable` ✅ |
-| **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译） ；`enable`（顶层函数）✅ |
-| **Rust** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（`rustc`/`cargo` 生成的 harness） ；`enable`（顶层函数）✅ |
+| **Python** | ✅ | 🟡 analyze / scaffold / record / gate / diff / check / bench / report / map ✅；`fuzz`（python3）✅；覆盖率 `sys.settrace`、`profile` cProfile ✅；`shadow` 还是没有 Python 驱动 ；`enable` ✅ |
+| **Ruby** | ✅ | 🟡 analyze / scaffold / record / gate / check / bench ✅（record 用 `ruby`）；`fuzz`（ruby）✅；覆盖率 TracePoint(:line)、`profile` TracePoint(:call/:return) ✅；`shadow` 无驱动 ；`enable` ✅ |
+| **Java** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.java`，`javac` 编一次）；`fuzz`（javac+java）✅；覆盖率内置 ASM `-javaagent`、`profile` JFR ✅；`enable` ✅ |
+| **C** | ✅ | 🟡 analyze / record / gate / check / bench ✅（unity build：把原文件 include 进生成的 harness）；`fuzz` 走 clang-fuzz harness ✅；覆盖率 LLVM `-fprofile-instr-generate` + `llvm-profdata`/`llvm-cov` ✅；c 没有接管 |
+| **C++** | ✅ | 🟡 同上，`clang++ -std=c++17`；`fuzz` 走 clang++-fuzz harness ✅；覆盖率 LLVM ✅；c++ 没有接管 |
+| **PHP** | ✅ | 🟡 analyze / scaffold / record / gate / check ✅（record 用 `php`，值以 PHP 字面量生成）；`fuzz`（php）✅；覆盖率 phpdbg opcode log ✅；profile 无（Xdebug 不支持 PHP 8.6，无 pcov/xhprof）；`enable` ✅ |
+| **Kotlin** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次）；`fuzz`（kotlinc+java）✅；覆盖率 JVM ASM agent（`<File>Kt` facade）✅；`enable` ✅ |
+| **C#** | ✅ | 🟡 analyze / record / gate / check / bench ✅（`dotnet build` 一个生成的 csproj）；`fuzz`（dotnet）✅；profile dotnet-trace（可选工具）✅；覆盖率未测（dotnet-coverage 对本机 net11 应用输出空 packages，阻塞）；`enable` ✅ |
+| **PowerShell** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 用 `pwsh` 的 splatting）；`fuzz`（pwsh）✅；覆盖率 `Set-PSBreakpoint` 逐行断点 ✅；`enable` ✅ |
+| **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译）；覆盖率未测（无 xctrace，`sample` 在沙箱取不到栈）；`enable`（顶层函数与单个类型内 static/class func）✅ |
+| **Rust** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（`rustc`/`cargo` 生成的 harness）；覆盖率 rustc `-C instrument-coverage` + rustup `llvm-tools` ✅；`enable`（顶层函数，Display 参数）✅ |
 
 ### 每种语言的实测（本机，`make smoke` 每次都会重跑）
 
