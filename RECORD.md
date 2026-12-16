@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（216 条）
+## 四、让检查本身可信（217 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift takes over top-level functions through Port.swift**
+  - `internal/bridge/bridge.go` 新增 `swiftWrapper` 模板并写 `Port.swift`：`enum Port` 用 `Process` + `Pipe` 启动 `portctl --tab`（`GOLANG_ANYTHING_PORTCTL` 或当前目录 `portctl`），`Port.call(name, [Any?])` 每行 `name\targ…` 写一行读一行，`ok\t`/`err\t` 解析；按 manifest 导出生成 `static func <name>(_ args: Any?...) -> String`。
+  - `internal/switched/swift.go`：`takeover(".swift") → "swift"`；`Enable` 需要 `Port.swift`+`portctl`，对每个包装函数先 `swiftCheck`（拒绝 `static func`/`class func`、默认参数、非已知返回类型），再把 `func <fn>(` 重命名为 `func __go_anything_original_<fn>(`；`renderSwift` 从重命名后的声明重读参数（外部标签/内部名/类型）与返回类型，生成 `public func <fn>(…) -> T { let s = Port.call("<fn>", [args]); return Int(s)! }`（`Double`/`Bool`/`String`/`Character` 相应转换），`disable` 按标记和改名清单还原。
+  - 文档/测试：`scripts/smoke.sh` 加「takeover in Swift」段（port 答 `n*2+1` 区分原式，`swiftc` 编译后跑出 7，`disable` 字节一致）；`internal/switched/swift_test.go`（顶层 wrap+disable 字节一致、static 成员拒绝且不改文件）；`internal/switched/switched_test.go`、`internal/bridge/bridge_test.go` 补 `Port.swift`；README/README_zh 接管表加 Swift 行、`docs/enable.md`/`ROADMAP.md` 机制表加 Swift 行并把「八种」改「九种」。
+  - 未做：类型成员（`static`/`class func`）的 Swift 接管、带默认参数的函数；已实测 `/tmp/swen` 的 `twice(7)` 经 Go 端口输出 14 且 `disable` 还原字节。
 - **feat: bench times Swift originals through a generated harness**
   - 新增 `internal/bench/swift_bench.go`：`swiftBenchPlan(work)` 读 `work/params.json`（`path`/`types`/`labels`）并按 `golang-anything.json` 的导出过滤；`swiftBenchSource` 生成 `main.swift`，为每个导出写一个 `repeat { for _ in 0..<repeatCount { sink &+= String(describing: callee(...)).count } } while elapsed < minMs && rounds < 10000` 循环，`DispatchTime.now().uptimeNanoseconds` 计时，调用用 `record.SwiftLiteral` 与外部标签，结果打印 `{"name","cases","ns"}` 数组（与 Kotlin 的 bench 行格式一致）。
   - `internal/bench/bench.go` 的 `.swift` 分支用 `swiftc -O <unit> <work>/swiftbench/main.swift -o bench-bin` 编译，运行 `bench-bin <minMS> <repeat>` 取 stdout 为 `bench-original.json`。

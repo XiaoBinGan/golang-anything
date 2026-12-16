@@ -16,7 +16,7 @@ func TestRunWritesEveryWrapperAndTheWireEachSpeaks(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	// `portctl` itself is compiled by `build`; what `bridge` writes is its source, `cmd/portctl/main.go`.
-	for _, want := range []string{"index.cjs", "port.py", "port.rb", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "answer.go"} {
+	for _, want := range []string{"index.cjs", "port.py", "port.rb", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "Port.swift", "answer.go"} {
 		found := false
 		for _, f := range files {
 			if filepath.Base(f) == want {
@@ -30,7 +30,7 @@ func TestRunWritesEveryWrapperAndTheWireEachSpeaks(t *testing.T) {
 			t.Errorf("%s was reported but is not on disk: %v", want, err)
 		}
 	}
-	tab := map[string]bool{"Port.java": true, "Port.kt": true, "port.ps1": true}
+	tab := map[string]bool{"Port.java": true, "Port.kt": true, "port.ps1": true, "Port.swift": true}
 	for name := range tab {
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
@@ -57,7 +57,7 @@ func TestEveryWrapperNamesTheExport(t *testing.T) {
 	if _, err := Run(Options{CrateDir: dir, Crate: "example.com/x/crate", Unit: "src/a.ts", Exports: []string{"pad"}}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	for _, name := range []string{"port.py", "port.rb", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1"} {
+	for _, name := range []string{"port.py", "port.rb", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "Port.swift"} {
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)

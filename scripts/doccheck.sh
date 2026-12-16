@@ -652,7 +652,7 @@ fi
 tab_bad=$(python3 - <<'PYW'
 import re
 src = open('internal/bridge/bridge.go', encoding='utf-8').read()
-files = {'javaWrapper': 'Java', 'ktWrapper': 'Kotlin', 'ps1Wrapper': 'PowerShell'}
+files = {'javaWrapper': 'Java', 'ktWrapper': 'Kotlin', 'ps1Wrapper': 'PowerShell', 'swiftWrapper': 'Swift'}
 on_tab = {lang for name, lang in files.items()
           if 'const %s = ' % name in src and '--tab' in src.split('const %s = ' % name, 1)[1][:4000]}
 doc = open('docs/enable.md', encoding='utf-8').read()

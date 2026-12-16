@@ -401,7 +401,7 @@ python3 - docs/enable.md <<'PYV'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-s = s.replace('Java / Kotlin / PowerShell 走 **tab 协议**', 'Java / Kotlin 走 **tab 协议**', 1)
+s = s.replace('Java / Kotlin / PowerShell / Swift 走 **tab 协议**', 'Java / Kotlin / PowerShell 走 **tab 协议**', 1)
 s = s.replace('PowerShell 用同一条线是', '用同一条线是', 1)
 open(p, 'w').write(s)
 PYV

@@ -1273,6 +1273,37 @@ GOPORT
 try "swift: record -> bridge -> gate" bash -c "cd '$WORK/swiftf' && $GO bridge go-ports/s-go >/dev/null 2>&1 && $GO gate go-ports/s-go 2>&1 | grep -q 'every case matches'"
 try "swift: fuzz pairs fresh calls" bash -c "cd '$WORK/swiftf' && $GO fuzz --count 10 --seed 3 go-ports/s-go 2>&1 | grep -q 'fresh calls match'"
 try "swift: bench measures both sides" bash -c "cd '$WORK/swiftf' && $GO bench --json go-ports/s-go 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"rows\"] and d[\"rows\"][0][\"port_ns\"] > 0 else 1)'"
+echo
+echo "== takeover in Swift: enable, call the Go port, disable =="
+mkdir -p "$WORK/swiften"
+printf 'public func twice(_ n: Int) -> Int { return n * 2 }\n' > "$WORK/swiften/lib.swift"
+printf 'module smoke-swiften\n\ngo 1.24\n' > "$WORK/swiften/go.mod"
+try "swift: scaffold for enable" bash -c "cd '$WORK/swiften' && $GO scaffold --unit lib.swift go-ports/s-go >/dev/null 2>&1 && sed -i '' 's|example.com/s-go|smoke-swiften/go-ports/s-go|g' go-ports/s-go/*.go go-ports/s-go/golang-anything.json go-ports/s-go/cmd/*/main.go 2>/dev/null"
+cat > "$WORK/swiften/go-ports/s-go/port.go" <<'GOPORT'
+package port
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice}
+
+func twice(args []any) (any, error) {
+	switch v := args[0].(type) {
+	case float64:
+		return int(v)*2 + 1, nil
+	case string:
+		if n, err := strconv.Atoi(v); err == nil {
+			return n*2 + 1, nil
+		}
+	}
+	return nil, fmt.Errorf("TypeError: expected a number")
+}
+GOPORT
+try "swift: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; printf 'print(twice(3))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
 
 echo
 echo "== the four that arrived last =="

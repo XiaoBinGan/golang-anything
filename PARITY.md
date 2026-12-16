@@ -70,7 +70,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。落后的原因不是「做不到」：那五种语言的 grammar
 已经在 `smacker/go-tree-sitter` 里，缺的是导出提取、录制器与接管三样活，逐条写在 [ROADMAP](ROADMAP.md) 第六节；
 [README](README.md) 的语言表把它们标成 `Planned`，没接线之前不会进这张表。表格按「分析 / 录制 / 比对 / 接管」四件事分开写：
-`analyze → record → gate → check` 十种语言都有，`enable` 有八种（`C`、`C++` 没有，原因见
+`analyze → record → gate → check` 十种语言都有，`enable` 有九种（`C`、`C++` 没有，原因见
 [docs/enable.md](docs/enable.md#为什么-cc-没有)），`fuzz`/`shadow` 只有 TypeScript/JavaScript 的驱动。
 
 | 语言 | rust-anything | golang-anything |
@@ -85,6 +85,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 | **Kotlin** | ✅ | 🟡 analyze / record / gate / check ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次） ；`enable` ✅ |
 | **C#** | ✅ | 🟡 analyze / record / gate / check ✅（`dotnet build` 一个生成的 csproj） ；`enable` ✅ |
 | **PowerShell** | ✅ | 🟡 analyze / record / gate / check ✅（record 用 `pwsh` 的 splatting） ；`enable` ✅ |
+| **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译） ；`enable`（顶层函数）✅ |
 
 ### 每种语言的实测（本机，`make smoke` 每次都会重跑）
 

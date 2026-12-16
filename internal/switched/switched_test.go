@@ -269,7 +269,7 @@ func TestEveryBlockIsRemovable(t *testing.T) {
 				t.Fatal(err)
 			}
 			// `enable` refuses a crate whose wrapper for that language was never generated; this test is about the block, so the wrappers are stubbed.
-			for _, name := range []string{"index.cjs", "portctl", "port.rb", "port.py", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1"} {
+			for _, name := range []string{"index.cjs", "portctl", "port.rb", "port.py", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "Port.swift"} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o644); err != nil {
 					t.Fatal(err)
 				}

@@ -73,6 +73,8 @@ func takeover(unit string) (string, bool) {
 		return "kotlin", true
 	case ".ps1":
 		return "powershell", true
+	case ".swift":
+		return "swift", true
 	}
 	return "", false
 }
@@ -112,7 +114,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java), Kotlin (.kt) and PowerShell (.ps1) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1) and Swift (.swift) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -147,6 +149,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "powershell" {
 		needed = []string{"port.ps1", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "swift" {
+		needed = []string{"Port.swift", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -194,6 +200,16 @@ func Enable(opts Options) (string, error) {
 	if kind == "kotlin" {
 		for _, fn := range javaWrappable(opts, names) {
 			text = strings.Replace(text, "fun "+fn+"(", "fun __go_anything_original_"+fn+"(", 1)
+		}
+	}
+	if kind == "swift" {
+		for _, fn := range javaWrappable(opts, names) {
+			if err := swiftCheck(text, fn); err != nil {
+				return "", err
+			}
+		}
+		for _, fn := range javaWrappable(opts, names) {
+			text = strings.Replace(text, "func "+fn+"(", "func __go_anything_original_"+fn+"(", 1)
 		}
 	}
 	if kind == "java" {
@@ -317,6 +333,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderKotlin(opts, names, rel, name)
 	} else if kind == "powershell" {
 		return renderPowerShell(opts, names, rel, name)
+	} else if kind == "swift" {
+		return renderSwift(opts, names, rel, original, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
