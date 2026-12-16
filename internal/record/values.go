@@ -78,8 +78,10 @@ func LiteralValues(dialect string) []any {
 	return out
 }
 
-// JavaLiteral writes one Go value as a Java expression.
-func JavaLiteral(v any) string {
+// JavaLiteral writes one Go value as a Java expression. An optional dialect ("char" or "String") decides
+// whether a one-rune string is a char literal or a String literal; without it the old one-rune heuristic is
+// kept for callers that do not know the parameter type.
+func JavaLiteral(v any, dialect ...string) string {
 	switch x := v.(type) {
 	case int64:
 		if x > math.MaxInt32 || x < math.MinInt32 {
@@ -99,7 +101,11 @@ func JavaLiteral(v any) string {
 	case bool:
 		return strconv.FormatBool(x)
 	case string:
-		if len([]rune(x)) == 1 {
+		d := ""
+		if len(dialect) > 0 {
+			d = dialect[0]
+		}
+		if d == "char" || (d == "" && len([]rune(x)) == 1) {
 			return javaCharOrString(x)
 		}
 		return javaString(x)

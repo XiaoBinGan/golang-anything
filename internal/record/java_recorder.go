@@ -77,7 +77,7 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 		for _, args := range planCalls(types) {
 			call := make([]string, len(args))
 			for i, v := range args {
-				call[i] = JavaLiteral(v)
+				call[i] = JavaLiteral(v, types[i])
 			}
 			invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(call, ", "))
 			addCall(name, invocation, ArgsJSONLiteral(args, types))
@@ -92,7 +92,7 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 			}
 			call := make([]string, len(c.Args))
 			for i, v := range c.Args {
-				call[i] = JavaLiteral(v)
+				call[i] = JavaLiteral(v, entry.Types[i])
 			}
 			invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(call, ", "))
 			addCall(c.Fn, invocation, ArgsJSONLiteral(c.Args, entry.Types))

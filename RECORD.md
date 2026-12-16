@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（230 条）
+## 四、让检查本身可信（231 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java string parameters are written as string literals**
+  - 真 bug：`internal/record/values.go` 的 `JavaLiteral(v)` 不看参数类型，凡单字符字符串一律写 char 字面量；Java 单元的 `String` 参数从字符串表里拿到 `"a"`、`"$"`、`"0"` 等单字符值时就生成 `M.echo('a')`，javac 报「不兼容的类型: char无法转换为String」，`record` 直接失败。实测 `/tmp/jstr/M.java`（`public static String echo(String s)`）在修补前 record 编不过。
+  - 修复：`JavaLiteral(v any, dialect ...string)`——`dialect` 为 `"char"` 写 char、为 `"String"` 写字符串字面量、不传时保留旧启发式（兼容既有调用）；`internal/record/java_recorder.go` 的计划调用与 extras 调用都传 `types[i]`/`entry.Types[i]`；`internal/bench/java_source.go` 的 `parts[i]` 改调 `record.JavaLiteral(v, types[i])`（此前 bench 的 Java harness 同样会为单字符 String 参数生成 char）。
+  - 顺带补上 `"String"`（大写 dialect）在 typed 路径的缺口：`internal/scaffold/scaffold.go` 的 `goType` 增加 `String`→`string`（typed stub 生成），`internal/bench/bench.go` 的 `typedStubWritten` 与 `callOnArgs`/`prepareOnArgs` 接受 `"String"`，Java/Kotlin/Swift 的 String 导出因此有 typed 入口。
+  - 实测：`/tmp/jstr` 修补后 `record --unit M.java` 录出 **91 cases**，bench --json 的 `echo` 行 `typed` 为 True。
+  - 测试：新增 `internal/record/java_literal_test.go`（`JavaLiteral("a")` 旧默认 char、`("a","char")` char、`("a","String")` 字符串、`("abc","String")` 字符串）；`go build`/`go test` 通过。
 - **fix: node profile drops frames from files outside the repo**
   - CI on c61f5ea failed on Go 1.24 only: `internal/profile` `TestRunNeedsAWorkloadAndSaysSoWhenNothingRan` got `[{Function:(top level) File:noop.mjs Share:9.09}]` because the noop script was written inside the repo and on a slow runner one V8 sample landed on its top-level frame. `summarise` also kept frames whose `relTo` returned `<outside>`, unlike the Python summariser (`python_parse.go:42` checks `file == "<outside>"`): now the node summariser skips them too (comment says it keeps only the repository's own code).
   - 测试改为把 `noop.mjs` 写到另一 `t.TempDir()`（真正不触达仓库），并在 `profile_test.go` 新增 `TestSummariseSkipsFramesOutsideTheRepository`（合成一个 outside url 的 top-level sample 必须被丢弃）；`go test ./internal/profile/ -count=3` 连续通过。

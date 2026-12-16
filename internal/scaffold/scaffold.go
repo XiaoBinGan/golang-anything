@@ -538,7 +538,7 @@ func goType(t string, javaLike bool) string {
 		return "float64"
 	case "int", "int32", "int64", "integer", "long":
 		return "int"
-	case "string", "char":
+	case "string", "String", "char":
 		return "string"
 	case "bool", "boolean":
 		return "bool"

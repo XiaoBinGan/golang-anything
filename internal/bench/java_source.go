@@ -102,7 +102,7 @@ func javaBenchSource(className, classPackage string, plan map[string][]string, r
 		for _, args := range calls {
 			parts := make([]string, len(args))
 			for i, v := range args {
-				parts[i] = literal(v)
+				parts[i] = record.JavaLiteral(v, types[i])
 			}
 			// Calling it is the work, and touching the answer keeps the JIT from proving the call is dead.
 			// The first version cast every answer to long: a boolean-returning unit (CharUtils.isAscii)

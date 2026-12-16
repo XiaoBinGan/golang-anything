@@ -738,7 +738,7 @@ func typedStubWritten(name, returns string) bool {
 	}
 	switch strings.TrimSpace(returns) {
 	case "number", "float", "float64", "int", "int32", "int64", "integer", "long",
-		"string", "char", "bool", "boolean":
+		"string", "String", "char", "bool", "boolean":
 		return true
 	}
 	return false
@@ -755,7 +755,7 @@ func callOnArgs(name string, params []string, javaLike bool) string {
 	args := make([]string, len(params))
 	for i, p := range params {
 		switch strings.TrimSpace(p) {
-		case "string", "char":
+		case "string", "String", "char":
 			args[i] = fmt.Sprintf("args[%d].(string)", i)
 		case "number", "float", "float64":
 			args[i] = fmt.Sprintf("args[%d].(float64)", i)
@@ -785,7 +785,7 @@ func prepareOnArgs(name string, params []string, javaLike bool) string {
 	var binds, args []string
 	for i, p := range params {
 		switch strings.TrimSpace(p) {
-		case "string", "char":
+		case "string", "String", "char":
 			binds = append(binds, fmt.Sprintf("v%d := args[%d].(string)", i, i))
 			args = append(args, fmt.Sprintf("v%d", i))
 		case "number", "float", "float64":

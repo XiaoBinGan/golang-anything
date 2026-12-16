@@ -76,6 +76,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Java 的 `String` 参数不再被写成 char 字面量**：`JavaLiteral` 原来对单字符字符串一律写 `'a'`，Java 单元只要有 `String` 参数，录制器生成的 `M.echo('a')` 就让 javac 报「char 无法转换为 String」，整个 record 失败；现在 `JavaLiteral(v, dialect...)` 按 dialect 决定：`char` 写 char、`String` 写字符串字面量、无 dialect 保持旧启发式的兼容行为，`java_recorder` 与 bench 的 Java harness 都传入参数类型。
 - **`profile` 丢弃仓库外文件的 node 帧**：V8 采样里来自仓库外脚本（例如放在临时目录的 workload）的帧会显示成 `<outside>`，Python summariser 早已跳过而 node summariser 没跳；这会让「未触达仓库代码」的 profile 偶尔出现 `(top level) 9%` 行（CI 1.24 的 `TestRunNeedsAWorkloadAndSaysSoWhenNothingRan` 因此偶发失败）。现补上跳过，并让该测试的 noop 脚本真正放在仓库外（原来放在 repo 里，采样器偶尔抓到其顶层执行）。
 - **`.hpp` / `.hh` 单元在 `bench` 与 `fuzz` 走 C++ 分支**：`analyze` 与 `record` 早已接受头文件里的 `inline` C++ 函数，但 bench 的编译计时分支和 fuzz 的 C/C++ 分支只列了 `.c/.cc/.cpp/.cxx`，`.hpp/.hh` 会落到 node 默认分支；两处补齐，typed 参数列表也加上这两个扩展名。
 - **`profile` 不再把 `dotnet run` 交给 dotnet-trace**：`isDotnetWorkload` 现在要求第二个参数是 `.dll`/`.exe`，`profile.Run` 对其它 dotnet 调用立即报错并提示传编译好的 `dotnet path/to/App.dll`；之前 `dotnet run -c Release` 会包住 CLI 进程一直等到 5 分钟超时。
