@@ -761,6 +761,11 @@ func runBuild(args []string) error {
 		return fmt.Errorf("build takes one crate folder")
 	}
 	dir := fs.Arg(0)
+	if _, err := os.Stat(filepath.Join(dir, "cmd", "portctl")); err != nil {
+		// bridge writes cmd/portctl and answer.go; before that `go build ./cmd/portctl` answered
+		// "stat .../cmd/portctl: directory not found" wrapped in "building the port: exit status 1".
+		return fmt.Errorf("build: %s has no cmd/portctl yet: run `golang-anything bridge %s` once before build (it writes the bridge source and answer.go)", dir, dir)
+	}
 	out, err := filepath.Abs(filepath.Join(dir, "portctl"))
 	if err != nil {
 		return err

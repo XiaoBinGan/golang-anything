@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（255 条）
+## 四、让检查本身可信（256 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: build names the missing bridge step instead of stat cmd/portctl not found**
+  - 同一个缺 `bridge` 的探针 `/tmp/checktest`（Java `twice`，scaffold+record 未 bridge）执行 `build`：报 `stat /tmp/checktest/go-ports/p-go/cmd/portctl: directory not found` 与 `golang-anything: building the port: exit status 1`；`cmd/portctl` 是 `bridge` 生成的目标目录，错误没提示缺哪步。
+  - 修复：`main.go` 的 `runBuild` 在 `filepath.Abs` 之前检查 `cmd/portctl`，缺失返回 `build: <dir> has no cmd/portctl yet: run \`golang-anything bridge <dir>\` once before build (it writes the bridge source and answer.go)`。实测 `/tmp/checktest` 输出即为该提示。
+  - 测试：`cli_test.go` 追加 `TestBuildNamesTheMissingBridgeStep`（空目录调用 runBuild，错误含 `golang-anything bridge` 与 `cmd/portctl`）。
 - **fix: check names the missing bridge step instead of Cannot find module index.cjs**
   - 紧接着 gate 的提示：在 `/tmp/checktest`（Java `twice`，scaffold+record 未 bridge）执行 `check`，报 `replaying through the wrapper: exit status 1 (Error: Cannot find module '/tmp/checktest/go-ports/p-go/index.cjs')`——`index.cjs` 是 `bridge` 写的 wrapper（Java 也有一份供 `check` 走 portctl），错误没说是缺命令。
   - 修复：`main.go` 的 `runCheck` 在拿到绝对目录后检查 `index.cjs`，缺失返回 `check: <crate> has no index.cjs yet: run \`golang-anything bridge <crate>\` once before check (it writes the wrappers and answer.go)`。实测 `/tmp/checktest` 由原来的 node MODULE_NOT_FOUND 变为这条提示。

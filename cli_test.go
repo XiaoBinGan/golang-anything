@@ -118,3 +118,14 @@ func TestCheckNamesTheMissingBridgeStep(t *testing.T) {
 		t.Fatalf("error does not name the missing bridge step: %v", err)
 	}
 }
+
+func TestBuildNamesTheMissingBridgeStep(t *testing.T) {
+	dir := t.TempDir()
+	err := runBuild([]string{dir})
+	if err == nil {
+		t.Fatal("runBuild succeeded without cmd/portctl")
+	}
+	if !strings.Contains(err.Error(), "golang-anything bridge") || !strings.Contains(err.Error(), "cmd/portctl") {
+		t.Fatalf("error does not name the missing bridge step: %v", err)
+	}
+}
