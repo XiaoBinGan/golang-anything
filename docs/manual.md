@@ -209,22 +209,21 @@ golang-anything gate     go-ports/lib
 **在 crate 里也一样能录**：单元所在目录往上找到 `Cargo.toml` 时，`record` 会在 `<crate>/.golang-anything/` 里生成一个
 小 cargo 包，**把该 crate 的 `[dependencies]` 抄进去**（`{ workspace = true }` 从工作区根 `<workspace.dependencies>` 取，
 `path = "…"` 改写成绝对路径），于是 `use serde_json::Value` 这类导入按项目本来的方式解析。代价是首次编译要几分钟，
-所以 Rust 的录制超时是 20 分钟而不是 2 分钟。`bench`/`report` 还没有 Rust 计时器，会明说。
+所以 Rust 的录制超时是 20 分钟而不是 2 分钟。`bench`/`report` 也有 Rust 计时器：独立 `.rs` 用 `rustc`，crate 内单元用同一套 cargo 包，`report` 因此能算加速比。
 
-**会点名跳过**（走 stderr，不写进 cases.jsonl）：
+**会标 Blocked**（`analyze` 显示「stays in the original」并写原因、manifest 带 `blocked`，`record` 跳过它们，不会留下 0 例导出）：
 
 | 情况 | 为什么 |
 | --- | --- |
-| `&self` / `&mut self` 方法 | 端口得先拥有那个结构体；先做 `promote` 式的包装，或把状态搬进 Go |
-| 返回结构体/未知类型 | Rust 打印 `Row { cells: [] }`，Go 复现不了这种 `Debug` 输出，录了也无法比对 |
-| 返回 `Option<T>` | 同上（`Some(5)`），等一个 JSON 化的打印器 |
-| 参数是 `&[u8]`、`&dyn Fn`、`Vec<T>` | 生成器还没有这些类型 |
-| 单元所在的 crate 根本编不过 | cargo 会给出与项目相同的错误；这不是工具的问题，`analyze` 仍然规划这个单元 |
+| `&self` / `&mut self` 方法 | 端口得先拥有那个结构体；先做 `promote` 式的包装，或把状态搬进 Go（原因 `takes &self: …`） |
+| 返回结构体/未知类型 | Rust 打印 `Row { cells: [] }`，Go 复现不了这种 `Debug` 输出，录了也无法比对（原因 `returns a type the recorder cannot print (Row)`） |
+| 参数没有字面量（`&dyn Fn`、泛型、结构体参数等） | 生成器写不出对应字面量（原因 `has a parameter type the Rust recorder has no literal for (…)`；`&[u8]`/`Vec<u8>` 参数和 `Option`/`Result`/`Vec` 返回已支持） |
+| 单元所在的 crate 根本编不过 | 这不是 Blocked：cargo 会给出与项目相同的错误，`analyze` 仍然规划这个单元 |
 
 `ws_accept` 那种「纯函数但依赖 `sha1`/`base64`」的单元**已经能录**：harness 现在是一个真正的 cargo 包（见上）。
 
 **`bench` / `report` 也能用**：每个导出生成一个计时 harness（同样的字面量、同样的 cargo 包），`report` 因此能给 Rust 单元出
-「原式 per call / Go per call / 加速比」。**`fuzz` 对独立 `.rs` 可以**：`fuzz` 按 manifest 的原始 Rust 类型生成参数（`i64` 先截成整数以匹配 harness 字面量），用 `RustAnswersSource` + `rustc` 编译运行原式 harness；cargo crate 里的单元仍明说「needs a cargo harness」，先用 `record --inputs` 手工补用例。
+「原式 per call / Go per call / 加速比」。**`fuzz` 对独立 `.rs` 与 cargo crate 单元都可以**：独立 `.rs` 用 `RustAnswersSource` + `rustc` 编译运行原式 harness；crate 内单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`）。
 
 ## 给 agent 用
 
@@ -248,7 +247,7 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
 ## 常见坑
 
 - **`record` 会真跑原式**：在副本上工作，服务指向测试库。它只写 `<repo>/<crate>/`，`clean` 负责清掉。
-- **`--inputs` 不是每种语言都读**：Python / Ruby / JavaScript 的驱动器在运行时读它；**Java 与 C# 的记录器还没接线，会明说**。
+- **`--inputs` 所有已接线的录制器都读**：驱动器式（Python / Ruby / JavaScript 等）在运行时读 `inputs.jsonl`，生成源码式（Java / C# / Kotlin / Swift / Rust / C / C++ / PowerShell 等）在生成时把调用写进 harness。
 - **`--only` 拼错名字会报错**并列出真实导出名（`record --only` 会**重写** `cases.jsonl`，其他函数的用例会消失）。
 - **PHP 单元要先装依赖**：记录器从单元目录向上找第一个 `vendor/autoload.php`；没有它，`symfony/console` 这种库连加载都过不去。
 - **Java 单元要能解析兄弟类**：记录器用 `-sourcepath` 加 `import <pkg>.<Class>;`；C# 会先试兄弟文件。

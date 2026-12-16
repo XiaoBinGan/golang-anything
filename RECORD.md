@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（251 条）
+## 四、让检查本身可信（252 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: manual Rust capability and --inputs notes catch up**
+  - `docs/manual.md` 的 Rust 一节仍写「`bench`/`report` 还没有 Rust 计时器，会明说」（同节后面又说 bench/report 能用）、「返回 `Option<T>` 等 JSON 打印器」「参数 `&[u8]`/`Vec<T>` 没做」「会点名跳过、走 stderr 不写 cases」「cargo crate 的 fuzz 仍明说 needs a cargo harness」——实测/代码：`internal/bench/bench.go` 有 `rustBenchRows`（standalone rustc + cargo 包）；`/tmp/probe_rsopt` Option<i64> 10 例、`/tmp/probe_rsbytes` &[u8] 4 例；`rustBlockUnsupported` 在 analyze/manifest 标 Blocked（`takes &self…`、`returns a type the recorder cannot print (Row)`、`has a parameter type the Rust recorder has no literal for`）；`internal/fuzz/fuzz.go` 第 238 行用 `record.RustHarnessManifest` 生成 cargo 包。`常见坑` 的「`--inputs` 不是每种语言都读，Java 与 C# 没接线」也过期：`javaRecorder`/`csharpRecorder` 均有 `extras ...[]inputCall`，C/C++/Kotlin/PowerShell/Rust/Swift 也都有 extras 或 driver。
+  - 修改：重写 Rust 的 Blocked 表（去掉 Option/&[u8]/Vec<T> 参数三行，补 reason 文案与 crate 编不过的说明）、bench/fuzz 段落；`--inputs` 一条改为「所有已接线录制器都读（驱动器式运行时读 inputs.jsonl，生成源码式写进 harness）」。
+  - 站点重建 21 页（`docs/manual.html` 更新）；`doccheck` 通过。
 - **docs: ROADMAP Rust/Swift sections catch up with recording and takeover**
   - `ROADMAP.md` 的 Rust 段仍写「结构体/Option 返回值没做、&[u8] 参数没做、引用别的 crate 需要真正的 cargo 包」，Swift 段仍写「接管仍未做」，§6 标题/候选仍写「从十种到十五种」「加到 15 种」。实测：`/tmp/probe_rsopt`（`pub fn pick(n:i64)->Option<i64>`）record 10 例；`/tmp/probe_rsbytes`（`pub fn sum(xs:&[u8])->i64`）record 4 例；cargo 路径在 record.RustHarnessManifest 已接（本会话前几轮 /tmp/rscargo2 验证）；`rustBlockUnsupported` 已把 &self/结构体/无字面量参数标 Blocked；Swift `enable` 已接（Port.swift+portctl）。
   - 修改：ROADMAP §7 两段重写（列出可录的 Option/Result/Vec、&[u8]、cargo；未做的走 Blocked 原因）、§6 标题改「从十二种到十六种：…还剩四种要接线」、候选里去掉 Swift/Rust 并明确 Scala 最快/Lua/Bash 试验田。
