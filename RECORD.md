@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（221 条）
+## 四、让检查本身可信（222 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures Java line coverage through a built-in ASM agent**
+  - 新增 `internal/record/java_coverage.go`：`javaCoverageAgent` 是一个 `java.lang.instrument` premain agent，用 JDK 内部 `jdk.internal.org.objectweb.asm`（`Opcodes.ASM6`，JDK 11 的内部 ASM 没有 ASM7；`COMPUTE_MAXS` 在 `visitLineNumber` 后插指令会让验证器报 "Expecting a stackmap frame"，改用 `COMPUTE_FRAMES`）在每个 `visitLineNumber` 后插入 `GaCoverageAgent.hit(className, line)`，命中集合在关闭钩子里写 `java-lines.txt`（每行 `internal/Class:line`）。
+  - `javaCoverageAgentJar(work)` 用 `javac --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED` 编到 `work/agent`、用 `jar --create --manifest`（`Premain-Class: GaCoverageAgent`）打包 `ga-coverage-agent.jar`；`record.go` 的 Java 分支在找到 jar 时用 `java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:<jar>=<work>/java-lines.txt -cp classes Recorder`，运行成功后调 `writeJavaCoverage`。
+  - `writeJavaCoverage(path, unitPath, crateDir)` 按 `SF` 同类的规则匹配单元基名（含 `Base$*` 嵌套类），把命中的行号折成非空行写 `coverage.json`。
+  - 实测：`/tmp/jcov/M.java`（`same(int n)` 带 `if` 分支）→ `Recorded 17 cases`，`coverage.json` 为 **3/8 (37.5%)**，`work/java-lines.txt` 含 `M:3`/`M:4`/`M:6` 与 Recorder 自身行。
+  - 测试：`internal/record/coverage_test.go` 新增 `TestWriteJavaCoverageMatchesClassAndNestedClasses`（3/9，`Other` 不计）；`smoke.sh` 的 Java 段加断言 `coverage.json` 含 `"measured": true`；`docs/manual.md` 覆盖率说明加入 Java。
 - **feat: record measures C and C++ line coverage through LLVM**
   - `internal/record/record.go` 的 c/cpp 分支：编译参数加 `-fprofile-instr-generate -fcoverage-mapping`（harness include 单元，故 instrument 覆盖到原文件），recorder 运行时 `run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+<work>/c.profraw)`；运行成功调用 `writeCXXCoverage(binary, profPath, unitPath, crateDir)`。
   - `internal/record/coverage.go`：`llvmTool(name)` 先试 `xcrun -f <name>` 再 `exec.LookPath`（Apple clang 把 llvm-profdata/llvm-cov 装在 CommandLineTools 但不在 PATH）；`writeCXXCoverage` 跑 `llvm-profdata merge -sparse p -o c.profdata` 与 `llvm-cov export <binary> -instr-profile=... -format=lcov`；`writeLCOVCoverage` 解析 `SF:`/`DA:line,count`（绝对路径 + EvalSymlinks 双向匹配单元），把 count>0 的行折成非空行覆盖写 `coverage.json`。工具缺失时静默返回。

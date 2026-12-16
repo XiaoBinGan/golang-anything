@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Java 覆盖率**：`record` 的 Java 分支编译并打包 `GaCoverageAgent`（`java.lang.instrument` + `jdk.internal.org.objectweb.asm`，`visitLineNumber` 插 `hit(className,line)`、关闭钩子写 `java-lines.txt`），用 `--add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:...` 跑 Recorder；`writeJavaCoverage` 按类名（含 `Base$*` 嵌套类）匹配单元并写 `coverage.json`。
 - **C/C++ 覆盖率**：`record` 的 c/cpp 分支给 `clang`/`clang++` 加 `-fprofile-instr-generate -fcoverage-mapping`，recorder 运行时设 `LLVM_PROFILE_FILE=<work>/c.profraw`；录完用 `xcrun -f`/PATH 找 `llvm-profdata merge -sparse` 与 `llvm-cov export -format=lcov`，`writeLCOVCoverage` 按 `SF:`/`DA:line,count` 统计单元非空行写 `coverage.json`（工具缺失时静默跳过）。
 - **Rust 接管（`enable`/`disable`）**：`takeover(".rs")`，把顶层 `fn` 重命名为 `__go_anything_original_<fn>`，在文件末尾插入自带 `std` 版 tab 协议模块（`Command`/`Pipe`/`BufReader`）的块并按原签名生成 `format!("{}", arg)` 包装；仅接受 Display 参数与 `i*/u*/f*/bool/String/char/()` 返回，`&self`、结构体参数/返回或 `where` 被拒绝。
 - **Swift 接管扩到单个类型内的 `static`/`class func`**：`Enable` 按 `static func`/`class func` 两种声明分别改名，`swiftCheck` 不再拒绝带类型修饰的函数；`renderSwift` 读回参数标签与可见性生成 `public static func <fn>(…)`；块由 `swiftOwnerClose` 找最近的外层类型括号插入，跨多个类型或顶层与成员混用会被拒绝；默认参数仍拒绝。

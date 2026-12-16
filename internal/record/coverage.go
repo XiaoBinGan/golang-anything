@@ -392,3 +392,6 @@ func writeLCOVCoverage(raw []byte, unitPath, crateDir string) {
 	}
 	writeCoverageJSON(covered, total, true, "", crateDir)
 }
+
+// execCommand is a small alias so java_coverage.go can call exec.Command without importing os/exec there.
+var execCommand = exec.Command

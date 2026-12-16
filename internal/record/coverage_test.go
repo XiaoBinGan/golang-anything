@@ -140,3 +140,30 @@ func TestWriteLCOVCoverageCountsExecutedLines(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 2/6", got)
 	}
 }
+
+func TestWriteJavaCoverageMatchesClassAndNestedClasses(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "Bar.java")
+	src := "public class Bar {\n    public static int f(int n) {\n        if (n == 0) {\n            return 0;\n        }\n        return n;\n    }\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hits := "com/x/Bar:2\ncom/x/Bar$Inner:3\ncom/x/Other:4\ncom/x/Bar:5\n"
+	path := filepath.Join(dir, "java-lines.txt")
+	if err := os.WriteFile(path, []byte(hits), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeJavaCoverage(path, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recordedCoverage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	// Eight non-blank lines; lines 2, 3 and 5 are hit by Bar / Bar$Inner; com/x/Other is ignored.
+	if !got.Measured || got.Total != 8 || got.Covered != 3 {
+		t.Fatalf("coverage = %+v, want measured 3/8", got)
+	}
+}

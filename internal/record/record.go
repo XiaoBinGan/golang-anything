@@ -491,12 +491,23 @@ func Run(opts Options) (Summary, error) {
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
-		cmd = exec.CommandContext(ctx, "java", "-cp", classes, "Recorder")
+		javaCovPath := ""
+		javaArgs := []string{}
+		if jar := javaCoverageAgentJar(work); jar != "" {
+			javaCovPath = filepath.Join(work, "java-lines.txt")
+			javaArgs = append(javaArgs, "--add-exports", "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+				"-javaagent:"+jar+"="+javaCovPath)
+		}
+		javaArgs = append(javaArgs, "-cp", classes, "Recorder")
+		cmd = exec.CommandContext(ctx, "java", javaArgs...)
 		cmd.Stderr = os.Stderr
 		// The harness prints to stdout: capture it and write the staged file itself.
 		stdout, err := cmd.Output()
 		if err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		if javaCovPath != "" {
+			writeJavaCoverage(javaCovPath, unitPath, opts.CrateDir)
 		}
 		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
 			return Summary{}, err

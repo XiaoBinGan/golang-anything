@@ -1231,6 +1231,7 @@ try "ruby: record runs the original" bash -c "cd '$WORK/rb' && printf 'module rb
 try "ruby: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/rb/go-ports/s-go/coverage.json'"
 try "java: analyze finds it"     bash -c "mkdir -p $WORK/jv && printf 'public final class M {\n  public static int twice(int n) { return n * 2; }\n}\n' > $WORK/jv/M.java && $GO analyze '$WORK/jv' | grep -q java"
 try "java: record runs the original" bash -c "cd '$WORK/jv' && printf 'module jv\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit M.java go-ports/m-go >/dev/null 2>&1 && $GO record --unit M.java go-ports/m-go 2>&1 | grep -q 'cases'"
+try "java: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/jv/go-ports/m-go/coverage.json'"
 try "c: analyze finds it"        bash -c "mkdir -p $WORK/cc && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cc/m.c && $GO analyze '$WORK/cc' | grep -q '(c)'"
 try "c: record runs the original" bash -c "cd '$WORK/cc' && printf 'module cc\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.c go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.c go-ports/m-go 2>&1 | grep -q 'cases'"
 try "c: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/cc/go-ports/m-go/coverage.json'"
