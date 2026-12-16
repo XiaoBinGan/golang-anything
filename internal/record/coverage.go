@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -278,6 +279,99 @@ func writePHPCoverage(path, unitPath, crateDir string) {
 			}
 			var n int
 			if _, err := fmt.Sscanf(ln, "%d", &n); err == nil {
+				executed[n] = true
+			}
+		}
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if executed[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir)
+}
+
+// llvmTool finds an LLVM tool on PATH or through xcrun (Apple clang installs llvm-cov and llvm-profdata under
+// CommandLineTools without putting them on PATH).
+func llvmTool(name string) string {
+	if out, err := exec.Command("xcrun", "-f", name).Output(); err == nil {
+		if p := strings.TrimSpace(string(out)); p != "" {
+			return p
+		}
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return ""
+}
+
+// writeCXXCoverage turns the instrumented recorder's profraw into an LCOV trace through llvm-profdata and
+// llvm-cov export -format=lcov, then counts the unit's executed non-blank lines into coverage.json.
+func writeCXXCoverage(binary, profPath, unitPath, crateDir string) {
+	profdata := llvmTool("llvm-profdata")
+	cov := llvmTool("llvm-cov")
+	if profdata == "" || cov == "" {
+		return
+	}
+	merged := filepath.Join(filepath.Dir(profPath), "c.profdata")
+	if exec.Command(profdata, "merge", "-sparse", profPath, "-o", merged).Run() != nil {
+		return
+	}
+	raw, err := exec.Command(cov, "export", binary, "-instr-profile="+merged, "-format=lcov").Output()
+	if err != nil {
+		return
+	}
+	writeLCOVCoverage(raw, unitPath, crateDir)
+}
+
+// writeLCOVCoverage parses LCOV SF/DA records and writes coverage.json for the unit file.
+func writeLCOVCoverage(raw []byte, unitPath, crateDir string) {
+	unitAbs, _ := filepath.Abs(unitPath)
+	unitReal := unitAbs
+	if rp, err := filepath.EvalSymlinks(unitAbs); err == nil {
+		unitReal = rp
+	}
+	executed := map[int]bool{}
+	current := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "SF:"):
+			current = strings.TrimPrefix(line, "SF:")
+			abs := current
+			if !filepath.IsAbs(abs) {
+				abs, _ = filepath.Abs(abs)
+			}
+			if rp, err := filepath.EvalSymlinks(abs); err == nil {
+				abs = rp
+			}
+			if abs == unitReal || abs == unitAbs {
+				current = "match"
+			} else {
+				current = ""
+			}
+		case strings.HasPrefix(line, "DA:") && current == "match":
+			fields := strings.Split(strings.TrimPrefix(line, "DA:"), ",")
+			if len(fields) < 2 {
+				continue
+			}
+			var n, count int
+			if _, err := fmt.Sscanf(fields[0], "%d", &n); err != nil {
+				continue
+			}
+			if _, err := fmt.Sscanf(fields[1], "%d", &count); err != nil {
+				continue
+			}
+			if count > 0 {
 				executed[n] = true
 			}
 		}

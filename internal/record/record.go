@@ -429,7 +429,7 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		binary := filepath.Join(work, "recorder")
-		args := []string{"-O1", "-o", binary, harness}
+		args := []string{"-O1", "-fprofile-instr-generate", "-fcoverage-mapping", "-o", binary, harness}
 		if runtime == "c" {
 			// The unit is included, not linked: a C unit's functions are not in a library yet.
 			args = append(args, "-lm")
@@ -441,17 +441,14 @@ func Run(opts Options) (Summary, error) {
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
+		profPath := filepath.Join(work, "c.profraw")
 		run := exec.CommandContext(ctx, binary)
-		// The app host looks for a shared runtime and finds none: the SDK installed by brew keeps it under
-		// its own root, and DOTNET_ROOT is how the host is told. Without it the run dies with 131 and a
-		// sentence about installing .NET on a machine that has it.
-		if root := dotnetRoot(); root != "" {
-			run.Env = append(os.Environ(), "DOTNET_ROOT="+root)
-		}
+		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
 		stdout, err := run.Output()
 		if err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
+		writeCXXCoverage(binary, profPath, unitPath, opts.CrateDir)
 		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
 			return Summary{}, err
 		}

@@ -118,3 +118,25 @@ func TestWritePHPCoverageCountsExecutedLines(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 2/7", got)
 	}
 }
+
+func TestWriteLCOVCoverageCountsExecutedLines(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "m.c")
+	src := "int f(int n) {\n    if (n) {\n        return 1;\n    }\n    return 0;\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lcov := "SF:" + unit + "\nDA:2,1\nDA:3,0\nDA:5,2\nend_of_record\n"
+	writeLCOVCoverage([]byte(lcov), unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recordedCoverage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Measured || got.Total != 6 || got.Covered != 2 {
+		t.Fatalf("coverage = %+v, want measured 2/6", got)
+	}
+}

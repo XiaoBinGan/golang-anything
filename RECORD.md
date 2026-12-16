@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（220 条）
+## 四、让检查本身可信（221 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures C and C++ line coverage through LLVM**
+  - `internal/record/record.go` 的 c/cpp 分支：编译参数加 `-fprofile-instr-generate -fcoverage-mapping`（harness include 单元，故 instrument 覆盖到原文件），recorder 运行时 `run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+<work>/c.profraw)`；运行成功调用 `writeCXXCoverage(binary, profPath, unitPath, crateDir)`。
+  - `internal/record/coverage.go`：`llvmTool(name)` 先试 `xcrun -f <name>` 再 `exec.LookPath`（Apple clang 把 llvm-profdata/llvm-cov 装在 CommandLineTools 但不在 PATH）；`writeCXXCoverage` 跑 `llvm-profdata merge -sparse p -o c.profdata` 与 `llvm-cov export <binary> -instr-profile=... -format=lcov`；`writeLCOVCoverage` 解析 `SF:`/`DA:line,count`（绝对路径 + EvalSymlinks 双向匹配单元），把 count>0 的行折成非空行覆盖写 `coverage.json`。工具缺失时静默返回。
+  - 实测：`/tmp/ccov/m.c`（`int same(int n){ if (n==0){return 0;} return n; }`）→ `Recorded 17 cases`，`coverage.json` 为 **6/6 (100%)**，`work/c.profraw` 与 `c.profdata` 生成；C++ 同分支 `clang++` 同样会走这两个标志。
+  - 测试：`internal/record/coverage_test.go` 新增 `TestWriteLCOVCoverageCountsExecutedLines`（DA:2,1/DA:3,0/DA:5,2 → 2/6）；`smoke.sh` 的 C 段加断言 `coverage.json` 含 `"measured": true`；`docs/manual.md` 覆盖率说明加入 C/C++。
 - **feat: Rust takes over top-level functions over an inline tab module**
   - `internal/switched/rust.go`：`rustDeclaration` 从源码声明解析参数与返回类型（平衡括号、拒绝 `self`/模式参数/默认形态），`rustDisplayType` 只接受 `i*/u*/f*/bool/String/&str/str/char`，`rustReturnExpr` 映射 `()`/`String`/`bool`/`char`/数值（`s.parse::<T>().unwrap()`）；`renderRust` 生成块内自带 `mod __go_anything_port`（`Mutex<Option<Port>>`、`Command::new(...).arg("--tab")`、`BufReader` 读一行、`ok\t`/`err\t` 解析），并为每个已改名函数写 `pub fn <fn>(orig params) -> T { let s = __go_anything_port::call("fn", &[format!("{}", arg)]); ... }`（保留 `pub` / `pub(crate)` 可见性）。
   - `switched.go`：`takeover(".swift")` 之后加 `takeover(".rs") → "rust"`；`enable` 需要已有 `portctl`（`golang-anything build` 生成）；Rust 不能依赖 `javaWrappable`（manifest 里返回是 `i64` 不是 Java dialect），`Enable` 用 `rustCheck` 过滤/验证 `names` 并只对通过者改名，若一个都没有或 `--only` 指向不可包装函数则明确报错且不写文件；`render` 增加 `renderRust`。
