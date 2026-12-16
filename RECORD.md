@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（244 条）
+## 四、让检查本身可信（245 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C/C++ struct and unknown types block the export instead of the unit**
+  - 探针 `/tmp/probe_cxs`（`struct Row`、`int twice(int)`、`int get(Row r)`、`Row make()`）：`cDialect` 不认 struct，映射为 `any`，recorder 写出 int/string/bool 字面量；clang++ 报 20 个错误，整个单元失败（`twice` 也录不了）。
+  - 修复：`internal/ts/parse_cgo.go` 的 `cExports` 在 append 前调用 `blockUnsupportedTypes(&fn)`；参数为 `any` → `has a parameter type the recorder has no literal for (arrays, collections and unknown classes stay in the original)`，返回为 `any` → `returns a type the recorder cannot print (...)`，`buffer` 参数仍由 analyze 的 `takes a mutable buffer` 规则处理。
+  - 实测：`/tmp/probe_cxs` 的 manifest 中 `get`/`make` 带 blocked、`twice` 为空；`record` 报 `Recorded 17 cases for 1 functions`。
+  - 测试：`internal/ts/blocked_types_test.go` 增加 C++ struct 参数/C++ struct 返回两例；`TestSupportedTypesStayUnblocked` 增加 C++ `twice(int)` 不 Blocked 的断言。
 - **fix: unsupported Rust exports are blocked, not left with zero cases**
   - 探针 `/tmp/probe_rsu`（`pub fn first(xs: Vec<i64>)`、`pub fn build(n: i64) -> Row`、`pub fn twice(n: i64) -> i64`、`impl Row { pub fn width(&self) -> i64 }`）：analyze 把 4 个全算成 exports，`record` 只录了 `twice` 10 例（first/build/width 的调用被 `rustLiteral`/`rustReturnKind`/self 跳过），导出留在计划里但 0 例——和 Swift/Java/C#/Kotlin 的 blocking 不一致。
   - 修复：`internal/ts/rust.go` 新增 `rustBlockUnsupported`（&self → `takes &self: the port has to own the struct first…`；参数类型不在可写字面量表 → `has a parameter type the Rust recorder has no literal for (Vec<i64>)`；返回类型不可打印 → `returns a type the recorder cannot print (Row)`）与 `rustParamPrintable`/`rustReturnPrintable`（递归放行 `Result<ok,E>`/`Option<T>`/`Vec<T>` 的可打印内层、`&'a str` 生命周期）；在 `rsExports` 顶层函数和 impl 方法 append 前调用。

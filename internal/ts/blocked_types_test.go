@@ -27,6 +27,10 @@ func TestUnsupportedTypesAreBlockedNotPlanned(t *testing.T) {
 			"public func first(_ xs: [Int]) -> Int { return xs.count }\n", "first"},
 		{"swift void return", Swift, "M.swift",
 			"public func noop(_ n: Int) { }\n", "noop"},
+		{"c++ struct param", Cpp, "M.cpp",
+			"struct Row { int n; };\nint get(Row r) { return r.n; }\n", "get"},
+		{"c++ struct return", Cpp, "M.cpp",
+			"struct Row { int n; };\nRow make() { return Row{1}; }\n", "make"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,5 +66,12 @@ func TestSupportedTypesStayUnblocked(t *testing.T) {
 	}
 	if len(swift.Fns) != 1 || swift.Fns[0].Blocked != "" {
 		t.Errorf("supported Swift export was blocked: %+v", swift.Fns)
+	}
+	cpp, err := ParseSource([]byte("struct Row { int n; };\nint twice(int n) { return n * 2; }\n"), Cpp, "M.cpp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cpp.Fns) != 1 || cpp.Fns[0].Blocked != "" {
+		t.Errorf("supported C++ export was blocked: %+v", cpp.Fns)
 	}
 }

@@ -882,6 +882,10 @@ func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			}
 		}
 		walkRaises(n, func(line int) { fn.ThrowLines = append(fn.ThrowLines, line) })
+		// Structs and other unknown C/C++ types fall through cDialect to "any"; the recorder writes
+		// literals for "any" (an int, a string, a bool) and clang rejected every call on a struct parameter
+		// or a struct return (20 errors on one unit). Block the export the way the typed languages do.
+		blockUnsupportedTypes(&fn)
 		out = append(out, fn)
 	}
 	return out
