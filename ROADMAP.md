@@ -288,7 +288,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 3. **录制器**（跑原式）：一个能 spawn 该语言运行时的 driver，加一张把记录值变成该语言字面量的表。JS / Python / Ruby 是 driver 式，
    Java / C# / PHP / PowerShell 是生成源码式——两种骨架都已存在，新语言二选一。
 
-按这个顺序，**加到 15 种**的候选是 Swift、Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
+按这个顺序，**加到 15 种**的候选是 Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
 **探过的第四步（录制器这一层）**：这台机器有 `swiftc`（Apple Swift 6.1.2，`/usr/bin/swiftc`），一个「读计划、调原式、
@@ -317,7 +317,9 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 `user_type` 子节点上，返回类型是 `function_body` 之前最后一个 `user_type`。接线时要写的正是把
 `Int` / `String` / `Bool` / `Double` 映射到本工具的 dialect 名，其余照 Java 那一套（静态方法形状最接近）。
 
-**接一个语言前要先定的口径**（今天没定，写在这里免得下次卡住）：只做「接线 + 导出提取」时，
+**已定**：Swift 已按「甲」接线为 `analyze only`（grammar 与导出提取已接，`analyze` 能读；`record` 与接管未做，见 README 语言表）。
+
+**接一个语言前要先定的口径**：只做「接线 + 导出提取」时，
 `analyze` 能列出单元但 `record` 跑不了（没有该语言的驱动器）。这时 README 那张表该给什么状态？
 
 - **甲：`analyze only` 也算已接线。** 规则 37 认三种状态（`Verified` / `Tested` / `analyze only`）。

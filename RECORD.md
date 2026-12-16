@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（211 条）
+## 四、让检查本身可信（212 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift is wired for analyze (exports extracted, analyze-only)**
+  - `internal/ts/types.go` 新增 `Swift Lang = "swift"` 与 `LangOf(".swift")`；`language()` 返回 `swift.GetLanguage()`；`internal/ts/swift.go` 的 `swiftExports` 读顶层 public `func` 与 class/struct/enum/extension 里的 public `static`/`class func`（实例方法按 Java/C# 口径跳过），参数取 `parameter`（外部/内部标签，类型取末段），返回取 `function_body` 前最后一个 `user_type`，类型 `Int…UInt64`→`int`、`Double/Float`→`float`、`Bool`→`boolean`、`String`→`String`、`Character`→`char`、其余 `any`；泛型 `type_parameters` 标 `Generic`。
+  - 配套：`analyze.ReadableExtensions` 加 `.swift`、`unsupported` 去 `.swift`；`internal/analyze/planned.go` 与 ROADMAP §6 候选（Scala、Lua、Bash、Elixir）同步；README（en/zh）Swift 行改 `analyze only` 并补图例，doccheck 规则 37 把 `analyze only` 计入「能读的语言」；smoke 的 Swift 断言改为「analyze 能读出 A.swift」，原 `reads nothing for .swift` / `grammar already…Swift` 断言同步。
+  - 测试：`internal/ts/swift_test.go`（顶层 public func + static struct 方法、隐藏/实例方法被跳过、类型映射）；`internal/analyze/readable_test.go`、`empty_test.go`、`internal/ts/python_test.go` 更新 Swift 预期（empty 用 `.lua`）。
+  - 剩余：Swift 录制器与接管（ROADMAP §6 步骤 4、8）；`/tmp` 无 swiftc 探针重跑，故未在真实 Swift 库上跑 gate。
 - **docs: READMEs stop claiming there is no translator**
   - `synth` 已经会对 Rust/Python 子集做源码翻译，或按录到的调用建决定表；English README 第 46/63 行、中文页与 13 份翻译里的「golang-anything 里没有转译器 / not a translator」仍写着旧口径。改为如实描述：`synth` 负责它翻得动的纯函数（Rust/Python 子集）与决定表，超出的部分编码助手写；保留「不是整程序翻译器」的限定。所有语言页同步改写，并重建 15 个语言页面。
 - **feat: record measures PHP line coverage through phpdbg**

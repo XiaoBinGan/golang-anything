@@ -18,8 +18,11 @@ func TestReadableExtensionsAreTheOnesLangOfAccepts(t *testing.T) {
 	if _, ok := ts.LangOf("file.go"); ok {
 		t.Errorf("LangOf accepts .go, so it belongs in ReadableExtensions")
 	}
-	if _, ok := ts.LangOf("file.swift"); ok {
-		t.Errorf("LangOf accepts .swift, so it belongs in ReadableExtensions")
+	if _, ok := ts.LangOf("file.swift"); !ok {
+		t.Errorf("LangOf no longer accepts .swift, but ReadableExtensions lists it")
+	}
+	if _, ok := ts.LangOf("file.pl"); ok {
+		t.Errorf("LangOf accepts .pl, so it belongs in ReadableExtensions")
 	}
 }
 

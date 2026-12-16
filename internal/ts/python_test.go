@@ -61,9 +61,9 @@ func TestLangOfKnowsWhatItCannotRead(t *testing.T) {
 	if lang, ok := LangOf("Main.java"); !ok || lang != Java {
 		t.Errorf("Main.java: %v %v", lang, ok)
 	}
-	// Kotlin is read now too. Swift is not.
-	if _, ok := LangOf("Main.swift"); ok {
-		t.Error("LangOf claims to read Swift")
+	// Kotlin is read now too, and Swift is wired for analyze (no recorder yet).
+	if lang, ok := LangOf("Main.swift"); !ok || lang != Swift {
+		t.Errorf("Main.swift: %v %v", lang, ok)
 	}
 	if lang, ok := LangOf("app.py"); !ok || lang != Python {
 		t.Errorf("app.py: %v %v", lang, ok)

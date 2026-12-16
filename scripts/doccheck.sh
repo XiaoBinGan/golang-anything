@@ -857,7 +857,7 @@ for candidate in ('README.md', 'docs/readme/README_zh.md'):
 if section is None:
     print('no page carries the roadmap table')
     raise SystemExit(0)
-rows = re.findall(r'^\| [^|]+ \| \*{0,2}(Verified|Tested)\*{0,2} \|', section, flags=re.M)
+rows = re.findall(r'^\| [^|]+ \| \*{0,2}(Verified|Tested|analyze only)\*{0,2} \|', section, flags=re.M)
 bad = []
 if not langs:
     bad.append('internal/ts/types.go: LangOf was not found')

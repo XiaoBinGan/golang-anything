@@ -9,7 +9,6 @@ import "sort"
 // This list is the roadmap in ROADMAP.md §6 and nothing else keeps the two in step. That is deliberate: wiring one of
 // these means deleting its line here in the same commit, and the analyze output stops calling it "on the roadmap".
 var planned = map[string]string{
-	".swift": "Swift",
 	".scala": "Scala",
 	".sc":    "Scala",
 	".lua":   "Lua",

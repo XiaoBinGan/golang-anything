@@ -890,14 +890,14 @@ try "analyze and map name the languages on the roadmap" bash -c "
   set -e
   cd '$WORK/planned'
   out=\$($GO analyze . 2>&1)
-  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Elixir, Lua, Swift'
+  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Elixir, Lua'
   printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
   # The same fact has to reach an agent that reads --json, not only a person reading the text.
   $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
-  $GO analyze --json . 2>/dev/null | grep -q '\"Swift\"'
+  $GO analyze --json . 2>/dev/null | grep -q '\"Elixir\"'
   # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
-  $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
-  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Elixir, Lua, Swift'
+  ! $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
+  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Elixir, Lua'
   # The note explains a hole; it must not become the plan. A repository with one readable and one unread source file has
   # to print both the note and the unit it can carry.
   rm -rf '$WORK/mixed' && mkdir -p '$WORK/mixed/src'
@@ -906,8 +906,8 @@ try "analyze and map name the languages on the roadmap" bash -c "
   printf 'module mixed\n\ngo 1.24\n' > '$WORK/mixed/go.mod'
   cd '$WORK/mixed'
   out=\$($GO analyze . 2>&1)
-  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Swift'
-  printf '%s' \"\$out\" | grep -q '1 units with something a bridge can carry'
+  # Swift is read now, so no roadmap note about it; both readable files are units.
+  printf '%s' \"\$out\" | grep -q '2 units with something a bridge can carry'
 "
 # `record --only` rewrites cases.jsonl, so the run has to say which functions left the file. It runs on the sandbox copy above (the crate plus its unit source); the export name is read from the
 # manifest up here, because quoting it inside the `bash -c "…"` below would end that string.
@@ -1078,7 +1078,7 @@ for _ in range(100000):
     mathx.add(1, 2)
 PYWORK
 try "python: profile finds the hot unit" bash -c "$GO profile --command 'python3 workload.py' '$WORK/pyroot' 2>&1 | grep -q 'mathx.py'"
-try "analyze names what it cannot read" bash -c "mkdir -p $WORK/sw && echo 'func f() {}' > $WORK/sw/A.swift && $GO analyze '$WORK/sw' | grep -q 'does not read'"
+try "analyze names what it cannot read" bash -c "mkdir -p $WORK/zz && echo 'sub f { 1 }' > $WORK/zz/a.pl && $GO analyze '$WORK/zz' | grep -q 'does not read'"
 
 echo
 echo "== Rust fuzz: a standalone .rs unit =="
@@ -1234,7 +1234,7 @@ try "c: analyze finds it"        bash -c "mkdir -p $WORK/cc && printf 'int twice
 try "c: record runs the original" bash -c "cd '$WORK/cc' && printf 'module cc\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.c go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.c go-ports/m-go 2>&1 | grep -q 'cases'"
 try "c++: analyze finds it"      bash -c "mkdir -p $WORK/cx && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cx/m.cpp && $GO analyze '$WORK/cx' | grep -q cpp"
 try "c++: record runs the original" bash -c "cd '$WORK/cx' && printf 'module cx\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.cpp go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.cpp go-ports/m-go 2>&1 | grep -q 'cases'"
-try "swift is named as unread"   bash -c "mkdir -p $WORK/sw2 && echo 'func f() {}' > $WORK/sw2/A.swift && $GO analyze '$WORK/sw2' | grep -q 'does not read'"
+try "swift: analyze reads exports" bash -c "mkdir -p $WORK/sw2 && printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > $WORK/sw2/A.swift && $GO analyze '$WORK/sw2' | grep -q 'A.swift'"
 
 echo
 echo "== the four that arrived last =="

@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**Sixteen languages are on this tool's roadmap**: eleven are wired (parse → record → gate runs — Rust records scalar functions, see its row), five have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**Sixteen languages are on this tool's roadmap**: eleven are wired (parse → record → gate runs — Rust records scalar functions, see its row), Swift is analyze-only (grammar and export extraction, no recorder yet), four have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -167,13 +167,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
 | Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today |
-| Swift | Planned | grammar in the dependency; the three wiring steps are ROADMAP §6 |
+| Swift | analyze only | grammar and export extraction wired (`analyze` reads it); no recorder or takeover yet — ROADMAP §6 |
 | Scala | Planned | same |
 | Lua | Planned | same |
 | Bash | Planned | same |
 | Elixir | Planned | same |
 
-**Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the nine-language sweep; **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
+**Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the nine-language sweep; **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
 ## What this port does that the Rust one cannot
 
@@ -237,7 +237,7 @@ throw path has a failing case, every export left in the original carries a reaso
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
 **Which languages?** Ten wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++), plus five
-whose grammar already ships in the dependency and are not wired yet (Swift, Scala, Lua, Bash, Elixir) — see [Languages](#languages).
+whose grammar already ships in the dependency and are not wired yet (Scala, Lua, Bash, Elixir) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
 answers differently, item by item in [PARITY.md](PARITY.md).

@@ -1,0 +1,52 @@
+//go:build cgo
+
+package ts
+
+import "testing"
+
+func TestSwiftExportsTopLevelAndStatic(t *testing.T) {
+	src := []byte(`public func twice(_ n: Int) -> Int { n * 2 }
+func hidden(x: Int) -> Int { x }
+public struct Math {
+    public static func add(a: Int, b: Int) -> Int { a + b }
+    public func inst(x: Int) -> Int { x }
+}
+`)
+	file, err := ParseSource(src, Swift, "math.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Fn{}
+	for _, fn := range file.Fns {
+		got[fn.Name] = fn
+	}
+	if _, ok := got["hidden"]; ok {
+		t.Error("a non-public function was offered as an export")
+	}
+	if _, ok := got["inst"]; ok {
+		t.Error("an instance method was offered as an export")
+	}
+	twice, ok := got["twice"]
+	if !ok {
+		t.Fatalf("twice not found; got %v", got)
+	}
+	if twice.Receiver != "" || twice.Returns != "int" || len(twice.Params) != 1 || twice.Params[0].Type != "int" {
+		t.Errorf("twice = %+v", twice)
+	}
+	add, ok := got["add"]
+	if !ok {
+		t.Fatalf("add not found; got %v", got)
+	}
+	if add.Receiver != "Math" || len(add.Params) != 2 || add.Params[1].Name != "b" || add.Returns != "int" {
+		t.Errorf("add = %+v", add)
+	}
+}
+
+func TestSwiftTypeNarrowing(t *testing.T) {
+	cases := map[string]string{"Int": "int", "UInt64": "int", "Double": "float", "Bool": "boolean", "String": "String", "Character": "char", "URL": "any", "String?": "String", "[Int]": "any"}
+	for in, want := range cases {
+		if got := swiftType(in); got != want {
+			t.Errorf("swiftType(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

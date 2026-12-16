@@ -168,7 +168,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**十六种语言在这个工具的路线图上**：十一种已经接线（parse → record → gate 能跑——Rust 先覆盖标量函数，见它那一行），五种 grammar 已在依赖里、接线未做。
+**十六种语言在这个工具的路线图上**：十一种已经接线（parse → record → gate 能跑——Rust 先覆盖标量函数，见它那一行），Swift 只做到 analyze（grammar 与导出提取已接、暂无录制器），四种 grammar 已在依赖里、接线未做。
 下面第一张表是路线图，第二张表是**已经能接管调用方**的那九种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
@@ -184,14 +184,14 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | Rust | Tested | 本仓 fixture：`record` 用 `rustc` 把生成的 harness 和单元一起编，`gate` 比对答案。标量参数与 `bool`/数字/`String`/`Result` 能录；`&self` 方法、结构体返回值、`Option` 返回**会点名跳过**，引用了别的 crate 的单元也一样——405k 行的 Rust 工作区给出了 424 个可规划单元，这就是目前能录的那一类 |
-| Swift | Planned | grammar 在依赖里；接线的三步见 [ROADMAP](../../ROADMAP.md) 第六节 |
+| Swift | analyze only | grammar 与导出提取已接，`analyze` 能读；录制器与接管未做——见 [ROADMAP](../../ROADMAP.md) 第六节 |
 | Scala | Planned | 同上 |
 | Lua | Planned | 同上 |
 | Bash | Planned | 同上 |
 | Elixir | Planned | 同上 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
-**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
+**analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
 
 ### 已经能接管调用方的九种
 
@@ -277,7 +277,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 `go install` 与原式需要的包管理器。
 
 **支持哪些语言？** 十种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++），
-另有五种 grammar 已在依赖里、接线未做（Swift、Scala、Lua、Bash、Elixir），见 [语言](#语言)。
+另有五种 grammar 已在依赖里、接线未做（Scala、Lua、Bash、Elixir），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
 逐项对照见 [PARITY.md](../../PARITY.md)。

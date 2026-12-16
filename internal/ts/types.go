@@ -112,6 +112,9 @@ const (
 	// `record` drives a generated cargo harness. It arrived because a real project — a 405k-line Rust
 	// workspace — could not be planned at all, and "which files did you skip" was the whole answer.
 	Rust Lang = "rust"
+	// Swift is wired for `analyze` only: the grammar it its dependency, exports are extracted, and record has no
+	// driver for it yet.
+	Swift Lang = "swift"
 )
 
 // LangOf picks a grammar from a file name, and reports whether it knows the language.
@@ -144,6 +147,8 @@ func LangOf(path string) (Lang, bool) {
 		return PowerShell, true
 	case strings.HasSuffix(path, ".rs"):
 		return Rust, true
+	case strings.HasSuffix(path, ".swift"):
+		return Swift, true
 	}
 	return "", false
 }
