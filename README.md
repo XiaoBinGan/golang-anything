@@ -166,14 +166,14 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
-| Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today Top-level functions with Display parameters take over over an inline tab-protocol module; `&self`, struct answers and other crates stay named and skipped |
+| Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`/cargo, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`char`/`Vec<u8>` parameters with `bool`/number/`String`/`Option`/`Result`/`Vec` answers record; a `&self` method, a struct answer or a parameter without a literal is **Blocked with a reason** (`rustBlockUnsupported`), and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today. Top-level functions with Display parameters take over over an inline tab-protocol module; `&self`, struct answers and other crates stay Blocked |
 | Swift | Tested | record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |
 | Scala | Planned | same |
 | Lua | Planned | same |
 | Bash | Planned | same |
 | Elixir | Planned | same |
 
-**Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the nine-language sweep; **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
+**Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
 ## What this port does that the Rust one cannot
 

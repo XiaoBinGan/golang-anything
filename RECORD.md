@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（249 条）
+## 四、让检查本身可信（250 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: README Rust/Swift rows and sweep count catch up**
+  - 英文/中文 README 语言表 Rust 行仍写 `Option` 返回「named and skipped / 会点名跳过」（现在 `rustReturnKind` 支持 Option/Result/Vec，且不支持的类型由 `rustBlockUnsupported` 标 Blocked 并写原因，不是静默跳过）；中文 Swift 行仍写「接管未做」（本会话已加 `Port.swift` + 顶层/static 接管）；英文 `Tested` 定义仍写「nine-language sweep」，`scripts/bench-all-languages.sh` 两处注释也仍写 nine toy units（实际 run 列表 kt/cs/ps/php/rb/py/java/c/cpp/swift = 10）。
+  - 修改：README.md 的 Rust 行、Tested 行；`docs/readme/README_zh.md` 的 Rust 行与 Swift 行；`bench-all-languages.sh` 两处 nine→ten。站点重建（`docs/index.html`、`docs/zh.html` 更新，21 页）。
+  - 检查：doccheck 通过；`make check`、`negative.sh`、`make gate` 见本轮结果。
 - **docs: README FAQs and PARITY summaries catch up to twelve wired languages**
   - 用户问题区（英文 `README.md`、中文 `docs/readme/README_zh.md`）仍写「Ten wired (... C, C++)」与「另有五种 grammar…」，漏掉本会话接线的 Swift 与 Rust（实际 12 种已接线、4 种未接线：Scala、Lua、Bash、Elixir）；`PARITY.md` 第 47 行还留着「当前：31 行全部 ✅（含 6 条自创）」，语言节标题仍写「十种已接线…另有五种在路线图上」。三处一并修正为 12 种/4 种与 32 行/7 条自创，其余 PARITY 计数（doccheck 读第一处「当前：32 行」与 enable 行数）保持成立。
   - 站点重建：`python3 scripts/build-site.py` → 21 页，`docs/index.html` 与 `docs/zh.html` 有更新。

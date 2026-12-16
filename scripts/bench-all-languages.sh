@@ -22,7 +22,7 @@ run() {
     $G record --unit "$unit" go-ports/m-go >/dev/null 2>&1
     # Scaffold writes `return nil, fmt.Errorf("not implemented: port twice")`, and benching that times
     # fmt.Errorf, not a port: the same C crate read 17 ns / 8.83x slower as a stub and 5 ns / 3.10x slower
-    # with one line of real body. The nine toy units all have the same signature `twice(n: int) -> int`, so
+    # with one line of real body. The ten toy units all have the same signature `twice(n: int) -> int`, so
     # the same body fills all nine, and the numbers below are a comparison rather than a placeholder.
     python3 - go-ports/m-go/port.go <<'PYP'
 import re, sys
@@ -30,7 +30,7 @@ p = sys.argv[1]
 src = open(p).read()
 if 'not implemented: port' not in src:
     sys.exit(0)
-# One body for all nine toy units: they are all `twice(n: int) -> int`. The argument arrives as float64 from
+# One body for all ten toy units: they are all `twice(n: int) -> int`. The argument arrives as float64 from
 # the JSON cases for most recorders and as a string for Ruby, so both are handled rather than guessing which
 # recorder this language has.
 filled = '''

@@ -183,8 +183,8 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
 | C | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
-| Rust | Tested | 本仓 fixture：`record` 用 `rustc` 把生成的 harness 和单元一起编，`gate` 比对答案。标量参数与 `bool`/数字/`String`/`Result` 能录；`&self` 方法、结构体返回值、`Option` 返回**会点名跳过**，引用了别的 crate 的单元也一样——405k 行的 Rust 工作区给出了 424 个可规划单元，这就是目前能录的那一类 |
-| Swift | Tested | `record` 生成 `main.swift` 并按 Swift 外部标签调用，`swiftc` 编译运行；接管未做 |
+| Rust | Tested | 本仓 fixture：`record` 用 `rustc`/cargo 把生成的 harness 和单元一起编，`gate` 比对答案。标量参数与 `bool`/数字/`String`/`char`/`Vec<u8>` 参数和 `bool`/数字/`String`/`Option`/`Result`/`Vec` 返回能录；`&self` 方法、结构体返回、没有字面量的参数会被**标 Blocked 并写明原因**（`rustBlockUnsupported`），引用了别的 crate 的单元也一样——405k 行的 Rust 工作区给出了 424 个可规划单元，这就是目前能录的那一类。顶层函数（Display 参数）通过内联 tab 协议模块接管；`&self`、结构体返回与其它 crate 保持 Blocked |
+| Swift | Tested | `record` 生成 `main.swift` 并按 Swift 外部标签调用，`swiftc` 编译运行；`enable` 接管顶层函数与单个类型内的 static/class 函数（`Port.swift` + `portctl`） |
 | Scala | Planned | 同上 |
 | Lua | Planned | 同上 |
 | Bash | Planned | 同上 |

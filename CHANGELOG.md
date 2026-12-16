@@ -65,6 +65,7 @@
 - Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；C#/Java/Kotlin 的块写在**类型里面**，PHP 的写在同一文件顶层函数之后，`disable` 按改名清单逐字节还原。
 
 ### 工具与文档
+- **README 语言表里 Rust/Swift 的旧状态与 sweep 计数**：英文/中文表 Rust 行仍写 `Option` 返回「会点名跳过」、Swift 中文行仍写「接管未做」、英文 `Tested` 说明仍写「nine-language sweep」、`bench-all-languages.sh` 注释仍写 nine toy units；现在 Rust 行列出可录的 `Option`/`Result`/`Vec` 与 `char`/`Vec<u8>` 参数、`rustBlockUnsupported` 的 Blocked 原因与顶层接管，Swift 中文行更新为 `enable` 接管顶层与单个类型的 static/class 函数，`Tested` 改为语言 sweep（bench-all-languages 加 smoke 里的 node/Rust bench），bench 注释改为 ten；站点重建（index/zh 页更新）。
 - **两份 README 的「支持哪些语言」与 PARITY 的小结同步**：英文/中文 FAQ 仍写「十种已接线（…C、C++）」「另有五种未接线」，漏了 Swift 与 Rust，更新为十二种已接线（含 Swift、Rust）、四种未接线（Scala、Lua、Bash、Elixir）；PARITY 第 47 行仍写「31 行（6 条自创）」、语言节标题仍写「十种已接线…五种在路线图上」，改为 32 行（7 条自创）与十二种已接线；站点重建（`docs/index.html`、`docs/zh.html` 更新）。
 - **PARITY 的逐语言表同步到当前状态**：原文仍写「五种语言落后、analyze 十种、fuzz 只有 TS/JS、Python/Ruby 没有 fuzz 驱动、Swift 接管只两层」；现在写清剩下四种（Scala/Bash/Lua/Elixir）、十二行 analyze/record/gate/check、十种 enable、十一种 fuzz、各语言覆盖率/profile 的实测状态（C# dotnet-coverage 空结果、PHP/Swift profile 缺工具都如实标注）。
 - **manual 增加各语言能力矩阵**：列出 11 种语言的 record/gate、fuzz runner、bench、覆盖率手段、profile 手段与 enable 状态，并写明未测量项及当前阻塞（C# dotnet-coverage 空结果、Rust LLVM 版本不匹配、macOS 无 xctrace）。
