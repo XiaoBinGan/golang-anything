@@ -1,6 +1,7 @@
 package record
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -31,5 +32,20 @@ func TestCRecorderCppHasAStringOverloadForStdString(t *testing.T) {
 	src := cRecorder(plan, true, nil)
 	if !strings.Contains(src, "static void emit_str(const char *fn, const char *args, const std::string &v)") {
 		t.Errorf("the C++ harness has no std::string overload of emit_str")
+	}
+}
+
+func TestStringJSONKeepsAstralRunesValid(t *testing.T) {
+	const emoji = "😀"
+	got := stringJSON(emoji)
+	if !strings.Contains(got, emoji) {
+		t.Errorf("stringJSON(%q) = %s, want the rune kept as UTF-8", emoji, got)
+	}
+	var back string
+	if err := json.Unmarshal([]byte(got), &back); err != nil {
+		t.Fatalf("stringJSON produced invalid JSON: %v (%s)", err, got)
+	}
+	if back != emoji {
+		t.Errorf("round trip = %q, want %q", back, emoji)
 	}
 }

@@ -236,10 +236,13 @@ func stringJSON(s string) string {
 		case '\t':
 			b.WriteString(`\t`)
 		default:
-			if r < 0x20 || r > 0x7e {
+			if r < 0x20 {
 				fmt.Fprintf(&b, `\u%04x`, r)
 				continue
 			}
+			// Non-ASCII stays as UTF-8: JSON allows it, and \u%04x on a rune above 0xFFFF wrote five hex
+			// digits (\u1f600), which Go's JSON decoder read as \u1f60 followed by "0" — an emoji argument
+			// became "ὠ0" in cases.jsonl while the original had answered the emoji.
 			b.WriteRune(r)
 		}
 	}

@@ -62,7 +62,7 @@ func javaFuzzSource(className, classPackage string, calls []cases.Case, types ma
 		}
 		lits := make([]string, len(c.Args))
 		for i, v := range c.Args {
-			lits[i] = record.JavaLiteral(v)
+			lits[i] = record.JavaLiteral(v, ts[i])
 		}
 		argsJSON := record.ArgsJSONLiteral(c.Args, ts)
 		invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(lits, ", "))

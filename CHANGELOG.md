@@ -77,6 +77,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Java fuzz 与 `stringJSON` 的非 BMP 字符**：`fuzz` 的 Java runner 调 `record.JavaLiteral(v)` 没传 dialect（String 参数的单字符值又变成 char 字面量），改成 `JavaLiteral(v, ts[i])`；`stringJSON` 对 `r > 0x7e` 一律写 `\u%04x`，BMP 之外的 rune（😀 U+1F600）变成 5 位 `\u1f600`，Go 的 JSON 解码读成 `\u1f60` 加 `0`（「ὠ0」），录制用例的参数被改坏而原式答案还是 emoji；现在只转义 `<0x20` 控制字符，其余保留 UTF-8。
 - **C 的 `const char *` 返回类型识别为 String**：`cExports` 只看 `type` 节点得到 `char`，指针在 `declarator` 链上，导致 recorder 生成 `emit_int(..., echo("a"))` 把 `const char *` 传给 `long`；现在沿 declarator 链记录 `pointerReturn`，`char` 指针返回改为 `String`。
 - **C++ 的 `std::string` 返回值有 `emit_str` 重载**：C++ 单元的 `std::string echo(...)` 返回类型是 String，但 `emit_str` 只收 `const char *`，clang++ 报 no matching function；C++ harness 现在加 `emit_str(const char *, const char *, const std::string &)` 重载转 `.c_str()`。
 - **Rust 的 NaN/±Infinity 写成合法字面量**：`rustLiteral` 原先把 float 用 `%v` 写，得到 `NaN_f64`/`+Inf_f64`/`-Inf_f64`（rustc E0425 / expected expression found `+`）；现在写 `f64::NAN`/`f32::NAN`、`f64::INFINITY`/`f64::NEG_INFINITY`（按 raw 宽度），JSON 侧写 `{"$number":...}` 标记；普通整值浮点补 `.0`。

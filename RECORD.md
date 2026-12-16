@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（234 条）
+## 四、让检查本身可信（235 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java fuzz passes dialects and stringJSON keeps astral runes**
+  - `internal/fuzz/java.go` 的 `javaFuzzSource` 调 `record.JavaLiteral(v)` 不传参数类型，String 参数的单字符值（"a"、"$" 等）被写成 char 字面量 —— 与上一轮 Java recorder 修的同一处；改为 `record.JavaLiteral(v, ts[i])`。
+  - 修完在 `/tmp/jstr`（`public static String echo(String s)`）跑 fuzz 仍 2/10 不一致：`echo("ß中}\u003eὠ0 {")` 期望 emoji 而端口报错。根因是 `internal/record/java_recorder.go` 的 `stringJSON` 对所有 `r > 0x7e` 用 `\u%04x`，U+1F600 输出 5 位 `\u1f600`，Go JSON 解成 `\u1f60`+`0` = "ὠ0"，录制参数被改坏（原式返回仍是 emoji）。现只转义 `<0x20` 控制字符，其余保留 UTF-8（JSON 与 Java 源均合法）。
+  - 测试：`internal/record/java_literal_test.go` 追加 `TestStringJSONKeepsAstralRunesValid`（😀 保留 + JSON round-trip）；修复后 `/tmp/jstr` 的 `fuzz --count 10 --seed 3` 由 2/10 differ 变为 **10/10 fresh calls match**。
 - **fix: C string returns, C++ std::string returns and Rust NaN/Inf literals**
   - 五语言探针再扩到 C/C++/Rust（bool/float/string 参数），三个 recorder 全部编不过：
     - C：`cExports` 的返回类型只看 `type` 节点，`const char *echo` 得到 `char`，`emitterFor("char")` 退回 `emit_int`，clang 报 "incompatible pointer to integer conversion passing 'const char *' to parameter of type 'long'"；现在在向下找 `function_declarator` 时记录 `pointerReturn`，char 指针返回改 `String`（参数侧早已有同样规则）。
