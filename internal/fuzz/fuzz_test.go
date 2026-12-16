@@ -72,3 +72,26 @@ func TestRustFuzzArgCoercesNumbers(t *testing.T) {
 		t.Errorf("rustFuzzArg(3.47, float) = %#v, want 3.47", got)
 	}
 }
+
+func TestValueOfNarrowDialectsDrawInRange(t *testing.T) {
+	ranges := map[string][2]int64{
+		"byte":   {0, 255},
+		"ushort": {0, 65535},
+		"short":  {-32768, 32767},
+		"sbyte":  {-128, 127},
+	}
+	for seed := int64(1); seed <= 20; seed++ {
+		gen := newSource(seed)
+		for dialect, lo := range map[string][2]int64{
+			"byte": {0, 255}, "ushort": {0, 65535}, "short": {-32768, 32767}, "sbyte": {-128, 127},
+		} {
+			_ = lo
+			for i := 0; i < 50; i++ {
+				v, ok := valueOf(gen, dialect).(int64)
+				if !ok || v < ranges[dialect][0] || v > ranges[dialect][1] {
+					t.Fatalf("valueOf(%q) = %v, want in [%d,%d]", dialect, v, ranges[dialect][0], ranges[dialect][1])
+				}
+			}
+		}
+	}
+}

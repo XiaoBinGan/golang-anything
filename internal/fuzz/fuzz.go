@@ -727,14 +727,24 @@ func valueOf(gen *rand.Rand, kind string) any {
 		return randomString(gen)
 	case "number", "int", "long", "float", "float32", "double", "decimal":
 		return randomNumber(gen)
-	case "uint", "ulong", "ushort", "byte", "size_t":
+	case "uint", "ulong", "size_t":
 		// Unsigned C/C#/Java kinds: an int64 (non-negative), so the literal's cast and the case's JSON agree.
 		n := int64(randomNumber(gen))
 		if n < 0 {
 			n = -n
 		}
 		return n
-	case "short", "sbyte", "ssize_t":
+	case "ushort":
+		// Narrow widths must draw values the literal can hold: `(byte)999999` is CS0031 in C# and
+		// `1000000` passed to a Swift Int8 is "integer literal overflows when stored into Int8".
+		return randomIntBetween(gen, 0, 65535)
+	case "byte":
+		return randomIntBetween(gen, 0, 255)
+	case "short":
+		return randomIntBetween(gen, -32768, 32767)
+	case "sbyte":
+		return randomIntBetween(gen, -128, 127)
+	case "ssize_t":
 		return int64(randomNumber(gen))
 	case "char":
 		s := randomString(gen)
@@ -861,4 +871,12 @@ func planRoot(crateDir, rel string) (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// randomIntBetween draws an int64 in [lo, hi].
+func randomIntBetween(gen *rand.Rand, lo, hi int64) int64 {
+	if hi <= lo {
+		return lo
+	}
+	return lo + gen.Int63n(hi-lo+1)
 }

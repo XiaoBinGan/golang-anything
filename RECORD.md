@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（245 条）
+## 四、让检查本身可信（246 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: fuzz draws narrow integer dialects inside their ranges**
+  - Swift 窄宽度探针（`/tmp/probe_swn`: Int8/UInt8/Float）跑 fuzz 时暴露：`valueOf("sbyte"/"byte"/"short"/"ushort")` 仍从 ±999000 的随机数取值，Swift 生成 `i8(999999)` 报 "integer literal overflows when stored into Int8"，C# 的 `(byte)999999` 会 CS0031（Kotlin 的 `(x).toByte()` 靠运行时截断才没炸）。新增 `randomIntBetween` 并把四个窄 dialect 的取值限制为 0..255、0..65535、-32768..32767、-128..127；`uint/ulong/size_t` 保持非负随机、`ssize_t` 有符号随机。
+  - 实测：`/tmp/probe_swn` 的 Go 端口（i8/u8/f32，模拟 32 位截断）后 `fuzz --count 10 --seed 3` 输出 **30/30 fresh calls match**。
+  - 测试：`internal/fuzz/fuzz_test.go` 新增 `TestValueOfNarrowDialectsDrawInRange`（20 个种子 × 50 次 × 4 个 dialect 都在范围内）。
 - **fix: C/C++ struct and unknown types block the export instead of the unit**
   - 探针 `/tmp/probe_cxs`（`struct Row`、`int twice(int)`、`int get(Row r)`、`Row make()`）：`cDialect` 不认 struct，映射为 `any`，recorder 写出 int/string/bool 字面量；clang++ 报 20 个错误，整个单元失败（`twice` 也录不了）。
   - 修复：`internal/ts/parse_cgo.go` 的 `cExports` 在 append 前调用 `blockUnsupportedTypes(&fn)`；参数为 `any` → `has a parameter type the recorder has no literal for (arrays, collections and unknown classes stay in the original)`，返回为 `any` → `returns a type the recorder cannot print (...)`，`buffer` 参数仍由 analyze 的 `takes a mutable buffer` 规则处理。

@@ -77,6 +77,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`fuzz` 的窄整数取值收敛到方言范围**：`valueOf("byte"/"ushort"/"short"/"sbyte")` 原来直接用 ±999000 的随机数，C# 的 `(byte)999999`（CS0031）与 Swift 的 Int8 字面量溢出（integer literal overflows）会让 fuzz harness 编译失败；现在用 `randomIntBetween` 按 0..255、0..65535、-32768..32767、-128..127 取值（`uint/ulong/size_t` 仍非负随机、`ssize_t` 有符号）。
 - **C/C++ 的 `struct` 等未知类型改为 Blocked**：`cDialect` 对 `struct Row` 返回 `any`，recorder 为 `any` 写字面量，clang++ 对 `get(Row r)` / `make() -> Row` 报 20 个错误导致整个单元录不了；`cExports` 现在在 append 前调 `blockUnsupportedTypes(&fn)`（参数类型无字面量/返回类型不可打印两类原因），同文件的 `twice(int)` 照常录制。
 - **Rust 的不支持导出改为 Blocked**：`&self` 方法、非字面量参数（`Vec<i64>` 等）、无打印器的返回（`struct Row`）以前仍算「可搬运导出」，`record` 只跳过它们的调用、留下 0 例导出；`rustBlockUnsupported` 现在在 `rsExports` 给它们写 Blocked 原因（`takes &self…` / `has a parameter type the Rust recorder has no literal for` / `returns a type the recorder cannot print`），`Result<Row,E>`、`Option<Row>`、`Vec<i64>` 这类可打印的内层仍放行，`&str`/`Option<i64>`/`Option` 等常用类型不受影响。
 - **Swift 的不受支持类型同样改为 Blocked**：Swift 的数组/自定义类参数映射到 `any`、无返回值函数 Returns 为空，之前 recorder 会静默跳过它们的调用，导出仍在计划里却 0 例；现在 `swiftExports` 调 `blockUnsupportedTypes`（Swift 导出函数），无返回值的再加 `returns Void: the recorder prints a value per call…` 的 Blocked 原因，`good(_ n: Int)` 照常录制。
