@@ -102,7 +102,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | TypeScript / JavaScript | 有 | 有（node） | 有 | V8（`NODE_V8_COVERAGE`） | `node --cpu-prof` | 有 |
 | Python | 有 | 有（python3） | 有 | `sys.settrace` 行 tracer | cProfile | 有 |
 | Ruby | 有 | 有（ruby） | 有 | `TracePoint(:line)` 行 tracer | `TracePoint(:call/:return)` 计时 | 有 |
-| PHP | 有 | 有（php） | 有 | phpdbg opcode log | —（无 xhprof/pcov） | 有 |
+| PHP | 有 | 有（php） | 有 | phpdbg opcode log | xhprof（`php` workload；xhprof 扩展 + 函数/方法 xhprof 边聚合为 self 时间） | 有 |
 | Java | 有 | 有（javac+java） | 有 | 内置 ASM `-javaagent` | JFR `jdk.ExecutionSample` | 有 |
 | Kotlin | 有 | 有（kotlinc+java） | 有 | 内置 ASM `-javaagent`（`<File>Kt` facade） | JFR（`java` workload；`MKt` facade 帧映回 `M.kt`） | 有 |
 | C# | 有 | 有（dotnet） | 有 | —（dotnet-coverage 在本机 recorder 上输出空 `packages`，阻塞） | 有（dotnet-trace，可选工具） | 有 |

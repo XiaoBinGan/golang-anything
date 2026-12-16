@@ -83,6 +83,12 @@ func Run(opts Options) (Report, error) {
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
+	isPhp := isPhpWorkload(opts.Command)
+	if isPhp {
+		if err := phpNeedsXhprof(opts.Command[0]); err != nil {
+			return Report{}, err
+		}
+	}
 	if isDotnetCommand(opts.Command) && !isDotnet {
 		return Report{}, fmt.Errorf("profiling C# runs a compiled assembly: pass `dotnet path/to/App.dll`, not `%s` — `dotnet run` would trace the CLI process, not the app", strings.Join(opts.Command, " "))
 	}
@@ -102,6 +108,14 @@ func Run(opts Options) (Report, error) {
 		if root := record.DotnetRoot(); root != "" {
 			cmd.Env = append(os.Environ(), "DOTNET_ROOT="+root)
 		}
+	} else if isPhp {
+		wrapper := filepath.Join(profDir, "php_profile.php")
+		if err := os.WriteFile(wrapper, []byte(phpProfiler), 0o644); err != nil {
+			return Report{}, err
+		}
+		outPath := filepath.Join(profDir, "php-profile.json")
+		args := append([]string{wrapper, outPath, opts.Command[1]}, opts.Command[2:]...)
+		cmd = exec.Command(opts.Command[0], args...)
 	} else if isJava {
 		jfrPath = filepath.Join(profDir, "workload.jfr")
 		jargs := append([]string{"-XX:StartFlightRecording=filename=" + jfrPath + ",settings=profile"}, opts.Command[1:]...)
@@ -154,6 +168,16 @@ func Run(opts Options) (Report, error) {
 			return Report{}, fmt.Errorf("no dotnet-trace speedscope at %s: %w", speedPath, err)
 		}
 		hot, samples, err = summariseDotnetTrace(raw)
+		if err != nil {
+			return Report{}, err
+		}
+	} else if isPhp {
+		path = filepath.Join(profDir, "php-profile.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return Report{}, fmt.Errorf("no PHP profile at %s: %w", path, err)
+		}
+		hot, samples, err = summarisePHP(raw, repo)
 		if err != nil {
 			return Report{}, err
 		}

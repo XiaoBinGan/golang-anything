@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（258 条）
+## 四、让检查本身可信（259 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: PHP profile through xhprof, with parent==>child edges folded into self time**
+  - 先试 `pcov`（失败：pcre2.h 未在默认 include 路径，加 `CFLAGS=-I/opt/homebrew/include` 可解决）与 `xhprof`（成功：`CFLAGS="-I/opt/homebrew/include" pecl install xhprof` 装出 xhprof 2.3.10 并在 php.ini 启用）；Xdebug 仍不支持 PHP 8.6。
+  - 实现 `internal/profile/php.go`：`isPhpWorkload` 认 `php script.php args`；`phpNeedsXhprof` 用 `php -r "exit(extension_loaded('xhprof')?0:1);"` 给出安装提示；`phpProfiler` 包装脚本启用 `XHPROF_FLAGS_CPU|MEMORY|NO_BUILTINS`，`register_shutdown_function` 里 `xhprof_disable()` + 反射（get_defined_functions / get_declared_classes）写 `{xhprof, locs}` JSON；`summarisePHP` 先解开 repo 的符号链接（/tmp→/private/tmp，第一次实测 0 samples 就因为 /private/tmp 被 Rel 判定在仓库外），再把 xhprof 的 `main()==>run`、`run==>twice` 边：inclusive[child]+=wt、outgoing[parent]+=wt，self=inclusive-outgoing，按 self 归一 Share，locs 定位 File/Line，过滤仓库外帧。
+  - 实测 bug 链：第一次 `/tmp/phpprof` 输出 `0 samples ... Nothing in the repository ran`（把 xhprof 当成有独立函数条目，只找 key 不含 `==>` 的项；实际只有 `main()` 和边）；改成按边聚合后仍 0 samples（symlink 路径不匹配）；两处修完输出 `run workload.php:3 56.3%` / `twice workload.php:2 43.7%`，Unit 均为 `workload.php`。
+  - 测试：`internal/profile/php_test.go`：`TestIsPhpWorkload`（`php script`、`php8.6`、`php -r` 拒绝）与 `TestSummarisePHPUsesEdgeInclusiveTimes`（用 main()→run(100)、run→twice(60) 桩数据，断言 run self=40/40%、twice 60%、文件/行 workload.php:3、过滤仓库外帧）。
+  - 文档：manual PHP 能力矩阵行与 PARITY PHP 行改为 `xhprof（php workload）`。
 - **feat: Kotlin top-level frames from JFR map back to their .kt unit**
   - 探针 `/tmp/ktprof`（`M.kt` 的 `twice`/`main`，`kotlinc M.kt -include-runtime -d M.jar`，`golang-anything profile --command "java -jar /tmp/ktprof/M.jar" --top 5 .`）：JFR 已能采到帧，但报表显示 `main | MKt.java:2 | Unit —`——Kotlin 顶层函数编译成 `<File>Kt` facade 类，`summariseJava` 给的文件名是 `MKt.java`，`profile.go` 的 `byBase` 用 `M` 找不到 `M.kt`。
   - 修复：`internal/profile/profile.go` 在 byBase 之后建 `.kt` 单元 map，并新增 `kotlinFacadeUnit(byKt, file)`：以 `Kt.java` 结尾的帧去掉该后缀查 `.kt` 单元（`MKt.java` → `M/kt` 基名 → `M.kt`）；命中后写 `Unit`/`Portable`。Kotlin 类与文件同名的帧仍走原 base 匹配（`Foo.java`→`Foo.kt`）。

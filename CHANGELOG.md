@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **PHP profile（xhprof）**：`profile --command "php workload.php" .` 生成 xhprof 包装脚本（`XHPROF_FLAGS_CPU|MEMORY|NO_BUILTINS`、`register_shutdown_function` 采集 + 反射写函数/方法的文件与行），Go 侧把 xhprof 的 `parent==>child` 边聚合成 inclusive、减 outgoing 得 self time，按仓库相对路径映射到单元；缺扩展时提示 `pecl install xhprof`（PHP 8.6 + Homebrew pcre2 需 `CFLAGS=-I/opt/homebrew/include`，本机实测安装成功）。真实探针 `/tmp/phpprof` 的 `run` 56.3%、`twice` 43.7%，Unit 均为 `workload.php`。manual 能力矩阵与 PARITY 的 PHP profile 行已更新。
 - **Kotlin profile（JFR）**：`profile --command "java -jar app.jar" .` 现在把 Kotlin 顶层函数的文件 facade 类帧（`MKt.java`）映回 `M.kt` 单元，报表里的 `Unit` 不再是「—」；Kotlin 类与文件同名的帧沿用 Java 的 base 匹配。manual 能力矩阵与 PARITY 的 Kotlin 行更新为 `JFR（java workload；MKt facade 帧映回 M.kt）`。
 - **Rust 覆盖率**：rustc 加 `-C instrument-coverage`（standalone 直接给 rustc，cargo crate 经 `RUSTFLAGS`），recorder 运行设 `LLVM_PROFILE_FILE=rust.profraw`；`writeRustCoverage` 优先用 `rustc --print target-libdir` 旁的 rustup `llvm-tools`（`llvm-profdata`/`llvm-cov` 的 profile 格式必须匹配 rustc 的 LLVM 版本），缺失时退回 `llvmTool`，导出 LCOV 后写 `coverage.json`。
 - **PowerShell 覆盖率**：`record` 给 `record.ps1` 传第 6 个参数 `$CovPath`，驱动对单元的每个可执行行设 `Set-PSBreakpoint -Script … -Line N -Action { …Add($lineNo) }.GetNewClosure()`（跳过空行/花括号/注释/`function`/`param` 行；逐行设断点在无语句行会绑定到下一语句造成假命中，先过滤），运行完移除断点写 `powershell-lines.txt`；`writePowerShellCoverage` 解析行号（含 BOM/CRLF）折成非空行写 `coverage.json`。
