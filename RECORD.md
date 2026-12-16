@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（231 条）
+## 四、让检查本身可信（232 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures Rust line coverage with rustc instrument-coverage**
+  - 先解决阻塞：rustup `llvm-tools-preview` 终于装完（`~/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata` 等，LLVM 23 与 rustc 1.100 匹配），`/tmp/rsccov` 上 `llvm-profdata merge -sparse` + `llvm-cov export -format=lcov` 成功。
+  - `internal/record/record.go`：standalone `.rs` 的 rustc 加 `-C instrument-coverage`，运行 `run.Env = … LLVM_PROFILE_FILE=<work>/rust.profraw`，成功后调用 `writeRustCoverage`；cargo 分支运行 `cargo run` 时 `run.Env` 加 `RUSTFLAGS=-C instrument-coverage` 与 `LLVM_PROFILE_FILE=<harness>/rust.profraw`，用 `target/debug/ga-record` 作 `llvm-cov` 的二进制。
+  - `internal/record/coverage.go`：`rustLLVMTool(name)` 用 `rustc --print target-libdir` 定位同 toolchain 的 `llvm-profdata`/`llvm-cov`（退回 `llvmTool`），`writeRustCoverage` 合并 profraw → LCOV → `writeLCOVCoverage` 写 `coverage.json`。
+  - 实测：`/tmp/rscov2/m.rs`（`pub fn same(n: i64)` 带 `if` 分支）→ `Recorded 10 cases`，**6/6 (100%)**；`/tmp/rscargo2`（Cargo 包 `src/lib.rs`）同函数 → 同样 **6/6**，`.golang-anything/rust.profraw`、`rust.profdata`、`target/debug/ga-record` 均生成。
+  - 测试/文档：`smoke.sh` Rust 段加 `coverage.json` 含 `"measured": true` 断言；`docs/manual.md` gate 行与能力矩阵 Rust 行改为「已测」。
 - **fix: Java string parameters are written as string literals**
   - 真 bug：`internal/record/values.go` 的 `JavaLiteral(v)` 不看参数类型，凡单字符字符串一律写 char 字面量；Java 单元的 `String` 参数从字符串表里拿到 `"a"`、`"$"`、`"0"` 等单字符值时就生成 `M.echo('a')`，javac 报「不兼容的类型: char无法转换为String」，`record` 直接失败。实测 `/tmp/jstr/M.java`（`public static String echo(String s)`）在修补前 record 编不过。
   - 修复：`JavaLiteral(v any, dialect ...string)`——`dialect` 为 `"char"` 写 char、为 `"String"` 写字符串字面量、不传时保留旧启发式（兼容既有调用）；`internal/record/java_recorder.go` 的计划调用与 extras 调用都传 `types[i]`/`entry.Types[i]`；`internal/bench/java_source.go` 的 `parts[i]` 改调 `record.JavaLiteral(v, types[i])`（此前 bench 的 Java harness 同样会为单字符 String 参数生成 char）。

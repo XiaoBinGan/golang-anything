@@ -387,16 +387,20 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		binary := filepath.Join(work, "recorder")
-		build := exec.CommandContext(ctx, "rustc", "--edition", "2021", "-O", "-A", "warnings", "-o", binary, harness)
+		build := exec.CommandContext(ctx, "rustc", "--edition", "2021", "-O", "-A", "warnings",
+			"-C", "instrument-coverage", "-o", binary, harness)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
+		rustProfPath := filepath.Join(work, "rust.profraw")
 		run := exec.CommandContext(ctx, binary)
+		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+rustProfPath)
 		stdout, err := run.Output()
 		if err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
+		writeRustCoverage(binary, rustProfPath, unitPath, opts.CrateDir)
 		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
 			return Summary{}, err
 		}
@@ -1175,12 +1179,15 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 	}
 	// The first build of a crate's dependency graph is minutes, not seconds: the timeout that fits a script does
 	// not fit a compile.
+	rustProfPath := filepath.Join(dir, "rust.profraw")
 	run := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
 	run.Stderr = os.Stderr
+	run.Env = append(os.Environ(), "RUSTFLAGS=-C instrument-coverage", "LLVM_PROFILE_FILE="+rustProfPath)
 	stdout, err := run.Output()
 	if err != nil {
 		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", err)
 	}
+	writeRustCoverage(filepath.Join(dir, "target", "debug", binary), rustProfPath, unitPath, opts.CrateDir)
 	if err := os.WriteFile(staged, stdout, 0o644); err != nil {
 		return Summary{}, err
 	}

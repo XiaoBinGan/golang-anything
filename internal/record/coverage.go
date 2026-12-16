@@ -438,3 +438,36 @@ func writePowerShellCoverage(path, unitPath, crateDir string) {
 	}
 	writeCoverageJSON(covered, total, true, "", crateDir)
 }
+
+// rustLLVMTool finds llvm-profdata/llvm-cov matching the installed rustc: rustup's llvm-tools component
+// installs them beside the target's lib directory and their profile format must match rustc's LLVM version
+// (rustc 1.100 uses LLVM 23 while Apple clang's llvm-profdata is older). Falls back to llvmTool.
+func rustLLVMTool(name string) string {
+	if out, err := exec.Command("rustc", "--print", "target-libdir").Output(); err == nil {
+		dir := strings.TrimSpace(string(out))
+		bin := filepath.Join(filepath.Dir(dir), "bin", name)
+		if _, err := os.Stat(bin); err == nil {
+			return bin
+		}
+	}
+	return llvmTool(name)
+}
+
+// writeRustCoverage turns the instrumented Rust recorder's profraw into LCOV through the rustc-matching
+// LLVM tools and writes coverage.json for the unit.
+func writeRustCoverage(binary, profPath, unitPath, crateDir string) {
+	profdata := rustLLVMTool("llvm-profdata")
+	cov := rustLLVMTool("llvm-cov")
+	if profdata == "" || cov == "" {
+		return
+	}
+	merged := filepath.Join(filepath.Dir(profPath), "rust.profdata")
+	if exec.Command(profdata, "merge", "-sparse", profPath, "-o", merged).Run() != nil {
+		return
+	}
+	raw, err := exec.Command(cov, "export", binary, "-instr-profile="+merged, "-format=lcov").Output()
+	if err != nil {
+		return
+	}
+	writeLCOVCoverage(raw, unitPath, crateDir)
+}

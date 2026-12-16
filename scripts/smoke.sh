@@ -1118,6 +1118,7 @@ mkdir -p "$WORK/rs"
 printf 'pub fn twice(n: i64) -> i64 { n * 2 }\n' > "$WORK/rs/lib.rs"
 printf 'module rs\n\ngo 1.24\n' > "$WORK/rs/go.mod"
 try "rust: scaffold + record" bash -c "cd '$WORK/rs' && $GO scaffold --unit lib.rs go-ports/r-go >/dev/null 2>&1 && sed -i '' 's|example.com/r-go|rs/go-ports/r-go|g' go-ports/r-go/*.go go-ports/r-go/golang-anything.json go-ports/r-go/cmd/*/main.go 2>/dev/null; $GO record --unit lib.rs go-ports/r-go 2>&1 | grep -q 'cases'"
+try "rust: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/rs/go-ports/r-go/coverage.json'"
 cat > "$WORK/rs/go-ports/r-go/port.go" <<'GOPORT'
 package port
 
