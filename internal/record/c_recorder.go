@@ -51,6 +51,11 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 	b.WriteString("\telse printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%.17g}\\n\", fn, args, v);\n}\n")
 	b.WriteString("static void emit_str(const char *fn, const char *args, const char *v) {\n")
 	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":\", fn, args);\n\tquote(v ? v : \"\");\n\tprintf(\"}\\n\");\n}\n")
+	if cpp {
+		// C++ returns std::string for a "String" function; the C emitter takes const char *, and
+		// `emit_str(..., std::string)` had no matching overload ("no matching function for call to emit_str").
+		b.WriteString("static void emit_str(const char *fn, const char *args, const std::string &v) { emit_str(fn, args, v.c_str()); }\n")
+	}
 	b.WriteString("static void emit_bool(const char *fn, const char *args, int v) {\n")
 	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%s}\\n\", fn, args, v ? \"true\" : \"false\");\n}\n")
 	b.WriteString("static void emit_error(const char *fn, const char *args, const char *kind, const char *msg) {\n")

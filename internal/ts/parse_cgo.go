@@ -773,7 +773,11 @@ func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			continue
 		}
 		decl := n.ChildByFieldName("declarator")
+		pointerReturn := false
 		for decl != nil && decl.Type() != "function_declarator" {
+			if decl.Type() == "pointer_declarator" || decl.Type() == "abstract_pointer_declarator" {
+				pointerReturn = true
+			}
 			decl = decl.ChildByFieldName("declarator")
 		}
 		if decl == nil {
@@ -800,7 +804,14 @@ func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
 		blockOnParseError(n, &fn)
 		if typ := n.ChildByFieldName("type"); typ != nil {
-			fn.Returns = cDialect(text(typ))
+			ret := cDialect(text(typ))
+			// `const char *echo(...)`: the pointer lives in the declarator, not in the type node, so the
+			// type alone said "char" and the recorder emitted the pointer through emit_int (a long) — clang
+			// rejected every call. A char pointer return is a string, the same rule the parameters use.
+			if pointerReturn && ret == "char" {
+				ret = "String"
+			}
+			fn.Returns = ret
 		}
 		if params := decl.ChildByFieldName("parameters"); params != nil {
 			for j := 0; j < int(params.NamedChildCount()); j++ {

@@ -77,6 +77,9 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **C 的 `const char *` 返回类型识别为 String**：`cExports` 只看 `type` 节点得到 `char`，指针在 `declarator` 链上，导致 recorder 生成 `emit_int(..., echo("a"))` 把 `const char *` 传给 `long`；现在沿 declarator 链记录 `pointerReturn`，`char` 指针返回改为 `String`。
+- **C++ 的 `std::string` 返回值有 `emit_str` 重载**：C++ 单元的 `std::string echo(...)` 返回类型是 String，但 `emit_str` 只收 `const char *`，clang++ 报 no matching function；C++ harness 现在加 `emit_str(const char *, const char *, const std::string &)` 重载转 `.c_str()`。
+- **Rust 的 NaN/±Infinity 写成合法字面量**：`rustLiteral` 原先把 float 用 `%v` 写，得到 `NaN_f64`/`+Inf_f64`/`-Inf_f64`（rustc E0425 / expected expression found `+`）；现在写 `f64::NAN`/`f32::NAN`、`f64::INFINITY`/`f64::NEG_INFINITY`（按 raw 宽度），JSON 侧写 `{"$number":...}` 标记；普通整值浮点补 `.0`。
 - **布尔参数不再把 `null` 塞给非空 `boolean` 并拆出 `boolean?` dialect**：`LiteralValues("boolean")` 去掉 `nil`（C# `bool`、Kotlin `Boolean`、Java primitive `boolean` 收到 `flag(null)` 会编译失败：kotlinc「null cannot be a value of a non-null type Boolean」、dotnet CS1503），新增 `boolean?` 表保留 `true/false/nil`，由 Java `Boolean`、Kotlin `Boolean?`、C# `bool?`/`Boolean?` 映射得到；`fuzz` 的 `valueOf` 也认 `boolean?`。
 - **Kotlin 整数值 float 字面量写成 `2.0`（且按 dialect 区分 int）**：`KotlinLiteral` 原来 `%v` 把 2.0 写成 `2`，`half(2)` 被 kotlinc 拒（actual type is Int, but Double was expected）；现在 float/double dialect 的整值补 `.0`，而 int/long/short dialect 收到 `--inputs` 解出的 float64 时仍写成 `5`（否则 `twice(5.0)` 对 Int 参数报 Double≠Int；smoke 的 Kotlin `--inputs` 用例立刻抓到）。另补 Kotlin/C# 的 `String?`/`string?` → `String` 映射。
 - **Java 的 `String` 参数不再被写成 char 字面量**：`JavaLiteral` 原来对单字符字符串一律写 `'a'`，Java 单元只要有 `String` 参数，录制器生成的 `M.echo('a')` 就让 javac 报「char 无法转换为 String」，整个 record 失败；现在 `JavaLiteral(v, dialect...)` 按 dialect 决定：`char` 写 char、`String` 写字符串字面量、无 dialect 保持旧启发式的兼容行为，`java_recorder` 与 bench 的 Java harness 都传入参数类型。

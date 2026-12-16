@@ -3,6 +3,7 @@ package record
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -381,14 +382,46 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 		if !ok {
 			return "", "", fmt.Errorf("not a number: %v", v)
 		}
-		lit := fmt.Sprintf("%v", f)
-		switch raw {
-		case "f32":
-			return lit + "_f32", lit, nil
-		case "f64":
-			return lit + "_f64", lit, nil
+		// NaN and the infinities are not Rust literals: %v wrote NaN_f64 / +Inf_f64 / -Inf_f64, which rustc
+		// answered with E0425 ("cannot find value NaN_f64") and "expected expression, found `+`". Their JSON
+		// side is the wire marker, not the bare word.
+		var lit, js string
+		switch {
+		case math.IsNaN(f):
+			if raw == "f32" {
+				lit = "f32::NAN"
+			} else {
+				lit = "f64::NAN"
+			}
+			js = `{"$number":"NaN"}`
+		case math.IsInf(f, 1):
+			if raw == "f32" {
+				lit = "f32::INFINITY"
+			} else {
+				lit = "f64::INFINITY"
+			}
+			js = `{"$number":"Infinity"}`
+		case math.IsInf(f, -1):
+			if raw == "f32" {
+				lit = "f32::NEG_INFINITY"
+			} else {
+				lit = "f64::NEG_INFINITY"
+			}
+			js = `{"$number":"-Infinity"}`
+		default:
+			lit = fmt.Sprintf("%v", f)
+			if !strings.ContainsAny(lit, ".eE") {
+				lit += ".0"
+			}
+			js = lit
+			switch raw {
+			case "f32":
+				lit += "_f32"
+			case "f64":
+				lit += "_f64"
+			}
 		}
-		return lit, lit, nil
+		return lit, js, nil
 	case "bytes":
 		var nums []string
 		switch v := v.(type) {

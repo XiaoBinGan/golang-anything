@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（233 条）
+## 四、让检查本身可信（234 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C string returns, C++ std::string returns and Rust NaN/Inf literals**
+  - 五语言探针再扩到 C/C++/Rust（bool/float/string 参数），三个 recorder 全部编不过：
+    - C：`cExports` 的返回类型只看 `type` 节点，`const char *echo` 得到 `char`，`emitterFor("char")` 退回 `emit_int`，clang 报 "incompatible pointer to integer conversion passing 'const char *' to parameter of type 'long'"；现在在向下找 `function_declarator` 时记录 `pointerReturn`，char 指针返回改 `String`（参数侧早已有同样规则）。
+    - C++：返回类型是 `String`（`std::string`），但 `emit_str` 只接 `const char *`，clang++ 报 "no matching function for call to emit_str"；C++ harness 头里加 `emit_str(const char *, const char *, const std::string &)` 重载转 `.c_str()`。
+    - Rust：`rustLiteral` 用 `%v` 写 float，NaN/±Inf 变成 `NaN_f64`/`+Inf_f64`/`-Inf_f64`，rustc 报 E0425 与 "expected expression, found `+`"；现在按 raw 宽度写 `f64::NAN`/`f32::NAN`/`INFINITY`/`NEG_INFINITY`，JSON 侧用 `{"$number":...}` 标记；普通整值浮点补 `.0` 再加 `_f64`。
+  - 实测修复后：`/tmp/probe_c` m.c（bool/double/const char*）**114 cases**、`/tmp/probe_cpp` m.cpp **114 cases**、`/tmp/probe_rs` m.rs（bool/f64/&str→String）**26 cases**；manifest 的 `echo` 返回类型不再是 `char`。
+  - 测试：`internal/ts/c_pointer_return_test.go`（const char* 返回/参数都是 String）；`internal/record/java_literal_test.go` 追加 `TestCRecorderCppHasAStringOverloadForStdString`；`rust_recorder_test.go` 追加 `TestRustLiteralWritesNaNAndInfinity`（NaN/±Inf/2.0 的 lit 与 JSON）。
 - **fix: non-null booleans lose nil and Kotlin writes 2.0 for whole floats**
   - 用五种语言探针（String/float/bool 参数）跑 record，抓到两个真 bug：C#/Kotlin 的 Recorder 生成 `flag(null)`（`LiteralValues("boolean")` 第三项是 `nil`，原本为 Java 可空 `Boolean`/JS 加）——C# `bool`/Kotlin `Boolean` 非空，编译失败；Kotlin 的 `half(2)` 因 `KotlinLiteral` 用 `%v` 把 2.0 写成 `2`，kotlinc 报 Int 不能当 Double。
   - `LiteralValues` 拆为 `boolean`（true/false）、`boolean?`（true/false/nil）；`dialectType` 放行 `boolean?`；`javaDialect` 的 `Boolean`、`ktDialect` 的 `Boolean?`、`csDialect` 的 `bool?`/`Boolean?` 映射到 `boolean?`（primitive/非空保持 `boolean`）；`fuzz.valueOf` 增加 `boolean?`（1/4 nil）。`KotlinLiteral` 对 float/double dialect 的整值 float 追加 `.0`（已有 `.`/`e` 不加），但 int/long/short dialect 的 float64（`--inputs` 的 JSON 数字解成 float64）写成整数 `5` 而不是 `5.0`——第一次改完 smoke「kotlin: --inputs and --only reach the recorder」立刻红在 `twice(5.0)`，补了按 dialect 的分支后才绿。

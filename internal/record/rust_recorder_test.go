@@ -1,6 +1,7 @@
 package record
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -162,5 +163,26 @@ func TestRustRecorderOnlyFiltersPlanAndExtras(t *testing.T) {
 	}
 	if strings.Contains(src, `"triple"`) {
 		t.Errorf("--only twice still emitted a triple call:\n%s", src)
+	}
+}
+
+func TestRustLiteralWritesNaNAndInfinity(t *testing.T) {
+	cases := []struct {
+		v       float64
+		lit, js string
+	}{
+		{math.NaN(), "f64::NAN", `{"$number":"NaN"}`},
+		{math.Inf(1), "f64::INFINITY", `{"$number":"Infinity"}`},
+		{math.Inf(-1), "f64::NEG_INFINITY", `{"$number":"-Infinity"}`},
+		{2.0, "2.0_f64", "2.0"},
+	}
+	for _, c := range cases {
+		lit, js, err := rustLiteral(c.v, "float", "f64")
+		if err != nil {
+			t.Fatalf("rustLiteral(%v): %v", c.v, err)
+		}
+		if lit != c.lit || js != c.js {
+			t.Errorf("rustLiteral(%v) = (%s, %s), want (%s, %s)", c.v, lit, js, c.lit, c.js)
+		}
 	}
 }
