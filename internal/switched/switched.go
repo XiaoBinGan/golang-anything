@@ -75,6 +75,8 @@ func takeover(unit string) (string, bool) {
 		return "powershell", true
 	case ".swift":
 		return "swift", true
+	case ".rs":
+		return "rust", true
 	}
 	return "", false
 }
@@ -114,7 +116,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1) and Swift (.swift) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift) and Rust (.rs) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -153,6 +155,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "swift" {
 		needed = []string{"Port.swift", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "rust" {
+		needed = []string{"portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -200,6 +206,24 @@ func Enable(opts Options) (string, error) {
 	if kind == "kotlin" {
 		for _, fn := range javaWrappable(opts, names) {
 			text = strings.Replace(text, "fun "+fn+"(", "fun __go_anything_original_"+fn+"(", 1)
+		}
+	}
+	if kind == "rust" {
+		wrapped := make([]string, 0, len(names))
+		for _, fn := range names {
+			if err := rustCheck(text, fn); err != nil {
+				if len(opts.Only) > 0 {
+					return "", err
+				}
+				continue
+			}
+			wrapped = append(wrapped, fn)
+		}
+		if len(wrapped) == 0 {
+			return "", fmt.Errorf("nothing among %s can be wrapped by the Rust takeover: no top-level fn with Display arguments and a convertible return", strings.Join(names, ", "))
+		}
+		for _, fn := range wrapped {
+			text = strings.Replace(text, "fn "+fn+"(", "fn __go_anything_original_"+fn+"(", 1)
 		}
 	}
 	if kind == "swift" {
@@ -371,6 +395,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderPowerShell(opts, names, rel, name)
 	} else if kind == "swift" {
 		return renderSwift(opts, names, rel, original, name)
+	} else if kind == "rust" {
+		return renderRust(opts, names, rel, original, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.

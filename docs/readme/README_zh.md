@@ -169,7 +169,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 ## 语言
 
 **十六种语言在这个工具的路线图上**：十二种已经接线（parse → record → gate 能跑——Rust 与 Swift 先覆盖标量函数，见它们那一行），四种 grammar 已在依赖里、接线未做。
-下面第一张表是路线图，第二张表是**已经能接管调用方**的那九种——`enable` 会改动原式，那张表的每一行都能被代码核对。
+下面第一张表是路线图，第二张表是**已经能接管调用方**的那十种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
 | --- | --- | --- |
@@ -193,7 +193,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
 **analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
 
-### 已经能接管调用方的九种
+### 已经能接管调用方的十种
 
 | 语言 | 状态 | 接管（`enable`） | 核对方式 |
 | --- | --- | --- | --- |
@@ -207,9 +207,10 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
 | PowerShell | Tested | 有（重新定义同名函数） | 本仓 fixture（sweep 里最快的一行）；`enable` 后 `Get-Twice 3` 答 7 |
 | Swift | Tested | 有（顶层函数与单个类型内的 static/class func） | 本仓 fixture；`enable` 后 `swiftc` 编译调用 Go 端口答 7/8、`disable` 字节一致 |
+| Rust | Tested | 有（顶层函数；内联 tab 协议模块） | 本仓 fixture；`enable` 后 `rustc` 编译调用 Go 端口答 7、`disable` 字节一致 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。
-每一种语言的块长什么样、为什么那五种要先重命名、各自的限制：[docs/enable.md](../enable.md)。
+每一种语言的块长什么样、为什么那六种要先重命名、各自的限制：[docs/enable.md](../enable.md)。
 Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.md](../python.md)。
 
 ## 我们比一号任务多做的

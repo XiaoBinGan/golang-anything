@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**Sixteen languages are on this tool's roadmap**: twelve are wired (parse → record → gate runs — Rust and Swift record scalar functions, see their rows), four have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the nine that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**Sixteen languages are on this tool's roadmap**: twelve are wired (parse → record → gate runs — Rust and Swift record scalar functions, see their rows), four have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the ten that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -166,7 +166,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
-| Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today |
+| Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today Top-level functions with Display parameters take over over an inline tab-protocol module; `&self`, struct answers and other crates stay named and skipped |
 | Swift | Tested | record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |
 | Scala | Planned | same |
 | Lua | Planned | same |

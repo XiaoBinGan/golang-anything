@@ -537,30 +537,27 @@ expect_fail "smoke notices a tool that cannot run its commands" $?
 mv ${NEG}/negative-engine-moved bin/golang-anything-engine
 ./scripts/smoke.sh >/dev/null 2>&1 || { printf 'FAIL  smoke does not recover\n'; failures=$((failures + 1)); }
 
-# 22. enable in a language with no block must refuse, not write the JavaScript one into a .rs file. The
+# 22. enable in a language with no block must refuse, not write the JavaScript one into a .c file. The
 #     exit code alone would also pass on a crate that is merely unbuilt, so the message has to name the
 #     missing takeover and the file has to survive byte for byte.
 mkdir -p ${NEG}/negative-takeover/src
-cat > ${NEG}/negative-takeover/src/text.rs <<'RS'
-pub fn range_of(s: &str, sub: &str) -> Option<(usize, usize)> {
-    let start = s.find(sub)?;
-    Some((start, start + sub.len()))
-}
-RS
+cat > ${NEG}/negative-takeover/src/text.c <<'CSRC'
+int range_of(int a) { return a; }
+CSRC
 cat > ${NEG}/negative-takeover/golang-anything.json <<'JSON'
-{"unit":"src/text.rs","crate":"neg/takeover","exports":[{"name":"range_of","params":["string"],"returns":""}]}
+{"unit":"src/text.c","crate":"neg/takeover","exports":[{"name":"range_of","params":["int"],"returns":"int"}]}
 JSON
 # The pre-fix tool reached the write with these present, which is what made the corruption silent: a
 # control that stops at "index.cjs is missing" would report a refusal it never earned.
 : > ${NEG}/negative-takeover/index.cjs
 : > ${NEG}/negative-takeover/addon.node
-cp ${NEG}/negative-takeover/src/text.rs ${NEG}/negative-takeover/original.rs
+cp ${NEG}/negative-takeover/src/text.c ${NEG}/negative-takeover/original.c
 "$GO" enable ${NEG}/negative-takeover >${NEG}/negative-takeover/enable.err 2>&1
 expect_fail "enable refuses a language with no block" $?
 grep -q 'no takeover' ${NEG}/negative-takeover/enable.err ||
   { printf 'FAIL  enable refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-takeover/enable.err)"; failures=$((failures + 1)); }
-cmp -s ${NEG}/negative-takeover/src/text.rs ${NEG}/negative-takeover/original.rs ||
-  { printf 'FAIL  the refused enable wrote the JavaScript block into the Rust file anyway\n'; failures=$((failures + 1)); }
+cmp -s ${NEG}/negative-takeover/src/text.c ${NEG}/negative-takeover/original.c ||
+  { printf 'FAIL  the refused enable wrote the JavaScript block into the C file anyway\n'; failures=$((failures + 1)); }
 rm -rf ${NEG}/negative-takeover
 
 # 24. bench: a call written with literal arguments is a constant, and clang folds it out of the timing loop.

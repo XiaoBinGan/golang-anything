@@ -196,21 +196,23 @@ func TestATruncatedBlockIsReportedNotRemoved(t *testing.T) {
 // JavaScript block went into a .rs file, the run printed success, and the compiler found out later. The
 // refusal is the only place that knows the difference between "switched on" and "no longer compiles".
 func TestEnableRefusesAUnitWithNoTakeover(t *testing.T) {
-	dir, path := crate(t, "src/text.rs")
+	dir, path := crate(t, "src/text.c")
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Enable(Options{CrateDir: dir, Unit: "src/text.rs", Crate: "port-rs", Exports: []string{"pad"}})
+	_, err = Enable(Options{CrateDir: dir, Unit: "src/text.c", Crate: "port-c", Exports: []string{"pad"}})
 	if err == nil {
-		t.Fatal("enable accepted a Rust unit")
+		t.Fatal("enable accepted a C unit")
 	}
 	if !strings.Contains(err.Error(), "no takeover") || !strings.Contains(err.Error(), "Ruby (.rb)") ||
 		!strings.Contains(err.Error(), "Python (.py)") || !strings.Contains(err.Error(), "PHP (.php)") ||
 		!strings.Contains(err.Error(), "C# (.cs)") ||
 		!strings.Contains(err.Error(), "Java (.java)") ||
 		!strings.Contains(err.Error(), "Kotlin (.kt)") ||
-		!strings.Contains(err.Error(), "PowerShell (.ps1)") {
+		!strings.Contains(err.Error(), "PowerShell (.ps1)") ||
+		!strings.Contains(err.Error(), "Swift (.swift)") ||
+		!strings.Contains(err.Error(), "Rust (.rs)") {
 		t.Errorf("the refusal does not say what is supported: %v", err)
 	}
 	after, err := os.ReadFile(path)
@@ -225,12 +227,12 @@ func TestEnableRefusesAUnitWithNoTakeover(t *testing.T) {
 // The languages that do have a block must keep working: a guard that refuses everything also passes the
 // test above.
 func TestEveryLanguageWithABlockIsAccepted(t *testing.T) {
-	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py", "src/a.php", "src/a.cs", "src/a.java", "src/a.kt", "src/a.ps1"} {
+	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py", "src/a.php", "src/a.cs", "src/a.java", "src/a.kt", "src/a.ps1", "src/a.swift", "src/a.rs"} {
 		if _, ok := takeover(unit); !ok {
 			t.Errorf("%s has a block but enable refuses it", unit)
 		}
 	}
-	for _, unit := range []string{"src/a.rs", "src/a.go", "src/a.c", "src/a", "src/a.ts.bak", "src/a.pyi"} {
+	for _, unit := range []string{"src/a.go", "src/a.c", "src/a", "src/a.ts.bak", "src/a.pyi"} {
 		if kind, ok := takeover(unit); ok {
 			t.Errorf("%s has no block but enable calls it %q", unit, kind)
 		}
@@ -253,6 +255,7 @@ func TestEveryBlockIsRemovable(t *testing.T) {
 		{"src/a.cs", "public class A\n{\n    public static string pad(string t) { return t; }\n}\n", true},
 		{"src/a.java", "public final class A\n{\n    public static String pad(String t) { return t; }\n}\n", true},
 		{"src/a.kt", "fun pad(t: String): String = t\n", true},
+		{"src/a.rs", "pub fn pad(t: i64) -> i64 { t }\n", true},
 		{"src/a.ps1", "function Pad {\n  param([string]$T)\n  $T\n}\n", false},
 		// A member of a Kotlin object is reached through the object, so the block has to land between its braces rather than after the last one in the file.
 		{"src/Obj.kt", "object Obj {\n    fun pad(t: String): String = t\n}\n", true},

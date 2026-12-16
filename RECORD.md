@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（219 条）
+## 四、让检查本身可信（220 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Rust takes over top-level functions over an inline tab module**
+  - `internal/switched/rust.go`：`rustDeclaration` 从源码声明解析参数与返回类型（平衡括号、拒绝 `self`/模式参数/默认形态），`rustDisplayType` 只接受 `i*/u*/f*/bool/String/&str/str/char`，`rustReturnExpr` 映射 `()`/`String`/`bool`/`char`/数值（`s.parse::<T>().unwrap()`）；`renderRust` 生成块内自带 `mod __go_anything_port`（`Mutex<Option<Port>>`、`Command::new(...).arg("--tab")`、`BufReader` 读一行、`ok\t`/`err\t` 解析），并为每个已改名函数写 `pub fn <fn>(orig params) -> T { let s = __go_anything_port::call("fn", &[format!("{}", arg)]); ... }`（保留 `pub` / `pub(crate)` 可见性）。
+  - `switched.go`：`takeover(".swift")` 之后加 `takeover(".rs") → "rust"`；`enable` 需要已有 `portctl`（`golang-anything build` 生成）；Rust 不能依赖 `javaWrappable`（manifest 里返回是 `i64` 不是 Java dialect），`Enable` 用 `rustCheck` 过滤/验证 `names` 并只对通过者改名，若一个都没有或 `--only` 指向不可包装函数则明确报错且不写文件；`render` 增加 `renderRust`。
+  - 实测：`/tmp/rsen`（`pub fn twice(n: i64) -> i64`，Go 端口答 `n*2+1`）→ `enable` 后 `rustc --edition 2021 main.rs` 调用 `lib::twice(3)` 输出 **7**（原式 6），`disable` 后 `cmp` 字节一致。
+  - 测试：`internal/switched/rust_test.go`（`enable` 块含 `mod __go_anything_port`/`format!("{}", n)`/`parse::<i64>()`，`disable` 字节还原；`Vec<i64>` 参数被拒绝且不改文件）；`smoke.sh` 加「takeover in Rust」段（scaffold、写 Go 端口、bridge+build+enable、`grep __go_anything_port::call`、`rustc` 跑出 7、`disable` 还原）。
+  - 文档：README（en/zh）与接管表、`docs/enable.md`/ROADMAP 机制表加 Rust 行并把计数改十；PARITY 加 Rust 行。
 - **fix: the Rust recorder honours --only**
   - `internal/record/rust_recorder.go`：`rustRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]inputCall)`；计划名称循环跳过 `only` 之外的导出，`--inputs` 循环同样先按 `only[ex.Fn]` 过滤再查重/写调用；`record.go` 的独立 `.rs` 与 `recordRustCargo` 两处调用改传 `onlySet(opts.Only)`。
   - 实测：`/tmp` 无独立实测（单测验证）；`internal/record/rust_recorder_test.go` 的旧调用改 `rustRecorder(plan, nil)`，新增 `TestRustRecorderOnlyFiltersPlanAndExtras`（`--only twice` 时源码含 `"twice"`、不含 `"triple"`，错误 extras 也被过滤）。

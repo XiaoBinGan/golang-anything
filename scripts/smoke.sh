@@ -1344,6 +1344,37 @@ func add(args []any) (any, error) {
 }
 GOPORT
 try "swift static: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften2'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; grep -q 'public static func add(a: Int, b: Int)' lib.swift; printf 'print(Math.add(a: 3, b: 4))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '8\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
+echo
+echo "== takeover in Rust: enable, call the Go port, disable =="
+mkdir -p "$WORK/rsen"
+printf 'pub fn twice(n: i64) -> i64 { n * 2 }\n' > "$WORK/rsen/lib.rs"
+printf 'module smoke-rsen\n\ngo 1.24\n' > "$WORK/rsen/go.mod"
+try "rust: scaffold for enable" bash -c "cd '$WORK/rsen' && $GO scaffold --unit lib.rs go-ports/r-go >/dev/null 2>&1 && sed -i '' 's|example.com/r-go|smoke-rsen/go-ports/r-go|g' go-ports/r-go/*.go go-ports/r-go/golang-anything.json go-ports/r-go/cmd/*/main.go 2>/dev/null"
+cat > "$WORK/rsen/go-ports/r-go/port.go" <<'GOPORT'
+package port
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"twice": twice}
+
+func twice(args []any) (any, error) {
+	switch v := args[0].(type) {
+	case float64:
+		return int(v)*2 + 1, nil
+	case string:
+		if n, err := strconv.Atoi(v); err == nil {
+			return n*2 + 1, nil
+		}
+	}
+	return nil, fmt.Errorf("TypeError: expected a number")
+}
+GOPORT
+try "rust: enable, call through the port, disable" bash -c "set -e; cd '$WORK/rsen'; $GO bridge go-ports/r-go >/dev/null 2>&1; $GO build --fast go-ports/r-go >/dev/null 2>&1; cp lib.rs lib.rs.before; $GO enable go-ports/r-go >/dev/null 2>&1; grep -q '__go_anything_port::call' lib.rs; printf '#[path = \"lib.rs\"]\nmod lib;\nfn main() { println!(\"{}\", lib::twice(3)); }\n' > main.rs; rustc --edition 2021 main.rs -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/r-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/r-go >/dev/null 2>&1; cmp -s lib.rs lib.rs.before"
 
 echo
 echo "== the four that arrived last =="
