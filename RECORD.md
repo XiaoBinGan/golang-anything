@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（250 条）
+## 四、让检查本身可信（251 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: ROADMAP Rust/Swift sections catch up with recording and takeover**
+  - `ROADMAP.md` 的 Rust 段仍写「结构体/Option 返回值没做、&[u8] 参数没做、引用别的 crate 需要真正的 cargo 包」，Swift 段仍写「接管仍未做」，§6 标题/候选仍写「从十种到十五种」「加到 15 种」。实测：`/tmp/probe_rsopt`（`pub fn pick(n:i64)->Option<i64>`）record 10 例；`/tmp/probe_rsbytes`（`pub fn sum(xs:&[u8])->i64`）record 4 例；cargo 路径在 record.RustHarnessManifest 已接（本会话前几轮 /tmp/rscargo2 验证）；`rustBlockUnsupported` 已把 &self/结构体/无字面量参数标 Blocked；Swift `enable` 已接（Port.swift+portctl）。
+  - 修改：ROADMAP §7 两段重写（列出可录的 Option/Result/Vec、&[u8]、cargo；未做的走 Blocked 原因）、§6 标题改「从十二种到十六种：…还剩四种要接线」、候选里去掉 Swift/Rust 并明确 Scala 最快/Lua/Bash 试验田。
+  - 站点重建 21 页（无变化）；检查见本轮结果。
 - **docs: README Rust/Swift rows and sweep count catch up**
   - 英文/中文 README 语言表 Rust 行仍写 `Option` 返回「named and skipped / 会点名跳过」（现在 `rustReturnKind` 支持 Option/Result/Vec，且不支持的类型由 `rustBlockUnsupported` 标 Blocked 并写原因，不是静默跳过）；中文 Swift 行仍写「接管未做」（本会话已加 `Port.swift` + 顶层/static 接管）；英文 `Tested` 定义仍写「nine-language sweep」，`scripts/bench-all-languages.sh` 两处注释也仍写 nine toy units（实际 run 列表 kt/cs/ps/php/rb/py/java/c/cpp/swift = 10）。
   - 修改：README.md 的 Rust 行、Tested 行；`docs/readme/README_zh.md` 的 Rust 行与 Swift 行；`bench-all-languages.sh` 两处 nine→ten。站点重建（`docs/index.html`、`docs/zh.html` 更新，21 页）。

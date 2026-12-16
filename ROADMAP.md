@@ -272,11 +272,12 @@ Rust 从「不读」变成「读 + 能录标量函数」：`LangOf` 认 `.rs`，
 `record` 生成 harness 与单元一起用 `rustc` 编，`panic!`/`unwrap()` 的行记为会失败的路径（panic 文本进用例）。
 405k 行的 craft-anything 因此从「916 个文件读不了」变成 **424 个可规划单元**。
 
-仍然没做的：`&self` 方法（要先有接收者）、结构体/`Option` 返回值（Rust 的 `Debug` 文本无法比对）、
-`&[u8]`/`Vec<T>`/`&dyn Fn` 参数、以及引用别的 crate 的单元（harness 目前是单文件 `#[path]` 引入，
-需要一个真正的 cargo 包）。见 [docs/manual.md](docs/manual.md) 的 Rust 一节。
+现在能录的：`&[u8]` 参数，`Option`/`Result`/`Vec` 返回，以及真实 cargo 包里的单元（harness 用 `record.RustHarnessManifest`
+走 cargo 路径，单文件 `#[path]` 不支持的多 crate 引用在包内可以录）。仍然没做的：`&self` 方法（要先有接收者）、
+结构体返回值、无字面量的参数（`&dyn Fn` 等）——这些导出现在由 `rustBlockUnsupported` 标 Blocked 并写明原因，不再留在计划里当 0 例。
+见 [docs/manual.md](docs/manual.md) 的 Rust 一节。
 
-## 六、从十种到十五种：grammar 已经有了，缺的是三样东西
+## 六、从十二种到十六种：grammar 已经有了，还剩四种要接线
 
 `smacker/go-tree-sitter` 这个依赖**自带**下面这些 grammar（`ls $(go env GOMODCACHE)/github.com/smacker/go-tree-sitter@*/`）：
 bash、c、cpp、csharp、css、cue、dockerfile、elixir、elm、golang、groovy、hcl、html、java、javascript、kotlin、lua、
@@ -290,7 +291,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 3. **录制器**（跑原式）：一个能 spawn 该语言运行时的 driver，加一张把记录值变成该语言字面量的表。JS / Python / Ruby 是 driver 式，
    Java / C# / PHP / PowerShell 是生成源码式——两种骨架都已存在，新语言二选一。
 
-按这个顺序，**加到 15 种**的候选是 Scala、Lua、Bash、Elixir。Swift 与 Scala 的可搬单元形状最接近 Java（类里的静态方法），
+Swift 与 Rust 已接线；按这个顺序，剩下四种候选是 Scala、Lua、Bash、Elixir。Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
 **探过的第四步（录制器这一层）**：这台机器有 `swiftc`（Apple Swift 6.1.2，`/usr/bin/swiftc`），一个「读计划、调原式、
@@ -319,7 +320,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 `user_type` 子节点上，返回类型是 `function_body` 之前最后一个 `user_type`。接线时要写的正是把
 `Int` / `String` / `Bool` / `Double` 映射到本工具的 dialect 名，其余照 Java 那一套（静态方法形状最接近）。
 
-**已定**：Swift 已按「甲」开始接线（先 `analyze only`），现 `record` 也已接（生成 `main.swift` 按外部标签调用、`swiftc` 编译运行，状态 Tested）；接管仍未做。
+**已定**：Swift 已按「甲」接线，`record` 生成 `main.swift` 按外部标签调用、`swiftc` 编译运行，状态 Tested；`enable` 接管也已接（顶层函数与单个类型内 static/class func，`Port.swift` + `portctl`），数组/自定义类/optional/Void 等不支持形状由 `blockUnsupportedTypes` 与 optional 规则标 Blocked。
 
 **接一个语言前要先定的口径**：只做「接线 + 导出提取」时，
 `analyze` 能列出单元但 `record` 跑不了（没有该语言的驱动器）。这时 README 那张表该给什么状态？
