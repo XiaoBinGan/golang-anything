@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（256 条）
+## 四、让检查本身可信（257 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: the missing-answer.go hint is shared by gate, fuzz and report**
+  - 同一段 `runDriver` 的 answer.go 提示在 `/tmp/bencht1`（已填 port、未 bridge）跑 `fuzz` 和 `report` 时也出现，文本却写「once before gate」；用户从 fuzz/report 看到这句会觉得跑错了命令。
+  - 修改：`internal/diff/diff.go` 的提示去掉 before gate，改为 `run \`golang-anything bridge <crate>\` once (it writes the driver's helpers)`；`internal/diff/bridge_hint_test.go` 的 `TestRunDriverNamesTheMissingBridgeStep` 增加断言：错误不含 `before gate`。实测 `/tmp/bencht1` 的 fuzz/report 提示更新（gate/check/build 各自专属提示不受影响）。
 - **fix: build names the missing bridge step instead of stat cmd/portctl not found**
   - 同一个缺 `bridge` 的探针 `/tmp/checktest`（Java `twice`，scaffold+record 未 bridge）执行 `build`：报 `stat /tmp/checktest/go-ports/p-go/cmd/portctl: directory not found` 与 `golang-anything: building the port: exit status 1`；`cmd/portctl` 是 `bridge` 生成的目标目录，错误没提示缺哪步。
   - 修复：`main.go` 的 `runBuild` 在 `filepath.Abs` 之前检查 `cmd/portctl`，缺失返回 `build: <dir> has no cmd/portctl yet: run \`golang-anything bridge <dir>\` once before build (it writes the bridge source and answer.go)`。实测 `/tmp/checktest` 输出即为该提示。

@@ -19,6 +19,9 @@ func TestRunDriverNamesTheMissingBridgeStep(t *testing.T) {
 	if !strings.Contains(err.Error(), "golang-anything bridge") || !strings.Contains(err.Error(), "answer.go") {
 		t.Fatalf("error does not name the missing bridge step: %v", err)
 	}
+	if strings.Contains(err.Error(), "before gate") {
+		t.Errorf("the hint is shared by report and fuzz too, so it must not say before gate: %v", err)
+	}
 }
 
 func TestRunDriverStillNamesTheMissingPort(t *testing.T) {

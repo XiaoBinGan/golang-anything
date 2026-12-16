@@ -169,7 +169,7 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 		// scaffold writes cmd/godriver, but answer.go (port.DecodeArgs, port.Undefined, mark) is bridge's
 		// output. Without it the build failed with "undefined: port.Undefined", which reads like a bug
 		// in the generated driver rather than a missing step.
-		return nil, fmt.Errorf("%s has no answer.go yet: run `golang-anything bridge %s` once before gate (it writes the driver's helpers)", crateDir, crateDir)
+		return nil, fmt.Errorf("%s has no answer.go yet: run `golang-anything bridge %s` once (it writes the driver's helpers)", crateDir, crateDir)
 	}
 	// A driver binary `build` already made is what runs: `go run` compiles on every call and costs ten
 	// milliseconds before a single case is compared.

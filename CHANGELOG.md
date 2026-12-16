@@ -83,6 +83,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`answer.go` 提示不再写死「before gate」**：同一个 `diff.runDriver` 检查也被 `fuzz` 与 `report` 走到，它们缺 bridge 时也显示「once before gate」；文案改为 `run \`golang-anything bridge <crate>\` once (it writes the driver's helpers)`，测试断言不再含 before gate。
 - **`build` 缺 `cmd/portctl` 时也直接提示 `bridge`**：未跑 `bridge` 的 crate 执行 `build` 原来报 `stat …/cmd/portctl: directory not found` 加 `building the port: exit status 1`；`runBuild` 现在先检查 `cmd/portctl`，缺失返回 `build: <crate> has no cmd/portctl yet: run \`golang-anything bridge <crate>\` once before build (it writes the bridge source and answer.go)`。
 - **`check` 缺 `index.cjs` 时也直接提示 `bridge`**：未跑 `bridge` 的 crate 执行 `check` 原来报 `Cannot find module '…/index.cjs'`，没说是缺哪条命令；`runCheck` 现在先检查 `index.cjs`，缺失返回 `check: <crate> has no index.cjs yet: run \`golang-anything bridge <crate>\` once before check (it writes the wrappers and answer.go)`。
 - **`gate` 在缺 `answer.go` 时给出可执行的下一步，文档生命周期补上 `bridge`**：按 manual/README 的 `scaffold → record → 填 port.go → gate` 走，`gate` 会报 `undefined: port.DecodeArgs/port.Undefined`（这些助手在 `bridge` 生成的 `answer.go` 里），用户看不出缺了哪一步；`diff.runDriver` 现在在 `port.go` 检查后检查 `answer.go`，缺失时直接报 `has no answer.go yet: run \`golang-anything bridge <crate>\` once before gate (it writes the driver's helpers)`。同时 manual 的生命周期与 Rust 示例、两份 README 的快速上手都补上 `bridge` 一步并修正 `record → scaffold` 的笔误顺序。
