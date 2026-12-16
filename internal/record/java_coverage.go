@@ -156,3 +156,66 @@ func writeJavaCoverage(path, unitPath, crateDir string) {
 	}
 	writeCoverageJSON(covered, total, true, "", crateDir)
 }
+
+// writeKotlinCoverage reads the same agent output for a .kt unit. Kotlin's top-level functions land in the
+// file facade class <FileBase>Kt (first letter capitalised), and a class named like the file keeps the file
+// base; nested classes add "$...".
+func writeKotlinCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	base := strings.TrimSuffix(filepath.Base(unitPath), filepath.Ext(unitPath))
+	facade := base + "Kt"
+	if base != "" {
+		facade = strings.ToUpper(base[:1]) + base[1:] + "Kt"
+	}
+	matches := func(cls string) bool {
+		return cls == facade || strings.HasPrefix(cls, facade+"$") || cls == base || strings.HasPrefix(cls, base+"$")
+	}
+	executed := map[int]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		colon := strings.LastIndex(line, ":")
+		if colon < 0 {
+			continue
+		}
+		cls := line[:colon]
+		if slash := strings.LastIndex(cls, "/"); slash >= 0 {
+			cls = cls[slash+1:]
+		}
+		if !matches(cls) {
+			continue
+		}
+		var n int
+		bad := false
+		for _, r := range line[colon+1:] {
+			if r < '0' || r > '9' {
+				bad = true
+				break
+			}
+			n = n*10 + int(r-'0')
+		}
+		if !bad && n > 0 {
+			executed[n] = true
+		}
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if executed[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir)
+}

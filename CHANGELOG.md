@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Kotlin 覆盖率**：`record` 的 Kotlin 分支复用 Java 的 `GaCoverageAgent`（`-javaagent` + `--add-exports` 跑 `recorder.jar`），`writeKotlinCoverage` 按 Kotlin 顶层 facade `<FileBase>Kt` 与同名类（含 `$` 嵌套）匹配单元并写 `coverage.json`。
 - **`profile` 支持 C#**：`dotnet <dll>` 命令经 `dotnet-trace collect --profile dotnet-sampled-thread-time --format Speedscope` 采样，解析 evented SpeedScope：`CPU_TIME` 帧的时长归给它最近的非合成父帧，`Assembly!Class.Method(...)` 拆成类名/方法名，按 `<Class>.cs` 映射单元；工具按 `GOLANG_ANYTHING_DOTNET_TRACE`、PATH、`~/.dotnet/tools/dotnet-trace` 查找，缺失时明确提示安装。
 - **Java 覆盖率**：`record` 的 Java 分支编译并打包 `GaCoverageAgent`（`java.lang.instrument` + `jdk.internal.org.objectweb.asm`，`visitLineNumber` 插 `hit(className,line)`、关闭钩子写 `java-lines.txt`），用 `--add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:...` 跑 Recorder；`writeJavaCoverage` 按类名（含 `Base$*` 嵌套类）匹配单元并写 `coverage.json`。
 - **C/C++ 覆盖率**：`record` 的 c/cpp 分支给 `clang`/`clang++` 加 `-fprofile-instr-generate -fcoverage-mapping`，recorder 运行时设 `LLVM_PROFILE_FILE=<work>/c.profraw`；录完用 `xcrun -f`/PATH 找 `llvm-profdata merge -sparse` 与 `llvm-cov export -format=lcov`，`writeLCOVCoverage` 按 `SF:`/`DA:line,count` 统计单元非空行写 `coverage.json`（工具缺失时静默跳过）。

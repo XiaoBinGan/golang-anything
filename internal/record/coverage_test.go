@@ -167,3 +167,30 @@ func TestWriteJavaCoverageMatchesClassAndNestedClasses(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 3/8", got)
 	}
 }
+
+func TestWriteKotlinCoverageMatchesFacadeAndNested(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "M.kt")
+	src := "fun f(n: Int): Int {\n    if (n == 0) {\n        return 0\n    }\n    return n\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hits := "pkg/MKt:2\npkg/MKt$inner:3\npkg/OtherKt:4\n"
+	path := filepath.Join(dir, "kotlin-lines.txt")
+	if err := os.WriteFile(path, []byte(hits), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeKotlinCoverage(path, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recordedCoverage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	// Six non-blank lines; 2 and 3 are hit by MKt and its nested class; OtherKt is not this file.
+	if !got.Measured || got.Total != 6 || got.Covered != 2 {
+		t.Fatalf("coverage = %+v, want measured 2/6", got)
+	}
+}

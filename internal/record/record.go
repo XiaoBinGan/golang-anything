@@ -708,9 +708,20 @@ func Run(opts Options) (Summary, error) {
 		if err := build.Run(); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
-		stdout, err := exec.CommandContext(ctx, "java", "-jar", filepath.Join(work, "recorder.jar")).Output()
+		javaCovPath := ""
+		javaArgs := []string{}
+		if jar := javaCoverageAgentJar(work); jar != "" {
+			javaCovPath = filepath.Join(work, "kotlin-lines.txt")
+			javaArgs = append(javaArgs, "--add-exports", "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
+				"-javaagent:"+jar+"="+javaCovPath)
+		}
+		javaArgs = append(javaArgs, "-jar", filepath.Join(work, "recorder.jar"))
+		stdout, err := exec.CommandContext(ctx, "java", javaArgs...).Output()
 		if err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		if javaCovPath != "" {
+			writeKotlinCoverage(javaCovPath, unitPath, opts.CrateDir)
 		}
 		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
 			return Summary{}, err

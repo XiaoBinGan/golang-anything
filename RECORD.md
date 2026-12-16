@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（224 条）
+## 四、让检查本身可信（225 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures Kotlin line coverage through the JVM agent**
+  - `internal/record/record.go` 的 Kotlin 分支：`javaCoverageAgentJar(work)` 有 jar 时用 `java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:<jar>=<work>/kotlin-lines.txt -jar recorder.jar` 运行（agent 打的是 JVM 类字节码，Kotlin 同样在 line table 上插桩），成功调用 `writeKotlinCoverage`。
+  - `internal/record/java_coverage.go` 新增 `writeKotlinCoverage`：类匹配 Kotlin 顶层 facade `<FileBase>Kt`（首字母大写；`M.kt` → `MKt`）与同名类 `<FileBase>`，含 `$` 嵌套类；`pkg/OtherKt` 不匹配；命中行号折成非空行写 `coverage.json`。
+  - 实测：`/tmp/ktcov/M.kt`（`fun same(n: Int)` 带 `if` 分支）→ `Recorded 17 cases`，`coverage.json` 为 **3/6 (50%)**，`kotlin-lines.txt` 有 `MKt:2`/`MKt:3`/`MKt:5`。
+  - 测试：`internal/record/coverage_test.go` 新增 `TestWriteKotlinCoverageMatchesFacadeAndNested`（2/6，`OtherKt` 不算）；`smoke.sh` Kotlin 段加断言 `coverage.json` 含 `"measured": true`；`docs/manual.md` gate 行覆盖率说明与能力矩阵 Kotlin 行更新。
 - **docs: manual carries the per-language runtime capability matrix**
   - 在 `docs/manual.md` 新增「各语言运行时能力一览」表：11 种语言的 record/gate、fuzz runner、bench、coverage 手段（TS/JS V8、Python trace、Ruby TracePoint、PHP phpdbg、Java ASM agent、C/C++ LLVM）、profile 手段（node --cpu-prof、Python cProfile、Ruby TracePoint、Java JFR、C# dotnet-trace）与 enable 状态；并注明未测量项的当前阻塞：C# `dotnet-coverage` 对本项目 recorder 输出空 `packages`、Rust 的 rustc LLVM 23 与已装 llvm-profdata 20 版本不匹配且 rustup llvm-tools 下载未完成、本机无 `xctrace` 且 `sample` 在沙箱里取不到 Swift 样本、PHP 无 xhprof/pcov。
   - 表格强调「缺失 = 未测量，不是 0%」，并说明缺失工具时命令给安装提示或跳过测量。
