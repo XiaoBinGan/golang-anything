@@ -77,6 +77,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Java `BigDecimal` 与 C# `decimal` 参数**：此前分别折成 float 并写 double 字面量（Java 19 个编译错误、dotnet 报不能从 double 转 decimal）；现在各自有 `decimal` dialect（有限值表，不含 NaN/Inf；`dialectType` 白名单加 `decimal`，`fuzz.valueOf` 也认），`JavaLiteral` 写 `new java.math.BigDecimal("0.5")`（全限定名，generated Recorder 没有 import java.math），`CsLiteral` 写 `0.5m`/`1000m`（无指数，strconv FormatFloat 'f'）；Java bench 对 `decimal` 返回用 `.toString().length()` 计入 sink（原来是 `(long)` 强转，编不过）。
 - **Java 与 C# 的 `float` 参数**：两个 extractor 都把 `float`/`double` 映成同一个 `float` dialect，字面量写 `0.5`（double）；Java 报 possible lossy conversion、C# 报 double 不能隐式转 float。现在 `float`/`Float`/`Single` → `float32`，`JavaLiteral`/`CsLiteral` 写 `0.5f`/`2.0f`/`Float.NaN`/`float.NaN`/±Infinity，Java 还会把小于 `Float.MIN_VALUE` 的 double 值夹到 `0.0f`（`5e-324f` 是 javac 的「浮点数过小」），`LiteralValues("float32")` 与 `fuzz.valueOf("float32")` 已就位。
 - **Rust 窄整数越界字面量与 `char` 返回**：`rustLiteral` 把共享的 int 值表按 raw 类型加后缀，`-1_u8`/`1000000_i8` 被 rustc 拒（E0600 / literal out of range）；现在按 raw（i8/i16/i32/u8/u16/u32/u64/usize/isize）检查范围，越界则拒写该调用；`rustReturnKind` 认 `char` 并在 emit/Result/直接返回路径用 `.to_string()` 走 `emit_str`（之前 `char` 返回被标 unknown、整函数被跳过）。
 - **Kotlin 的 `Float` 参数**：`ktDialect` 把 `Float`/`Double` 都映成 `float`，`KotlinLiteral` 写 `0.5`/`Double.NaN` 这样的 Double 字面量，kotlinc 报 `actual type is Double, but Float was expected`；现在 `Float→float32`、`Double→float`，`float32` 字面量写 `0.5f`、`2.0f`、`Float.NaN`、`Float.POSITIVE_INFINITY`，`LiteralValues("float32")` 与 `fuzz.valueOf("float32")` 同步。

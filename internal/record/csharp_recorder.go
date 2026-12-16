@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -145,6 +146,16 @@ func CsLiteral(v any, dialect string) string {
 			return fmt.Sprintf("(%s)%d", strings.TrimSuffix(dialect, "?"), n)
 		}
 		return fmt.Sprintf("%d", n)
+	}
+	if dialect == "decimal" {
+		// C# decimal has no implicit conversion from double: the literal carries the m suffix and no exponent.
+		switch x := v.(type) {
+		case int64:
+			return fmt.Sprintf("%dm", x)
+		case float64:
+			return strconv.FormatFloat(x, 'f', -1, 64) + "m"
+		}
+		return "0m"
 	}
 	switch x := v.(type) {
 	case int64:

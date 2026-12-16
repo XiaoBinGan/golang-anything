@@ -31,6 +31,12 @@ func LiteralValues(dialect string) []any {
 			3.0, math.SmallestNonzeroFloat64} {
 			out = append(out, f)
 		}
+	case "decimal":
+		// decimal/BigDecimal have no NaN or Infinity: the shared float table would write them as literals the
+		// types cannot hold.
+		for _, f := range []float64{0, 1, -1, 2, 0.5, -0.5, 1000, -1000, 3, 12345.6789} {
+			out = append(out, f)
+		}
 	case "uint":
 		// 32 bits: a value past the width is a literal the compiler refuses (CS0221 on
 		// `(uint)1099511627776`), so the big ones belong to `ulong` alone.
@@ -125,6 +131,10 @@ func JavaLiteral(v any, dialect ...string) string {
 		}
 		return strconv.FormatInt(x, 10)
 	case float64:
+		if d == "decimal" {
+			// BigDecimal has no primitive conversion from a double literal: construct it from the digits.
+			return `new java.math.BigDecimal("` + strconv.FormatFloat(x, 'f', -1, 64) + `")`
+		}
 		if d == "float32" {
 			// Java needs an f suffix for a float parameter: a double literal is a lossy conversion error.
 			switch {

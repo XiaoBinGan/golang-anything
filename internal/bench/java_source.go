@@ -112,8 +112,9 @@ func javaBenchSource(className, classPackage string, plan map[string][]string, r
 			switch ret := returns[name]; ret {
 			case "boolean":
 				effect = "if (" + call + ") sink++;"
-			case "String":
-				effect = "String __r = " + call + "; if (__r != null) sink += __r.length();"
+			case "String", "decimal":
+				// BigDecimal is not a primitive: cast to long was a compile error in the bench harness.
+				effect = "String __r = " + call + ".toString(); if (__r != null) sink += __r.length();"
 			case "void":
 				effect = call + ";"
 			case "char", "Character":

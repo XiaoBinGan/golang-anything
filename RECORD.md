@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（240 条）
+## 四、让检查本身可信（241 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java BigDecimal and C# decimal get a decimal dialect**
+  - 探针 `/tmp/probes7`（C# `decimal Dec(decimal)`、Java `BigDecimal Dec(BigDecimal)`）两边都编不过：`csDialect` 把 decimal 折 `float`、`Decimal` 落 `any`；`javaDialect` 把 `BigDecimal` 折 `float`，写出 `0.5` double 字面量（Java 19 errors，dotnet 报 double→decimal 不可隐式转换）。
+  - `internal/record/values.go`：新增 `decimal` 表（0,1,-1,2,0.5,-0.5,1000,-1000,3,12345.6789，有限值，避开 NaN/Inf）；`JavaLiteral` 对 `decimal` 写 `new java.math.BigDecimal("0.5")`（第二次修：`new BigDecimal(...)` 报「找不到符号」，生成的 Recorder.java 不 import java.math）；`CsLiteral` 对 `decimal` 写 `0.5m`/`1000m`（`strconv.FormatFloat(x,'f',-1,64)+"m"`，无指数）；`dialectType` 白名单加 `decimal`，`fuzz.valueOf` 认 `decimal` 生成随机数。
+  - `internal/ts/parse_cgo.go`：`javaDialect` 的 `BigDecimal`→`decimal`；`csDialect` 的 `decimal`/`Decimal`→`decimal`。`internal/bench/java_source.go`：返回值 dialect 为 `decimal` 时用 `call.toString().length()` 计入 sink（原默认 `(long) call` 对 BigDecimal 编译失败）。
+  - 实测：`/tmp/probe_csdec` M.cs 修后 **16 cases**；`/tmp/probe_jvdec` M.java 修后 **16 cases**。
+  - 测试：`internal/ts/width_test.go` 加 BigDecimal/decimal 映射断言；`internal/record/java_literal_test.go` 追加 `TestDecimalAndBigDecimalLiterals`。
 - **fix: Java and C# float parameters get float32 literals**
   - 探针 `/tmp/probes6`（Java `f(float)`/`d(double)`、C# `F(float)`/`D(double)`）两边都编不过：`javaDialect`/`csDialect` 把 float 与 double 都映成 `float`，写出的 `0.5` 是 double 字面量（Java「possible lossy conversion from double to float」、C# 报 double→float 不能隐式转换）。
   - 修复：`javaDialect` `float`/`Float`→`float32`（double/Double/BigDecimal→`float`）；`csDialect` `float`/`Single`→`float32`（double/Double/decimal→`float`）；`LiteralValues` 已让 `float32` 共用浮点表；`JavaLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`Float.NaN`/±Infinity，并把 `< SmallestNonzeroFloat32` 的非零值夹成 `0.0f`/`-0.0f`（第一次修完 Java 仍剩 1 个错误「浮点数过小」，来自 5e-324f）；`CsLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`float.NaN`/`float.PositiveInfinity`。

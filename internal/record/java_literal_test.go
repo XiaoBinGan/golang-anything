@@ -95,3 +95,20 @@ func TestJavaAndCSharpFloat32Literals(t *testing.T) {
 		t.Errorf("CsLiteral(NaN, float32) = %s, want float.NaN", got)
 	}
 }
+
+func TestDecimalAndBigDecimalLiterals(t *testing.T) {
+	if got := JavaLiteral(0.5, "decimal"); got != `new java.math.BigDecimal("0.5")` {
+		t.Errorf("JavaLiteral(0.5, decimal) = %s", got)
+	}
+	if got := JavaLiteral(1000.0, "decimal"); got != `new java.math.BigDecimal("1000")` {
+		t.Errorf("JavaLiteral(1000, decimal) = %s", got)
+	}
+	for _, c := range []struct {
+		v    float64
+		want string
+	}{{0.5, "0.5m"}, {1000, "1000m"}, {12345.6789, "12345.6789m"}} {
+		if got := CsLiteral(c.v, "decimal"); got != c.want {
+			t.Errorf("CsLiteral(%v, decimal) = %s, want %s", c.v, got, c.want)
+		}
+	}
+}
