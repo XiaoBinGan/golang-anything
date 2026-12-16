@@ -75,6 +75,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **`.jsx` / `.mts` / `.cts` 的 `record` 不再报 no recorder**：`runtimeFor` 漏了 `LangOf` 接受的这三个扩展名，合法的 JS/TS 单元在 record 前就被拒；现在都映射到 node，并把过时的「只有 TS/JS/Python/Ruby/Java」错误文案改成当前全部有录制器的语言清单（含 PHP/Kotlin/C#/PowerShell/C/C++/Rust/Swift）。
 - **Rust 的 `--only` 接通**：`rustRecorder` 之前收了 `extras` 却从不收 `only`，`record --only` 对 `.rs` 静默录了所有导出；现在函数签名新增 `only map[string]bool`，计划调用循环与 `--inputs` 循环都按它过滤，`record.go` 的独立 `.rs` 分支与 cargo 分支传 `onlySet(opts.Only)`。
 - **C/C++ 与 Kotlin 的 `--inputs`、`--only` 接通**：`cRecorder`/`kotlinRecorder` 之前既不收 `only` 也不收 extras，`record --only` / `--inputs` 被静默无视；现在两者都按 `only` 过滤计划调用，并把输入调用按字面量写进生成的 harness（C/C++ 用 `CLiteral`/`cArgsLiteral`，Kotlin 用 `KotlinLiteral`/`wireArgsJSON`）。
 - **PowerShell 的 `--inputs` 接通**：`record.ps1` 之前收了 `$ExtraPath` 参数却从不读取，输入调用被静默丢弃；现在在计划调用之后逐行 `ConvertFrom-Json`、按 `--only` 过滤、用 `& $name @call` splatting 调用并按 `Wire` 写同一行 JSON。

@@ -1215,12 +1215,14 @@ func runtimeFor(file string) (string, error) {
 		strings.HasSuffix(file, ".hpp"), strings.HasSuffix(file, ".hh"):
 		return "cpp", nil
 	case strings.HasSuffix(file, ".ts"), strings.HasSuffix(file, ".tsx"),
+		strings.HasSuffix(file, ".mts"), strings.HasSuffix(file, ".cts"), strings.HasSuffix(file, ".jsx"),
 		strings.HasSuffix(file, ".js"), strings.HasSuffix(file, ".mjs"), strings.HasSuffix(file, ".cjs"):
 		return "node", nil
 	}
-	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript, "+
-		"JavaScript, Python, Ruby and Java. analyze reads more than it can record, which is why the plan "+
-		"says which languages it found", file)
+	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
+		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
+		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
+		"Swift (.swift). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
 
 // javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the

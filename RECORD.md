@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（225 条）
+## 四、让检查本身可信（226 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: runtimeFor accepts every JS/TS extension LangOf reads**
+  - `internal/record/record.go` 的 `runtimeFor` 原先只认 `.ts/.tsx/.js/.mjs/.cjs`，漏掉了 `LangOf` 接受的 `.jsx`（TSX）、`.mts`/`.cts`（TypeScript），这些文件在 record 一开始就被报 `no recorder for this language yet`；现在三者都返回 `"node"`。
+  - 同一函数的错误文案还停在「TypeScript, JavaScript, Python, Ruby and Java」，现在列出全部 11 种有录制器的语言及扩展名（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C/C++、Rust、Swift）。
+  - 测试：新增 `internal/record/runtime_test.go`：`TestRuntimeForCoversEveryJavaScriptFamilyExtension`（含 `.jsx/.mts/.cts` 以及 `.pyi/.rake/.kts/.psm1/.cc/.hpp/.rs/.swift` 全表）与 `TestRuntimeForErrorNamesEveryRecorderLanguage`（错误里必须出现全部 11 个语言名）。
 - **feat: record measures Kotlin line coverage through the JVM agent**
   - `internal/record/record.go` 的 Kotlin 分支：`javaCoverageAgentJar(work)` 有 jar 时用 `java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:<jar>=<work>/kotlin-lines.txt -jar recorder.jar` 运行（agent 打的是 JVM 类字节码，Kotlin 同样在 line table 上插桩），成功调用 `writeKotlinCoverage`。
   - `internal/record/java_coverage.go` 新增 `writeKotlinCoverage`：类匹配 Kotlin 顶层 facade `<FileBase>Kt`（首字母大写；`M.kt` → `MKt`）与同名类 `<FileBase>`，含 `$` 嵌套类；`pkg/OtherKt` 不匹配；命中行号折成非空行写 `coverage.json`。
