@@ -69,6 +69,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Rust 的 `--only` 接通**：`rustRecorder` 之前收了 `extras` 却从不收 `only`，`record --only` 对 `.rs` 静默录了所有导出；现在函数签名新增 `only map[string]bool`，计划调用循环与 `--inputs` 循环都按它过滤，`record.go` 的独立 `.rs` 分支与 cargo 分支传 `onlySet(opts.Only)`。
 - **C/C++ 与 Kotlin 的 `--inputs`、`--only` 接通**：`cRecorder`/`kotlinRecorder` 之前既不收 `only` 也不收 extras，`record --only` / `--inputs` 被静默无视；现在两者都按 `only` 过滤计划调用，并把输入调用按字面量写进生成的 harness（C/C++ 用 `CLiteral`/`cArgsLiteral`，Kotlin 用 `KotlinLiteral`/`wireArgsJSON`）。
 - **PowerShell 的 `--inputs` 接通**：`record.ps1` 之前收了 `$ExtraPath` 参数却从不读取，输入调用被静默丢弃；现在在计划调用之后逐行 `ConvertFrom-Json`、按 `--only` 过滤、用 `& $name @call` splatting 调用并按 `Wire` 写同一行 JSON。
 - **flag 顺序提示不再把 flag 的值当路径**：`misplacedFlag` 现在跳过 `--unit src/a.ts` 这类带值 flag 的值，`--unit X --only f` 在命令失败时不再误报 `--only came after an argument`；`cli_test.go` 加用例。

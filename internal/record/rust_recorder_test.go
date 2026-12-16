@@ -63,7 +63,7 @@ func TestRustRecorderSkipsWhatItCannotPrint(t *testing.T) {
 		"method":   {Path: "Row.width", Types: []string{}, Raw: []string{"self"}, Returns: "int", RawReturns: "usize"},
 		"structed": {Path: "build", Types: []string{}, Raw: []string{}, Returns: "any", RawReturns: "Row"},
 	}
-	src, err := rustRecorder(plan)
+	src, err := rustRecorder(plan, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ pub fn parse(value: &str) -> Result<i64, String> {
 		"notice": {Path: "notice", Types: []string{"String"}, Raw: []string{"&str"}, Returns: "boolean", RawReturns: "bool"},
 		"parse":  {Path: "parse", Types: []string{"String"}, Raw: []string{"&str"}, Returns: "long", RawReturns: "Result<i64, String>"},
 	}
-	body, err := rustRecorder(plan)
+	body, err := rustRecorder(plan, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,4 +143,24 @@ pub fn parse(value: &str) -> Result<i64, String> {
 
 func writeFile(path, body string) error {
 	return os.WriteFile(path, []byte(body), 0o644)
+}
+
+func TestRustRecorderOnlyFiltersPlanAndExtras(t *testing.T) {
+	plan := map[string]planEntry{
+		"twice":  {Path: "twice", Types: []string{"long"}, Raw: []string{"i64"}, Returns: "int", RawReturns: "i64"},
+		"triple": {Path: "triple", Types: []string{"long"}, Raw: []string{"i64"}, Returns: "int", RawReturns: "i64"},
+	}
+	src, err := rustRecorder(plan, map[string]bool{"twice": true}, []inputCall{
+		{Fn: "twice", Args: []any{int64(5)}},
+		{Fn: "triple", Args: []any{int64(5)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(src, `"twice"`) {
+		t.Errorf("twice is missing from the Rust harness:\n%s", src)
+	}
+	if strings.Contains(src, `"triple"`) {
+		t.Errorf("--only twice still emitted a triple call:\n%s", src)
+	}
 }

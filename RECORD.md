@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（218 条）
+## 四、让检查本身可信（219 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: the Rust recorder honours --only**
+  - `internal/record/rust_recorder.go`：`rustRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]inputCall)`；计划名称循环跳过 `only` 之外的导出，`--inputs` 循环同样先按 `only[ex.Fn]` 过滤再查重/写调用；`record.go` 的独立 `.rs` 与 `recordRustCargo` 两处调用改传 `onlySet(opts.Only)`。
+  - 实测：`/tmp` 无独立实测（单测验证）；`internal/record/rust_recorder_test.go` 的旧调用改 `rustRecorder(plan, nil)`，新增 `TestRustRecorderOnlyFiltersPlanAndExtras`（`--only twice` 时源码含 `"twice"`、不含 `"triple"`，错误 extras 也被过滤）。
+  - 测试：`smoke.sh` 的 Rust 段加 `--only twice --inputs inputs.jsonl` 断言 cases 含 `"args":[99]`。
 - **feat: Swift takeover reaches static members of one type**
   - `internal/switched/swift.go`：新增 `swiftMemberKind`（`static`/`class`/`free`）与 `swiftOwnerClose`（从锚点向前找最近的 `{` 再找配对 `}`）；`swiftCheck` 去掉对 static/class func 的拒绝，只保留默认参数/未知返回类型的拒绝；`renderSwift` 按改名后的声明判断可见性（`public`/`open`）与是否成员，成员写成 `public static func <fn>(label name: Type…) -> T`、顶层仍写 `public func`，参数标签与返回类型转换不变。
   - `Enable` 的 `kind=="swift"`：按 `static func`/`class func`/`func` 三种前缀分别改名；`renderSwift` 后若所有包装函数都是成员且属于同一个外层类型，就用 `insertInsideOwnerBrace` 把块插进该类型括号内；顶层成员并存或多个类型混用、默认参数都明确拒绝（返回错误且不写文件）。参数不改块的既有 `disable` 逻辑。

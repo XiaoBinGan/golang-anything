@@ -377,7 +377,7 @@ func Run(opts Options) (Summary, error) {
 			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, inputCalls)
 		}
 		harness := filepath.Join(work, "record.rs")
-		body, err := rustRecorder(plan, inputCalls)
+		body, err := rustRecorder(plan, onlySet(opts.Only), inputCalls)
 		if err != nil {
 			return Summary{}, err
 		}
@@ -1125,7 +1125,7 @@ var _ = ts.Param{} // the type table above is what makes a Param useful; keep th
 // the generated harness through it. `cargo run` puts its own progress on stderr, so stdout stays the case file.
 func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot string, plan map[string]planEntry,
 	throws int, staged, out string, extras []inputCall) (Summary, error) {
-	body, err := rustRecorder(plan, extras)
+	body, err := rustRecorder(plan, onlySet(opts.Only), extras)
 	if err != nil {
 		return Summary{}, err
 	}

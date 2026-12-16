@@ -19,7 +19,7 @@ import (
 // What is out of reach in this version, and says so: a method that takes `&self` (the port has to own the
 // struct first), a parameter whose type is not one of the six the generator writes, and a return type that
 // is neither a value nor `Result`/`Option` of one.
-func rustRecorder(plan map[string]planEntry, extras ...[]inputCall) (string, error) {
+func rustRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]inputCall) (string, error) {
 	var extraCalls []inputCall
 	for _, e := range extras {
 		extraCalls = append(extraCalls, e...)
@@ -32,6 +32,9 @@ func rustRecorder(plan map[string]planEntry, extras ...[]inputCall) (string, err
 
 	names := make([]string, 0, len(plan))
 	for name := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -58,6 +61,9 @@ func rustRecorder(plan map[string]planEntry, extras ...[]inputCall) (string, err
 	}
 	// Calls from --inputs: the ones a person supplies when the generator's strings cannot reach a branch.
 	for _, ex := range extraCalls {
+		if len(only) > 0 && !only[ex.Fn] {
+			continue
+		}
 		entry, ok := plan[ex.Fn]
 		if !ok {
 			fmt.Fprintf(&b, "\teprintln!(\"note: %s is not an export of this unit\");\n", ex.Fn)

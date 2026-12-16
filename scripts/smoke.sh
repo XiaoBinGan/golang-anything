@@ -1104,6 +1104,7 @@ func twice(args []any) (any, error) {
 }
 GOPORT
 try "rust: fuzz pairs fresh calls" bash -c "cd '$WORK/rs' && $GO bridge go-ports/r-go >/dev/null 2>&1 && $GO fuzz --count 10 --seed 5 go-ports/r-go 2>&1 | grep -q 'fresh calls match'"
+try "rust: --inputs and --only reach the recorder" bash -c "cd '$WORK/rs' && printf '{\"fn\":\"twice\",\"args\":[99]}\n' > inputs.jsonl && $GO record --unit lib.rs --only twice --inputs inputs.jsonl go-ports/r-go >/dev/null 2>&1 && grep -q '\"args\":\[99\]' go-ports/r-go/cases.jsonl"
 echo
 echo "== Rust fuzz: a cargo crate =="
 mkdir -p "$WORK/rscrate/src"
