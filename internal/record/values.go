@@ -26,7 +26,7 @@ func LiteralValues(dialect string) []any {
 		for _, n := range []int64{0, 1, -1, 2, 7, -13, 100, 1 << 20, -(1 << 20), math.MaxInt32, math.MinInt32} {
 			out = append(out, n)
 		}
-	case "float":
+	case "float", "float32":
 		for _, f := range []float64{0, 1, -1, 2, 0.5, -0.5, 1e6, -1e6, math.NaN(), math.Inf(1), math.Inf(-1),
 			3.0, math.SmallestNonzeroFloat64} {
 			out = append(out, f)

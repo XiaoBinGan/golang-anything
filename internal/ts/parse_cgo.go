@@ -1459,8 +1459,10 @@ func ktDialect(t string) string {
 		return "short"
 	case "Byte":
 		return "byte"
-	case "Double", "Float":
+	case "Double":
 		return "float"
+	case "Float":
+		return "float32"
 	case "Boolean":
 		return "boolean"
 	case "Boolean?":

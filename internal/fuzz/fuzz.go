@@ -725,7 +725,7 @@ func valueOf(gen *rand.Rand, kind string) any {
 	// numbers and booleans — the Rust original coerced them and the Go port, correctly, refused.
 	case "string", "String":
 		return randomString(gen)
-	case "number", "int", "long", "float", "double":
+	case "number", "int", "long", "float", "float32", "double":
 		return randomNumber(gen)
 	case "uint", "ulong", "ushort", "byte", "size_t":
 		// Unsigned C/C#/Java kinds: an int64 (non-negative), so the literal's cast and the case's JSON agree.

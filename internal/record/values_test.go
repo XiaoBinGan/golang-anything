@@ -1,6 +1,9 @@
 package record
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestJavaCharLiteralForABackslash: `javac` reads `'\\\\'` as an unterminated character literal, and a real JDK unit hit exactly that — `Objects.toString("x y z", '\\\\')` would not compile.
 func TestJavaCharLiteralForABackslash(t *testing.T) {
@@ -84,6 +87,24 @@ func TestUshortTableFitsSixteenBits(t *testing.T) {
 		n, ok := v.(int64)
 		if !ok || n < 0 || n > 65535 {
 			t.Errorf("ushort table has %v, want 0..65535", v)
+		}
+	}
+}
+
+func TestKotlinFloatLiteralsCarryTheFSuffix(t *testing.T) {
+	cases := []struct {
+		v    float64
+		want string
+	}{
+		{0.5, "0.5f"},
+		{2.0, "2.0f"},
+		{math.NaN(), "Float.NaN"},
+		{math.Inf(1), "Float.POSITIVE_INFINITY"},
+		{math.Inf(-1), "Float.NEGATIVE_INFINITY"},
+	}
+	for _, c := range cases {
+		if got := KotlinLiteral(c.v, "float32"); got != c.want {
+			t.Errorf("KotlinLiteral(%v, float32) = %s, want %s", c.v, got, c.want)
 		}
 	}
 }

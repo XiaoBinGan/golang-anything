@@ -107,6 +107,23 @@ func KotlinLiteral(v any, dialect string) string {
 	case int64:
 		return kotlinIntLiteral(x, dialect)
 	case float64:
+		if dialect == "float32" {
+			// A Kotlin Float parameter cannot take a Double literal: write 0.5f / Float.NaN /
+			// Float.POSITIVE_INFINITY instead (kotlinc: actual type is Double, but Float was expected).
+			switch {
+			case x != x:
+				return "Float.NaN"
+			case x > 1e308:
+				return "Float.POSITIVE_INFINITY"
+			case x < -1e308:
+				return "Float.NEGATIVE_INFINITY"
+			}
+			lit := fmt.Sprintf("%v", x)
+			if !strings.ContainsAny(lit, ".eE") {
+				lit += ".0"
+			}
+			return lit + "f"
+		}
 		switch {
 		case x != x:
 			return "Double.NaN"

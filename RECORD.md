@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（237 条）
+## 四、让检查本身可信（238 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Kotlin Float parameters get float32 literals**
+  - 探针 `fun f(x: Float): Float`：manifest 参数为 `float`，recorder 生成 `f(0.5)`/`f(Double.NaN)`，kotlinc 报 `actual type is Double, but Float was expected`（上一轮修了 Swift Float、漏了 Kotlin）。
+  - `internal/ts/parse_cgo.go`：`ktDialect` 把 `Float`→`float32`、`Double`→`float`；`internal/record/values.go` 的 `float`/`float32` 共用浮点表；`KotlinLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`Float.NaN`/`Float.POSITIVE_INFINITY`/`Float.NEGATIVE_INFINITY`；`fuzz.valueOf` 认 `float32`（生成 float64 随机数，由 KotlinLiteral 写成 Float 字面量）。
+  - 实测：`/tmp/probe_ktfl` 从 kotlinc 错误变为 `Recorded 19 cases for 1 functions`，manifest 参数/返回均为 `float32`。
+  - 测试：`internal/ts/kotlin_width_test.go` 加 Float/Double 映射；`values_test.go` 加 `TestKotlinFloatLiteralsCarryTheFSuffix`（0.5f、2.0f、三个特殊值）。
 - **fix: Java, C# and Swift narrow numbers get their own dialects**
   - 宽度探针：Java `short`/`byte`、C# `Short`/`Tiny`、Swift `Int8`/`UInt8`/`Float` 三个 fixture 全编不过：Java「从int转换到short可能会有损失」（`javaDialect` 把 short/byte/Long 折成 `int` 且 `JavaLiteral` 写裸字面量）、C# `short`/`byte` 同理（`csDialect` 折叠，`ushort` 与 uint 共享的 4294967295 表还会 CS0221）、Swift `Int8` 溢出且 `Float` 参数收到 `Double` 字面量（`swiftType` 把 Float 映成 `float`、`SwiftLiteral` 只认 int/float）。
   - `internal/ts/parse_cgo.go`：`javaDialect` 加 `long`/`short`/`byte`；`csDialect` 加 `long`/`short`/`ushort`/`byte`/`sbyte`；`swift.go` 的 `swiftType` 把 Int8→sbyte、UInt8→byte、Int16→short、UInt16→ushort、Int32→int、UInt32→uint、Int64→long、UInt64→ulong、Float→float32、Double→float；`Int` 仍留 `int`（曾先改成 `long`，smoke 的 `pad(text:width:)` 立刻红在 `width: Int64.min` 不能传给 Swift `Int`；Swift `Int` 是平台字长、与 `Int64` 不是同一类型），`UInt` 用 `uint`。
