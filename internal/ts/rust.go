@@ -33,6 +33,7 @@ func rsExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			if !fn.public {
 				continue
 			}
+			rustBlockUnsupported(&fn)
 			out = append(out, fn.Fn)
 		case "impl_item":
 			receiver := rsImplType(n, text)
@@ -51,6 +52,7 @@ func rsExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 				if !method.public {
 					continue
 				}
+				rustBlockUnsupported(&method)
 				out = append(out, method.Fn)
 			}
 		}
@@ -167,4 +169,62 @@ func rsType(t string) string {
 		return "any"
 	}
 	return t
+}
+
+// rustBlockUnsupported marks a Rust export the recorder cannot write a call for: a &self method, a
+// parameter whose type has no literal writer, or a return type without a printer. They were planned as
+// exports and then recorded zero cases, which failed gate later; the other typed readers block the same
+// shapes.
+func rustBlockUnsupported(r *rsFnResult) {
+	if r.Blocked != "" {
+		return
+	}
+	if r.hasSelf {
+		r.Blocked = "takes &self: the port has to own the struct first, so the recorder skips it"
+		return
+	}
+	for _, p := range r.Params {
+		if !rustParamPrintable(p.Type) {
+			r.Blocked = "has a parameter type the Rust recorder has no literal for (" + p.Type + ")"
+			return
+		}
+	}
+	if !rustReturnPrintable(r.Returns) {
+		r.Blocked = "returns a type the recorder cannot print (" + r.Returns + ")"
+	}
+}
+
+func rustParamPrintable(t string) bool {
+	switch strings.TrimSpace(t) {
+	case "bool", "char", "String", "&str", "&String", "&[u8]", "Vec<u8>", "&Vec<u8>",
+		"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+		"f32", "f64":
+		return true
+	}
+	return false
+}
+
+func rustReturnPrintable(t string) bool {
+	t = strings.TrimSpace(t)
+	if t == "" || t == "()" {
+		return true
+	}
+	for _, wrap := range []string{"Result<", "Option<", "Vec<"} {
+		if strings.HasPrefix(t, wrap) && strings.HasSuffix(t, ">") {
+			inner := t[len(wrap) : len(t)-1]
+			if wrap == "Result<" {
+				if i := strings.Index(inner, ","); i >= 0 {
+					inner = inner[:i]
+				}
+			}
+			return rustReturnPrintable(inner)
+		}
+	}
+	if strings.HasPrefix(t, "&'") {
+		rest := strings.TrimPrefix(t, "&'")
+		if i := strings.Index(rest, " "); i >= 0 {
+			return rustReturnPrintable(strings.TrimSpace(rest[i+1:]))
+		}
+	}
+	return rustParamPrintable(t)
 }

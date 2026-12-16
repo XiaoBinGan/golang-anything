@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（243 条）
+## 四、让检查本身可信（244 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: unsupported Rust exports are blocked, not left with zero cases**
+  - 探针 `/tmp/probe_rsu`（`pub fn first(xs: Vec<i64>)`、`pub fn build(n: i64) -> Row`、`pub fn twice(n: i64) -> i64`、`impl Row { pub fn width(&self) -> i64 }`）：analyze 把 4 个全算成 exports，`record` 只录了 `twice` 10 例（first/build/width 的调用被 `rustLiteral`/`rustReturnKind`/self 跳过），导出留在计划里但 0 例——和 Swift/Java/C#/Kotlin 的 blocking 不一致。
+  - 修复：`internal/ts/rust.go` 新增 `rustBlockUnsupported`（&self → `takes &self: the port has to own the struct first…`；参数类型不在可写字面量表 → `has a parameter type the Rust recorder has no literal for (Vec<i64>)`；返回类型不可打印 → `returns a type the recorder cannot print (Row)`）与 `rustParamPrintable`/`rustReturnPrintable`（递归放行 `Result<ok,E>`/`Option<T>`/`Vec<T>` 的可打印内层、`&'a str` 生命周期）；在 `rsExports` 顶层函数和 impl 方法 append 前调用。
+  - 实测：`/tmp/probe_rsu` 的 manifest 中 `first`/`build`/`width` 带 blocked、`twice` 为空；`record` 报 `Recorded 10 cases for 1 functions`。
+  - 测试：新增 `internal/ts/blocked_rust_test.go`（first/build/width 被 Blocked 且原因分别含 parameter type / returns a type / takes &self；twice、echo(&str→String)、pick(Option<i64>→Option<i64>) 不受影响）。
 - **fix: Swift unsupported and Void exports are blocked too**
   - 探针 `/tmp/probe_swb`（`first(_ xs: [Int])`、`noop(_ n: Int)`、`good(_ n: Int) -> Int`）：`swiftType("[Int]")` 落 `any`、`noop` 的 Returns 为空，`swiftExports` 把它们当导出，但 `swiftRecorder` 对 `any`/空返回的调用全部跳过，结果是「只录 0 例、gate 还要报没覆盖」；与上一轮 Java/C#/Kotlin 的 `blockUnsupportedTypes` 不一致。
   - 修复：`internal/ts/swift.go` 的 `swiftExports` 在 append 前调用 `blockUnsupportedTypes(&fn)`；无返回且未被标的函数再加 `returns Void: the recorder prints a value per call, so a void function stays in the original` 的 Blocked。

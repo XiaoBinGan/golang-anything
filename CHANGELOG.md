@@ -77,6 +77,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **Rust 的不支持导出改为 Blocked**：`&self` 方法、非字面量参数（`Vec<i64>` 等）、无打印器的返回（`struct Row`）以前仍算「可搬运导出」，`record` 只跳过它们的调用、留下 0 例导出；`rustBlockUnsupported` 现在在 `rsExports` 给它们写 Blocked 原因（`takes &self…` / `has a parameter type the Rust recorder has no literal for` / `returns a type the recorder cannot print`），`Result<Row,E>`、`Option<Row>`、`Vec<i64>` 这类可打印的内层仍放行，`&str`/`Option<i64>`/`Option` 等常用类型不受影响。
 - **Swift 的不受支持类型同样改为 Blocked**：Swift 的数组/自定义类参数映射到 `any`、无返回值函数 Returns 为空，之前 recorder 会静默跳过它们的调用，导出仍在计划里却 0 例；现在 `swiftExports` 调 `blockUnsupportedTypes`（Swift 导出函数），无返回值的再加 `returns Void: the recorder prints a value per call…` 的 Blocked 原因，`good(_ n: Int)` 照常录制。
 - **Java/C#/Kotlin 的不受支持类型改为 Blocked 而不是让整单元录制编译失败**：数组、集合、未知类和 Java `void` 返回被压缩成 `any`，typed recorder 为它写的字面量编不过（Java `int[]` 参数 19 个 javac 错误），整个 record 失败；`blockUnsupportedTypes` 现在把参数或返回为 `any` 的导出标记 Blocked（`has a parameter type the recorder has no literal for…` / `returns a type the recorder cannot print…`），analyze 以「stays in the original」列出原因、record 跳过它们继续录其它导出。
 - **Java `BigDecimal` 与 C# `decimal` 参数**：此前分别折成 float 并写 double 字面量（Java 19 个编译错误、dotnet 报不能从 double 转 decimal）；现在各自有 `decimal` dialect（有限值表，不含 NaN/Inf；`dialectType` 白名单加 `decimal`，`fuzz.valueOf` 也认），`JavaLiteral` 写 `new java.math.BigDecimal("0.5")`（全限定名，generated Recorder 没有 import java.math），`CsLiteral` 写 `0.5m`/`1000m`（无指数，strconv FormatFloat 'f'）；Java bench 对 `decimal` 返回用 `.toString().length()` 计入 sink（原来是 `(long)` 强转，编不过）。
