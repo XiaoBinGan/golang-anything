@@ -194,3 +194,28 @@ func TestWriteKotlinCoverageMatchesFacadeAndNested(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 2/6", got)
 	}
 }
+
+func TestWritePowerShellCoverageCountsHitLines(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "m.ps1")
+	src := "function Same($n) {\n    if ($n -eq 0) {\n        return 0\n    }\n    return $n\n}\n"
+	if err := os.WriteFile(unit, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines := "\ufeff2\r\n5\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "powershell-lines.txt"), []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writePowerShellCoverage(filepath.Join(dir, "powershell-lines.txt"), unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got recordedCoverage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Measured || got.Total != 6 || got.Covered != 2 {
+		t.Fatalf("coverage = %+v, want measured 2/6", got)
+	}
+}

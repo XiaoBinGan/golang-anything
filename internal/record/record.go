@@ -341,6 +341,7 @@ func Run(opts Options) (Summary, error) {
 	var pyCovPath string
 	var rbCovPath string
 	var phpCovPath string
+	var psCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -531,8 +532,9 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(script, []byte(powershellDriver), 0o644); err != nil {
 			return Summary{}, err
 		}
+		psCovPath = filepath.Join(work, "powershell-lines.txt")
 		cmd = exec.CommandContext(ctx, "pwsh", "-NoLogo", "-NoProfile", "-File", script,
-			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","))
+			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","), psCovPath)
 	case "csharp":
 		// The C# recorder is generated source, not a driver that reads a file at run time: --inputs calls are
 		// written into Recorder.cs at generation time.
@@ -794,6 +796,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if phpCovPath != "" {
 		writePHPCoverage(phpCovPath, unitPath, opts.CrateDir)
+	}
+	if psCovPath != "" {
+		writePowerShellCoverage(psCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {

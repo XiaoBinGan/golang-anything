@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **PowerShell 覆盖率**：`record` 给 `record.ps1` 传第 6 个参数 `$CovPath`，驱动对单元的每个可执行行设 `Set-PSBreakpoint -Script … -Line N -Action { …Add($lineNo) }.GetNewClosure()`（跳过空行/花括号/注释/`function`/`param` 行；逐行设断点在无语句行会绑定到下一语句造成假命中，先过滤），运行完移除断点写 `powershell-lines.txt`；`writePowerShellCoverage` 解析行号（含 BOM/CRLF）折成非空行写 `coverage.json`。
 - **Kotlin 覆盖率**：`record` 的 Kotlin 分支复用 Java 的 `GaCoverageAgent`（`-javaagent` + `--add-exports` 跑 `recorder.jar`），`writeKotlinCoverage` 按 Kotlin 顶层 facade `<FileBase>Kt` 与同名类（含 `$` 嵌套）匹配单元并写 `coverage.json`。
 - **`profile` 支持 C#**：`dotnet <dll>` 命令经 `dotnet-trace collect --profile dotnet-sampled-thread-time --format Speedscope` 采样，解析 evented SpeedScope：`CPU_TIME` 帧的时长归给它最近的非合成父帧，`Assembly!Class.Method(...)` 拆成类名/方法名，按 `<Class>.cs` 映射单元；工具按 `GOLANG_ANYTHING_DOTNET_TRACE`、PATH、`~/.dotnet/tools/dotnet-trace` 查找，缺失时明确提示安装。
 - **Java 覆盖率**：`record` 的 Java 分支编译并打包 `GaCoverageAgent`（`java.lang.instrument` + `jdk.internal.org.objectweb.asm`，`visitLineNumber` 插 `hit(className,line)`、关闭钩子写 `java-lines.txt`），用 `--add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:...` 跑 Recorder；`writeJavaCoverage` 按类名（含 `Base$*` 嵌套类）匹配单元并写 `coverage.json`。

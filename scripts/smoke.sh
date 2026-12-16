@@ -1239,6 +1239,7 @@ mkdir -p "$WORK/psfuzz"
 printf 'function Same($n) { return $n }\n' > "$WORK/psfuzz/m.ps1"
 printf 'module smoke-psfuzz\n\ngo 1.24\n' > "$WORK/psfuzz/go.mod"
 try "powershell: scaffold + record" bash -c "cd '$WORK/psfuzz' && $GO scaffold --unit m.ps1 go-ports/p-go >/dev/null 2>&1 && sed -i '' 's|example.com/p-go|smoke-psfuzz/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null; $GO record --unit m.ps1 go-ports/p-go 2>&1 | grep -q 'cases'"
+try "powershell: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/psfuzz/go-ports/p-go/coverage.json'"
 cat > "$WORK/psfuzz/go-ports/p-go/port.go" <<'GOPORT'
 package port
 

@@ -395,3 +395,46 @@ func writeLCOVCoverage(raw []byte, unitPath, crateDir string) {
 
 // execCommand is a small alias so java_coverage.go can call exec.Command without importing os/exec there.
 var execCommand = exec.Command
+
+// writePowerShellCoverage reads the line numbers the driver's breakpoints recorded and writes coverage.json
+// over the unit's non-blank lines.
+func writePowerShellCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	executed := map[int]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
+		if line == "" {
+			continue
+		}
+		n := 0
+		bad := false
+		for _, r := range line {
+			if r < '0' || r > '9' {
+				bad = true
+				break
+			}
+			n = n*10 + int(r-'0')
+		}
+		if !bad && n > 0 {
+			executed[n] = true
+		}
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if executed[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir)
+}

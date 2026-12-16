@@ -11,11 +11,23 @@ param(
   [string]$OutPath,
   [string]$PlanPath,
   [string]$ExtraPath = '',
-  [string]$Only = ''
+  [string]$Only = '',
+  [string]$CovPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
 . $Unit
+
+$global:__gaHitLines = New-Object System.Collections.Generic.List[int]
+if ($CovPath) {
+  $unitLines = @(Get-Content $Unit)
+  for ($i = 0; $i -lt $unitLines.Count; $i++) {
+    $t = $unitLines[$i].Trim()
+    if ($t -eq '' -or $t -eq '}' -or $t -eq '{' -or $t.StartsWith('#') -or $t -match '^function\b' -or $t -match '^param\b') { continue }
+    $lineNo = $i + 1
+    Set-PSBreakpoint -Script (Resolve-Path $Unit).Path -Line $lineNo -Action { [void]$global:__gaHitLines.Add($lineNo) }.GetNewClosure() | Out-Null
+  }
+}
 
 $plan = Get-Content $PlanPath -Raw | ConvertFrom-Json
 $onlyList = @($Only -split ',' | Where-Object { $_ -ne '' })
@@ -137,6 +149,10 @@ if ($ExtraPath -and (Test-Path $ExtraPath)) {
       $written++
     }
   }
+}
+if ($CovPath) {
+  Get-PSBreakpoint | Remove-PSBreakpoint
+  Set-Content -Path $CovPath -Value ($global:__gaHitLines | Sort-Object -Unique) -Encoding utf8
 }
 Set-Content -Path $OutPath -Value $lines -Encoding utf8
 [Console]::Error.WriteLine("$written cases from $Unit")

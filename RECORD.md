@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（227 条）
+## 四、让检查本身可信（228 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record measures PowerShell line coverage through breakpoints**
+  - `internal/record/powershell_recorder.go` 的驱动新增 `[string]$CovPath = ''`（第 6 个参数）：dot-source 单元后遍历 `@(Get-Content $Unit)`（单行文件时 `Get-Content` 返回单个 string，`[i]` 取到 char 报 `[System.Char]` 没有 `Trim`，smoke 的 `function Same($n) { return $n }` 因此失败；套 `@()` 稳定成数组），跳过空白/`}`/`{`/`#`/`function`/`param` 行，对其余行设 `Set-PSBreakpoint -Script (Resolve-Path $Unit).Path -Line $lineNo -Action { [void]$global:__gaHitLines.Add($lineNo) }.GetNewClosure()`（`$PSBreakpoint` 在 Action 里为空，实测 `[int]$PSBreakpoint.Line` 全为 0；`GetNewClosure()` 才捕获 `$lineNo`；不对不可执行行过滤时断点会命中下一语句导致假行号），结束时 `Get-PSBreakpoint | Remove-PSBreakpoint` 并把行号排序写 `powershell-lines.txt`。
+  - `internal/record/record.go`：PowerShell 分支传 `work/powershell-lines.txt`，通用运行后调用 `writePowerShellCoverage`；`internal/record/coverage.go` 解析行号（去 BOM/CRLF、非数字跳过），按单元非空行写 `coverage.json`。
+  - 实测：`/tmp/pscov2/m.ps1`（`Same($n)` 带 `if` 分支）→ `Recorded 13 cases`，`coverage.json` 为 **3/6 (50%)**，`powershell-lines.txt` 为 2、3、5。
+  - 测试：`internal/record/coverage_test.go` 新增 `TestWritePowerShellCoverageCountsHitLines`（BOM+CRLF 的 `2
+5` → 2/6）；`smoke.sh` PowerShell 段加断言 `coverage.json` 含 `"measured": true`；`docs/manual.md` 覆盖率说明与能力矩阵 PowerShell 行更新。
 - **fix: profile refuses dotnet run instead of hanging under dotnet-trace**
   - `internal/profile/csharp.go`：`isDotnetWorkload` 之前只要第一个参数是 dotnet 就成立，于是 `profile --command "dotnet run -c Release"` 让 `dotnet-trace collect ... -- dotnet run` 追的是 CLI 进程，等到 5 分钟超时（实测 `/tmp/csprof2` 挂满 5m0s 后失败）；现在拆出 `isDotnetCommand`（任意 dotnet 调用）与 `isDotnetWorkload`（第二个非选项参数必须 `.dll`/`.exe`，对应 dotnet-trace 能追的编译产物）。
   - `internal/profile/profile.go` 在 `isDotnetCommand && !isDotnet` 时立即返回错误并提示改用 `dotnet path/to/App.dll`，不再调用任何外部工具。

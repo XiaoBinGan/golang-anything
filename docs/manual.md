@@ -24,7 +24,7 @@ golang-anything gate    go-ports/text-go             # 完成的定义
 | `scaffold --unit U <crate>` | 单元 id + crate 目录 | 写 `port.go` 桩、`wire.go`、`cmd/godriver`、`golang-anything.json` |
 | `record --unit U <crate>` | 同上；可选 `--inputs f.jsonl`、`--test-coverage "npx jest"`、`--only a,b` | `Recorded N cases for M functions (fingerprint) from U` |
 | `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
-| `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S`；crate 根可放 `known-diffs.json` | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由；另外 cheat guard 拒绝在端口里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec` 或读 `cases.jsonl`（用 `go/parser` 扫非生成文件，`answer.go`/`cmd/` 除外）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，没有 fresh-input runner 的语言打印 `held-out: skipped`；node 单元录制时收集 V8 覆盖、Python 单元与 Ruby 单元走行 tracer、PHP 单元走 phpdbg 的 opcode log、C/C++ 单元走 clang `-fprofile-instr-generate -fcoverage-mapping` 加 `llvm-profdata`/`llvm-cov export -format=lcov`，Java 单元与 Kotlin 单元共用内置 ASM 的 `-javaagent`（`GaCoverageAgent` 的 `visitLineNumber` 插桩 + 关闭钩子导出），`coverage.json` 存在且 measured 时 gate 打印 `original coverage: X% (N/M non-blank lines)`；`known-diffs.json` 列出接受的差异（`fn`/`args`/`why`），命中的 mismatch 计为 accepted 并打印数量，条目不再失配则报 `stale known-diff` 失败 |
+| `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S`；crate 根可放 `known-diffs.json` | 四件事都成立才通过：每例对上 / 每个导出至少一例 / 每条抛错路径有失败用例 / 留在原式的导出带理由；另外 cheat guard 拒绝在端口里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec` 或读 `cases.jsonl`（用 `go/parser` 扫非生成文件，`answer.go`/`cmd/` 除外）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，没有 fresh-input runner 的语言打印 `held-out: skipped`；node 单元录制时收集 V8 覆盖、Python 单元与 Ruby 单元走行 tracer、PHP 单元走 phpdbg 的 opcode log、C/C++ 单元走 clang `-fprofile-instr-generate -fcoverage-mapping` 加 `llvm-profdata`/`llvm-cov export -format=lcov`，Java 单元与 Kotlin 单元共用内置 ASM 的 `-javaagent`（`GaCoverageAgent` 的 `visitLineNumber` 插桩 + 关闭钩子导出），PowerShell 单元走 `Set-PSBreakpoint` 逐行断点（`GetNewClosure` 捕获行号、含 BOM/CRLF 解析），`coverage.json` 存在且 measured 时 gate 打印 `original coverage: X% (N/M non-blank lines)`；`known-diffs.json` 列出接受的差异（`fn`/`args`/`why`），命中的 mismatch 计为 accepted 并打印数量，条目不再失配则报 `stale known-diff` 失败 |
 | `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
 | `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放；原式 runner 支持 node、ruby、python3、php、java、c#、kotlin、c/c++、powershell、swift；Rust 独立 `.rs` 走 `rustc` 生成源码 harness，cargo crate 里的单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`） |
 
@@ -105,7 +105,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | Java | 有 | 有（javac+java） | 有 | 内置 ASM `-javaagent` | JFR `jdk.ExecutionSample` | 有 |
 | Kotlin | 有 | 有（kotlinc+java） | 有 | 内置 ASM `-javaagent`（`<File>Kt` facade） | —（JVM 负载可用 `java -jar` 走 JFR） | 有 |
 | C# | 有 | 有（dotnet） | 有 | —（dotnet-coverage 在本机 recorder 上输出空 `packages`，阻塞） | 有（dotnet-trace，可选工具） | 有 |
-| PowerShell | 有 | 有（pwsh） | 有 | — | — | 有 |
+| PowerShell | 有 | 有（pwsh） | 有 | `Set-PSBreakpoint` 逐行断点 | — | 有 |
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |
 | Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | —（rustc LLVM 23 与已装 llvm-profdata 20 不匹配，rustup `llvm-tools` 下载未完成） | — | 有（顶层函数，Display 参数） |
 | Swift | 有 | 有（swiftc） | 有 | — | —（本机无 `xctrace`，`sample` 在沙箱里抓不到） | 有（顶层函数与单个类型内 static/class func） |
