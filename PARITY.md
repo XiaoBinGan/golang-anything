@@ -83,7 +83,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 | **C++** | ✅ | 🟡 同上，`clang++ -std=c++17`；`fuzz` 走 clang++-fuzz harness ✅；覆盖率 LLVM ✅；c++ 没有接管 |
 | **PHP** | ✅ | 🟡 analyze / scaffold / record / gate / check ✅（record 用 `php`，值以 PHP 字面量生成）；`fuzz`（php）✅；覆盖率 phpdbg opcode log ✅；`profile` xhprof（`php` workload，xhprof 扩展 + 反射文件/行映射）✅；`enable` ✅ |
 | **Kotlin** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 生成 `Recorder.kt`，`kotlinc` 编一次）；`fuzz`（kotlinc+java）✅；覆盖率 JVM ASM agent（`<File>Kt` facade）✅；`profile` 走 JFR（`java` workload，`MKt` facade 帧映回 `M.kt`）✅；`enable` ✅ |
-| **C#** | ✅ | 🟡 analyze / record / gate / check / bench ✅（`dotnet build` 一个生成的 csproj）；`fuzz`（dotnet）✅；profile dotnet-trace（可选工具）✅；覆盖率未测（dotnet-coverage 对本机 net11 应用输出空 packages，阻塞）；`enable` ✅ |
+| **C#** | ✅ | 🟡 analyze / record / gate / check / bench ✅（`dotnet build` 一个生成的 csproj）；`fuzz`（dotnet）✅；`profile` dotnet-trace（可选工具）✅；覆盖率 coverlet.console（可选工具；LCOV 的 `Unit.cs` 路径改回原单元）✅；`enable` ✅ |
 | **PowerShell** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 用 `pwsh` 的 splatting）；`fuzz`（pwsh）✅；覆盖率 `Set-PSBreakpoint` 逐行断点 ✅；`enable` ✅ |
 | **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译）；覆盖率 swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov` ✅；`profile` 走 macOS `sample`（需 `-g` 符号，解析 call graph 定位与 top-of-stack 自耗时）✅；`enable`（顶层函数与单个类型内 static/class func）✅ |
 | **Rust** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（`rustc`/`cargo` 生成的 harness）；覆盖率 rustc `-C instrument-coverage` + rustup `llvm-tools` ✅；`enable`（顶层函数，Display 参数）✅ |

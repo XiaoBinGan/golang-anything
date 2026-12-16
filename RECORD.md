@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（261 条）
+## 四、让检查本身可信（262 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: C# record measures coverage through coverlet.console**
+  - 之前的结论是 C# 覆盖率阻塞（dotnet-coverage 18.12.0 空 packages）；又试了 `dotnet tool install --tool-path /tmp/coverlet coverlet.console`（10.1.1）。把 dll 直接传给 coverlet 也输出空表（`Coverage result has no modules` / `Instrumented modules: 0`）；加 `--verbosity detailed --diag` 看到没有模块被插桩。改传**应用目录** `/tmp/csprof2/out`、加 `--include-test-assembly`、`DOTNET_ROLL_FORWARD=Major` 后诊断显示 `Instrumented module: /tmp/csprof2/out/csprof2.dll`，覆盖率 100%——阻塞其实是用法，不是 .NET 11。
+  - 实现 `internal/record/coverage.go`：`coverletTool()`（`GOLANG_ANYTHING_COVERLET`、PATH、`~/.dotnet/tools/coverlet`），`writeCSharpCoverage(outDir, dllPath, workDir, unitPath, crateDir)` 再跑一次已构建的 recorder.dll：`coverlet <outDir> --target dotnet --targetargs <dll> --output <work>/cs.lcov --format lcov --include-test-assembly`，env 加 DOTNET_ROOT（dotnetRoot()）与 DOTNET_ROLL_FORWARD=Major；读 LCOV 把 `SF:…/Unit.cs` 改写为真实 unitPath（recorder 编译的是 work/csproj 里的 Unit.cs 副本），交给 `writeLCOVCoverage`。
+  - `internal/record/record.go` C# 分支在 cases.Read 后调用；找得到 coverlet 才写 coverage.json，找不到保持未测量。
+  - 实测：`/tmp/covcs`（Hot/Cold 两函数，Cold 分支未走）record 34 例后 `coverage.json` 为 `covered:2, total:4, percent:50, measured:true`；未设置环境变量、默认 `~/.dotnet/tools/coverlet`（全局安装 10.1.1）也得到同一结果。
+  - 测试/门禁：`scripts/smoke.sh` 在 `C# record` 后加条件断言 `C# record measures coverage (coverlet)`（找不到 coverlet 时 skipped，门禁计数 226→227）；新增 `internal/record/coverlet_test.go`。
+  - 文档：manual C# 能力矩阵行与底部工具检查、PARITY C# 行更新为 coverlet.console。
 - **feat: Swift profile through macOS sample output**
   - Swift profile 缺口（无 `xctrace`）用 `/usr/bin/sample` 补上：先试 `/tmp/swprof`（`swiftc -g -Onone` 的 `outer/hot` 循环）——sample 的 call graph 有 Swift 帧（`outer`/`hot` 在 `main.swift:6/2`），但 Sort by top of stack 阈值 >=5 只列库函数（hot 的自耗时太小），第一次按 summary 解析得到 0 行；随后改用 `/tmp/swprof2` 的递归 `fib`（自耗时高，`fib(_:)` 出现在 summary）验证解析与单元映射：`profile --command "/tmp/swprof2/app"` 输出 `fib | lib.swift:4 | 23.4% | Unit lib.swift`。注意 `main.swift` 无 public 导出时 Unit 为「—」是预期（analyze 不把它当单元）。
   - 实现 `internal/profile/swift.go`：`isSwiftWorkload`（darwin + `otool -L` 含 `libswiftCore`，排除 `swift script.swift` 解释器）；`summariseSwiftSample` 从 Call graph 的 `(in app)` 行用 `file:line` 建符号位置表（相对仓库路径按 repo 解析并 EvalSymlinks），从 "Sort by top of stack, same collapsed" 行取最后一个字段为自采样数，只保留有仓库位置且 `(in app)` 的符号，share=count/所有 summary 行总和×100，sample 总数=summary 总和。

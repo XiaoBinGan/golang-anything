@@ -646,6 +646,7 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
+		writeCSharpCoverage(outDir, filepath.Join(outDir, "recorder.dll"), work, unitPath, opts.CrateDir)
 		return summarise(list, unitPath, opts, work, throws)
 	case "swift":
 		harness := filepath.Join(work, "main.swift")

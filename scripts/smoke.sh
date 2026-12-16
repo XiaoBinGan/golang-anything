@@ -200,6 +200,7 @@ sed -i '' "s|example.com/c-go|smoke-csprom/go-ports/c-go|g" "$WORK/csprom/go-por
 python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, fmt.Errorf(\"not implemented: port Doubled\")","n, ok := args[0].(float64)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"InvalidCastException: Doubled expects int, got %T\", args[0])\n\t}\n\treturn int32(n) * 2, nil");open(p,"w").write(s)' \
   "$WORK/csprom/go-ports/c-go/port.go"
 try "C# record"                  bash -c "cd '$WORK/csprom' && $GO record --unit MathsPromoted.cs go-ports/c-go"
+try "C# record measures coverage (coverlet)" bash -c "if [ -x '$HOME/.dotnet/tools/coverlet' ] || command -v coverlet >/dev/null 2>&1; then grep -q '\"measured\": true' '$WORK/csprom/go-ports/c-go/coverage.json'; else echo 'coverlet not installed: skipped'; fi"
 try "C# bridge"                  bash -c "cd '$WORK/csprom' && $GO bridge go-ports/c-go"
 try "C# build"                   bash -c "cd '$WORK/csprom' && $GO build --fast go-ports/c-go"
 try "C# gate"                    bash -c "cd '$WORK/csprom' && $GO gate go-ports/c-go"

@@ -491,3 +491,66 @@ func writeSwiftCoverage(binary, profPath, unitPath, crateDir string) {
 	}
 	writeLCOVCoverage(raw, unitPath, crateDir)
 }
+
+// coverletTool finds coverlet.console: the env var, PATH, or the global dotnet tool folder. It is optional,
+// like dotnet-trace and llvm-tools: missing means no coverage.json, not a failed recording.
+func coverletTool() string {
+	if p := os.Getenv("GOLANG_ANYTHING_COVERLET"); p != "" {
+		return p
+	}
+	if p, err := exec.LookPath("coverlet"); err == nil {
+		return p
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		p := filepath.Join(home, ".dotnet", "tools", "coverlet")
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// writeCSharpCoverage runs the already-built recorder assembly a second time under coverlet.console and
+// turns its LCOV into coverage.json for the unit. The recorder compiles a copy named Unit.cs inside work/,
+// so LCOV's SF path points there; rewrite it to the real unit path before writeLCOVCoverage compares paths.
+func writeCSharpCoverage(outDir, dllPath, workDir, unitPath, crateDir string) {
+	coverlet := coverletTool()
+	if coverlet == "" {
+		return
+	}
+	lcovPath := filepath.Join(workDir, "cs.lcov")
+	cmd := exec.Command(coverlet, outDir,
+		"--target", "dotnet",
+		"--targetargs", dllPath,
+		"--output", lcovPath,
+		"--format", "lcov",
+		"--include-test-assembly")
+	env := os.Environ()
+	if root := dotnetRoot(); root != "" {
+		env = append(env, "DOTNET_ROOT="+root)
+	}
+	// coverlet.console may target an older runtime than the installed SDK; let it roll forward.
+	env = append(env, "DOTNET_ROLL_FORWARD=Major")
+	cmd.Env = env
+	if err := cmd.Run(); err != nil {
+		return
+	}
+	raw, err := os.ReadFile(lcovPath)
+	if err != nil {
+		return
+	}
+	unitAbs, err := filepath.Abs(unitPath)
+	if err != nil {
+		unitAbs = unitPath
+	}
+	var out strings.Builder
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "SF:") && filepath.Base(strings.TrimSpace(strings.TrimPrefix(line, "SF:"))) == "Unit.cs" {
+			out.WriteString("SF:" + unitAbs + "\n")
+			continue
+		}
+		out.WriteString(line)
+		out.WriteByte('\n')
+	}
+	writeLCOVCoverage([]byte(out.String()), unitPath, crateDir)
+}

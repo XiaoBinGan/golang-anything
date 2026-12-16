@@ -105,13 +105,13 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | PHP | 有 | 有（php） | 有 | phpdbg opcode log | xhprof（`php` workload；xhprof 扩展 + 函数/方法 xhprof 边聚合为 self 时间） | 有 |
 | Java | 有 | 有（javac+java） | 有 | 内置 ASM `-javaagent` | JFR `jdk.ExecutionSample` | 有 |
 | Kotlin | 有 | 有（kotlinc+java） | 有 | 内置 ASM `-javaagent`（`<File>Kt` facade） | JFR（`java` workload；`MKt` facade 帧映回 `M.kt`） | 有 |
-| C# | 有 | 有（dotnet） | 有 | —（dotnet-coverage 在本机 recorder 上输出空 `packages`，阻塞） | 有（dotnet-trace，可选工具） | 有 |
+| C# | 有 | 有（dotnet） | 有 | coverlet.console（可选工具：`dotnet tool install --global coverlet.console` 或 `GOLANG_ANYTHING_COVERLET`；recorder 再跑一次取 LCOV，`Unit.cs` 路径改回原单元） | 有（dotnet-trace，可选工具） | 有 |
 | PowerShell | 有 | 有（pwsh） | 有 | `Set-PSBreakpoint` 逐行断点 | — | 有 |
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |
 | Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | rustc `-C instrument-coverage` + rustup `llvm-tools`（与 rustc 的 LLVM 版本匹配） | — | 有（顶层函数，Display 参数） |
 | Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | `sample`（macOS：call graph 定位 + Sort by top of stack 自耗时，仅 `(in app)` 的仓库内帧） | 有（顶层函数与单个类型内 static/class func） |
 
-**覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace、xhprof、`sample`）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet）都在本机检查，缺失时命令给出安装提示或跳过测量。
+**覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace、xhprof、`sample`）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet、coverlet）都在本机检查，缺失时命令给出安装提示或跳过测量。
 
 ## 性能
 
