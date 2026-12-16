@@ -418,7 +418,14 @@ func Run(opts Options) (Summary, error) {
 		// The unit is included, not linked: its functions are definitions in a file, and a unity build is the
 		// only way to call them without inventing a header. The include path reaches back to the source.
 		include := fmt.Sprintf("#include \"%s\"\n", strings.ReplaceAll(unitPath, `\`, `/`))
-		if err := os.WriteFile(harness, []byte(include+cRecorder(plan, runtime == "cpp")), 0o644); err != nil {
+		var cExtras []inputCall
+		if extra != "" {
+			cExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		if err := os.WriteFile(harness, []byte(include+cRecorder(plan, runtime == "cpp", onlySet(opts.Only), cExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		binary := filepath.Join(work, "recorder")
@@ -629,7 +636,14 @@ func Run(opts Options) (Summary, error) {
 	case "kotlin":
 		// Kotlin is compiled: the recorder is a source file beside the unit, and kotlinc builds both.
 		recorder := filepath.Join(work, "Recorder.kt")
-		if err := os.WriteFile(recorder, []byte(kotlinRecorder(plan, "")), 0o644); err != nil {
+		var ktExtras []inputCall
+		if extra != "" {
+			ktExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		if err := os.WriteFile(recorder, []byte(kotlinRecorder(plan, "", onlySet(opts.Only), ktExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		classes := filepath.Join(work, "kclasses")

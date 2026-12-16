@@ -8,7 +8,7 @@ import (
 // kotlinRecorder writes a Recorder.kt for a Kotlin unit: the literal arguments, one call per line, the same
 // shape the Java and C harnesses print. Kotlin is compiled, so a value of the wrong type is a compile error
 // rather than a case that proves nothing.
-func kotlinRecorder(plan map[string]planEntry, className string) string {
+func kotlinRecorder(plan map[string]planEntry, className string, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
 	b.WriteString("import kotlin.math.*\n\n")
 	b.WriteString("fun emit(fn: String, args: String, value: Any?) {\n")
@@ -54,6 +54,9 @@ fun quote(s: String): String {
 fun main() {
 `)
 	for name, entry := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
 		calls := planCalls(entry.Types)
 		for _, args := range calls {
 			lits := make([]string, len(args))
@@ -70,6 +73,27 @@ fun main() {
 			argsJSON := kotlinString(wireArgsJSON(args, entry.Types))
 			b.WriteString("    try { emit(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", " + invocation + ") }\n")
 			b.WriteString("    catch (t: Throwable) { fail(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", t) }\n")
+		}
+	}
+	// Calls from --inputs: written into Recorder.kt, the way the plan calls are.
+	for _, list := range extras {
+		for _, c := range list {
+			entry, ok := plan[c.Fn]
+			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+				continue
+			}
+			lits := make([]string, len(c.Args))
+			for i, v := range c.Args {
+				lits[i] = KotlinLiteral(v, entry.Types[i])
+			}
+			callee := c.Fn
+			if entry.Path != "" {
+				callee = entry.Path
+			}
+			invocation := fmt.Sprintf("%s(%s)", callee, strings.Join(lits, ", "))
+			argsJSON := kotlinString(wireArgsJSON(c.Args, entry.Types))
+			b.WriteString("    try { emit(" + fmt.Sprintf("%q", c.Fn) + ", " + argsJSON + ", " + invocation + ") }\n")
+			b.WriteString("    catch (t: Throwable) { fail(" + fmt.Sprintf("%q", c.Fn) + ", " + argsJSON + ", t) }\n")
 		}
 	}
 	b.WriteString("}\n")

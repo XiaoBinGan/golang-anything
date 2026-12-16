@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（212 条）
+## 四、让检查本身可信（213 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C/C++ and Kotlin recorders honour --only and --inputs**
+  - `cRecorder(plan, cpp, only, extras...)` 与 `kotlinRecorder(plan, className, only, extras...)` 新增 `only map[string]bool` 与 `extras ...[]inputCall`；计划调用循环按 `only` 跳过不需要的导出，额外输入调用按 `CLiteral`/`cArgsLiteral`（C/C++，含 C++ try/catch）或 `KotlinLiteral`/`wireArgsJSON`（Kotlin `try { emit } catch`）写入生成源码。`record.Run` 的 c/cpp 与 kotlin 分支读 `readInputCalls(extra)` 并传 `onlySet(opts.Only)`。
+  - 实测：`/tmp/cinp`（`m.c` 的 `twice`/`triple`，`--only twice --inputs` 喂 `[5]`）→ 只录 `twice`（18 例），cases 含 `"args":[5]` 且 `ok=10`；`/tmp/ktinp` 的 `M.kt` 同样只录 `twice`、`args [5]` 在 cases 里。
+  - 测试：`internal/record/inputs_generated_test.go`（C 与 Kotlin 生成源码含 extra 字面量、不含被 --only 排除的导出）；`smoke.sh` 在 C 与 Kotlin 段各加断言：`--only twice --inputs` 后 cases 含 `"args":[5]`。
 - **feat: Swift is wired for analyze (exports extracted, analyze-only)**
   - `internal/ts/types.go` 新增 `Swift Lang = "swift"` 与 `LangOf(".swift")`；`language()` 返回 `swift.GetLanguage()`；`internal/ts/swift.go` 的 `swiftExports` 读顶层 public `func` 与 class/struct/enum/extension 里的 public `static`/`class func`（实例方法按 Java/C# 口径跳过），参数取 `parameter`（外部/内部标签，类型取末段），返回取 `function_body` 前最后一个 `user_type`，类型 `Int…UInt64`→`int`、`Double/Float`→`float`、`Bool`→`boolean`、`String`→`String`、`Character`→`char`、其余 `any`；泛型 `type_parameters` 标 `Generic`。
   - 配套：`analyze.ReadableExtensions` 加 `.swift`、`unsupported` 去 `.swift`；`internal/analyze/planned.go` 与 ROADMAP §6 候选（Scala、Lua、Bash、Elixir）同步；README（en/zh）Swift 行改 `analyze only` 并补图例，doccheck 规则 37 把 `analyze only` 计入「能读的语言」；smoke 的 Swift 断言改为「analyze 能读出 A.swift」，原 `reads nothing for .swift` / `grammar already…Swift` 断言同步。

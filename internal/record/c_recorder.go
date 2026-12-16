@@ -10,7 +10,7 @@ import (
 // the calls are source.
 //
 // A C++ unit is compiled as C++ so `throw` and std::string work; a C unit is compiled as C.
-func cRecorder(plan map[string]planEntry, cpp bool) string {
+func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
 	if cpp {
 		b.WriteString("#include <string>\n#include <cstdio>\n#include <cmath>\n#include <stdexcept>\n\n")
@@ -58,6 +58,9 @@ func cRecorder(plan map[string]planEntry, cpp bool) string {
 
 	b.WriteString("int main(void) {\n")
 	for name, entry := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
 		calls := planCalls(entry.Types)
 		for _, args := range calls {
 			lits := make([]string, len(args))
@@ -74,6 +77,30 @@ func cRecorder(plan map[string]planEntry, cpp bool) string {
 				b.WriteString("\tcatch (...) { emit_error(" + cString(name) + ", " + argsJSON + ", \"Error\", \"unknown\"); }\n")
 			} else {
 				b.WriteString("\temit_" + emitterFor(entry.Returns) + "(" + cString(name) + ", " + argsJSON + ", " + call + ");\n")
+			}
+		}
+	}
+	// Calls from --inputs: written into the generated source like the plan calls, since the harness cannot read
+	// a file at run time.
+	for _, list := range extras {
+		for _, c := range list {
+			entry, ok := plan[c.Fn]
+			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+				continue
+			}
+			lits := make([]string, len(c.Args))
+			for i, v := range c.Args {
+				lits[i] = CLiteral(v, entry.Types[i])
+			}
+			call := fmt.Sprintf("%s(%s)", c.Fn, strings.Join(lits, ", "))
+			argsJSON := cArgsLiteral(c.Args, entry.Types)
+			if cpp {
+				b.WriteString("\ttry { emit_" + emitterFor(entry.Returns) + "(" + cString(c.Fn) + ", " + argsJSON + ", " + call + "); }\n")
+				b.WriteString("\tcatch (const std::exception &e) { emit_error(" + cString(c.Fn) + ", " + argsJSON +
+					", \"Error\", e.what()); }\n")
+				b.WriteString("\tcatch (...) { emit_error(" + cString(c.Fn) + ", " + argsJSON + ", \"Error\", \"unknown\"); }\n")
+			} else {
+				b.WriteString("\temit_" + emitterFor(entry.Returns) + "(" + cString(c.Fn) + ", " + argsJSON + ", " + call + ");\n")
 			}
 		}
 	}
