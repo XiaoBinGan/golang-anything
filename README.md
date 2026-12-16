@@ -43,7 +43,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 
 </details>
 
-> There is no translator inside golang-anything. Your coding agent writes the Go. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](docs/install.md)
+> `synth` writes a Go port where it can: it translates a pure function from the original's source (Rust and Python subsets) or emits a decision table over the recorded calls. Anything beyond that your coding agent writes. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](docs/install.md)
 >
 > It is the **second project** of [rust-anything](https://github.com/erkamyaman/rust-anything): the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot). [PARITY.md](PARITY.md)
 
@@ -60,7 +60,7 @@ real behaviour in `cases.jsonl`; `gate` is the definition of done (every case ma
 every throw path has a failing case); `enable` is what actually routes callers to Go, and `disable` rolls back byte for byte.
 **Analysis runs on your machine**, and every conclusion carries its evidence and its limits.
 
-It is **not** a translator: your agent writes the Go, and golang-anything proves it behaves the same — or says exactly what
+It is **not** a whole-program translator: `synth` covers the pure functions it can translate or table from the calls, your agent writes the rest, and golang-anything proves it behaves the same — or says exactly what
 is still unproven.
 
 ## Why

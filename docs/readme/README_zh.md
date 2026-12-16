@@ -43,7 +43,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 
 </details>
 
-> golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
+> `synth` 会对能从原式源码翻译的纯函数（Rust/Python 子集）写 Go 端口，或按录到的调用生成决定表；超出这个范围的部分由你的编码助手来写。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](../install.md)
 >
 > 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二号任务**：同一套方法——录行为、证明端口——
@@ -61,7 +61,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 `gate` 是「完成」的定义（每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例）；
 `enable` 才让调用方真的走 Go，`disable` 按字节回滚。**分析在你自己的机器上跑**，每条结论都带得出证据与限制。
 
-它**不是**翻译器：Go 由你的助手写，golang-anything 负责证明它和原式一样——或者明确告诉你哪里还没证明。
+它**不是**整程序翻译器：`synth` 处理它翻得动的纯函数或按调用建表的端口，其余由你的助手写；golang-anything 负责证明端口和原式一样——或者明确告诉你哪里还没证明。
 
 ## 为什么
 

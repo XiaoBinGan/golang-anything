@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Tiga perintah pada crate contoh: sebuah port selesai ketika jawaban kode asli direproduksi, bukan ketika ia terkompilasi.</sub></p>
 
-> Tidak ada penerjemah di dalam golang-anything. Kode Go ditulis oleh agen koding Anda. golang-anything merekam apa yang dilakukan kode asli, memutar ulang setiap kasus terekam terhadap port, dan baru menyebutnya selesai ketika semuanya cocok. [Dokumentasi](../install.md)
+> `synth` menulis port Go bila bisa menerjemahkan fungsi murni dari sumber (subset Rust dan Python) atau membuat tabel keputusan dari panggilan yang direkam; selebihnya ditulis agen koding Anda. golang-anything merekam apa yang dilakukan kode asli, memutar ulang setiap kasus terekam terhadap port, dan baru menyebutnya selesai ketika semuanya cocok. [Dokumentasi](../install.md)
 >
 > Ini adalah **proyek kedua** dari [rust-anything](https://github.com/erkamyaman/rust-anything): metode yang sama — rekam perilaku, buktikan port — dengan Go sebagai target. Di tempat Go tidak punya padanan, jawabannya sendiri. [PARITY.md](../../PARITY.md)
 

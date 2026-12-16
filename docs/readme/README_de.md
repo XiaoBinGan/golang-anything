@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Drei Befehle auf dem Beispiel-Crate: fertig ist ein Port, wenn die Antworten des Originals reproduziert sind — nicht wenn er kompiliert.</sub></p>
 
-> In golang-anything steckt kein Übersetzer. Den Go-Code schreibt dein Coding-Agent. golang-anything zeichnet auf, was das Original tut, spielt jeden aufgezeichneten Fall gegen den Port ab und nennt ihn erst fertig, wenn alles übereinstimmt. [Doku](../install.md)
+> `synth` schreibt einen Go-Port, wo es eine reine Funktion aus dem Quelltext (Rust- und Python-Teilmengen) übersetzen oder eine Entscheidungstabelle aus den aufgezeichneten Aufrufen erzeugen kann; alles Weitere schreibt dein Coding-Agent. golang-anything zeichnet auf, was das Original tut, spielt jeden aufgezeichneten Fall gegen den Port ab und nennt ihn erst fertig, wenn alles übereinstimmt. [Doku](../install.md)
 >
 > Es ist das **zweite Projekt** von [rust-anything](https://github.com/erkamyaman/rust-anything): dieselbe Methode – Verhalten aufzeichnen, den Port beweisen – mit Go als Ziel. Wo Go kein Gegenstück hat, antwortet es anders. [PARITY.md](../../PARITY.md)
 

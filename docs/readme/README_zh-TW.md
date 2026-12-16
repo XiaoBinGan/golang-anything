@@ -23,7 +23,7 @@
 
 <p align="center"><sub>在範例 crate 上跑這三條：埠「完成」的標準是原式的答案都被重現，而不是它能編譯。</sub></p>
 
-> golang-anything 裡沒有轉譯器。你的編碼助手寫 Go。golang-anything 記錄原式做什麼，把每條錄下來的用例重放到埠上，全對上才算完成。[文件](../install.md)
+> `synth` 會在能從原式原始碼翻譯純函式（Rust/Python 子集）時寫 Go 埠，或依錄到的呼叫生成決定表；其餘部分由你的編碼助手來寫。golang-anything 記錄原式做什麼，把每條錄下來的用例重放到埠上，全對上才算完成。[文件](../install.md)
 >
 > 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二號專案**：同一套方法——錄行為、證明埠——目標語言換成 Go；Go 與 Rust 不能一一對應的地方給了自己的答案，見 [我們比一號任務多做的](#我們比一號任務多做的)。[PARITY.md](../../PARITY.md)
 

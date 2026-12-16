@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Örnek crate üzerinde üç komut: bir port, derlendiğinde değil, özgün kodun cevapları yeniden üretildiğinde biter.</sub></p>
 
-> golang-anything'in içinde çevirici yok. Go'yu sizin kod ajanınız yazar. golang-anything özgün kodun ne yaptığını kaydeder, kaydedilen her durumu porta karşı yeniden oynatır ve ancak hepsi tutunca bitmiş sayar. [Belgeler](../install.md)
+> `synth`, saf bir işlevi kaynaktan çevirebiliyorsa (Rust ve Python alt kümeleri) veya kaydedilen çağrılardan karar tablosu olarak Go portunu yazar; gerisini kod ajanınız yazar. golang-anything özgün kodun ne yaptığını kaydeder, kaydedilen her durumu porta karşı yeniden oynatır ve ancak hepsi tutunca bitmiş sayar. [Belgeler](../install.md)
 >
 > [rust-anything](https://github.com/erkamyaman/rust-anything) projesinin **ikinci görevi**: aynı yöntem — davranışı kaydet, portu kanıtla — hedef dil Go. Go'nun karşılığı olmayan yerlerde kendi cevabını verir. [PARITY.md](../../PARITY.md)
 

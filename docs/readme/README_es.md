@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Tres comandos sobre el crate de ejemplo: un puerto está terminado cuando se reproducen las respuestas del original, no cuando compila.</sub></p>
 
-> Dentro de golang-anything no hay traductor. El Go lo escribe tu agente de código. golang-anything graba qué hace el original, reproduce cada caso grabado contra el puerto y solo lo da por terminado cuando todos coinciden. [Documentación](../install.md)
+> `synth` escribe un port a Go cuando puede traducir una función pura desde la fuente (subconjuntos de Rust y Python) o como tabla de decisión sobre las llamadas grabadas; el resto lo escribe tu agente de código. golang-anything graba qué hace el original, reproduce cada caso grabado contra el puerto y solo lo da por terminado cuando todos coinciden. [Documentación](../install.md)
 >
 > Es el **segundo proyecto** de [rust-anything](https://github.com/erkamyaman/rust-anything): el mismo método —grabar comportamiento, demostrar el puerto— con Go como destino. Donde Go no tiene equivalente, responde distinto. [PARITY.md](../../PARITY.md)
 

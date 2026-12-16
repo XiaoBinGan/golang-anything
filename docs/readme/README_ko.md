@@ -23,7 +23,7 @@
 
 <p align="center"><sub>샘플 crate에서 이 세 명령: 포트의 "완료"는 원본의 답을 재현했다는 뜻이고, 컴파일된다는 뜻이 아닙니다.</sub></p>
 
-> golang-anything 안에는 번역기가 없습니다. Go 코드는 당신의 코딩 에이전트가 씁니다. golang-anything은 원본의 동작을 기록하고, 기록한 모든 케이스를 포트에 재생하며, 전부 일치할 때만 완료라고 말합니다. [문서](../install.md)
+> `synth`는 원본 소스에서 순수 함수를 번역할 수 있으면(Rust와 Python 부분 집합), 또는 기록된 호출의 결정 표로 Go 포트를 씁니다. 그 밖은 코딩 에이전트가 씁니다. golang-anything은 원본의 동작을 기록하고, 기록한 모든 케이스를 포트에 재생하며, 전부 일치할 때만 완료라고 말합니다. [문서](../install.md)
 >
 > [rust-anything](https://github.com/erkamyaman/rust-anything)의 **두 번째 프로젝트**입니다. 같은 방법 — 동작을 기록하고 포트를 증명 — 에 대상 언어만 Go. Go에 대응물이 없는 부분은 자체 답을 갖습니다. [PARITY.md](../../PARITY.md)
 

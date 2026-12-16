@@ -52,6 +52,7 @@
 - Kotlin 的 `object`、嵌套 `object`、以及顶层函数都能接管；C#/Java/Kotlin 的块写在**类型里面**，PHP 的写在同一文件顶层函数之后，`disable` 按改名清单逐字节还原。
 
 ### 工具与文档
+- **修正 README 的「没有转译器」说法**：`synth` 已能对 Rust/Python 子集做源码翻译或按录到的调用建决定表，English README、中文及 13 份翻译里的「golang-anything 里没有转译器」改为如实描述 `synth` 的范围，其余仍由编码助手写。
 
 - `make gate`：三条合并门禁（`check` → `negative` → sweep）一条命令跑完，本机约 6–10 分钟；分开跑也仍然可以。
 - `docs/install.md`（装、验证、卸载、升级、给 agent 装）、`docs/enable.md`（每种语言的接管机制、为什么 C/C++ 没有、怎么核对）、

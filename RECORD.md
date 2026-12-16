@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（210 条）
+## 四、让检查本身可信（211 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: READMEs stop claiming there is no translator**
+  - `synth` 已经会对 Rust/Python 子集做源码翻译，或按录到的调用建决定表；English README 第 46/63 行、中文页与 13 份翻译里的「golang-anything 里没有转译器 / not a translator」仍写着旧口径。改为如实描述：`synth` 负责它翻得动的纯函数（Rust/Python 子集）与决定表，超出的部分编码助手写；保留「不是整程序翻译器」的限定。所有语言页同步改写，并重建 15 个语言页面。
 - **feat: record measures PHP line coverage through phpdbg**
   - `phpDriver` 接受第 6 个参数 `$cov_path`：调用前 `phpdbg_start_oplog()`、`fclose($out)` 后 `phpdbg_end_oplog()` 写 JSON；`record.Run` 的 php 分支用 `exec.LookPath("phpdbg")`，找到时以 `phpdbg -qrr record.php … <cov>` 运行，否则退回 `php`。`writePHPCoverage` 解析 `{file: {line: count}}`，按 realpath/abspath 匹配单元，执行过的行号折成非空行覆盖写 `coverage.json`（gate 的 `original coverage:` 对 PHP 生效）。
   - 实测：临时 `/tmp/phpcov/m.php`（`function same($n) { if ($n === 0) { return 0; } return $n; }`）→ **3/7 (42.9%)**，gate 可打印 `original coverage:`。

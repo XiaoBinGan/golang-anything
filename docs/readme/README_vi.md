@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Ba lệnh trên crate mẫu: một cổng xong khi câu trả lời của mã gốc được tái hiện, không phải khi nó biên dịch được.</sub></p>
 
-> Bên trong golang-anything không có trình dịch. Go do agent lập trình của bạn viết. golang-anything ghi lại mã gốc làm gì, phát lại từng ca đã ghi lên cổng, và chỉ gọi là xong khi mọi ca khớp. [Tài liệu](../install.md)
+> `synth` ghi một cổng Go khi dịch được hàm thuần từ mã nguồn (tập con Rust và Python) hoặc dựng bảng quyết định từ các lời gọi đã ghi; phần còn lại do agent lập trình của bạn viết. golang-anything ghi lại mã gốc làm gì, phát lại từng ca đã ghi lên cổng, và chỉ gọi là xong khi mọi ca khớp. [Tài liệu](../install.md)
 >
 > Đây là **dự án thứ hai** của [rust-anything](https://github.com/erkamyaman/rust-anything): cùng phương pháp — ghi hành vi, chứng minh cổng — với Go là đích. Chỗ Go không có tương đương, nó tự trả lời. [PARITY.md](../../PARITY.md)
 

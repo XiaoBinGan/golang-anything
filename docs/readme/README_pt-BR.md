@@ -23,7 +23,7 @@
 
 <p align="center"><sub>Três comandos no crate de exemplo: um porte está pronto quando as respostas do original são reproduzidas, não quando compila.</sub></p>
 
-> Não há tradutor dentro do golang-anything. O Go quem escreve é o seu agente de código. O golang-anything grava o que o original faz, reproduz cada caso gravado contra o porte e só o considera pronto quando tudo confere. [Documentação](../install.md)
+> `synth` escreve um porte em Go quando consegue traduzir uma função pura do código-fonte (subconjuntos de Rust e Python) ou produzir uma tabela de decisão a partir das chamadas gravadas; o resto é escrito pelo seu agente de código. O golang-anything grava o que o original faz, reproduz cada caso gravado contra o porte e só o considera pronto quando tudo confere. [Documentação](../install.md)
 >
 > É o **segundo projeto** do [rust-anything](https://github.com/erkamyaman/rust-anything): mesmo método — gravar comportamento, provar o porte — com Go como alvo. Onde Go não tem equivalente, a resposta é própria. [PARITY.md](../../PARITY.md)
 

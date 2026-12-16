@@ -102,7 +102,7 @@ $ golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
 gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
 </details>
-<blockquote><p>There is no translator inside golang-anything. Your coding agent writes the Go. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. <a href="install.html">Docs</a></p><p>It is the <strong>second project</strong> of <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see <a href="#what-this-port-does-that-the-rust-one-cannot">What this port does that the Rust one cannot</a>. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
+<blockquote><p><code>synth</code> writes a Go port where it can: it translates a pure function from the original's source (Rust and Python subsets) or emits a decision table over the recorded calls. Anything beyond that your coding agent writes. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. <a href="install.html">Docs</a></p><p>It is the <strong>second project</strong> of <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a>: the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see <a href="#what-this-port-does-that-the-rust-one-cannot">What this port does that the Rust one cannot</a>. <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a></p></blockquote>
 <p>
 <strong>Contents:</strong> <a href="#what-it-does">What it does</a> · <a href="#why">Why</a> · <a href="#install">Install</a> · <a href="#try-it">Try it</a> · <a href="#results">Results</a> · <a href="#how-it-works">How it works</a> · <a href="#languages">Languages</a> · <a href="#what-this-port-does-that-the-rust-one-cannot">What this port does that the Rust one cannot</a> · <a href="#commands">Commands</a> · <a href="#security-and-privacy">Security and privacy</a> · <a href="#questions">Questions</a> · <a href="#more">More</a> · <a href="#license">License</a> · <a href="#community">Community</a>
 </p>
@@ -119,7 +119,7 @@ every throw path has a failing case); <code>enable</code> is what actually route
 <strong>Analysis runs on your machine</strong>, and every conclusion carries its evidence and its limits.
 </p>
 <p>
-It is <strong>not</strong> a translator: your agent writes the Go, and golang-anything proves it behaves the same — or says exactly what
+It is <strong>not</strong> a whole-program translator: <code>synth</code> covers the pure functions it can translate or table from the calls, your agent writes the rest, and golang-anything proves it behaves the same — or says exactly what
 is still unproven.
 </p>
 <h2>Why</h2>

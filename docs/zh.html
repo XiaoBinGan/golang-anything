@@ -102,7 +102,7 @@ $ golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
 gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
 </details>
-<blockquote><p>golang-anything 里没有转译器。你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，</p><p>全对上才算完成。<a href="install.md">文档</a></p><p>它是 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 的<strong>二号任务</strong>：同一套方法——录行为、证明端口——</p><p>目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，</p><p>见 <a href="#我们比一号任务多做的">我们比一号任务多做的</a>。逐项能力对照：<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。</p></blockquote>
+<blockquote><p><code>synth</code> 会对能从原式源码翻译的纯函数（Rust/Python 子集）写 Go 端口，或按录到的调用生成决定表；超出这个范围的部分由你的编码助手来写。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，</p><p>全对上才算完成。<a href="install.md">文档</a></p><p>它是 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 的<strong>二号任务</strong>：同一套方法——录行为、证明端口——</p><p>目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，</p><p>见 <a href="#我们比一号任务多做的">我们比一号任务多做的</a>。逐项能力对照：<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。</p></blockquote>
 <p>
 <strong>Contents:</strong> <a href="#它做什么">它做什么</a> · <a href="#为什么">为什么</a> · <a href="#安装">安装</a> · <a href="#上手">上手</a> · <a href="#结果">结果</a> · <a href="#它怎么工作">它怎么工作</a> · <a href="#语言">语言</a> · <a href="#我们比一号任务多做的">我们比一号任务多做的</a> · <a href="#命令">命令</a> · <a href="#安全与隐私">安全与隐私</a> · <a href="#常见问题">常见问题</a> · <a href="#更多">更多</a> · <a href="#license">License</a> · <a href="#社区">社区</a>
 </p>
@@ -117,7 +117,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 <code>enable</code> 才让调用方真的走 Go，<code>disable</code> 按字节回滚。<strong>分析在你自己的机器上跑</strong>，每条结论都带得出证据与限制。
 </p>
 <p>
-它<strong>不是</strong>翻译器：Go 由你的助手写，golang-anything 负责证明它和原式一样——或者明确告诉你哪里还没证明。
+它<strong>不是</strong>整程序翻译器：<code>synth</code> 处理它翻得动的纯函数或按调用建表的端口，其余由你的助手写；golang-anything 负责证明端口和原式一样——或者明确告诉你哪里还没证明。
 </p>
 <h2>为什么</h2>
 <p>
