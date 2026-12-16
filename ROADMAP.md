@@ -47,7 +47,7 @@
 | Java | 同上，包装**保持原返回类型**（由 manifest 的 `returns` 生成） | `Port.java` + `portctl`（tab 协议） |
 | Kotlin | 顶层函数与 `object` 成员都覆盖；对象里要把块插在**对象的括号内** | `Port.kt` + `portctl`（tab 协议） |
 | PowerShell | **重新定义同名函数**（PS 里后者生效，所以不需要改名） | `port.ps1` + `portctl`（tab 协议） |
-| Swift | **重命名原声明**再定义同名顶层函数（类型成员暂拒） | `Port.swift` + `portctl`（tab 协议） |
+| Swift | **重命名原声明**再定义同名包装（顶层函数与单个类型内的 static/class func） | `Port.swift` + `portctl`（tab 协议） |
 
 其余语言**直接拒绝**，报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs`
 文件并报成功——那个文件只是不再能编译。

@@ -206,7 +206,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C# | **Verified** | 有（类内块） | Newtonsoft.Json `MathUtils` `gate` 3,683/3,683；本仓 fixture：`promote` 代理过 `dotnet build`；`enable` 后 `dotnet run` 答 7 |
 | C / C++ | Tested | — | 本仓 fixture（sweep 每轮九语言的 C/C++ 行） |
 | PowerShell | Tested | 有（重新定义同名函数） | 本仓 fixture（sweep 里最快的一行）；`enable` 后 `Get-Twice 3` 答 7 |
-| Swift | Tested | 有（顶层函数；重命名 + 包装，类型成员拒绝） | 本仓 fixture；`enable` 后 `swiftc` 编译调用 Go 端口答 7、`disable` 字节一致 |
+| Swift | Tested | 有（顶层函数与单个类型内的 static/class func） | 本仓 fixture；`enable` 后 `swiftc` 编译调用 Go 端口答 7/8、`disable` 字节一致 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。
 每一种语言的块长什么样、为什么那五种要先重命名、各自的限制：[docs/enable.md](../enable.md)。

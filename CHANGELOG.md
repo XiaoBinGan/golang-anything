@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Swift 接管扩到单个类型内的 `static`/`class func`**：`Enable` 按 `static func`/`class func` 两种声明分别改名，`swiftCheck` 不再拒绝带类型修饰的函数；`renderSwift` 读回参数标签与可见性生成 `public static func <fn>(…)`；块由 `swiftOwnerClose` 找最近的外层类型括号插入，跨多个类型或顶层与成员混用会被拒绝；默认参数仍拒绝。
 - **Swift 接管（`enable`/`disable`）**：`bridge` 写 `Port.swift`（tab 协议、`Port.call(name, args)`、`Process`+`Pipe` 子进程）；`switched.takeover` 认 `.swift`，`renderSwift` 把顶层函数重命名为 `__go_anything_original_<fn>` 并按原签名（外部标签、返回类型转换 `Int(s)!`/`Double(s)!`/`s == "true"`/`Character(s)`）写同名包装；类型成员（`static`/`class func`）与默认参数明确拒绝。
 - **`bench` 支持 Swift**：`internal/bench/swift_bench.go` 从 `work/params.json` 读 `path`/`types`/`labels` 并按 manifest 过滤，生成 `main.swift`（`DispatchTime` 计时循环、`record.SwiftLiteral` + 外部标签调用、输出与 Kotlin 相同的 `{"name","cases","ns"}` 行），`swiftc -O` 编译运行；`scripts/bench-all-languages.sh` 加入 Swift 单元。
 - **`fuzz` 的 Swift runner**：生成 `main.swift`（`record.SwiftLiteral` 字面量、`record.SwiftQuote` 字符串、`jq`/`jd`/`emit` 助手），外部标签从 `analyze.Run(root)` 的单元参数重读；`swiftc -O` 与单元一起编译运行；`.swift` 加入 typed 参数列表。

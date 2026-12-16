@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（217 条）
+## 四、让检查本身可信（218 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: Swift takeover reaches static members of one type**
+  - `internal/switched/swift.go`：新增 `swiftMemberKind`（`static`/`class`/`free`）与 `swiftOwnerClose`（从锚点向前找最近的 `{` 再找配对 `}`）；`swiftCheck` 去掉对 static/class func 的拒绝，只保留默认参数/未知返回类型的拒绝；`renderSwift` 按改名后的声明判断可见性（`public`/`open`）与是否成员，成员写成 `public static func <fn>(label name: Type…) -> T`、顶层仍写 `public func`，参数标签与返回类型转换不变。
+  - `Enable` 的 `kind=="swift"`：按 `static func`/`class func`/`func` 三种前缀分别改名；`renderSwift` 后若所有包装函数都是成员且属于同一个外层类型，就用 `insertInsideOwnerBrace` 把块插进该类型括号内；顶层成员并存或多个类型混用、默认参数都明确拒绝（返回错误且不写文件）。参数不改块的既有 `disable` 逻辑。
+  - 实测：`/tmp/swstatic`（`public struct Math { public static func add(a: Int, b: Int) -> Int }`，Go 端口答 `a+b+1`）→ `enable` 块落在 struct 内、`swiftc` 编译后 `Math.add(a: 3, b: 4)` 输出 **8**（原式 7），`disable` 后 `cmp` 字节一致。
+  - 测试：`internal/switched/swift_test.go` 把旧的 static 拒绝用例换成 `TestSwiftEnableWrapsStaticMemberInsideItsType`（成员块在 struct 内、包装签名、disable 字节一致）与 `TestSwiftEnableRefusesDefaultedParameters`（默认参数拒绝且不改文件）；`smoke.sh` 加「takeover in Swift: a static member」段（端口答 `a+b+1`、`grep 'public static func add(a: Int, b: Int)'`、跑出 8、`disable` 还原）；README/README_zh、`docs/enable.md`、ROADMAP 行同步。
 - **feat: Swift takes over top-level functions through Port.swift**
   - `internal/bridge/bridge.go` 新增 `swiftWrapper` 模板并写 `Port.swift`：`enum Port` 用 `Process` + `Pipe` 启动 `portctl --tab`（`GOLANG_ANYTHING_PORTCTL` 或当前目录 `portctl`），`Port.call(name, [Any?])` 每行 `name\targ…` 写一行读一行，`ok\t`/`err\t` 解析；按 manifest 导出生成 `static func <name>(_ args: Any?...) -> String`。
   - `internal/switched/swift.go`：`takeover(".swift") → "swift"`；`Enable` 需要 `Port.swift`+`portctl`，对每个包装函数先 `swiftCheck`（拒绝 `static func`/`class func`、默认参数、非已知返回类型），再把 `func <fn>(` 重命名为 `func __go_anything_original_<fn>(`；`renderSwift` 从重命名后的声明重读参数（外部标签/内部名/类型）与返回类型，生成 `public func <fn>(…) -> T { let s = Port.call("<fn>", [args]); return Int(s)! }`（`Double`/`Bool`/`String`/`Character` 相应转换），`disable` 按标记和改名清单还原。

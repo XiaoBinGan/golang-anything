@@ -167,7 +167,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
 | Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`Result` answers record; a `&self` method, a struct answer or an `Option` return is **named and skipped**, and so is a unit that names other crates — a 405k-line workspace produced 424 plannable units and this is the class of them that records today |
-| Swift | Tested | record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions over `Port.swift` + `portctl` (type members refused) |
+| Swift | Tested | record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |
 | Scala | Planned | same |
 | Lua | Planned | same |
 | Bash | Planned | same |

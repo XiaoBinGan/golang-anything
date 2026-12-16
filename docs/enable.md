@@ -13,7 +13,7 @@
 | Java | 同上，包装**保持原返回类型**（由 manifest 的 `returns` 生成） | `Port.java` + `portctl`（tab） |
 | Kotlin | 顶层函数与 `object` 成员都覆盖；对象里要把块插在**对象的括号内** | `Port.kt` + `portctl`（tab） |
 | PowerShell | **重新定义同名函数**（后定义的生效，所以不需要改名） | `port.ps1` + `portctl`（tab） |
-| Swift | **重命名原声明**再定义同名包装（仅顶层函数；类型成员暂拒） | `Port.swift` + `portctl`（tab） |
+| Swift | **重命名原声明**再定义同名包装（顶层函数与单个类型内的 static/class func；默认参数拒绝） | `Port.swift` + `portctl`（tab） |
 
 Java / Kotlin / PowerShell / Swift 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：前三门的标准库没有 JSON 解析器，PowerShell 用同一条线是
 为了让这四个包装共用一套实现（它本来有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余五种（TS/JS、Python、Ruby、PHP、C#）走 JSON。

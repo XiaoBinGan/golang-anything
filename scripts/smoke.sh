@@ -1304,6 +1304,45 @@ func twice(args []any) (any, error) {
 }
 GOPORT
 try "swift: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; printf 'print(twice(3))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
+echo
+echo "== takeover in Swift: a static member =="
+mkdir -p "$WORK/swiften2"
+printf 'public struct Math {\n    public static func add(a: Int, b: Int) -> Int { return a + b }\n}\n' > "$WORK/swiften2/lib.swift"
+printf 'module smoke-swiften2\n\ngo 1.24\n' > "$WORK/swiften2/go.mod"
+try "swift static: scaffold for enable" bash -c "cd '$WORK/swiften2' && $GO scaffold --unit lib.swift go-ports/s-go >/dev/null 2>&1 && sed -i '' 's|example.com/s-go|smoke-swiften2/go-ports/s-go|g' go-ports/s-go/*.go go-ports/s-go/golang-anything.json go-ports/s-go/cmd/*/main.go 2>/dev/null"
+cat > "$WORK/swiften2/go-ports/s-go/port.go" <<'GOPORT'
+package port
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Fn func(args []any) (any, error)
+
+var Registry = map[string]Fn{"add": add}
+
+func toInt(v any) (int, bool) {
+	switch x := v.(type) {
+	case float64:
+		return int(x), true
+	case string:
+		n, err := strconv.Atoi(x)
+		return n, err == nil
+	}
+	return 0, false
+}
+
+func add(args []any) (any, error) {
+	a, ok1 := toInt(args[0])
+	b, ok2 := toInt(args[1])
+	if !ok1 || !ok2 {
+		return nil, fmt.Errorf("TypeError: expected numbers")
+	}
+	return a + b + 1, nil
+}
+GOPORT
+try "swift static: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften2'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; grep -q 'public static func add(a: Int, b: Int)' lib.swift; printf 'print(Math.add(a: 3, b: 4))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '8\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
 
 echo
 echo "== the four that arrived last =="

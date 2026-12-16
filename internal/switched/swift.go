@@ -120,13 +120,20 @@ func swiftReturnExpr(ret string) (string, bool) {
 	return "", false
 }
 
+// swiftMemberKind says how a Swift function is declared: "static"/"class" for a type member, "free" otherwise.
+func swiftMemberKind(text, fn string) string {
+	if strings.Contains(text, "static func "+fn+"(") {
+		return "static"
+	}
+	if strings.Contains(text, "class func "+fn+"(") {
+		return "class"
+	}
+	return "free"
+}
+
 // swiftCheck verifies a Swift function can be wrapped, before its declaration is renamed.
 func swiftCheck(text, fn string) error {
-	if strings.Contains(text, "static func "+fn+"(") || strings.Contains(text, "class func "+fn+"(") {
-		return fmt.Errorf("enable has no Swift takeover for type members yet: %s is a static/class func", fn)
-	}
-	params, ret, ok := swiftDeclaration(text, fn)
-	_ = params
+	_, ret, ok := swiftDeclaration(text, fn)
 	if !ok {
 		return fmt.Errorf("enable cannot wrap Swift function %s: unsupported or defaulted signature", fn)
 	}
@@ -134,6 +141,47 @@ func swiftCheck(text, fn string) error {
 		return fmt.Errorf("enable cannot convert the Swift return type %q of %s", ret, fn)
 	}
 	return nil
+}
+
+// swiftOwnerClose returns the index of the closing brace of the type that owns the anchor's declaration, or -1
+// when the anchor is not inside a brace pair.
+func swiftOwnerClose(text, anchor string) int {
+	i := strings.Index(text, anchor)
+	if i < 0 {
+		return -1
+	}
+	depth, open := 0, -1
+	for j := i; j >= 0; j-- {
+		switch text[j] {
+		case '}':
+			depth++
+		case '{':
+			if depth == 0 {
+				open = j
+			} else {
+				depth--
+			}
+		}
+		if open >= 0 {
+			break
+		}
+	}
+	if open < 0 {
+		return -1
+	}
+	depth = 0
+	for j := open; j < len(text); j++ {
+		switch text[j] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return j
+			}
+		}
+	}
+	return -1
 }
 
 // renderSwift writes the takeover block for top-level Swift functions. It rebinds each renamed declaration
@@ -168,11 +216,18 @@ func renderSwift(opts Options, names []string, rel, text, name string) string {
 			callArgs[i] = p.Name
 		}
 		visibility := ""
-		if strings.Contains(text, "public func __go_anything_original_"+fn+"(") ||
-			strings.Contains(text, "open func __go_anything_original_"+fn+"(") {
-			visibility = "public "
+		for _, prefix := range []string{"public ", "open "} {
+			if strings.Contains(text, prefix+"func __go_anything_original_"+fn+"(") ||
+				strings.Contains(text, prefix+"static func __go_anything_original_"+fn+"(") ||
+				strings.Contains(text, prefix+"class func __go_anything_original_"+fn+"(") {
+				visibility = prefix
+			}
 		}
-		sig := visibility + "func " + fn + "(" + strings.Join(decl, ", ") + ")"
+		declPrefix := visibility + "func "
+		if kind := swiftMemberKind(text, "__go_anything_original_"+fn); kind == "static" || kind == "class" {
+			declPrefix = visibility + "static func "
+		}
+		sig := declPrefix + fn + "(" + strings.Join(decl, ", ") + ")"
 		call := "Port.call(" + fmt.Sprintf("%q", fn) + ", [" + strings.Join(callArgs, ", ") + "])"
 		if ret == "Void" || ret == "" {
 			fmt.Fprintf(&b, "%s {\n    _ = %s\n}\n", sig, call)

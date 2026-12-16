@@ -209,7 +209,15 @@ func Enable(opts Options) (string, error) {
 			}
 		}
 		for _, fn := range javaWrappable(opts, names) {
-			text = strings.Replace(text, "func "+fn+"(", "func __go_anything_original_"+fn+"(", 1)
+			repl := "func __go_anything_original_" + fn + "("
+			switch swiftMemberKind(text, fn) {
+			case "static":
+				text = strings.Replace(text, "static func "+fn+"(", "static "+repl, 1)
+			case "class":
+				text = strings.Replace(text, "class func "+fn+"(", "class "+repl, 1)
+			default:
+				text = strings.Replace(text, "func "+fn+"(", repl, 1)
+			}
 		}
 	}
 	if kind == "java" {
@@ -235,6 +243,34 @@ func Enable(opts Options) (string, error) {
 	if kind == "java" {
 		// Java has the same rule as C#: a member belongs inside the type.
 		on = insertBeforeLastBrace(text, block)
+	}
+	if kind == "swift" {
+		wrap := javaWrappable(opts, names)
+		members := 0
+		firstAnchor := ""
+		ownerClose := -2
+		for _, fn := range wrap {
+			switch swiftMemberKind(text, "__go_anything_original_"+fn) {
+			case "static", "class":
+				members++
+				anchor := "func __go_anything_original_" + fn + "("
+				closeAt := swiftOwnerClose(text, anchor)
+				if closeAt < 0 {
+					return "", fmt.Errorf("enable cannot find the Swift type around %s", fn)
+				}
+				if ownerClose == -2 {
+					ownerClose, firstAnchor = closeAt, anchor
+				} else if ownerClose != closeAt {
+					return "", fmt.Errorf("enable cannot put one Swift block inside different types: %s and %s", firstAnchor, fn)
+				}
+			}
+		}
+		if members > 0 && members < len(wrap) {
+			return "", fmt.Errorf("enable cannot put one Swift block for both top-level functions and type members")
+		}
+		if members > 0 {
+			on = insertInsideOwnerBrace(text, block, firstAnchor)
+		}
 	}
 	if kind == "kotlin" && (strings.Contains(text, "object ") || strings.Contains(text, "class ")) {
 		// The wrapper has to sit in the object that owns the function, which is the innermost brace around the declaration we just
