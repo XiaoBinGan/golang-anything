@@ -63,12 +63,14 @@ func TestRunNeedsAWorkloadAndSaysSoWhenNothingRan(t *testing.T) {
 		t.Error("no workload must be refused")
 	}
 	repo := t.TempDir()
-	// A workload that never touches the repository: the run must say that instead of inventing rows.
-	script := filepath.Join(repo, "noop.mjs")
+	// A workload that never touches the repository: the run must say that instead of inventing rows. The
+	// script lives outside the repo; when it lived in the repo the sampler sometimes caught its top-level
+	// frame (slow CI, one 9% row) and sometimes did not, which made this test flaky.
+	script := filepath.Join(t.TempDir(), "noop.mjs")
 	if err := os.WriteFile(script, []byte("console.log('nothing')\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(Options{Repo: repo, Command: []string{"noop.mjs"}})
+	rep, err := Run(Options{Repo: repo, Command: []string{script}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,4 +94,27 @@ func indexOf(h, n string) int {
 		}
 	}
 	return -1
+}
+
+func TestSummariseSkipsFramesOutsideTheRepository(t *testing.T) {
+	prof := cpuProfile{
+		Nodes: []struct {
+			ID        int `json:"id"`
+			CallFrame struct {
+				FunctionName string `json:"functionName"`
+				URL          string `json:"url"`
+				LineNumber   int    `json:"lineNumber"`
+			} `json:"callFrame"`
+			HitCount int `json:"hitCount"`
+		}{
+			{ID: 1, HitCount: 7},
+		},
+		Samples: []int{1},
+	}
+	prof.Nodes[0].CallFrame.FunctionName = "(top level)"
+	prof.Nodes[0].CallFrame.URL = "file:///somewhere/else/noop.mjs"
+	hot, samples := summarise(prof, t.TempDir())
+	if samples != 1 || len(hot) != 0 {
+		t.Errorf("an outside frame should be dropped; got samples=%d hot=%+v", samples, hot)
+	}
 }

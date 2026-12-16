@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（229 条）
+## 四、让检查本身可信（230 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: node profile drops frames from files outside the repo**
+  - CI on c61f5ea failed on Go 1.24 only: `internal/profile` `TestRunNeedsAWorkloadAndSaysSoWhenNothingRan` got `[{Function:(top level) File:noop.mjs Share:9.09}]` because the noop script was written inside the repo and on a slow runner one V8 sample landed on its top-level frame. `summarise` also kept frames whose `relTo` returned `<outside>`, unlike the Python summariser (`python_parse.go:42` checks `file == "<outside>"`): now the node summariser skips them too (comment says it keeps only the repository's own code).
+  - 测试改为把 `noop.mjs` 写到另一 `t.TempDir()`（真正不触达仓库），并在 `profile_test.go` 新增 `TestSummariseSkipsFramesOutsideTheRepository`（合成一个 outside url 的 top-level sample 必须被丢弃）；`go test ./internal/profile/ -count=3` 连续通过。
+  - 影响：CI 1.24/1.26 应恢复绿；无其它行为变化（仓库内的 `(top level)` 行仍保留，`profile_test.go` 第一个用例照旧断言它）。
 - **fix: C++ header units reach bench and fuzz too**
   - `internal/bench/bench.go` 的 C/C++ 编译计时条件补 `.hpp`/`.hh`；`internal/fuzz/fuzz.go` 的 C/C++ 分支与 typed 扩展名列表同样补上。`analyze`（`ReadableExtensions` / `LangOf`）与 `record`（`runtimeFor`）本来就接受这两个扩展名，中间两层却把它们落到 bench/fuzz 的 node 默认分支（报 Unknown file extension 或把头文件当 JS 跑）。
   - 实测：`/tmp/hppf/m.hpp`（`inline int twice(int n) { return n * 2; }`）scaffold → record **17 cases**；Go 端口后 `fuzz --count 10 --seed 3` 报 **10/10 fresh calls match**；`bench --json` 产出含 `port_ns` 的行。（gate 在该临时端口上 2/17 不匹配因为端口用 int64 模拟而 C++ 是 32 位，与本次路由修复无关。）

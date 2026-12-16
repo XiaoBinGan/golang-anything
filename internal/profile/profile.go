@@ -283,6 +283,11 @@ func summarise(prof cpuProfile, repo string) ([]Hot, int) {
 			continue
 		}
 		file := relTo(repo, url)
+		if file == "<outside>" {
+			// The workload can be a script somewhere else; frames from it are not code this repo owns, the
+			// same rule the Python summariser applies. Keeping them made a noop script show up as "(top level)".
+			continue
+		}
 		key := name + "|" + file
 		h, ok := merged[key]
 		if !ok {
