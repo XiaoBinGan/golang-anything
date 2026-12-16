@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（238 条）
+## 四、让检查本身可信（239 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Rust narrow integer literals check the raw width; char returns record**
+  - 探针 `/tmp/probe_rsn`（`i16`/`i8`/`u8`/`u32`/`char` 五函数）编译失败：`rustLiteral` 的 int 分支把共享 int 表按 raw 后缀写成 `-1_u8`、`-1_u32` 等，rustc 报 E0600 "cannot apply unary operator `-` to type `u32`"（`i8` 的越界值同样会炸）。
+  - 修复：新增 `rustIntFits(raw, n)`（i8/i16/i32/u8/u16/u32/u64/usize/isize 范围），`rustLiteral` 越界返回 error → `rustEmitCall` 跳过该调用并让其它调用继续；`rustReturnKind` 增加 `char` kind，`emitExpr`/Result/直接返回路径用 `x.to_string()` 调 `emit_str`（此前 char 返回被判 unknown、`ch` 整个函数被 eprintln 跳过）。
+  - 实测：`/tmp/probe_rsn` 修复后 `Recorded 31 cases for 5 functions`（small 7、tiny 7、u32v 7、usmall 5、ch 5）。
+  - 测试：`internal/record/rust_recorder_test.go` 追加 `TestRustLiteralRefusesValuesOutsideTheRawWidth`（-1/u8、1000000/i8 被拒、7/u32 合法、`rustReturnKind("char")`）。
 - **fix: Kotlin Float parameters get float32 literals**
   - 探针 `fun f(x: Float): Float`：manifest 参数为 `float`，recorder 生成 `f(0.5)`/`f(Double.NaN)`，kotlinc 报 `actual type is Double, but Float was expected`（上一轮修了 Swift Float、漏了 Kotlin）。
   - `internal/ts/parse_cgo.go`：`ktDialect` 把 `Float`→`float32`、`Double`→`float`；`internal/record/values.go` 的 `float`/`float32` 共用浮点表；`KotlinLiteral` 对 `float32` 写 `0.5f`/`2.0f`/`Float.NaN`/`Float.POSITIVE_INFINITY`/`Float.NEGATIVE_INFINITY`；`fuzz.valueOf` 认 `float32`（生成 float64 随机数，由 KotlinLiteral 写成 Float 字面量）。

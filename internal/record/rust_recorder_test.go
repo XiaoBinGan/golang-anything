@@ -186,3 +186,19 @@ func TestRustLiteralWritesNaNAndInfinity(t *testing.T) {
 		}
 	}
 }
+
+func TestRustLiteralRefusesValuesOutsideTheRawWidth(t *testing.T) {
+	if _, _, err := rustLiteral(int64(-1), "int", "u8"); err == nil {
+		t.Error("-1 as u8 must be refused, not written as -1_u8")
+	}
+	if _, _, err := rustLiteral(int64(1000000), "int", "i8"); err == nil {
+		t.Error("1000000 as i8 must be refused")
+	}
+	lit, js, err := rustLiteral(int64(7), "int", "u32")
+	if err != nil || lit != "7_u32" || js != "7" {
+		t.Errorf("rustLiteral(7, u32) = (%s, %s, %v)", lit, js, err)
+	}
+	if kind, _ := rustReturnKind("char"); kind != "char" {
+		t.Errorf("rustReturnKind(char) = %q, want char", kind)
+	}
+}

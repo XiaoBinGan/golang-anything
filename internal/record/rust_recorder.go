@@ -221,6 +221,8 @@ func rustReturnKind(returns string) (string, string) {
 		return "bool", ""
 	case t == "String" || t == "&str" || strings.HasPrefix(t, "&'"):
 		return "string", ""
+	case t == "char":
+		return "char", ""
 	case t == "f32" || t == "f64":
 		return "f64", ""
 	case strings.HasPrefix(t, "i"), strings.HasPrefix(t, "u"), t == "usize" || t == "isize":
@@ -238,6 +240,8 @@ func emitExpr(b *strings.Builder, kind, expr, q, argsLit, indent string) {
 		fmt.Fprintf(b, "%semit_bool(%s, %s, %s);\n", indent, q, argsLit, expr)
 	case "string":
 		fmt.Fprintf(b, "%semit_str(%s, %s, &%s);\n", indent, q, argsLit, expr)
+	case "char":
+		fmt.Fprintf(b, "%semit_str(%s, %s, &%s.to_string());\n", indent, q, argsLit, expr)
 	case "i64":
 		fmt.Fprintf(b, "%semit_i64(%s, %s, %s as i64);\n", indent, q, argsLit, expr)
 	case "f64":
@@ -264,6 +268,8 @@ func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_bool(%s, %s, x),\n", q, argsLit)
 		case "string":
 			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_str(%s, %s, &x),\n", q, argsLit)
+		case "char":
+			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_str(%s, %s, &x.to_string()),\n", q, argsLit)
 		case "i64":
 			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_i64(%s, %s, x as i64),\n", q, argsLit)
 		case "f64":
@@ -290,6 +296,8 @@ func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 		fmt.Fprintf(&b, "\t\t\temit_bool(%s, %s, v);\n", q, argsLit)
 	case okKind == "string":
 		fmt.Fprintf(&b, "\t\t\temit_str(%s, %s, &v);\n", q, argsLit)
+	case okKind == "char":
+		fmt.Fprintf(&b, "\t\t\temit_str(%s, %s, &v.to_string());\n", q, argsLit)
 	case okKind == "i64":
 		fmt.Fprintf(&b, "\t\t\temit_i64(%s, %s, v as i64);\n", q, argsLit)
 	case okKind == "f64":
@@ -353,6 +361,10 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 		n, ok := rustInt(v)
 		if !ok {
 			return "", "", fmt.Errorf("not an integer: %v", v)
+		}
+		if !rustIntFits(raw, n) {
+			// -1_u8 and 1000000_i8 are compile errors: the shared table is widened, the literal is not.
+			return "", "", fmt.Errorf("%d does not fit %s", n, raw)
 		}
 		switch raw {
 		case "i8":
@@ -711,4 +723,26 @@ fn emit_f64(fname: &str, args: &str, v: f64) {
 	}
 }
 `
+}
+
+// rustIntFits reports whether n can be written with the raw integer type's suffix. Unknown or empty raw
+// types fit anything (the literal is then inferred).
+func rustIntFits(raw string, n int64) bool {
+	switch raw {
+	case "i8":
+		return n >= -128 && n <= 127
+	case "i16":
+		return n >= -32768 && n <= 32767
+	case "i32":
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	case "u8":
+		return n >= 0 && n <= 255
+	case "u16":
+		return n >= 0 && n <= 65535
+	case "u32":
+		return n >= 0 && n <= 4294967295
+	case "u64", "usize":
+		return n >= 0
+	}
+	return true
 }
