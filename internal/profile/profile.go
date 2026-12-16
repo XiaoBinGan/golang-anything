@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/record"
 )
 
 // Options is one profiling run.
@@ -81,9 +82,24 @@ func Run(opts Options) (Report, error) {
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
+	isDotnet := isDotnetWorkload(opts.Command)
 	var jfrPath string
+	var speedPath string
 	var cmd *exec.Cmd
-	if isJava {
+	if isDotnet {
+		dt := dotnetTrace()
+		if dt == "" {
+			return Report{}, fmt.Errorf("profiling a C# workload needs dotnet-trace on PATH (or GOLANG_ANYTHING_DOTNET_TRACE): `dotnet tool install --global dotnet-trace`")
+		}
+		speedPath = filepath.Join(profDir, "workload.speedscope.json")
+		traceOut := filepath.Join(profDir, "workload")
+		args := append([]string{"collect", "--profile", "dotnet-sampled-thread-time", "--format", "Speedscope",
+			"-o", traceOut, "--"}, opts.Command...)
+		cmd = exec.Command(dt, args...)
+		if root := record.DotnetRoot(); root != "" {
+			cmd.Env = append(os.Environ(), "DOTNET_ROOT="+root)
+		}
+	} else if isJava {
 		jfrPath = filepath.Join(profDir, "workload.jfr")
 		jargs := append([]string{"-XX:StartFlightRecording=filename=" + jfrPath + ",settings=profile"}, opts.Command[1:]...)
 		cmd = exec.Command(opts.Command[0], jargs...)
@@ -125,6 +141,16 @@ func Run(opts Options) (Report, error) {
 			return Report{}, fmt.Errorf("reading the JFR recording at %s: %w", jfrPath, err)
 		}
 		hot, samples, err = summariseJava(jraw)
+		if err != nil {
+			return Report{}, err
+		}
+	} else if isDotnet {
+		path = speedPath
+		raw, err := os.ReadFile(speedPath)
+		if err != nil {
+			return Report{}, fmt.Errorf("no dotnet-trace speedscope at %s: %w", speedPath, err)
+		}
+		hot, samples, err = summariseDotnetTrace(raw)
 		if err != nil {
 			return Report{}, err
 		}

@@ -826,6 +826,9 @@ func pythonModuleName(rel string) string {
 }
 
 // dotnetRoot finds the SDK the app host needs, from the dotnet on PATH.
+// DotnetRoot is dotnetRoot for other packages (profile needs DOTNET_ROOT for dotnet-trace).
+func DotnetRoot() string { return dotnetRoot() }
+
 func dotnetRoot() string {
 	out, err := exec.Command("dotnet", "--info").Output()
 	if err == nil {

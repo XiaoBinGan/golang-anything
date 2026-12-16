@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（222 条）
+## 四、让检查本身可信（223 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile runs C# workloads under dotnet-trace**
+  - 新增 `internal/profile/csharp.go`：`isDotnetWorkload` 识别 `dotnet <assembly.dll> ...`；`dotnetTrace()` 依次查 `GOLANG_ANYTHING_DOTNET_TRACE`、PATH、`~/.dotnet/tools/dotnet-trace`；`summariseDotnetTrace` 解析 dotnet-trace 的 evented SpeedScope JSON：`O`/`C` 事件维护栈，合成帧 `CPU_TIME` 关闭时把时长记给最近的非合成祖先（`isDotnetSynthetic` 跳过 `CPU_TIME`/`UNMANAGED_CODE_TIME`/`(Non-Activities)`/线程与 Process 帧）；`parseDotnetFrame` 把 `Work!Math2.Hot(int32)` 拆成类 `Math2` 与方法 `Hot`，`File=<Class>.cs`，Share = 时长/总采样时长；`record.DotnetRoot()` 导出给 profile 设置 `DOTNET_ROOT`。
+  - `internal/profile/profile.go`：`Run` 识别 dotnet 后以 `dotnet-trace collect --profile dotnet-sampled-thread-time --format Speedscope -o <profDir>/workload -- <command>` 运行，产物为 `<profDir>/workload.speedscope.json`；dotnet-trace 缺失时返回带安装提示的错误；`byBase` 映射让 `<Class>.cs` 对上 analyze 的单元。
+  - 实测：`/tmp/csprof2`（`M.Hot(int n)` 3000×100000 循环，`dotnet out/csprof2.dll`）→ `profile --command` 得 `Hot 98.2%`、`Where M.cs`、`Unit M.cs`，0.43s 采到 2 个样本（本机把 dotnet-trace 装在 `/tmp/dtt`，用 PATH 前缀验证）。
+  - 测试：`internal/profile/csharp_test.go`（`isDotnetWorkload`/`parseDotnetFrame`/`summariseDotnetTrace` 合成 SpeedScope JSON 归因到父帧）；`smoke.sh` 加 C# profile 段（无 dotnet-trace 时打印 skipped，有工具时建小项目断言输出含 `M.cs`）；`docs/manual.md` 性能段加 C# 命令。
 - **feat: record measures Java line coverage through a built-in ASM agent**
   - 新增 `internal/record/java_coverage.go`：`javaCoverageAgent` 是一个 `java.lang.instrument` premain agent，用 JDK 内部 `jdk.internal.org.objectweb.asm`（`Opcodes.ASM6`，JDK 11 的内部 ASM 没有 ASM7；`COMPUTE_MAXS` 在 `visitLineNumber` 后插指令会让验证器报 "Expecting a stackmap frame"，改用 `COMPUTE_FRAMES`）在每个 `visitLineNumber` 后插入 `GaCoverageAgent.hit(className, line)`，命中集合在关闭钩子里写 `java-lines.txt`（每行 `internal/Class:line`）。
   - `javaCoverageAgentJar(work)` 用 `javac --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED` 编到 `work/agent`、用 `jar --create --manifest`（`Premain-Class: GaCoverageAgent`）打包 `ga-coverage-agent.jar`；`record.go` 的 Java 分支在找到 jar 时用 `java --add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED -javaagent:<jar>=<work>/java-lines.txt -cp classes Recorder`，运行成功后调 `writeJavaCoverage`。

@@ -1078,6 +1078,38 @@ for _ in range(100000):
     mathx.add(1, 2)
 PYWORK
 try "python: profile finds the hot unit" bash -c "$GO profile --command 'python3 workload.py' '$WORK/pyroot' 2>&1 | grep -q 'mathx.py'"
+echo
+echo "== C# profile: dotnet-trace (skipped when the tool is missing) =="
+mkdir -p "$WORK/csprof"
+cat > "$WORK/csprof/csprof.csproj" <<'CSPROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>
+CSPROJ
+cat > "$WORK/csprof/M.cs" <<'CSCM'
+public static class M {
+    public static long Hot(int n) {
+        long s = 0;
+        for (int i = 0; i < n; i++) s += i;
+        return s;
+    }
+}
+CSCM
+cat > "$WORK/csprof/Program.cs" <<'CSCP'
+public class Program {
+    public static void Main() {
+        long t = 0;
+        for (int i = 0; i < 3000; i++) t += M.Hot(100000);
+        System.Console.WriteLine(t);
+    }
+}
+CSCP
+try "cs: profile finds the hot method" bash -c "if command -v dotnet-trace >/dev/null 2>&1; then cd '$WORK/csprof' && dotnet build -c Release -o out >/dev/null 2>&1 && $GO profile --command 'dotnet out/csprof.dll' '$WORK/csprof' 2>&1 | grep -q 'M.cs'; else echo 'dotnet-trace not installed: skipped'; fi"
 try "analyze names what it cannot read" bash -c "mkdir -p $WORK/zz && echo 'sub f { 1 }' > $WORK/zz/a.pl && $GO analyze '$WORK/zz' | grep -q 'does not read'"
 
 echo
