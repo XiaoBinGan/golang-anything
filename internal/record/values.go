@@ -46,9 +46,14 @@ func LiteralValues(dialect string) []any {
 			out = append(out, n)
 		}
 	case "boolean":
-		// nil is a boolean's third value wherever the declaration is nullable (`Boolean` in Java, every
-		// parameter in JS): without it `BooleanUtils.negate` answered only true/false and its null branch —
-		// the one that matters — was never called.
+		// Non-nullable booleans (Java primitive boolean, Kotlin Boolean, C# bool, Swift Bool) must not be
+		// handed nil: kotlinc answered "null cannot be a value of a non-null type Boolean" and dotnet
+		// CS1503 "cannot convert <null> to bool". Nullable declarations use the "boolean?" dialect below.
+		out = append(out, true, false)
+	case "boolean?":
+		// nil is a nullable boolean's third value (Java boxed Boolean, Kotlin Boolean?, C# bool?): without it
+		// `BooleanUtils.negate` answered only true/false and its null branch — the one that matters — was
+		// never called.
 		out = append(out, true, false, nil)
 	case "String":
 		for _, s := range strings {

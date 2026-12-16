@@ -744,6 +744,11 @@ func valueOf(gen *rand.Rand, kind string) any {
 		return string([]rune(s)[0])
 	case "boolean":
 		return gen.Intn(2) == 0
+	case "boolean?":
+		if gen.Intn(4) == 0 {
+			return nil
+		}
+		return gen.Intn(2) == 0
 	case "string[]":
 		n := gen.Intn(4)
 		out := make([]any, n)

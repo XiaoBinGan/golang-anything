@@ -741,8 +741,10 @@ func javaDialect(t string) string {
 		return "int"
 	case "double", "float", "Double", "Float", "BigDecimal":
 		return "float"
-	case "boolean", "Boolean":
+	case "boolean":
 		return "boolean"
+	case "Boolean":
+		return "boolean?"
 	case "String", "CharSequence":
 		return "String"
 	case "char", "Character":
@@ -1438,7 +1440,9 @@ func ktDialect(t string) string {
 		return "float"
 	case "Boolean":
 		return "boolean"
-	case "String", "CharSequence":
+	case "Boolean?":
+		return "boolean?"
+	case "String", "String?", "CharSequence":
 		return "String"
 	case "Char":
 		return "char"
@@ -1463,7 +1467,9 @@ func csDialect(t string) string {
 		return "float"
 	case "bool", "Boolean":
 		return "boolean"
-	case "string", "String":
+	case "bool?", "Boolean?":
+		return "boolean?"
+	case "string", "String", "string?":
 		return "String"
 	case "char", "Char":
 		return "char"

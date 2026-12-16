@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（232 条）
+## 四、让检查本身可信（233 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: non-null booleans lose nil and Kotlin writes 2.0 for whole floats**
+  - 用五种语言探针（String/float/bool 参数）跑 record，抓到两个真 bug：C#/Kotlin 的 Recorder 生成 `flag(null)`（`LiteralValues("boolean")` 第三项是 `nil`，原本为 Java 可空 `Boolean`/JS 加）——C# `bool`/Kotlin `Boolean` 非空，编译失败；Kotlin 的 `half(2)` 因 `KotlinLiteral` 用 `%v` 把 2.0 写成 `2`，kotlinc 报 Int 不能当 Double。
+  - `LiteralValues` 拆为 `boolean`（true/false）、`boolean?`（true/false/nil）；`dialectType` 放行 `boolean?`；`javaDialect` 的 `Boolean`、`ktDialect` 的 `Boolean?`、`csDialect` 的 `bool?`/`Boolean?` 映射到 `boolean?`（primitive/非空保持 `boolean`）；`fuzz.valueOf` 增加 `boolean?`（1/4 nil）。`KotlinLiteral` 对 float/double dialect 的整值 float 追加 `.0`（已有 `.`/`e` 不加），但 int/long/short dialect 的 float64（`--inputs` 的 JSON 数字解成 float64）写成整数 `5` 而不是 `5.0`——第一次改完 smoke「kotlin: --inputs and --only reach the recorder」立刻红在 `twice(5.0)`，补了按 dialect 的分支后才绿。
+  - 顺带把 Kotlin `String?`/C# `string?` 映射到 `String`（之前落到 `any` 会塞进数字/布尔导致编译失败）。
+  - 实测：探针修复前 C# 报 `CS1503 参数 1: 无法从 <null> 转换为 bool`、Kotlin 报 `null cannot be a value of a non-null type Boolean` 与 `half(2)` 的 `actual type is Int, but Double was expected`；修复后 `/tmp/probe_cs` M.cs（String/double/bool 三函数）**114 cases**、`/tmp/probe_kt` M.kt **114 cases**、Java `prim(boolean)`+`boxed(Boolean)` fixture **10 cases**，`boxed` 的 manifest param 为 `boolean?`。
+  - 测试：`internal/record/values_test.go` 新增 `TestBooleanDialectsSplitNullableAndNonNull`、`TestKotlinLiteralWritesWholeFloatAsDouble`。
 - **feat: record measures Rust line coverage with rustc instrument-coverage**
   - 先解决阻塞：rustup `llvm-tools-preview` 终于装完（`~/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata` 等，LLVM 23 与 rustc 1.100 匹配），`/tmp/rsccov` 上 `llvm-profdata merge -sparse` + `llvm-cov export -format=lcov` 成功。
   - `internal/record/record.go`：standalone `.rs` 的 rustc 加 `-C instrument-coverage`，运行 `run.Env = … LLVM_PROFILE_FILE=<work>/rust.profraw`，成功后调用 `writeRustCoverage`；cargo 分支运行 `cargo run` 时 `run.Env` 加 `RUSTFLAGS=-C instrument-coverage` 与 `LLVM_PROFILE_FILE=<harness>/rust.profraw`，用 `target/debug/ga-record` 作 `llvm-cov` 的二进制。

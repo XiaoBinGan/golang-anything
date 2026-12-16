@@ -114,7 +114,17 @@ func KotlinLiteral(v any, dialect string) string {
 		case x < -1e308:
 			return "Double.NEGATIVE_INFINITY"
 		}
-		return fmt.Sprintf("%v", x)
+		if dialect == "int" || dialect == "long" || dialect == "short" {
+			// --inputs numbers decode as float64: an Int parameter still needs an Int literal, not 5.0.
+			return fmt.Sprintf("%d", int64(x))
+		}
+		lit := fmt.Sprintf("%v", x)
+		// Kotlin does not widen an Int literal to Double: a whole float like 2 must be written 2.0, or
+		// `half(2)` fails with "actual type is Int, but Double was expected".
+		if (dialect == "float" || dialect == "double") && !strings.ContainsAny(lit, ".eE") {
+			lit += ".0"
+		}
+		return lit
 	case bool:
 		return fmt.Sprintf("%v", x)
 	case string:
