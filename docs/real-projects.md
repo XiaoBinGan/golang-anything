@@ -208,6 +208,32 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 `Collections/` 等子目录类型缺失（CS0234）且 `unsafe` 块未开（CS0227），以及 `float` 参数收到 1e300
 时 C# 字面量 `1e+300f` 报 CS0594（`CsLiteral` 对 `float32` 超范围夹到 ±Infinity、下溢夹到 0.0f）。
 
+## C `adler32_combine`（zlib）：2 个函数、2,754 例（2026-12-17）
+
+`madler/zlib` 的 `adler32.c`：`adler32_z`/`adler32` 带可变 buffer 参数被 analyze 标 Blocked，`adler32_combine` 与
+`adler32_combine64`（各 3 个整型参数：uLong adler1, uLong adler2, z_off_t len2）可搬。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写调用（两个函数轮转；adler 值包含 0/1/65520/65521/65522/0xffffffff/±2^31 等边界，len2 含负数）经 `record --inputs`，加生成器 454 例 → **2,754 例** |
+| `gate` | **2,754 / 2,754**；原式覆盖率 3.2%（28/879 非空行，adler32.c 大部分代码在 SIMD/buffered 函数里） |
+| `check`（走 `portctl`） | **5,508 / 5,508 calls** |
+| `bench`（100 ms × 两侧） | 2 个函数，几何平均 **9.94x slower**（clang 把函数内联/无接口开销；Go 端口是通用 args→float64 接口） |
+| `report` | 2,754/2,754，含 stdio 桥 **0.10x**（clang 太快；2026-12-17 darwin/arm64） |
+
+语义点：
+
+- **`len2 < 0` 返回 `0xffffffff`**（invalid adler32 作为调试线索）。
+- **`MOD63(len2)` 后再算 `rem = (unsigned)len2`**：`rem = len2 % 65521`；`sum1 = adler1 & 0xffff`；
+  `sum2 = rem * sum1`，再 `% 65521`。
+- **两次条件减法**：`sum1 += (adler2 & 0xffff) + 65521 - 1`，连续两次 `sum1 -= 65521`（若仍 >=）；
+  `sum2 += ((adler1>>16)&0xffff) + ((adler2>>16)&0xffff) + 65521 - rem`，先 `>= 2*65521` 减一次、再 `>= 65521` 减一次。
+- **返回值 `sum1 | (sum2 << 16)`**（结果始终在 32 位内；参数在 C 里是 `uLong`，负 literal 会按 unsigned 回绕——Go 端口用 `uint64(a1)` 模拟）。
+- **两个 bug 在录制时暴露**：zlib 公共函数带 `ZEXPORT` 宏夹在返回类型与函数名之间，tree-sitter 把它放进 ERROR 子节点导致全部 Blocked
+  （已加 `cOnlyExportMacroError`）；`--inputs` 的整型参数以 float64 解码、`CLiteral` 写成 `1.23456789e+08` 双精度字面量，
+  负数 double 转 `uLong` 在 C 中是未定义行为，clang `-O1` 据此把后续调用全优化掉（2754 次 emit 只有 454 例）——
+  已改为整数方言输出 `%dL`。
+
 ## 怎么重跑
 
 ```sh

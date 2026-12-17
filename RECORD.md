@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（267 条）
+## 四、让检查本身可信（268 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port zlib adler32_combine to Go with 2754 cases**
+  - 真实项目（C）：`/tmp/zlib`（`madler/zlib` SSH shallow clone，HEAD 3a4e515）的 `adler32.c`。上一个 commit 的 `cOnlyExportMacroError` 修完后，`adler32_combine`/`adler32_combine64`（各 `int,int,int -> int`）可搬，`adler32`/`adler32_z`（buffer 参数）Blocked。
+  - 录制时又发现一个真 bug：Python 写的 2,300 条输入里整型参数经 `--inputs` 解码为 float64，`CLiteral` 把它们写成 `1.23456789e+08` 等 double 字面量；C 参数是 `uLong`，负 double 转 unsigned 是未定义行为，clang `-O1` 把后续所有调用优化掉——手工编译 recorder.c 无优化时输出 2754 行，`-O1` + profile 标志只输出 454 行（exact 等于生成器用例数）。修复 `internal/record/c_recorder.go` 的 `CLiteral`：对 `int/long/short/byte/sbyte/uint/ulong/ushort/size_t/ssize_t` 方言的 float64 输出 `fmt.Sprintf("%dL", int64(x))`，浮点方言仍 `%v`；新测试 `TestCLiteralWritesIntegerDialectInputsAsIntegers`（123456789→`123456789L`、-987654321→`-987654321L`、4294967295→`4294967295L`、float 3.5→`3.5`）。修后 `record --inputs` → **Recorded 2754 cases for 2 functions**。
+  - Go 端口 `go-ports/za/port.go`：按 adler32.c 的 `adler32_combine_` 实现——`len2<0` 返回 `0xffffffff`；`rem=len2%65521`；`sum1=adler1&0xffff`；`sum2=(rem*sum1)%65521`；`sum1 += (adler2&0xffff)+65521-1` 后连续两次条件减 65521；`sum2 += ((adler1>>16)&0xffff)+((adler2>>16)&0xffff)+65521-rem` 后先 `>=65521<<1` 减一次、再 `>=65521` 减一次；返回 `sum1|(sum2<<16)`。输入用 `uint64(int64(float64))` 模拟 C 的 unsigned long 转换。
+  - 实测（crate `/tmp/zlib/go-ports/za`，不进仓库以免带入 zlib 源文件）：`gate` **2,754/2,754**（覆盖率 3.2%，28/879 非空行）；`check` **5,508/5,508 calls through the stdio process**；`bench` 2 个函数几何平均 **9.94x slower**（100 ms 每侧）；`report` 2,754/2,754、含桥 **0.10x**（2026-12-17 10:24 darwin/arm64）。
+  - 文档：README.md 与 docs/readme/README_zh.md 的 C 行从 Tested 改 **Verified**（写 zlib 结果），Checked on 行加 zlib 2,754/2,754；docs/real-projects.md 新增 zlib 一节（数字、语义点、两处 C 工具修复）；CHANGELOG 新增与修掉各 +1；站点重建。
 - **fix: C exports with an API macro between type and name are no longer blocked**
   - 试 zlib（`madler/zlib` SSH shallow clone 到 `/tmp/zlib`）做 C 真实端口时，`golang-anything scaffold --unit compress.c` 的 6 个导出全标 `sits inside a parse error: the parser recovered around it, so its signature is a guess`。用 go-tree-sitter 打印 `uLong ZEXPORT compressBound(uLong sourceLen) { return 1; }` 的 AST：`(function_definition type: (type_identifier) (ERROR (identifier)) declarator: (function_declarator declarator: (identifier) parameters: …) body: …)`——`ZEXPORT` 位于返回类型与函数名之间，grammar 没有宏表，把它放进 ERROR 子节点，`n.HasError()` 因此为真。
   - 修复：`internal/ts/parse_cgo.go` 的 `cExports` 在 `blockOnParseError` 之前改用 `cOnlyExportMacroError(n, text)`：遍历函数节点的 named children，只有当唯一的 ERROR 子节点文本是纯标识符（字母/数字/下划线、首字符非数字）、且其它具名子节点自身不带错误时返回 true（放行）；否则走原 `blockOnParseError`。因此 `ZEXPORT`/`ZEXTERN` 这类导出宏不再 Blocked，缺大括号等真实错误照旧 Block。

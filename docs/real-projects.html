@@ -176,6 +176,16 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 <code>Collections/</code> 等子目录类型缺失（CS0234）且 <code>unsafe</code> 块未开（CS0227），以及 <code>float</code> 参数收到 1e300
 时 C# 字面量 <code>1e+300f</code> 报 CS0594（<code>CsLiteral</code> 对 <code>float32</code> 超范围夹到 ±Infinity、下溢夹到 0.0f）。
 </p>
+<h2>C <code>adler32_combine</code>（zlib）：2 个函数、2,754 例（2026-12-17）</h2>
+<p>
+<code>madler/zlib</code> 的 <code>adler32.c</code>：<code>adler32_z</code>/<code>adler32</code> 带可变 buffer 参数被 analyze 标 Blocked，<code>adler32_combine</code> 与
+<code>adler32_combine64</code>（各 3 个整型参数：uLong adler1, uLong adler2, z_off_t len2）可搬。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写调用（两个函数轮转；adler 值包含 0/1/65520/65521/65522/0xffffffff/±2^31 等边界，len2 含负数）经 <code>record --inputs</code>，加生成器 454 例 → <strong>2,754 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,754 / 2,754</strong>；原式覆盖率 3.2%（28/879 非空行，adler32.c 大部分代码在 SIMD/buffered 函数里）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,508 / 5,508 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>2 个函数，几何平均 <strong>9.94x slower</strong>（clang 把函数内联/无接口开销；Go 端口是通用 args→float64 接口）</td></tr><tr><td><code>report</code></td><td>2,754/2,754，含 stdio 桥 <strong>0.10x</strong>（clang 太快；2026-12-17 darwin/arm64）</td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong><code>len2 &lt; 0</code> 返回 <code>0xffffffff</code></strong>（invalid adler32 作为调试线索）。</li><li><strong><code>MOD63(len2)</code> 后再算 <code>rem = (unsigned)len2</code></strong>：<code>rem = len2 % 65521</code>；<code>sum1 = adler1 &amp; 0xffff</code>； <code>sum2 = rem * sum1</code>，再 <code>% 65521</code>。</li><li><strong>两次条件减法</strong>：<code>sum1 += (adler2 &amp; 0xffff) + 65521 - 1</code>，连续两次 <code>sum1 -= 65521</code>（若仍 &gt;=）； <code>sum2 += ((adler1&gt;&gt;16)&amp;0xffff) + ((adler2&gt;&gt;16)&amp;0xffff) + 65521 - rem</code>，先 <code>&gt;= 2*65521</code> 减一次、再 <code>&gt;= 65521</code> 减一次。</li><li><strong>返回值 <code>sum1 | (sum2 &lt;&lt; 16)</code></strong>（结果始终在 32 位内；参数在 C 里是 <code>uLong</code>，负 literal 会按 unsigned 回绕——Go 端口用 <code>uint64(a1)</code> 模拟）。</li><li><strong>两个 bug 在录制时暴露</strong>：zlib 公共函数带 <code>ZEXPORT</code> 宏夹在返回类型与函数名之间，tree-sitter 把它放进 ERROR 子节点导致全部 Blocked （已加 <code>cOnlyExportMacroError</code>）；<code>--inputs</code> 的整型参数以 float64 解码、<code>CLiteral</code> 写成 <code>1.23456789e+08</code> 双精度字面量， 负数 double 转 <code>uLong</code> 在 C 中是未定义行为，clang <code>-O1</code> 据此把后续调用全优化掉（2754 次 emit 只有 454 例）—— 已改为整数方言输出 <code>%dL</code>。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

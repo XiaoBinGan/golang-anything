@@ -71,7 +71,7 @@ Coding agents made rewriting cheap. The hard part is the question after: is the 
 - **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
 - **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
 - **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
-- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682. See [Results](#results).
+- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682, zlib adler32_combine 2,754/2,754. See [Results](#results).
 
 ## Install
 
@@ -164,7 +164,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
 | C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; Google.Protobuf `CodedOutputStream.ComputeSize` (19 scalar methods): `gate` 2,682/2,682, `check` 5,364/5,364 calls through `portctl`, `bench` 3.27x, `report` 2.93x with bridge, coverage 47/260; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
-| C | Tested | this repository's fixture; the sweep runs it every round |
+| C | **Verified** | zlib's `adler32.c` (`adler32_combine` / `adler32_combine64`): `gate` 2,754/2,754, `check` 5,508/5,508 calls through `portctl`, `bench` 9.94x slower (clang inline vs Go generic port), coverage 3.2% (28/879); this repository's fixture: the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
 | Rust | Tested | this repository's fixture: `record` compiles a generated harness with `rustc`/cargo, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`char`/`&[u8]`/`Vec<u8>` parameters with `bool`/number/`String`/`Option`/`Result`/`Vec` answers record; a `&self` method, a struct answer or a parameter without a literal is **Blocked with a reason** (`rustBlockUnsupported`). A unit that names other crates records when it sits in a real cargo crate (cargo harness); a standalone file that cannot compile stays an error, not Blocked — a 405k-line workspace produced 424 plannable units. Top-level functions with Display parameters take over over an inline tab-protocol module; `&self`, struct answers and literal-less parameters stay Blocked |
 | Swift | Tested | record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |

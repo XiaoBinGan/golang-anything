@@ -136,6 +136,14 @@ func CLiteral(v any, dialect string) string {
 	case int64:
 		return fmt.Sprintf("%dL", x)
 	case float64:
+		// --inputs numbers decode as float64: an integer parameter still needs an integer literal. Writing
+		// "%v" produced 1.23456789e+08 / -9.87654321e+08, and a negative double converted to uLong is
+		// undefined in C; under -O1 clang treated the call as unreachable and dropped every later emit
+		// (2754 calls emitted only 454 cases).
+		switch dialect {
+		case "int", "long", "short", "byte", "sbyte", "uint", "ulong", "ushort", "size_t", "ssize_t":
+			return fmt.Sprintf("%dL", int64(x))
+		}
 		switch {
 		case x != x:
 			return "NAN"

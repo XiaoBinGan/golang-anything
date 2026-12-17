@@ -181,7 +181,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
 | C# | **Verified** | Newtonsoft.Json 的 `MathUtils`（`IntLength` / `IntToHex` / `ApproxEquals`）：`gate` 3,683/3,683，`check` 走 `portctl` 7,366/7,366，`report` 1.13x；Google.Protobuf 的 `CodedOutputStream.ComputeSize`（19 个标量方法）：`gate` 2,682/2,682，`check` 走 `portctl` 5,364/5,364，`bench` 3.27x，`report` 含桥 2.93x，覆盖率 47/260；本仓 fixture：代理过 `dotnet build`；`enable` 后答 7 |
 | PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
-| C | Tested | 本仓 fixture；sweep 每轮跑一次 |
+| C | **Verified** | zlib 的 `adler32.c`（`adler32_combine` / `adler32_combine64`）：`gate` 2,754/2,754，`check` 走 `portctl` 5,508/5,508，`bench` 9.94x slower（clang 内联 vs Go 通用端口），覆盖率 3.2%（28/879）；本仓 fixture：sweep 每轮跑一次 |
 | C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | Rust | Tested | 本仓 fixture：`record` 用 `rustc`/cargo 把生成的 harness 和单元一起编，`gate` 比对答案。标量参数与 `bool`/数字/`String`/`char`/`Vec<u8>` 参数和 `bool`/数字/`String`/`Option`/`Result`/`Vec` 返回能录；`&self` 方法、结构体返回、没有字面量的参数会被**标 Blocked 并写明原因**（`rustBlockUnsupported`），引用了别的 crate 的单元也一样——405k 行的 Rust 工作区给出了 424 个可规划单元，这就是目前能录的那一类。顶层函数（Display 参数）通过内联 tab 协议模块接管；`&self`、结构体返回与其它 crate 保持 Blocked |
 | Swift | Tested | `record` 生成 `main.swift` 并按 Swift 外部标签调用，`swiftc` 编译运行；`enable` 接管顶层函数与单个类型内的 static/class 函数（`Port.swift` + `portctl`） |
