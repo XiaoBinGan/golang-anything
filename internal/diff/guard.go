@@ -98,6 +98,9 @@ func CheatGuard(crateDir string) []string {
 			if p == "net" || p == "net/http" || p == "net/rpc" || p == "net/smtp" || strings.HasPrefix(p, "golang.org/x/net/") {
 				add(fmt.Sprintf("%s imports %s (a port must not call the network)", name, p))
 			}
+			if strings.HasPrefix(p, "golang.org/x/sys/") {
+				add(fmt.Sprintf("%s imports %s (a port must not call native syscalls)", name, p))
+			}
 			local := filepath.Base(p)
 			if imp.Name != nil {
 				if imp.Name.Name == "." {
@@ -134,6 +137,8 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls os.StartProcess (a port must not run the original)", name))
 					case pkg == "syscall" && (x.Sel.Name == "Exec" || x.Sel.Name == "ForkExec" || x.Sel.Name == "StartProcess"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
+					case pkg == "syscall" && (x.Sel.Name == "Open" || x.Sel.Name == "Openat" || x.Sel.Name == "Read" || x.Sel.Name == "Syscall" || x.Sel.Name == "RawSyscall" || x.Sel.Name == "Syscall6" || x.Sel.Name == "RawSyscall6"):
+						add(fmt.Sprintf("%s calls syscall.%s (a port must not call native syscalls)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "Getenv" || x.Sel.Name == "LookupEnv" || x.Sel.Name == "Environ"):

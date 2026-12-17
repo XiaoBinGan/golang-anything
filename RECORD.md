@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（297 条）
+## 四、让检查本身可信（298 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject low-level syscall reads in the cheat guard**
+  - gate 深度续：cheat guard 拦了 `os.ReadFile` 等 Go 标准接口，但端口仍可 `import "syscall"` 调 `syscall.Open`/`syscall.Syscall` 直接读案例分析文件，或导入 `golang.org/x/sys/...` 使用底层接口；这不经过 os 的 selector 规则。
+  - 修复：`internal/diff/guard.go` 的 import 规则新增 `strings.HasPrefix(p, "golang.org/x/sys/")`（报 `imports <path> (a port must not call native syscalls)`）；选择器规则（按别名解析后的 pkg path）在 `syscall` 下新增 `Open`、`Openat`、`Read`、`Syscall`、`RawSyscall`、`Syscall6`、`RawSyscall6`（报 `calls syscall.<name> (a port must not call native syscalls)`），原有 Exec/ForkExec/StartProcess 的报错保持。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsSyscallOpenAndXSys`（syscall.Open、syscall.Syscall、golang.org/x/sys/unix import 三条 finding）；原有 guard 测试全部通过。
+  - 负向对照：`scripts/negative.sh` 新增第 64 条（`testdata/sample/port-rs/cheat_syscall_tmp.go` 用 syscall.Open 拼路径，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 65→66。
+  - 文档：`docs/manual.md` gate 行补低层 syscall 与 x/sys 规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **fix: reject coverage when the unit cannot be verified**
   - 上一轮新增的 `checkCoverageFresh` 在 coverage 有 `sha256` 且 measured 时，若 `coverageUnitPath` 找不到 manifest.unit 对应的源文件（`unit == ""`）或 `os.ReadFile(unit)` 失败，原来直接 `return nil`，gate 会继续打印旧覆盖率；等于“把 unit 删了/改名了就绕过 stale coverage 检查”。
   - 修复：两种情况都返回 `gate: stale coverage: …`（找不到 unit 时 `cannot locate the recorded unit to verify coverage.json — re-run record`；读不了时带路径和底层错误），不再打印旧百分比。

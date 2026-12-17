@@ -186,3 +186,33 @@ func look() { C.system(C.CString("node orig.js")) }
 		t.Errorf("CheatGuard did not reject cgo:\n%s", got)
 	}
 }
+
+func TestCheatGuardRejectsSyscallOpenAndXSys(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import (
+	"syscall"
+	"golang.org/x/sys/unix"
+)
+
+func load() {
+	_, _ = syscall.Open("cases.jsonl", syscall.O_RDONLY, 0)
+	_, _, _ = syscall.Syscall(0, 0, 0, 0)
+	_, _ = unix.Read(0, nil)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "syscall_cheat.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{
+		"calls syscall.Open (a port must not call native syscalls)",
+		"calls syscall.Syscall (a port must not call native syscalls)",
+		"imports golang.org/x/sys/unix (a port must not call native syscalls)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
+		}
+	}
+}

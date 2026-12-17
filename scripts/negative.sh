@@ -1166,6 +1166,22 @@ cp ${NEG}/negative-coverage.json testdata/sample/port-rs/coverage.json
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the sample crate gates after restoring fresh coverage.json" $?
 
+# 64. cheat guard rejects low-level syscall file reads (syscall.Open/Syscall) and golang.org/x/sys imports.
+cat > testdata/sample/port-rs/cheat_syscall_tmp.go <<'GO'
+package port
+
+import "syscall"
+
+func _cheatSyscall() { _, _ = syscall.Open("cases" + ".jsonl", syscall.O_RDONLY, 0) }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-syscall.err 2>&1
+expect_fail "gate's cheat guard rejects syscall.Open file reads" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-syscall.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-syscall.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_syscall_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the syscall cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff
