@@ -833,7 +833,9 @@ func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			continue
 		}
 		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
-		blockOnParseError(n, &fn)
+		if n.HasError() && !cOnlyExportMacroError(n, text) {
+			blockOnParseError(n, &fn)
+		}
 		if typ := n.ChildByFieldName("type"); typ != nil {
 			ret := cDialect(text(typ))
 			// `const char *echo(...)`: the pointer lives in the declarator, not in the type node, so the
@@ -1677,4 +1679,37 @@ func phpQualified(ns, class string) string {
 		return class
 	}
 	return ns + "\\" + class
+}
+
+// cOnlyExportMacroError reports whether a C function's only parse error is an exported-API macro token
+// between the return type and the declarator: `uLong ZEXPORT compressBound(...)` parses as ERROR(identifier
+// ZEXPORT) because tree-sitter has no macro table. zlib's public headers put ZEXPORT on every function,
+// and blocking every one of them hid compressBound from the plan. Any other error (missing brace, broken
+// parameter list) still blocks the export.
+func cOnlyExportMacroError(n *sitter.Node, text func(*sitter.Node) string) bool {
+	errors := 0
+	for i := 0; i < int(n.NamedChildCount()); i++ {
+		c := n.NamedChild(i)
+		if c.Type() != "ERROR" {
+			if c.HasError() {
+				return false
+			}
+			continue
+		}
+		errors++
+		if errors > 1 {
+			return false
+		}
+		tok := strings.TrimSpace(text(c))
+		if tok == "" {
+			return false
+		}
+		for j, r := range tok {
+			if r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (j > 0 && r >= '0' && r <= '9') {
+				continue
+			}
+			return false
+		}
+	}
+	return errors == 1
 }

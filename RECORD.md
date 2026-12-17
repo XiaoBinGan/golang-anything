@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（266 条）
+## 四、让检查本身可信（267 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C exports with an API macro between type and name are no longer blocked**
+  - 试 zlib（`madler/zlib` SSH shallow clone 到 `/tmp/zlib`）做 C 真实端口时，`golang-anything scaffold --unit compress.c` 的 6 个导出全标 `sits inside a parse error: the parser recovered around it, so its signature is a guess`。用 go-tree-sitter 打印 `uLong ZEXPORT compressBound(uLong sourceLen) { return 1; }` 的 AST：`(function_definition type: (type_identifier) (ERROR (identifier)) declarator: (function_declarator declarator: (identifier) parameters: …) body: …)`——`ZEXPORT` 位于返回类型与函数名之间，grammar 没有宏表，把它放进 ERROR 子节点，`n.HasError()` 因此为真。
+  - 修复：`internal/ts/parse_cgo.go` 的 `cExports` 在 `blockOnParseError` 之前改用 `cOnlyExportMacroError(n, text)`：遍历函数节点的 named children，只有当唯一的 ERROR 子节点文本是纯标识符（字母/数字/下划线、首字符非数字）、且其它具名子节点自身不带错误时返回 true（放行）；否则走原 `blockOnParseError`。因此 `ZEXPORT`/`ZEXTERN` 这类导出宏不再 Blocked，缺大括号等真实错误照旧 Block。
+  - 实测：`/tmp/zlib` 重新 scaffold：
+    - `compress.c`：`compressBound`/`compressBound_z` 现在 `ok`（`int(int)`），其余 buffer 参数函数按 buffer 规则 Blocked；`compress2_z` 仍有一处额外 parse error（未在本次范围）。
+    - `adler32.c`：`adler32_combine`/`adler32_combine64` 也变为可搬（`int,int,int -> int`），`adler32_z`/`adler32` 带 buffer 参数照旧 Blocked。
+  - 测试：新增 `internal/ts/c_macro_test.go`：`TestCExportMacroBetweenTypeAndNameIsTolerated`（`uLong ZEXPORT compressBound(uLong)` 得到未 Blocked 的 int(int) 导出）；`TestCRealParseErrorStillBlocks`（`int bad( { return 1; }` 仍 Blocked）。
 - **test: smoke covers C# partial classes, nested unsafe sources and protobuf fuzz**
   - Google.Protobuf ComputeSize 端口（`/tmp/protobuf/csharp/src/Google.Protobuf/go-ports/pb`）补跑 `fuzz --count 30 --seed 7`：**570/570 fresh calls match**（3 个 Blocked 导出照常列出），说明 C# fuzz harness 的 receiver 类名 + 递归 sibling/AllowUnsafeBlocks 修复在真实项目上也成立；`docs/real-projects.md` 的表格增加该行。
   - 为防回归，`scripts/smoke.sh` 在 C# coverage 断言后加 fixture `$WORK/cspartial`：`src/Calc.Part.cs` 声明 `partial class Calc`（文件名≠类名）并调用 `Helper.Inc`，`src/Sub/Helper.cs` 的 `Helper.Inc` 是 `unsafe` 方法（`int* p = &n; return *p + 1`）；`try "C# partial class in nested unsafe sources records"` 跑 scaffold+record 断言 `Recorded`。三处修复（`csharpClassForUnit` 的 receiver、`CopyCSharpSiblings` 递归复制、csproj 的 AllowUnsafeBlocks）任一回退都会让这条红。smoke 断言数 230→231。
