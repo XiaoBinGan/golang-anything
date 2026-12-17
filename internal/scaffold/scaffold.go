@@ -417,6 +417,9 @@ func exportList(exports []analyze.Export) string {
 		}
 		parts[i] = fmt.Sprintf(`{"name":%q,"params":[%s],"returns":%q,"line":%d,"throw_lines":[%s],"blocked":%q,"receiver":%q}`,
 			e.Name, strings.Join(types, ","), e.Returns, e.Line, strings.Join(throws, ","), e.Blocked, e.Receiver)
+		if e.Extension {
+			parts[i] = strings.TrimSuffix(parts[i], "}") + `,"extension":true}`
+		}
 	}
 	return strings.Join(parts, ",")
 }

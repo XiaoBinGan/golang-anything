@@ -27,7 +27,7 @@ func TestKotlinRecorderOnlyAndInputs(t *testing.T) {
 		"twice":  {Path: "twice", Types: []string{"int"}, Returns: "int"},
 		"triple": {Path: "triple", Types: []string{"int"}, Returns: "int"},
 	}
-	src := kotlinRecorder(plan, "", map[string]bool{"twice": true}, []inputCall{
+	src := kotlinRecorder(plan, "", "", map[string]bool{"twice": true}, []inputCall{
 		{Fn: "twice", Args: []any{int64(5)}},
 		{Fn: "triple", Args: []any{int64(5)}},
 	})

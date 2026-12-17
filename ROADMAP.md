@@ -251,10 +251,9 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 
 ## 五、真实项目：扩大到每语言 3 个
 
-`scripts/survey-real.sh` 已能跑任意目录。下一步：把 Kotlin-arrow（3,170 导出）、fmt（483）
-里的**各一个真实单元**移植到 gate 绿，作为「真实代码能过」的证据，而不是只有玩具函数。
-（zlib 的 `adler32.c` 已在 2026-12-17 完成：`adler32_combine`/`adler32_combine64` 2,754 例、gate/check 全绿，
-见 docs/real-projects.md；Google.Protobuf C# 的 `CodedOutputStream.ComputeSize.cs` 同一天完成 2,682 例。）
+`scripts/survey-real.sh` 已能跑任意目录。下一步：把 fmt（483）里的一个真实单元移植到 gate 绿，作为「真实代码能过」的证据，
+而不是只有玩具函数。（2026-12-17 已补：zlib `adler32.c` 2,754 例、Google.Protobuf C# `CodedOutputStream.ComputeSize.cs` 2,682 例、
+commons-lang `ClassPathUtils` 2,482 例、strsim-rs 2,784 例，以及 Kotlin-arrow 的 `String.escaped()` 2,391 例；数字见 docs/real-projects.md。）
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出

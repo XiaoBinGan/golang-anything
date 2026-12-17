@@ -340,6 +340,7 @@ func Run(opts Options) (Result, error) {
 	case strings.HasSuffix(m.Unit, ".kt"), strings.HasSuffix(m.Unit, ".kts"):
 		byFn := map[string][]string{}
 		paths := map[string]string{}
+		extensions := map[string]bool{}
 		for _, e := range m.Exports {
 			byFn[e.Name] = e.Params
 			path := e.Name
@@ -347,8 +348,12 @@ func Run(opts Options) (Result, error) {
 				path = e.Receiver + "." + e.Name
 			}
 			paths[e.Name] = path
+			if e.Extension {
+				extensions[e.Name] = true
+			}
 		}
-		src := kotlinFuzzSource(calls, paths, byFn)
+		unitKt := filepath.Join(root, m.Unit)
+		src := kotlinFuzzSource(calls, paths, byFn, extensions, record.KotlinPackage(unitKt))
 		harness := filepath.Join(work, "FuzzRunner.kt")
 		if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
 			return Result{}, err
@@ -362,10 +367,17 @@ func Run(opts Options) (Result, error) {
 			}
 		}
 		jar := filepath.Join(work, "fuzzkotlin.jar")
-		build := exec.Command("kotlinc", append(sources, "-include-runtime", "-d", jar)...)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+		buildKt := func(srcs []string) error {
+			_ = os.Remove(jar)
+			build := exec.Command("kotlinc", append(srcs, "-include-runtime", "-d", jar)...)
+			build.Stderr = os.Stderr
+			return build.Run()
+		}
+		if err := buildKt(sources); err != nil {
+			// Real package folders can depend on sources outside this directory; retry with the unit alone.
+			if err2 := buildKt([]string{unitKt, harness}); err2 != nil {
+				return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
+			}
 		}
 		out, err := os.Create(origOut)
 		if err != nil {
@@ -652,7 +664,8 @@ type manifest struct {
 		Receiver string `json:"receiver,omitempty"`
 		// Returns is needed by the Rust runner, whose harness must print the answer with the printer of the
 		// export's own type.
-		Returns string `json:"returns,omitempty"`
+		Returns   string `json:"returns,omitempty"`
+		Extension bool   `json:"extension,omitempty"`
 	} `json:"exports"`
 }
 

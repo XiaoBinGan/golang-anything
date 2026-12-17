@@ -282,6 +282,31 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **Damerau-Levenshtein**：strsim 用线性空间 Zhao–Sahni 实现（非 OSA，可无限编辑），`damerau_levenshtein("ab","bca") == 2`；归一化同样两边空为 1。
 - **Sørensen–Dice**：先去掉 `char::is_whitespace` 的空白再取 bigram 多重集，重复 bigram 用计数；任一边非空白长度 <2 时是“去空白后整串相等 ? 1 : 0”（含 b 长度 <2 返回 0）；否则 `2*intersection / (len1+len2-2)`。
 
+## Kotlin `String.escaped()`（arrow-core）：1 个扩展函数、2,391 例（2026-12-17）
+
+`arrow-kt/arrow` 的 `arrow-libs/core/arrow-core/src/commonMain/kotlin/arrow/core/string.kt`（6 行，package `arrow.core`）：
+只有一个导出 `public fun String.escaped(): String`（扩展函数，receiver 作为第一个参数）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串（空串、`\n\r\t\b`、双引号/单引号/反斜杠、NUL、é/中/😀、混合转义）经 `record --inputs`，加生成器 91 例 → **2,391 例** |
+| `gate` | **2,391 / 2,391**；原式覆盖率 60.0%（3/5 非空行） |
+| `check`（走 `portctl`） | **4,782 / 4,782 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**1.58x slower**（Kotlin 原式 vs Go 接口分发） |
+| `report` | 2,391/2,391，含 stdio 桥 **0.64x**（2026-12-17 13:31 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义点：
+
+- **替换顺序**：`\n`→`\\n`、`\r`→`\\r`、`"`→`\"`、`'`→`\'`、`\t`→`\\t`、`\b`→`\\b`，按原式顺序逐个 `replace`；
+  **反斜杠本身不替换**（输入里的 `\` 原样留在输出），Unicode 标量原样保留。
+- **扩展函数**：Kotlin 的扩展接收者是一个参数（`String`），调用写法是 `receiver.escaped()`；记录/bench/fuzz 生成器按此调用。
+- **这次补的工具缺口**：Kotlin extractor 原先把第一个 user_type 当返回类型，把 `String.escaped()` 的 receiver 吃掉（变成无参
+  `escaped()`，javac 式报 unresolved reference），现在按子节点顺序区分 receiver（name 前的 user_type）与返回类型（参数后的
+  user_type），并把 receiver 作为 `Params[0]` + manifest `extension:true`；Kotlin 的 Recorder 导入单元 package，bench/fuzz harness
+  也同样导入；Kotlin record/fuzz 在兄弟源文件编不过时回退到「单元 + harness」，并新增 `gaCallsN` 分批（每 100 调用一个方法，
+  避免 2,300 条输入让 JVM 报 `Method too large: RecorderKt.main ()V`）。
+
 ## 怎么重跑
 
 ```sh

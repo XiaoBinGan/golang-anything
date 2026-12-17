@@ -28,6 +28,8 @@ type Fn struct {
 	Generator bool    `json:"generator,omitempty"`
 	Method    bool    `json:"method,omitempty"`
 	Receiver  string  `json:"receiver,omitempty"` // the class, for a static method
+	// Extension marks a Kotlin extension function: the receiver is Params[0] and the call is receiver.name(...).
+	Extension bool `json:"extension,omitempty"`
 	// ThrowLines are the lines of `throw` statements: each needs a recorded failing case.
 	ThrowLines []int `json:"throw_lines,omitempty"`
 	// Blocked says why the bridge cannot carry this function, when the parse can tell. A blocked export is listed

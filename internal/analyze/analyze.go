@@ -25,10 +25,12 @@ type Export struct {
 	EndLine int        `json:"end_line"`
 	Method  bool       `json:"method,omitempty"`
 	// Receiver is the class of a static method.
-	Receiver   string `json:"receiver,omitempty"`
-	Async      bool   `json:"async,omitempty"`
-	Generic    bool   `json:"generic,omitempty"`
-	ThrowLines []int  `json:"throw_lines,omitempty"`
+	Receiver string `json:"receiver,omitempty"`
+	// Extension marks a Kotlin extension function: Params[0] is the receiver and the call is receiver.name(...).
+	Extension  bool  `json:"extension,omitempty"`
+	Async      bool  `json:"async,omitempty"`
+	Generic    bool  `json:"generic,omitempty"`
+	ThrowLines []int `json:"throw_lines,omitempty"`
 	// Blocked says why the bridge cannot carry it, when it cannot.
 	Blocked string `json:"blocked,omitempty"`
 }
@@ -280,6 +282,7 @@ func unitOf(rel string, f *ts.File) Unit {
 			EndLine:    fn.EndLine,
 			Method:     fn.Method,
 			Receiver:   fn.Receiver,
+			Extension:  fn.Extension,
 			Async:      fn.Async,
 			Generic:    fn.Generic,
 			ThrowLines: fn.ThrowLines,

@@ -690,7 +690,7 @@ func Run(opts Options) (Summary, error) {
 				return Summary{}, err
 			}
 		}
-		if err := os.WriteFile(recorder, []byte(kotlinRecorder(plan, "", onlySet(opts.Only), ktExtras)), 0o644); err != nil {
+		if err := os.WriteFile(recorder, []byte(kotlinRecorder(plan, "", kotlinPackage(unitPath), onlySet(opts.Only), ktExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		classes := filepath.Join(work, "kclasses")
@@ -707,11 +707,22 @@ func Run(opts Options) (Summary, error) {
 				}
 			}
 		}
-		build := exec.CommandContext(ctx, "kotlinc",
-			append(sources, "-include-runtime", "-d", filepath.Join(work, "recorder.jar"))...)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+		buildKt := func(srcs []string) error {
+			_ = os.Remove(filepath.Join(work, "recorder.jar"))
+			build := exec.CommandContext(ctx, "kotlinc",
+				append(srcs, "-include-runtime", "-d", filepath.Join(work, "recorder.jar"))...)
+			build.Stderr = os.Stderr
+			return build.Run()
+		}
+		if err := buildKt(sources); err != nil {
+			// Real repositories put dependent sources in other directories (Arrow's commonMain/ has
+			// 24 sibling files that need sources outside this folder). Retry with the unit alone, as the
+			// C# branch does; report the first error if that also fails.
+			if len(sources) > 2 && buildKt([]string{unitPath, recorder}) != nil {
+				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+			} else if len(sources) <= 2 {
+				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+			}
 		}
 		javaCovPath := ""
 		javaArgs := []string{}
@@ -917,7 +928,8 @@ type planEntry struct {
 	Raw        []string `json:"raw,omitempty"`
 	RawReturns string   `json:"raw_returns,omitempty"`
 	// Labels are Swift external labels, one per parameter; "_" means the argument is unlabelled.
-	Labels []string `json:"labels,omitempty"`
+	Labels    []string `json:"labels,omitempty"`
+	Extension bool     `json:"extension,omitempty"`
 }
 
 func typePlan(u analyze.Unit) (map[string]planEntry, int) {
@@ -947,7 +959,7 @@ func typePlan(u analyze.Unit) (map[string]planEntry, int) {
 			labels[i] = p.Label
 		}
 		plan[e.Name] = planEntry{Path: path, Types: types, Returns: dialectType(e.Returns),
-			Raw: raw, RawReturns: e.Returns, Labels: labels}
+			Raw: raw, RawReturns: e.Returns, Labels: labels, Extension: e.Extension}
 		throws += len(e.ThrowLines)
 	}
 	return plan, throws
@@ -1265,6 +1277,24 @@ func javaSourceRoot(unitPath string) string {
 func JavaSourceRoot(unitPath string) string { return javaSourceRoot(unitPath) }
 
 // JavaPackage is the unit's package declaration, for a harness that has to import the class.
+// kotlinPackage reads the package declaration from a .kt unit so the generated Recorder can import its
+// top-level/extension functions.
+func KotlinPackage(unitPath string) string { return kotlinPackage(unitPath) }
+
+func kotlinPackage(unitPath string) string {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "package ") {
+			return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "package "), ";"))
+		}
+	}
+	return ""
+}
+
 func JavaPackage(unitPath string) string { return javaPackage(unitPath) }
 
 // javaPackage answers the file's `package` declaration, or "" for the default package.

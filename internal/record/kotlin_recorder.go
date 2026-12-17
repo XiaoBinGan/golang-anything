@@ -9,9 +9,15 @@ import (
 // kotlinRecorder writes a Recorder.kt for a Kotlin unit: the literal arguments, one call per line, the same
 // shape the Java and C harnesses print. Kotlin is compiled, so a value of the wrong type is a compile error
 // rather than a case that proves nothing.
-func kotlinRecorder(plan map[string]planEntry, className string, only map[string]bool, extras ...[]inputCall) string {
+func kotlinRecorder(plan map[string]planEntry, className, ktPackage string, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
-	b.WriteString("import kotlin.math.*\n\n")
+	b.WriteString("import kotlin.math.*\n")
+	if ktPackage != "" {
+		// Real Kotlin units live in packages (Arrow: arrow.core); the Recorder is in the default package,
+		// so it needs the unit's package import to resolve top-level and extension functions.
+		b.WriteString("import " + ktPackage + ".*\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("fun emit(fn: String, args: String, value: Any?) {\n")
 	b.WriteString("    println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + args + \",\\\"ok\\\":\" + json(value) + \"}\")\n")
 	b.WriteString("}\n\n")
@@ -52,8 +58,8 @@ fun quote(s: String): String {
     return b.append('"').toString()
 }
 
-fun main() {
 `)
+	var callLines []string
 	for name, entry := range plan {
 		if len(only) > 0 && !only[name] {
 			continue
@@ -70,10 +76,9 @@ fun main() {
 			if entry.Path != "" {
 				callee = entry.Path
 			}
-			invocation := fmt.Sprintf("%s(%s)", callee, strings.Join(lits, ", "))
+			invocation := kotlinInvocation(callee, lits, entry.Extension)
 			argsJSON := kotlinString(wireArgsJSON(args, entry.Types))
-			b.WriteString("    try { emit(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", " + invocation + ") }\n")
-			b.WriteString("    catch (t: Throwable) { fail(" + fmt.Sprintf("%q", name) + ", " + argsJSON + ", t) }\n")
+			callLines = append(callLines, "try { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+") }\ncatch (t: Throwable) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t) }")
 		}
 	}
 	// Calls from --inputs: written into Recorder.kt, the way the plan calls are.
@@ -91,13 +96,30 @@ fun main() {
 			if entry.Path != "" {
 				callee = entry.Path
 			}
-			invocation := fmt.Sprintf("%s(%s)", callee, strings.Join(lits, ", "))
+			invocation := kotlinInvocation(callee, lits, entry.Extension)
 			argsJSON := kotlinString(wireArgsJSON(c.Args, entry.Types))
-			b.WriteString("    try { emit(" + fmt.Sprintf("%q", c.Fn) + ", " + argsJSON + ", " + invocation + ") }\n")
-			b.WriteString("    catch (t: Throwable) { fail(" + fmt.Sprintf("%q", c.Fn) + ", " + argsJSON + ", t) }\n")
+			callLines = append(callLines, "try { emit("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", "+invocation+") }\ncatch (t: Throwable) { fail("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", t) }")
 		}
 	}
-	b.WriteString("}\n")
+	// The JVM caps one method at 64 KB of bytecode. 2,300 --inputs calls in a single main() overflowed
+	// kotlinc with "Method too large: RecorderKt.main ()V", so calls live in parts of 100.
+	const partSize = 100
+	var mainCalls strings.Builder
+	part := 0
+	for i := 0; i < len(callLines); i += partSize {
+		end := i + partSize
+		if end > len(callLines) {
+			end = len(callLines)
+		}
+		fmt.Fprintf(&b, "fun gaCalls%d() {\n", part)
+		for _, line := range callLines[i:end] {
+			b.WriteString("    " + line + "\n")
+		}
+		b.WriteString("}\n\n")
+		fmt.Fprintf(&mainCalls, "    gaCalls%d()\n", part)
+		part++
+	}
+	b.WriteString("fun main() {\n" + mainCalls.String() + "}\n")
 	return b.String()
 }
 
@@ -255,4 +277,13 @@ func kotlinIntLiteral(n int64, dialect string) string {
 		return fmt.Sprintf("(%d).toByte()", n)
 	}
 	return fmt.Sprintf("%d", n)
+}
+
+// kotlinInvocation spells one call. An extension function's first parameter is the receiver:
+// `receiver.escaped(args...)`, not `escaped(receiver, args...)`.
+func kotlinInvocation(callee string, lits []string, extension bool) string {
+	if extension && len(lits) > 0 {
+		return fmt.Sprintf("%s.%s(%s)", lits[0], callee, strings.Join(lits[1:], ", "))
+	}
+	return fmt.Sprintf("%s(%s)", callee, strings.Join(lits, ", "))
 }

@@ -447,14 +447,22 @@ func Run(opts Options) (Result, error) {
 	}
 	if !handled && (strings.HasSuffix(m.Unit, ".kt") || strings.HasSuffix(m.Unit, ".kts")) {
 		harness := filepath.Join(work, "Bench.kt")
-		if err := os.WriteFile(harness, []byte(kotlinBenchSource(javaPlan(work))), 0o644); err != nil {
+		if err := os.WriteFile(harness, []byte(kotlinBenchSource(javaPlan(work), javaExtensions(work), record.KotlinPackage(unitPath))), 0o644); err != nil {
 			return Result{}, err
 		}
 		jar := filepath.Join(work, "bench.jar")
-		build := exec.Command("kotlinc", unitPath, harness, "-include-runtime", "-d", jar)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Result{}, fmt.Errorf("compiling the unit and the timing harness: %w", err)
+		buildKt := func(sources []string) error {
+			_ = os.Remove(jar)
+			build := exec.Command("kotlinc", append(sources, "-include-runtime", "-d", jar)...)
+			build.Stderr = os.Stderr
+			return build.Run()
+		}
+		if err := buildKt([]string{unitPath, harness}); err != nil {
+			// Siblings in a package folder may pull in sources from other directories (Arrow commonMain);
+			// the unit alone is the fallback, as record does.
+			if err2 := buildKt([]string{unitPath, harness}); err2 != nil {
+				return Result{}, fmt.Errorf("compiling the unit and the timing harness: %w", err)
+			}
 		}
 		run := exec.Command("java", "-jar", jar, fmt.Sprint(minMS), fmt.Sprint(repeat))
 		run.Stderr = os.Stderr
@@ -904,4 +912,25 @@ type benchExport struct {
 	Params   []string `json:"params"`
 	Returns  string   `json:"returns"`
 	Receiver string   `json:"receiver"`
+}
+
+// javaExtensions reads the extension markers record wrote into params.json for Kotlin extension functions.
+func javaExtensions(work string) map[string]bool {
+	out := map[string]bool{}
+	raw, err := os.ReadFile(filepath.Join(work, "params.json"))
+	if err != nil {
+		return out
+	}
+	var plan map[string]struct {
+		Extension bool `json:"extension"`
+	}
+	if json.Unmarshal(raw, &plan) != nil {
+		return out
+	}
+	for name, entry := range plan {
+		if entry.Extension {
+			out[name] = true
+		}
+	}
+	return out
 }

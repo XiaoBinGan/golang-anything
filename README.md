@@ -71,7 +71,7 @@ Coding agents made rewriting cheap. The hard part is the question after: is the 
 - **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
 - **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
 - **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
-- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682, zlib adler32_combine 2,754/2,754, commons-lang ClassPathUtils 2,482/2,482, strsim-rs 2,784/2,784. See [Results](#results).
+- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682, zlib adler32_combine 2,754/2,754, commons-lang ClassPathUtils 2,482/2,482, strsim-rs 2,784/2,784, Arrow String.escaped 2,391/2,391. See [Results](#results).
 
 ## Install
 
@@ -161,7 +161,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
 | PHP | **Verified** | PEAR `XML_Util` (5 static methods): `gate` 3,112/3,112, `check` 6,224/6,224 calls through `portctl`, `bench` 4.12x; this repository's fixture: the proxy passes `php -l`; `enable` byte-identical |
 | Java | **Verified** | `apache/commons-lang` `CharUtils` (8 static methods): `gate` 2,554/2,554, `check` 5,108/5,108 calls through `portctl`, `bench` 4.14x; this repository's fixture: the proxy passes `javac`; answers 7 when enabled; `apache/commons-lang` `ClassPathUtils` (`packageToPath` / `pathToPackage`, four `Class<?>` overloads Blocked): `gate` 2,482/2,482, `check` 4,964/4,964 calls through `portctl`, `bench` 1.11x, `report` 1.14x, `fuzz` 60/60, coverage 2/201 |
-| Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
+| Kotlin | **Verified** | `arrow-kt/arrow` `arrow-core` `kotlin/arrow/core/string.kt` (`String.escaped()`): `gate` 2,391/2,391, `check` 4,782/4,782 calls through `portctl`, `bench` 1.58x slower (Kotlin original vs generic Go port), `report` 0.64x, `fuzz` 30/30, coverage 3/5 (60.0%); this repository's fixture: `object`/companion/`@JvmStatic` included |
 | C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; Google.Protobuf `CodedOutputStream.ComputeSize` (19 scalar methods): `gate` 2,682/2,682, `check` 5,364/5,364 calls through `portctl`, `bench` 3.27x, `report` 2.93x with bridge, coverage 47/260; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
 | C | **Verified** | zlib's `adler32.c` (`adler32_combine` / `adler32_combine64`): `gate` 2,754/2,754, `check` 5,508/5,508 calls through `portctl`, `bench` 9.94x slower (clang inline vs Go generic port), coverage 3.2% (28/879); this repository's fixture: the sweep runs it every round |

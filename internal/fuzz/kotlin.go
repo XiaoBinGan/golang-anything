@@ -11,9 +11,13 @@ import (
 
 // kotlinFuzzSource writes a FuzzRunner.kt: the calls are compiled in with record.KotlinLiteral, and the
 // printing helpers are the same ones the Kotlin recorder uses (NaN/Infinity/-0 as $number markers).
-func kotlinFuzzSource(calls []cases.Case, paths map[string]string, types map[string][]string) string {
+func kotlinFuzzSource(calls []cases.Case, paths map[string]string, types map[string][]string, extensions map[string]bool, ktPackage string) string {
 	var b strings.Builder
-	b.WriteString("import kotlin.math.*\n\n")
+	b.WriteString("import kotlin.math.*\n")
+	if ktPackage != "" {
+		b.WriteString("import " + ktPackage + ".*\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("fun emit(fn: String, args: String, value: Any?) {\n")
 	b.WriteString("    println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + args + \",\\\"ok\\\":\" + json(value) + \"}\")\n")
 	b.WriteString("}\n\n")
@@ -74,6 +78,9 @@ fun main() {
 			callee = c.Fn
 		}
 		invocation := fmt.Sprintf("%s(%s)", callee, strings.Join(lits, ", "))
+		if extensions[c.Fn] && len(lits) > 0 {
+			invocation = fmt.Sprintf("%s.%s(%s)", lits[0], callee, strings.Join(lits[1:], ", "))
+		}
 		b.WriteString("    try { emit(" + fmt.Sprintf("%q", c.Fn) + ", " + kotlinQuote(string(argsJSON)) + ", " + invocation + ") }\n")
 		b.WriteString("    catch (t: Throwable) { fail(" + fmt.Sprintf("%q", c.Fn) + ", " + kotlinQuote(string(argsJSON)) + ", t) }\n")
 	}

@@ -507,9 +507,21 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（274 条）
+## 四、让检查本身可信（275 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port Arrow String.escaped and Kotlin extension support**
+  - Kotlin 真实项目（补齐 ROADMAP §五 的 Kotlin-arrow）：`/tmp/arrow`（arrow-kt/arrow SSH 稀疏 clone，sparse-checkout `arrow-libs/core/arrow-core/src`）的 `kotlin/arrow/core/string.kt`（6 行，package `arrow.core`），唯一导出 `public fun String.escaped(): String`。
+  - 一路修出的工具缺口：
+    1. Kotlin extractor 的 `kotlinField(child,text,"user_type","nullable_type")` 取第一个 user_type；对扩展函数它是 receiver（String），被当返回类型且没生成参数，Recorder 调 `escaped()` 报 unresolved reference。改为按 function_declaration 直接子节点顺序走：name 之前的 user_type 是 receiver（`Params[0]` Name=receiver, Type=ktDialect），参数列表之后的 user_type 才是 Returns；Fn/analyze.Export 加 `Extension`，scaffold manifest 写出 `"extension":true`（先追加到 `}` 外产生过 JSON 错，改为 TrimSuffix+insert），planEntry 加 Extension，params.json 带 extension。
+    2. Recorder 调扩展要 `receiver.name(args...)`：`kotlinInvocation(callee,lits,extension)`；fuzz 的 kotlinFuzzSource 加 extensions map，manifest struct 加 Extension；bench kotlinBenchSource 加 javaExtensions(work) 读 params.json 的 extension。三处都生成 `lits[0].name(rest)`。
+    3. Recorder/bench/fuzz harness 都在默认包，需要 import 单元 package：新增 `kotlinPackage`/`record.KotlinPackage`，在 `import kotlin.math.*` 后写 `import arrow.core.*`。
+    4. Arrow commonMain 的 `kotlin/arrow/core/` 有 24 个同目录 .kt，kotlinc 编译它们报 Either.kt 的 raise/unresolved 等（需要其他目录源码）；record Kotlin 加 fallback（先带同目录 sibling 编，失败重试 `unitPath+recorder`，仍失败报第一个错误），fuzz 同样回退；bench 原本只编 unit+harness，补 package import。
+    5. 2,300 条 `--inputs` 全写进 main 后 kotlinc 抛 `java.lang.RuntimeException: Error generating class file RecorderKt.class: Method too large: RecorderKt.main ()V`（JVM 64KB）；Recorder 现在按 100 条调用拆成 `fun gaCalls0()…`，main 逐段调用。
+  - Go 端口 `go-ports/str/port.go`：`escaped` 接收 args[0] string，按原顺序 `strings.ReplaceAll`：`\n→\\n`、`\r→\\r`、`"→\"`、`'→\'`、`\t→\\t`、`\b→\\b`，反斜杠本身不替换。
+  - 输入：Python 生成 2,300 条字符串（空串、\n\r\t\b、引号反斜杠、NUL、é/中/😀、混合转义），`record --unit kotlin/arrow/core/string.kt --inputs go-ports/str/inputs.jsonl go-ports/str` → **Recorded 2391 cases for 1 functions**（2300 输入 + 91 生成）。
+  - 实测（crate `/tmp/arrow/arrow-libs/core/arrow-core/src/commonMain/go-ports/str`，不进仓以免带入 Arrow 源文件）：`gate` **2,391/2,391**，覆盖率 60.0%（3/5 非空行）；`check` **4,782/4,782 calls**；`bench` 1 个函数 **1.58x slower**（100 ms 每侧）；`report` 2,391/2,391、含桥 **0.64x**（2026-12-17 13:31 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 测试：`internal/ts/kotlin_extension_test.go`（receiver 成首参、Extension/Returns/String，普通函数不受影响）；`internal/record/kotlin_extension_test.go`（kotlinInvocation 的扩展/普通两种写法、2,300 输入拆出 ≥20 个 gaCalls、import arrow.core.*）。文档：README 中/英文 Kotlin 行 Tested→**Verified**（数字），Checked on 加 Arrow String.escaped 2,391/2,391；docs/real-projects.md 新增一节（语义+上述工具修复）；ROADMAP §五把 Kotlin-arrow 移出下一步；CHANGELOG 新增与修掉各 +1；站点重建。
 - **feat: port strsim-rs to Go with 2784 cases**
   - Rust 真实项目：`/tmp/strsim`（`rapidfuzz/strsim-rs` SSH shallow clone 到 /tmp/strsim，Cargo.toml 0.11.1，无外部依赖）的 `src/lib.rs`（1,373 行）。14 个导出：`generic_hamming`、`hamming`（返回 HammingResult enum）、`generic_jaro`、`generic_jaro_winkler`、`generic_levenshtein`、`generic_damerau_levenshtein` 被 `rustBlockUnsupported` 标 Blocked；其余 8 个 `&str,&str` 函数可搬。
   - Go 端口 `go-ports/ss/port.go` 按原式实现：Jaro 搜索范围 `max/2-1`（饱和）、首次未用匹配、转置数 `/2`、匹配 0/空串规则；Jaro-Winkler 仅 sim>0.7 时前 4 个 Unicode 标量共同前缀 `0.1*prefix*(1-sim)`；Levenshtein/归一化（两边空返回 1）；OSA DP（`osa_distance("ab","bca")==3`）；Damerau-Levenshtein 用 Zhao–Sahni 线性 DP 与 last-row map（`damerau_levenshtein("ab","bca")==2`）；Sørensen-Dice 先去 `unicode.IsSpace` blank 再取 bigram 多重集（计数初始 2、匹配减 1），长度 <2 时整串去空白相等则 1/0。

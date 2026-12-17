@@ -11,7 +11,7 @@ func TestKotlinFuzzSourceWritesCallsAndEscapes(t *testing.T) {
 	src := kotlinFuzzSource([]cases.Case{
 		{Fn: "twice", Args: []any{int64(3)}},
 		{Fn: "twice", Args: []any{int64(4)}},
-	}, map[string]string{"twice": "Timer.twice"}, map[string][]string{"twice": {"int"}})
+	}, map[string]string{"twice": "Timer.twice"}, map[string][]string{"twice": {"int"}}, nil, "")
 	for _, want := range []string{
 		`Timer.twice(3)`,
 		`Timer.twice(4)`,

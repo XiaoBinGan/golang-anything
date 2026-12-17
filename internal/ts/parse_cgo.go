@@ -1110,10 +1110,41 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 					fn.Method = true
 					fn.Receiver = className
 				}
-				if typ := kotlinField(child, text, "user_type", "nullable_type"); typ != "" {
-					fn.Returns = ktDialect(typ)
+				// Direct children of a Kotlin function: [modifiers] [receiver user_type] name parameters
+				// [: return user_type] body. kotlinField's first user_type was the extension receiver
+				// (String.escaped()), so the real return type was hidden and the receiver became no
+				// parameter at all. Walk direct children in order: a user_type before the name is the
+				// receiver; one after the parameter list is the return.
+				paramsNode := kotlinParams(child)
+				paramIndex := -1
+				for i := 0; i < int(child.NamedChildCount()); i++ {
+					if child.NamedChild(i) == paramsNode {
+						paramIndex = i
+						break
+					}
 				}
-				if params := kotlinParams(child); params != nil {
+				nameSeen := false
+				receiver := ""
+				for i := 0; i < int(child.NamedChildCount()); i++ {
+					c := child.NamedChild(i)
+					switch c.Type() {
+					case "simple_identifier":
+						if text(c) == name {
+							nameSeen = true
+						}
+					case "user_type", "nullable_type":
+						if !nameSeen {
+							receiver = text(c)
+						} else if paramIndex >= 0 && i > paramIndex {
+							fn.Returns = ktDialect(text(c))
+						}
+					}
+				}
+				if receiver != "" {
+					fn.Extension = true
+					fn.Params = append(fn.Params, Param{Name: "receiver", Type: ktDialect(receiver)})
+				}
+				if params := paramsNode; params != nil {
 					for j := 0; j < int(params.NamedChildCount()); j++ {
 						p := params.NamedChild(j)
 						if p.Type() != "parameter" && p.Type() != "class_parameter" {

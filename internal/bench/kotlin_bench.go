@@ -9,9 +9,13 @@ import (
 
 // kotlinBenchSource writes Bench.kt for a Kotlin unit: the same literal calls the recorder makes, repeated
 // until the budget is spent, printing the rows the other harnesses print.
-func kotlinBenchSource(plan map[string][]string) string {
+func kotlinBenchSource(plan map[string][]string, extensions map[string]bool, ktPackage string) string {
 	var b strings.Builder
-	b.WriteString("import kotlin.math.*\n\n")
+	b.WriteString("import kotlin.math.*\n")
+	if ktPackage != "" {
+		b.WriteString("import " + ktPackage + ".*\n")
+	}
+	b.WriteString("\n")
 	b.WriteString("var sink: Long = 0\n\n")
 	b.WriteString("fun main(args: Array<String>) {\n")
 	b.WriteString("    val minMs = args[0].toDouble()\n")
@@ -39,8 +43,8 @@ func kotlinBenchSource(plan map[string][]string) string {
 			// The return type decides how to keep the call from being optimised away: a String has length, a
 			// number does not.
 			invocation := name + "(" + strings.Join(lits, ", ") + ")"
-			if types != nil && len(types) > 0 {
-				invocation = name + "(" + strings.Join(lits, ", ") + ")"
+			if extensions[name] && len(lits) > 0 {
+				invocation = lits[0] + "." + name + "(" + strings.Join(lits[1:], ", ") + ")"
 			}
 			b.WriteString("                try { sink += " + invocation + ".toString().length.toLong() } catch (t: Throwable) {}\n")
 		}
