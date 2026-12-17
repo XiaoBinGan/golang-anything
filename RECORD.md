@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（262 条）
+## 四、让检查本身可信（263 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: smoke guards the PHP xhprof, Kotlin JFR and Swift sample profile paths**
+  - 新加的三种 profile（PHP xhprof、Kotlin JFR facade 映射、Swift sample）只有单测，没有端到端 smoke；`scripts/smoke.sh` 在现有 C# profile 段后增加三条条件 `try`（每个都自带 fixture，工具缺失时 echo skipped 仍算通过）：
+    - `php: profile finds the hot function`：`$WORK/phpprof2/workload.php` 定义 `hot`，`php -m | grep -qix xhprof` 为真时跑 `profile --command 'php workload.php'`，断言报表出现 `workload.php`；
+    - `kotlin: profile maps MKt back to M.kt`：`$WORK/ktprof2/M.kt`（递归 fib + main，kotlinc `-include-runtime` 打 jar），有 kotlinc/jfr 时 `profile --command 'java -jar …/M.jar'`，断言出现 `M.kt`（facade MKt → M.kt 的映射）；
+    - `swift: profile maps lib.swift frames`：`$WORK/swprof2/lib.swift`（递归 fib）加 main.swift，`swiftc -g -O` 编译，有 `sample` 且 app 存在时跑 `profile --command …/app`，断言出现 `lib.swift`。
+  - 三条都带工具检测（PHP 的 xhprof 是 PECL 扩展，CI 上可能缺；Kotlin 需 kotlinc/jfr；Swift 需 sample+swiftc），缺了只打印 skipped，不会让门禁红。第一次跑 smoke 时 Kotlin 那条红了：fixture 写了 `@inline(never)`，但这不是合法的 Kotlin 注解，kotlinc 报 `unresolved reference 'inline'/'never'`、没有产出 M.jar；删掉该行即可（递归 fib 本身不会被内联），`/tmp/ktprof2` 复测输出 `fib | MKt.java:1 | 100.0% | M.kt | yes`。修复后 `make check` 应为 230 条。
 - **feat: C# record measures coverage through coverlet.console**
   - 之前的结论是 C# 覆盖率阻塞（dotnet-coverage 18.12.0 空 packages）；又试了 `dotnet tool install --tool-path /tmp/coverlet coverlet.console`（10.1.1）。把 dll 直接传给 coverlet 也输出空表（`Coverage result has no modules` / `Instrumented modules: 0`）；加 `--verbosity detailed --diag` 看到没有模块被插桩。改传**应用目录** `/tmp/csprof2/out`、加 `--include-test-assembly`、`DOTNET_ROLL_FORWARD=Major` 后诊断显示 `Instrumented module: /tmp/csprof2/out/csprof2.dll`，覆盖率 100%——阻塞其实是用法，不是 .NET 11。
   - 实现 `internal/record/coverage.go`：`coverletTool()`（`GOLANG_ANYTHING_COVERLET`、PATH、`~/.dotnet/tools/coverlet`），`writeCSharpCoverage(outDir, dllPath, workDir, unitPath, crateDir)` 再跑一次已构建的 recorder.dll：`coverlet <outDir> --target dotnet --targetargs <dll> --output <work>/cs.lcov --format lcov --include-test-assembly`，env 加 DOTNET_ROOT（dotnetRoot()）与 DOTNET_ROLL_FORWARD=Major；读 LCOV 把 `SF:…/Unit.cs` 改写为真实 unitPath（recorder 编译的是 work/csproj 里的 Unit.cs 副本），交给 `writeLCOVCoverage`。

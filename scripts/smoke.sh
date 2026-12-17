@@ -1111,6 +1111,36 @@ public class Program {
 }
 CSCP
 try "cs: profile finds the hot method" bash -c "if command -v dotnet-trace >/dev/null 2>&1; then cd '$WORK/csprof' && dotnet build -c Release -o out >/dev/null 2>&1 && $GO profile --command 'dotnet out/csprof.dll' '$WORK/csprof' 2>&1 | grep -q 'M.cs'; else echo 'dotnet-trace not installed: skipped'; fi"
+echo
+echo "== PHP profile: xhprof (skipped when the extension is missing) =="
+mkdir -p "$WORK/phpprof2"
+cat > "$WORK/phpprof2/workload.php" <<'PHPWORK'
+<?php
+function hot($n) { $s = 0; for ($i = 0; $i < $n; $i++) { $s += $i % 7; } return $s; }
+echo hot(600000), PHP_EOL;
+PHPWORK
+try "php: profile finds the hot function" bash -c "if php -m 2>/dev/null | grep -qix xhprof; then cd '$WORK/phpprof2' && $GO profile --command 'php workload.php' --top 5 . 2>&1 | grep -q 'workload.php'; else echo 'xhprof not installed: skipped'; fi"
+echo
+echo "== Kotlin profile: JFR facade mapping =="
+mkdir -p "$WORK/ktprof2"
+cat > "$WORK/ktprof2/M.kt" <<'KTWORK'
+fun fib(n: Int): Int { if (n < 2) return n; return fib(n - 1) + fib(n - 2) }
+fun main() { var t = 0; for (i in 0 until 100) t = t xor fib(31); println(t) }
+KTWORK
+try "kotlin: profile maps MKt back to M.kt" bash -c "if command -v kotlinc >/dev/null 2>&1 && command -v jfr >/dev/null 2>&1; then cd '$WORK/ktprof2' && kotlinc M.kt -include-runtime -d M.jar >/dev/null 2>&1 && $GO profile --command 'java -jar $WORK/ktprof2/M.jar' --top 5 . 2>&1 | grep -q 'M.kt'; else echo 'kotlinc/jfr not installed: skipped'; fi"
+echo
+echo "== Swift profile: macOS sample (skipped when service is missing) =="
+mkdir -p "$WORK/swprof2"
+cat > "$WORK/swprof2/lib.swift" <<'SWSW'
+@inline(never) public func fib(_ n: Int) -> Int { if n < 2 { return n }; return fib(n - 1) + fib(n - 2) }
+SWSW
+cat > "$WORK/swprof2/main.swift" <<'SWMAIN'
+var total = 0
+for _ in 0..<100 { total &+= fib(31) }
+print(total)
+SWMAIN
+( cd "$WORK/swprof2" && swiftc -g -O lib.swift main.swift -o app >/dev/null 2>&1 )
+try "swift: profile maps lib.swift frames" bash -c "if command -v sample >/dev/null 2>&1 && [ -x '$WORK/swprof2/app' ]; then cd '$WORK/swprof2' && $GO profile --command '$WORK/swprof2/app' --top 5 . 2>&1 | grep -q 'lib.swift'; else echo 'sample or Swift toolchain missing: skipped'; fi"
 try "analyze names what it cannot read" bash -c "mkdir -p $WORK/zz && echo 'sub f { 1 }' > $WORK/zz/a.pl && $GO analyze '$WORK/zz' | grep -q 'does not read'"
 
 echo
