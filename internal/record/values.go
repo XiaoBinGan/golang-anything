@@ -115,22 +115,14 @@ func JavaLiteral(v any, dialect ...string) string {
 	}
 	switch x := v.(type) {
 	case int64:
-		switch d {
-		case "long":
-			if x == math.MinInt64 {
-				return "Long.MIN_VALUE"
-			}
-			return fmt.Sprintf("%dL", x)
-		case "short":
-			return fmt.Sprintf("(short)%d", x)
-		case "byte":
-			return fmt.Sprintf("(byte)%d", x)
-		}
-		if x > math.MaxInt32 || x < math.MinInt32 {
-			return fmt.Sprintf("(int)%dL", x)
-		}
-		return strconv.FormatInt(x, 10)
+		return javaIntLiteral(x, d)
 	case float64:
+		switch d {
+		case "int", "long", "short", "byte":
+			// --inputs numbers decode as float64: an integer parameter must still get an integer literal.
+			// Before this, 123456789 became 1.23456789e+08 and javac rejected the double-to-int conversion.
+			return javaIntLiteral(int64(x), d)
+		}
 		if d == "decimal" {
 			// BigDecimal has no primitive conversion from a double literal: construct it from the digits.
 			return `new java.math.BigDecimal("` + strconv.FormatFloat(x, 'f', -1, 64) + `")`
@@ -221,4 +213,24 @@ func javaString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// javaIntLiteral writes an integer for the declared Java width; shared by int64 table values and the
+// float64 numbers that --inputs decodes.
+func javaIntLiteral(x int64, d string) string {
+	switch d {
+	case "long":
+		if x == math.MinInt64 {
+			return "Long.MIN_VALUE"
+		}
+		return fmt.Sprintf("%dL", x)
+	case "short":
+		return fmt.Sprintf("(short)%d", x)
+	case "byte":
+		return fmt.Sprintf("(byte)%d", x)
+	}
+	if x > math.MaxInt32 || x < math.MinInt32 {
+		return fmt.Sprintf("(int)%dL", x)
+	}
+	return strconv.FormatInt(x, 10)
 }

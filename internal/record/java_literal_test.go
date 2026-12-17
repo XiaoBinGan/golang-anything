@@ -121,3 +121,22 @@ func TestCSharpFloat32ClampsOutOfRangeConstants(t *testing.T) {
 		t.Errorf("CsLiteral(1e-300, float32) = %s, want 0.0f", got)
 	}
 }
+
+func TestJavaLiteralWritesIntegerDialectInputsAsIntegers(t *testing.T) {
+	cases := []struct {
+		v       float64
+		dialect string
+		want    string
+	}{
+		{123456789, "int", "123456789"},
+		{-987654321, "int", "-987654321"},
+		{123456789, "long", "123456789L"},
+		{7, "short", "(short)7"},
+		{7, "byte", "(byte)7"},
+	}
+	for _, c := range cases {
+		if got := JavaLiteral(c.v, c.dialect); got != c.want {
+			t.Errorf("JavaLiteral(%v, %q) = %s, want %s", c.v, c.dialect, got, c.want)
+		}
+	}
+}

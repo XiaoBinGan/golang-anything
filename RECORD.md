@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（269 条）
+## 四、让检查本身可信（270 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: Java --inputs integer values stop becoming double literals**
+  - 与 C 的 `CLiteral` 同类问题：Java `--inputs` 的 JSON 数字解成 float64，`JavaLiteral` 的 float64 分支只处理 decimal/float32/默认浮点，`int/long/short/byte` 参数被写成 `1.23456789e+08` 这样的 double 字面量，javac 报 double→int 不兼容（`/tmp/jvin` 的 `public static int twice(int n)` + 输入 123456789 可复现）。
+  - 修复：`internal/record/values.go` 抽出 `javaIntLiteral(x int64, d string)`，供 int64 分支和 float64 分支的 `int/long/short/byte` dialect 共用：`int` 超 int32 时 `(int)%dL`、`long` 加 L 且 `MinInt64→Long.MIN_VALUE`、`short/byte` 加对应强制转换。新测试 `TestJavaLiteralWritesIntegerDialectInputsAsIntegers`（123456789、-987654321、123456789L、(short)7、(byte)7）。
+  - 实测：`/tmp/jvin`（Java `twice(int)` + `in.jsonl` 123456789）`record --inputs` 从 javac 编译失败变为 `Recorded 18 cases for 1 functions`；cases.jsonl 末行 `{"fn":"twice","args":[1.23456789e+08],"ok":246913578}`（JSON 数字合法，ok 正确）。
 - **test: smoke guards C integer inputs and zlib fuzz is recorded**
   - zlib adler32 端口（`/tmp/zlib/go-ports/za`）补跑 `fuzz --count 30 --seed 5`：**60/60 fresh calls match**（`adler32_z`/`adler32` 两个 Blocked 导出照常列出）；`docs/real-projects.md` 的 zlib 表增加该行。
   - `scripts/smoke.sh` 新增 fixture `$WORK/cuint`：`unsigned long echo(unsigned long n) { return n; }`，`in.jsonl` 两条 `{"fn":"echo","args":[-987654321]}` 与 `{"fn":"echo","args":[424242]}`；`try "c: integer inputs stay integer literals"` 跑 scaffold+record 并 grep cases 里的 `"args":[424242]`。旧 `CLiteral` 会把 `-987654321`（float64）写成 `-9.87654321e+08` 双精度字面量，负 double 转 unsigned long 的 UB 让 clang -O1 把第二条之后的 emit 优化掉，cases 找不到 `424242`；修复后（本轮已入库 `cc13706` 的 CLiteral）通过。smoke 计数 231→232。
