@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -686,6 +687,9 @@ func runDiff(args []string, gate bool) error {
 					bad, res.Calls-res.Skipped, res.Seed, res.Seed, crate)
 			}
 		}
+	}
+	if err := checkCoverageFresh(crate); err != nil {
+		return err
 	}
 	if cov, ok := readCoverage(crate); ok {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
@@ -2481,4 +2485,68 @@ func loadKnownDiffs(crateDir string) (map[string]string, error) {
 		out[key] = *d.Why
 	}
 	return out, nil
+}
+
+// coverageUnitPath resolves the recorded unit id (manifest.unit, relative to the repository root) by walking
+// up from the crate directory until the file exists.
+func coverageUnitPath(crateDir string) string {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Unit string `json:"unit"`
+	}
+	if json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.Unit) == "" {
+		return ""
+	}
+	if filepath.IsAbs(m.Unit) {
+		if st, err := os.Stat(m.Unit); err == nil && !st.IsDir() {
+			return m.Unit
+		}
+		return ""
+	}
+	dir := crateDir
+	for i := 0; i < 10; i++ {
+		cand := filepath.Join(dir, filepath.FromSlash(m.Unit))
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
+// checkCoverageFresh rejects a coverage.json whose recorded unit hash no longer matches the source. Older
+// crates without a sha256 field keep their previous behavior.
+func checkCoverageFresh(crateDir string) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "coverage.json"))
+	if err != nil {
+		return nil
+	}
+	var cov struct {
+		SHA256   string `json:"sha256"`
+		Measured bool   `json:"measured"`
+	}
+	if json.Unmarshal(raw, &cov) != nil || cov.SHA256 == "" || !cov.Measured {
+		return nil
+	}
+	unit := coverageUnitPath(crateDir)
+	if unit == "" {
+		return nil
+	}
+	src, err := os.ReadFile(unit)
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(src)
+	got := hex.EncodeToString(sum[:])
+	if got != cov.SHA256 {
+		return fmt.Errorf("gate: stale coverage: coverage.json was recorded for a different version of %s — re-run record", unit)
+	}
+	return nil
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -154,5 +156,37 @@ func TestLoadKnownDiffsRejectsUnknownFieldsAndMissingArgs(t *testing.T) {
 	write(`[{"fn":"f","args":[],"why":"ok"}]`)
 	if got, err := loadKnownDiffs(dir); err != nil || len(got) != 1 {
 		t.Errorf("valid known-diff = %v, err = %v", got, err)
+	}
+}
+
+func TestCheckCoverageFreshRejectsChangedUnit(t *testing.T) {
+	root := t.TempDir()
+	crate := filepath.Join(root, "go-ports", "u")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := filepath.Join(root, "src", "u.ts")
+	if err := os.WriteFile(unit, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "golang-anything.json"), []byte(`{"unit":"src/u.ts"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("one"))
+	cov := fmt.Sprintf(`{"covered":1,"total":1,"measured":true,"sha256":"%x"}`, sum)
+	if err := os.WriteFile(filepath.Join(crate, "coverage.json"), []byte(cov), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCoverageFresh(crate); err != nil {
+		t.Errorf("fresh coverage rejected: %v", err)
+	}
+	if err := os.WriteFile(unit, []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCoverageFresh(crate); err == nil || !strings.Contains(err.Error(), "stale coverage") {
+		t.Errorf("changed unit err = %v, want stale coverage", err)
 	}
 }

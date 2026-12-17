@@ -219,3 +219,27 @@ func TestWritePowerShellCoverageCountsHitLines(t *testing.T) {
 		t.Fatalf("coverage = %+v, want measured 2/6", got)
 	}
 }
+
+func TestWriteCoverageJSONStampsUnitAndSHA256(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "u.ts")
+	if err := os.WriteFile(unit, []byte("function twice(n: number) { return n * 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeCoverageJSON(1, 2, true, "", dir, unit)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov struct {
+		Covered  int    `json:"covered"`
+		Measured bool   `json:"measured"`
+		SHA256   string `json:"sha256"`
+	}
+	if err := json.Unmarshal(raw, &cov); err != nil {
+		t.Fatal(err)
+	}
+	if !cov.Measured || len(cov.SHA256) != 64 {
+		t.Errorf("coverage = %+v, want measured true and 64-char sha256", cov)
+	}
+}

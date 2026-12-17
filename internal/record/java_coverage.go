@@ -154,7 +154,7 @@ func writeJavaCoverage(path, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // writeKotlinCoverage reads the same agent output for a .kt unit. Kotlin's top-level functions land in the
@@ -217,5 +217,5 @@ func writeKotlinCoverage(path, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }

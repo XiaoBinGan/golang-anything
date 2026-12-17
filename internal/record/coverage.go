@@ -1,6 +1,8 @@
 package record
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -20,6 +22,7 @@ type recordedCoverage struct {
 	Percent  float64 `json:"percent"`
 	Measured bool    `json:"measured"`
 	Note     string  `json:"note,omitempty"`
+	SHA256   string  `json:"sha256,omitempty"`
 }
 
 type v8Range struct {
@@ -100,6 +103,7 @@ func writeNodeCoverage(covDir, unitPath, crateDir string) {
 		}
 	}
 	cov := recordedCoverage{Covered: covered, Total: total, Measured: len(spans) > 0}
+	stampCoverage(&cov, unitPath)
 	if total > 0 {
 		cov.Percent = math.Round(float64(covered)/float64(total)*1000) / 10
 	}
@@ -208,12 +212,16 @@ func writeTracerCoverage(path, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // writeCoverageJSON writes coverage.json beside cases.jsonl; node and python share the format gate reads.
-func writeCoverageJSON(covered, total int, measured bool, note, crateDir string) {
+// SHA256 lets gate detect coverage measured against an older version of the source; the unit path itself is
+// kept out because record may be invoked with an absolute temp path and the committed snapshot must be
+// reproducible.
+func writeCoverageJSON(covered, total int, measured bool, note, crateDir, unitPath string) {
 	cov := recordedCoverage{Covered: covered, Total: total, Measured: measured, Note: note}
+	stampCoverage(&cov, unitPath)
 	if total > 0 {
 		cov.Percent = math.Round(float64(covered)/float64(total)*1000) / 10
 	}
@@ -297,7 +305,7 @@ func writePHPCoverage(path, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // llvmTool finds an LLVM tool on PATH or through xcrun (Apple clang installs llvm-cov and llvm-profdata under
@@ -390,7 +398,7 @@ func writeLCOVCoverage(raw []byte, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // execCommand is a small alias so java_coverage.go can call exec.Command without importing os/exec there.
@@ -436,7 +444,7 @@ func writePowerShellCoverage(path, unitPath, crateDir string) {
 			covered++
 		}
 	}
-	writeCoverageJSON(covered, total, true, "", crateDir)
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // rustLLVMTool finds llvm-profdata/llvm-cov matching the installed rustc: rustup's llvm-tools component
@@ -553,4 +561,17 @@ func writeCSharpCoverage(outDir, dllPath, workDir, unitPath, crateDir string) {
 		out.WriteByte('\n')
 	}
 	writeLCOVCoverage([]byte(out.String()), unitPath, crateDir)
+}
+
+func unitSHA256(unitPath string) string {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func stampCoverage(cov *recordedCoverage, unitPath string) {
+	cov.SHA256 = unitSHA256(unitPath)
 }

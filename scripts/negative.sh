@@ -1148,6 +1148,24 @@ rm -f testdata/sample/port-rs/cheat_cgo_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the cgo cheat" $?
 
+# 63. coverage staleness: coverage.json carries the source sha256; changing the unit after record makes
+#     gate reject the old coverage instead of printing a stale percentage.
+cp testdata/sample/port-rs/coverage.json ${NEG}/negative-coverage.json
+python3 - <<'PY'
+import json
+p = 'testdata/sample/port-rs/coverage.json'
+c = json.load(open(p))
+c['sha256'] = 'deadbeef'
+json.dump(c, open(p, 'w'))
+PY
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-coverage.err 2>&1
+expect_fail "gate rejects coverage.json recorded for an older unit" $?
+grep -q 'stale coverage' ${NEG}/negative-coverage.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-coverage.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-coverage.json testdata/sample/port-rs/coverage.json
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring fresh coverage.json" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

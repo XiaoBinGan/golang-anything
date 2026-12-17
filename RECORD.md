@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（295 条）
+## 四、让检查本身可信（296 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: stamp coverage with the unit hash and reject stale coverage**
+  - gate 深度续：`coverage.json` 原来只存 covered/total/percent/measured；原式文件改了但未重新 record 时，gate 仍打印旧覆盖率，proof 失效却看不出来。
+  - 实现：`internal/record/coverage.go` 的 `recordedCoverage` 加 `SHA256`（不写 unit 绝对路径，保证 contract 快照可复现），新增 `unitSHA256`/`stampCoverage`；`writeCoverageJSON` 增加 `unitPath` 参数并写入 sha256，7 处调用（writeTracerCoverage、writeLXXCoverage、writePowerShellCoverage、Java/Kotlin coverage）带 unitPath，writeNodeCoverage 的独立写入也调 `stampCoverage`。`main.go` 新增 `coverageUnitPath`（读 manifest.unit，从 crateDir 向上最多 10 层找到源文件）、`checkCoverageFresh`（读 coverage，sha256 非空且 measured 时算当前源 hash，不符报 `gate: stale coverage: coverage.json was recorded for a different version of %s — re-run record`，旧文件无 sha 保持兼容）；runGate 在 `readCoverage` 前调用。
+  - 测试：`internal/record/coverage_test.go` 新增 `TestWriteCoverageJSONStampsUnitAndSHA256`（实际断言 measured+64 位 sha256）；`cli_test.go` 新增 `TestCheckCoverageFreshRejectsChangedUnit`（正确 hash 通过，源文件改后报 stale coverage）。
+  - 负向对照：`scripts/negative.sh` 新增第 63 条（备份 sample coverage，改 sha256 为 deadbeef 后 gate 必须失败且含 `stale coverage`；恢复后干净 sample 通过）；控制总数 64→65。
+  - 文档：`docs/manual.md` coverage 句补 sha256/stale coverage；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject cgo imports in the cheat guard**
   - gate 深度续：cheat guard 拦截了 Go 的进程/文件/网络/环境入口，但端口仍可 `import "C"` 在 cgo 里调用 libc 的 `system()`、`fopen()` 等，绕过所有 Go import/选择器规则。
   - 修复：`internal/diff/guard.go` 的 import 规则新增 `case "C":`，报 `imports C (cgo: a port must not call native code)`；测试 `internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsCgoImports`（含 `#include <stdlib.h>` 的 cgo 文件必须报出），原有 6 个 guard 测试通过。
