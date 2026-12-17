@@ -275,6 +275,15 @@ combine 函数可搬：<code>crc32_combine_gen64</code>、<code>crc32_combine_ge
 语义点：
 </p>
 <ul><li><strong>GF(2) 乘法</strong>：<code>multmodp(a,b)</code> 从 <code>m = 1&lt;&lt;31</code> 开始逐位，<code>a&amp;m</code> 时 <code>p ^= b</code>，<code>b = b&amp;1 ? (b&gt;&gt;1)^0xedb88320 : b&gt;&gt;1</code>；x2n 表由 <code>x2n_table[0]=1&lt;&lt;30</code> 起逐项 <code>multmodp(t,t)</code> 取低 32 位生成（32 项）。</li><li><strong><code>crc32_combine_gen64(len2)</code></strong>：<code>len2 &lt; 0</code> 返回 0；否则 <code>x2nmodp(len2, 3)</code>（从 p=1&lt;&lt;31 起，按 len2 位循环、每步 k++、<code>x2n_table[k&amp;31]</code> 参与乘法）。<code>crc32_combine_gen</code> 直接转调 gen64。</li><li><strong><code>crc32_combine_op(crc1,crc2,op)</code></strong>：<code>op == 0</code> 返回 0；否则 <code>multmodp(op, crc1 &amp; 0xffffffff) ^ (crc2 &amp; 0xffffffff)</code>；返回 uLong 低 32 位值。</li><li><strong><code>crc32_combine64</code> / <code>crc32_combine</code></strong>：<code>combine_op(crc1, crc2, combine_gen64(len2))</code>；Go 端口以 <code>uint64</code> 实现 multmodp/x2nmodp，返回 <code>int64</code>。</li></ul>
+<h2>Rust <code>distance</code>（rust-levenshtein）：1 个函数、2,360 例（2026-12-17）</h2>
+<p>
+<code>Noskcaj19/rust-levenshtein</code> 的 <code>src/lib.rs</code>（74 非空行，零依赖）：唯一导出 <code>pub fn distance(s: &amp;str, t: &amp;str) -&gt; usize</code>。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写 ASCII 字符串对（空串、kitten/sitting、fool/foo、fo/food、随机字母串），加生成器 60 例（含 Unicode 触发 panic 的用例）→ <strong>2,360 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,360 / 2,360</strong>（含 12 个 panic 错误用例）；原式覆盖率 23.0%（17/74 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,708 / 4,708 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>391.75x faster</strong></td></tr><tr><td><code>report</code></td><td>2,360/2,360，含 stdio 桥 <strong>334.83x</strong>（2026-12-17 19:14 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义与边界：
+</p>
+<ul><li><strong>标准 Levenshtein</strong>：<code>s0=chars(s)</code>、<code>s1=chars(t)</code>，两行滚动 DP，代价 1，返回 <code>usize</code>。</li><li><strong>原库的 panic</strong>：<code>m = s.len()</code>、<code>n = t.len()</code> 是 UTF-8 <strong>字节数</strong>，循环却用 <code>s0[i]</code>/<code>s1[j]</code> 索引 <code>Vec&lt;char&gt;</code>；多字节字符串会越界 panic（如 <code>distance(&quot;a&quot;,&quot;héllo&quot;)</code>：len 5，index 5）。Rust 录制器把这 12 例记成 <code>error</code>，Go 端口在相同位置返回同样的 <code>index out of bounds: the len is X but the index is Y</code>，gate 逐条比对通过。</li><li><strong>Rust bench 修复</strong>：生成的时间测试会对这些 Unicode 用例 panic；<code>RustTimingSource</code> 现将每次 call 包在 <code>std::panic::catch_unwind</code> 中、跳过 panic 的元组，并在 main 开头 <code>set_hook</code> 静默 panic 输出，bench/report 不再退出 101。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

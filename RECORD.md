@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（280 条）
+## 四、让检查本身可信（281 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port rust-levenshtein distance and catch Rust bench panics**
+  - Rust 第二个真实单元：`/tmp/rlev2`（`Noskcaj19/rust-levenshtein` SSH shallow clone）的 `src/lib.rs`（74 非空行，零依赖），唯一导出 `pub fn distance(s: &str, t: &str) -> usize`；Cargo.toml 包名 `levenshtein`。
+  - Go 端口 `go-ports/lv/port.go`：标准两行滚动 Levenshtein DP（`chars`），但严格复现原库边界：`m=s.len()`、`n=t.len()` 为 UTF-8 字节数而 `s0/s1` 为 `[]rune`；当 `i >= len(s0)` 返回 `index out of bounds: the len is X but the index is Y`，否则 `j >= len(s1)` 返回同格式错误（顺序同 Rust 的 `s0[i] == s1[j]` 左到右）。生成器带 Unicode 的 12 个用例因此以 error 记录，端口逐条匹配。
+  - 输入：Python 生成 2,300 条 ASCII 字符串对（空串、kitten/sitting、fool/foo、fo/food、随机字母串），`record --unit src/lib.rs --inputs go-ports/lv/inputs.jsonl go-ports/lv` → **Recorded 2360 cases for 1 functions**（2300 输入 + 60 生成，含 12 个 panic error）。
+  - 工具修复：Rust bench 对生成元组的 Unicode 用例 panic，`RustTimingSource` 原先循环直接调用导致 cargo run exit 101；现在每次 call 包在 `std::panic::catch_unwind(|| { Instant…; for repeat { black_box(unit::fn(args)); } elapsed })`，panic 则跳过不计入 calls，并在 main 开头 `std::panic::set_hook(Box::new(|_| {}))` 静默输出。测试 `TestRustTimingSourceCatchesPanicsInTimedCalls` 断言源码包含 `std::panic::catch_unwind`、`std::panic::set_hook`、`for _ in 0..3`。
+  - 实测（crate `/tmp/rlev2/go-ports/lv`，不进仓以免带入源文件）：`gate` **2,360/2,360**，覆盖率 23.0%（17/74 非空行）；`check` **4,708/4,708 calls**；`bench` **391.75x faster**（37.76 µs vs 96 ns，1 函数，2360 cases）；`report` 2,360/2,360、含桥 **334.83x**（2026-12-17 19:14 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 Rust 行追加 rust-levenshtein 结果、Checked on 加 `rust-levenshtein 2,360/2,360`；docs/real-projects.md 新增一节（语义 + panic + bench 修复）；ROADMAP §五更新（Rust 两单元）；CHANGELOG 新增与修掉各 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port zlib crc32 combine functions to Go**
   - C 第二个真实单元：`/tmp/zlib`（madler/zlib SSH shallow clone）的 `crc32.c`（2,720 非空行）；8 个导出中 `get_crc_table`/`crc32_z`/`crc32` 因 parser recover 的签名 Blocked，5 个 combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_combine_op`、`crc32_combine64`、`crc32_combine`（参数/返回都按 int dialect）。
   - Go 端口 `go-ports/cr/port.go`：`multmodp(a,b)` 从 m=1<<31 逐位 GF(2) 乘、反射多项式 0xedb88320；`x2nTable[0]=1<<30`，逐项 `multmodp(t,t)` 低 32 位共 32 项；`x2nmodp(n,k)` 从 p=1<<31 按位循环 `x2nTable[k&31]`；gen64 负 len 返回 0；op 的 op==0 返回 0，否则 `multmodp(op, crc1&0xffffffff) ^ (crc2&0xffffffff)`；combine64/combine 转调 op(crc1,crc2,gen64(len))。

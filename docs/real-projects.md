@@ -414,6 +414,25 @@ combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_comb
 - **`crc32_combine_op(crc1,crc2,op)`**：`op == 0` 返回 0；否则 `multmodp(op, crc1 & 0xffffffff) ^ (crc2 & 0xffffffff)`；返回 uLong 低 32 位值。
 - **`crc32_combine64` / `crc32_combine`**：`combine_op(crc1, crc2, combine_gen64(len2))`；Go 端口以 `uint64` 实现 multmodp/x2nmodp，返回 `int64`。
 
+## Rust `distance`（rust-levenshtein）：1 个函数、2,360 例（2026-12-17）
+
+`Noskcaj19/rust-levenshtein` 的 `src/lib.rs`（74 非空行，零依赖）：唯一导出 `pub fn distance(s: &str, t: &str) -> usize`。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写 ASCII 字符串对（空串、kitten/sitting、fool/foo、fo/food、随机字母串），加生成器 60 例（含 Unicode 触发 panic 的用例）→ **2,360 例** |
+| `gate` | **2,360 / 2,360**（含 12 个 panic 错误用例）；原式覆盖率 23.0%（17/74 非空行） |
+| `check`（走 `portctl`） | **4,708 / 4,708 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**391.75x faster** |
+| `report` | 2,360/2,360，含 stdio 桥 **334.83x**（2026-12-17 19:14 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义与边界：
+
+- **标准 Levenshtein**：`s0=chars(s)`、`s1=chars(t)`，两行滚动 DP，代价 1，返回 `usize`。
+- **原库的 panic**：`m = s.len()`、`n = t.len()` 是 UTF-8 **字节数**，循环却用 `s0[i]`/`s1[j]` 索引 `Vec<char>`；多字节字符串会越界 panic（如 `distance("a","héllo")`：len 5，index 5）。Rust 录制器把这 12 例记成 `error`，Go 端口在相同位置返回同样的 `index out of bounds: the len is X but the index is Y`，gate 逐条比对通过。
+- **Rust bench 修复**：生成的时间测试会对这些 Unicode 用例 panic；`RustTimingSource` 现将每次 call 包在 `std::panic::catch_unwind` 中、跳过 panic 的元组，并在 main 开头 `set_hook` 静默 panic 输出，bench/report 不再退出 101。
+
 ## 怎么重跑
 
 ```sh

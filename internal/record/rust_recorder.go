@@ -590,11 +590,15 @@ func RustTimingSource(unitPath, fnName, fnPath string, params []string, returns 
 		if !fine {
 			continue
 		}
-		fmt.Fprintf(&calls, "\t\tlet t = std::time::Instant::now();\n")
-		fmt.Fprintf(&calls, "\t\tfor _ in 0..%d { let _ = std::hint::black_box(unit::%s(%s)); }\n",
+		// A real crate may panic on some generated tuples (rust-levenshtein indexes chars with byte
+		// lengths for multibyte strings). Unwind that call and skip its timing instead of killing the
+		// whole bench process; the panic hook is silenced in main so stderr stays readable.
+		fmt.Fprintf(&calls, "\t\tif let Ok(ns) = std::panic::catch_unwind(|| {\n")
+		fmt.Fprintf(&calls, "\t\t\tlet t = std::time::Instant::now();\n")
+		fmt.Fprintf(&calls, "\t\t\tfor _ in 0..%d { let _ = std::hint::black_box(unit::%s(%s)); }\n",
 			repeat, strings.ReplaceAll(entry.Path, ".", "::"), strings.Join(literals, ", "))
-		calls.WriteString("\t\tlet ns = t.elapsed().as_nanos() as u64;\n")
-		calls.WriteString("\t\ttotal_ns += ns; calls += 1;\n")
+		calls.WriteString("\t\t\tt.elapsed().as_nanos() as u64\n")
+		calls.WriteString("\t\t}) { total_ns += ns; calls += 1; }\n")
 	}
 	if calls.Len() == 0 {
 		return "", fmt.Errorf("%s: no case literals could be written for its parameters", fnName)
@@ -603,6 +607,7 @@ func RustTimingSource(unitPath, fnName, fnPath string, params []string, returns 
 mod unit;
 
 fn main() {
+	std::panic::set_hook(Box::new(|_| {}));
 	// Warm-up first: the first call pays for page faults and branch prediction, and charging that to the
 	// benchmark made the numbers wobble by a third between runs.
 	for _ in 0..3 { let _ = std::hint::black_box(0); }
