@@ -422,7 +422,7 @@ func Run(opts Options) (Summary, error) {
 		harness := filepath.Join(work, "recorder"+ext)
 		// The unit is included, not linked: its functions are definitions in a file, and a unity build is the
 		// only way to call them without inventing a header. The include path reaches back to the source.
-		include := fmt.Sprintf("#include \"%s\"\n", strings.ReplaceAll(unitPath, `\`, `/`))
+		include := CXXPrelude(runtime == "cpp") + fmt.Sprintf("#include \"%s\"\n", strings.ReplaceAll(unitPath, `\`, `/`))
 		var cExtras []inputCall
 		if extra != "" {
 			cExtras, err = readInputCalls(extra)
@@ -1297,6 +1297,17 @@ func JavaSourceRoot(unitPath string) string { return javaSourceRoot(unitPath) }
 // command. Real projects keep headers under include/ (fmt: include/fmt/base.h) while the unit lives in
 // src/ or test/. fmt is also header-only when FMT_HEADER_ONLY is defined, so the presence of its base
 // header adds that define; otherwise linking the unit alone fails with undefined fmt symbols.
+// CXXPrelude includes the standard headers the C++ recorder itself uses before the unit is included.
+// A real unit may `#define min(x,y)` (kv's levenshtein.cpp) and including the unit first made that macro
+// rewrite libc++'s own <string>/<char_traits> declarations; standard include guards make the later
+// recorder-side includes harmless.
+func CXXPrelude(cpp bool) string {
+	if !cpp {
+		return ""
+	}
+	return "#include <cstdio>\n#include <cstdlib>\n#include <cmath>\n#include <cstring>\n#include <string>\n#include <stdexcept>\n"
+}
+
 func CXXProjectFlags(unitPath string) []string {
 	dir := filepath.Dir(unitPath)
 	for i := 0; i < 6; i++ {

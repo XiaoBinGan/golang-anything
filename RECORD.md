@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（283 条）
+## 四、让检查本身可信（284 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port kv C++ levenshtein and preload C++ standard headers**
+  - C++ 第二个真实单元：`/tmp/kv`（`brookhong/kv` SSH shallow clone）的 `levenshtein.cpp`（58 非空行），唯一导出 `unsigned int levenshtein(const char *word1, const char *word2)`；C++ extractor 把 `const char*` 映射为 String、返回 unsigned int 映射 int，默认未定义 `LEV_CASE_INSENSITIVE` 按字节比较。
+  - 工具修复：record 的 C++ harness 在顶部 `#include "unit"`，unit 自己的 `#define min(x,y)` 宏随后改写 libc++ `<string>/<char_traits>` 声明，record 报 20 个编译错误。新增 `record.CXXPrelude(cpp bool)`（`<cstdio> <cstdlib> <cmath> <cstring> <string> <stdexcept>`，C 返回空），record 与 bench 在 `#include "unit"` 前拼接（fuzz 本身已先包含标准头）；标准 include guard 使 recorder 后续重复包含无害。测试 `TestCXXPreludeProtectsStandardHeadersFromUnitMacros`（C 空、C++ 含 `<string>`/`<stdexcept>`/`<cstring>`）。
+  - Go 端口 `go-ports/lev/port.go`：按字节 `[]byte` 先剥共同前缀；`len1==0` 返 `len2`、`len2==0` 返 `len1`；一维 `v[len2+1]` 初始化为 0..len2；每轮 `current=i+1`；`cost=1`，若字符相等或 `i>0&&j>0&&word1[i-1]==word2[j]&&word1[i]==word2[j-1]` 则 `cost=0`；`next=min(v[j+1]+1, current+1, v[j]+cost)`，`v[j]=current`，`current=next`；行末 `v[len2]=next`，返回最后 `next`。
+  - 输入：Python 生成 2,300 条字符串对（空串、a/ab/abc、abc/acb、kitten/sitting、Saturday/Sunday、空格、é中😀、大小写），`record --unit levenshtein.cpp --inputs go-ports/lev/inputs.jsonl go-ports/lev` → **Recorded 2421 cases for 1 functions**（2300 输入 + 121 生成）。
+  - 实测（crate `/tmp/kv/go-ports/lev`，不进仓以免带入源文件）：`gate` **2,421/2,421**，覆盖率 50.0%（29/58 非空行）；`check` **4,842/4,842 calls**；`bench` **14.31x slower**（13 ns vs 190 ns，1 函数）；`report` 2,421/2,421、含桥 **0.09x**（2026-12-17 20:21 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 C++ 行追加 kv levenshtein 结果与 CXXPrelude、Checked on 加 `kv levenshtein 2,421/2,421`；docs/real-projects.md 新增一节（算法 + 宏泄漏修复）；ROADMAP §五更新（每门语言至少两个真实单元，下一步各有 3 个）；CHANGELOG 新增与修掉各 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port TextDiff JaroWinkler and load Swift module sources**
   - Swift 第二个真实单元：`/tmp/swdiff`（`arraypress/swift-text-diff` SSH shallow clone）的 `Sources/TextDiff/Core/JaroWinkler.swift`（21 非空行，`public enum JaroWinkler`，2 个 static 函数 `similarity(_:_:)`/`jaro(_:_:)`，String,String→Double），实际算法在同模块 `Sources/TextDiff/Support/JaroWinklerScoring.swift`。
   - 工具修复：Swift record 原来只 pass `unitPath harness` 给 swiftc（record.go 的 `swiftc ... unitPath harness`），报 `cannot find 'JaroWinklerScoring' in scope`。新增 `record.SwiftModuleSources(unitPath)`：从单元目录向上最多 8 层找名为 `Sources` 的目录，取 `Sources/<Target>/` 下递归全部 `.swift`（跳过 `.build` 和隐藏目录），返回除单元外的文件；record、bench、fuzz 的 swiftc 源文件列表都追加该结果；record 在整模块编译失败时回退到单元 + recorder（报第一个错误）。测试 `TestSwiftModuleSourcesCollectsSupportFiles`（临时 Sources/TextDiff/Core 与 Support，断言收集 Support 文件并排除自身，无 Sources 时返回空）。

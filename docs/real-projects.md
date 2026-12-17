@@ -475,6 +475,25 @@ combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_comb
 - **Jaro-Winkler**：`base + Double(prefix) * 0.1 * (1 - base)`，`prefix` 最多 4 个相等 `Character`；该实现**无条件应用**前缀加成（不要求 base > 0.7）。
 - **Swift 模块源文件**：record 原来只编译单元文件 + harness，报 `cannot find 'JaroWinklerScoring' in scope`（依赖在同模块 `Support/` 而非同目录）。新增 `record.SwiftModuleSources`：从单元路径向上找 `Sources/`，取 `Sources/<Target>/` 下递归的全部 `.swift`（排除 `.build`/隐藏目录），record/bench/fuzz 编译时都带上；record 在整模块编译失败时回退到单元 + recorder。测试 `TestSwiftModuleSourcesCollectsSupportFiles`。
 
+## C++ `levenshtein`（brookhong/kv）：1 个函数、2,421 例（2026-12-17）
+
+`brookhong/kv` 的 `levenshtein.cpp`（58 非空行）唯一导出 `unsigned int levenshtein(const char *word1, const char *word2)`。
+C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `LEV_CASE_INSENSITIVE`，按字节比较。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、a/ab/abc、abc/acb、kitten/sitting、Saturday/Sunday、空格、é中😀、大小写），加生成器 121 例 → **2,421 例** |
+| `gate` | **2,421 / 2,421**；原式覆盖率 50.0%（29/58 非空行） |
+| `check`（走 `portctl`） | **4,842 / 4,842 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**14.31x slower**（13 ns vs 190 ns） |
+| `report` | 2,421/2,421，含 stdio 桥 **0.09x**（2026-12-17 20:21 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义与工具修复：
+
+- **算法**：先剥掉共同前缀；`len1==0` 返回 `len2`、`len2==0` 返回 `len1`；一维 `v[len2+1]` DP，`cost = 0` 当当前字符相等 **或** 当前与前一字符互换（`i>0 && j>0 && word1[i-1]==word2[j] && word1[i]==word2[j-1]`，即相邻换位），否则 1；每步 `min(v[j+1]+1, current+1, v[j]+cost)`；返回最后一个 `next`。按 C 字符串**字节**计算（Go 端口用 `[]byte`，Unicode 按 UTF-8 字节数）。
+- **`#define min(x,y)` 泄漏**：unit 在 harness 顶部被 `#include`，其 `min` 宏改写了随后 libc++ `<string>`/`<char_traits>` 的声明，record 报 20 个编译错误。新增 `record.CXXPrelude(cpp)`（`<cstdio> <cstdlib> <cmath> <cstring> <string> <stdexcept>`），record/bench 在 `#include "unit"` 前先预包含；同一 unit 的 `record` 成功并给 121 个生成用例。测试 `TestCXXPreludeProtectsStandardHeadersFromUnitMacros`。
+
 ## 怎么重跑
 
 ```sh

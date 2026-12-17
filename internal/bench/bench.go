@@ -333,7 +333,7 @@ func Run(opts Options) (Result, error) {
 			ext, compiler = ".cpp", "clang++"
 		}
 		harness := filepath.Join(work, "benchh"+ext)
-		include := "#include \"" + strings.ReplaceAll(unitPath, `\`, "/") + "\"\n"
+		include := record.CXXPrelude(cpp) + "#include \"" + strings.ReplaceAll(unitPath, `\`, "/") + "\"\n"
 		if err := os.WriteFile(harness, []byte(include+cBenchSourceWithReturns(javaPlan(work), cpp, javaReturns(work))), 0o644); err != nil {
 			return Result{}, err
 		}
