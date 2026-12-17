@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（303 条）
+## 四、让检查本身可信（304 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject os.OpenRoot in the cheat guard**
+  - gate 深度续：Go 1.24 引入 `os.OpenRoot`，返回的 Root 可通过 `.Open`/`.ReadFile` 读文件；端口调 `os.OpenRoot(".")` 再读 cases 不会触发 `os.Open`/`os.ReadFile` 选择器。
+  - 修复：`internal/diff/guard.go` 的 os 文件读取规则加入 `OpenRoot`（报 `calls os.OpenRoot (a port must not read files at run time)`）；别名解析后的 pkg path 判定不变。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsOpenRoot`；原有 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 69 条（`testdata/sample/port-rs/cheat_root_tmp.go` 调 os.OpenRoot，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 71→72。
+  - 文档：`docs/manual.md` gate 行补 os.OpenRoot；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject duplicate JSON keys in known-diffs**
   - gate 深度续：`known-diffs.json` 用 `encoding/json` 解码，重复成员取最后一个值；`{"fn":"twice","args":[7],"args":[8],"why":"ok"}` 这类重复 `args`/`why` 会静默改写含义，严格字段/缺字段检查看不出来。
   - 修复：`main.go` 新增 `rejectDuplicateJSONKeys(raw)`，用 `json.Decoder` token 递归遍历对象/数组，遇到对象重复 key 报 `known-diffs.json: duplicate key "<k>"`，并拒绝 JSON 值后的尾随数据；`loadKnownDiffs` 在严格解码前调用。

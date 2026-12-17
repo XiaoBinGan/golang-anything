@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝 `os.OpenRoot`**：Go 1.24 的 `os.OpenRoot` 可通过 Root 的 `Open`/`ReadFile` 读文件，绕开 `os.Open`/`os.ReadFile` 选择器。`CheatGuard` 的 os 文件读取规则新增 `OpenRoot`（报 `calls os.OpenRoot (a port must not read files at run time)`）；测试 `TestCheatGuardRejectsOpenRoot`；negative.sh 新增第 69 条对照（必须红，删除后 sample 通过）；对照总数 71→72；docs/manual.md 更新。
 - **known-diffs.json 拒绝重复 JSON 键**：`encoding/json` 对重复成员取最后一个值，`{"args":[7],"args":[8]}` 或重复 `why` 会静默改变条目。`loadKnownDiffs` 现在先用 token 遍历 `rejectDuplicateJSONKeys` 拒绝任意对象重复键（报 `duplicate key "args"`），再做严格字段检查；测试 `TestLoadKnownDiffsRejectsDuplicateJSONKeys`；negative.sh 第 60 条块内新增重复键 `expect_fail`（错误含 `known-diffs.json`）；对照总数 70→71；docs/manual.md 更新。
 - **cheat guard 拒绝原生汇编/目标文件**：端口可以放一个 `.s` 文件直接写 `SYSCALL`（无需任何 Go import），或 `.syso` 预编目标文件，绕过全部规则。`CheatGuard` 现在在递归扫描中对 `.s`/`.S`/`.syso` 报 `is a native assembly/object file (a port must be pure Go)`；测试 `TestCheatGuardRejectsAssemblyAndSysoFiles`；negative.sh 新增第 68 条对照（`cheatpkg/cheat_arm64.s` 必须红，删除后 sample 通过）；对照总数 69→70；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.DirFS` 与 `io/fs` 读取**：端口可 `fs.ReadFile(os.DirFS("."), "cases"+".jsonl")` 绕过 `os.ReadFile` 规则。选择器规则新增 `os.DirFS`、`fs.ReadFile`/`fs.ReadDir`/`fs.WalkDir`/`fs.Glob`（按别名解析 pkg path，报 `a port must not read files at run time`）；dot-import 列表加 `io/fs`；测试 `TestCheatGuardRejectsFSHelpers`；negative.sh 新增第 67 条对照（必须红，删除后 sample 通过）；对照总数 68→69；docs/manual.md 更新。

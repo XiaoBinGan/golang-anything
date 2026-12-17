@@ -276,3 +276,19 @@ func TestCheatGuardRejectsAssemblyAndSysoFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCheatGuardRejectsOpenRoot(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import "os"
+
+func load() { _, _ = os.OpenRoot(".") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "root.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(CheatGuard(dir), "\n"); !strings.Contains(got, "calls os.OpenRoot (a port must not read files at run time)") {
+		t.Errorf("CheatGuard did not reject os.OpenRoot:\n%s", got)
+	}
+}
