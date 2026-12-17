@@ -189,4 +189,10 @@ func TestCheckCoverageFreshRejectsChangedUnit(t *testing.T) {
 	if err := checkCoverageFresh(crate); err == nil || !strings.Contains(err.Error(), "stale coverage") {
 		t.Errorf("changed unit err = %v, want stale coverage", err)
 	}
+	if err := os.Remove(unit); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCoverageFresh(crate); err == nil || !strings.Contains(err.Error(), "stale coverage") {
+		t.Errorf("missing unit err = %v, want stale coverage", err)
+	}
 }

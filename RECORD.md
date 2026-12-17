@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（296 条）
+## 四、让检查本身可信（297 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: reject coverage when the unit cannot be verified**
+  - 上一轮新增的 `checkCoverageFresh` 在 coverage 有 `sha256` 且 measured 时，若 `coverageUnitPath` 找不到 manifest.unit 对应的源文件（`unit == ""`）或 `os.ReadFile(unit)` 失败，原来直接 `return nil`，gate 会继续打印旧覆盖率；等于“把 unit 删了/改名了就绕过 stale coverage 检查”。
+  - 修复：两种情况都返回 `gate: stale coverage: …`（找不到 unit 时 `cannot locate the recorded unit to verify coverage.json — re-run record`；读不了时带路径和底层错误），不再打印旧百分比。
+  - 测试：`cli_test.go` 的 `TestCheckCoverageFreshRejectsChangedUnit` 在修改源文件断言 stale 后，再 `os.Remove(unit)` 并断言仍报 `stale coverage`。
+  - 文档：`docs/manual.md` coverage 句补“manifest 的 unit 找不到/读不了也报 stale coverage”；站点重建（docs/manual.html）；CHANGELOG 修复 +1。
 - **feat: stamp coverage with the unit hash and reject stale coverage**
   - gate 深度续：`coverage.json` 原来只存 covered/total/percent/measured；原式文件改了但未重新 record 时，gate 仍打印旧覆盖率，proof 失效却看不出来。
   - 实现：`internal/record/coverage.go` 的 `recordedCoverage` 加 `SHA256`（不写 unit 绝对路径，保证 contract 快照可复现），新增 `unitSHA256`/`stampCoverage`；`writeCoverageJSON` 增加 `unitPath` 参数并写入 sha256，7 处调用（writeTracerCoverage、writeLXXCoverage、writePowerShellCoverage、Java/Kotlin coverage）带 unitPath，writeNodeCoverage 的独立写入也调 `stampCoverage`。`main.go` 新增 `coverageUnitPath`（读 manifest.unit，从 crateDir 向上最多 10 层找到源文件）、`checkCoverageFresh`（读 coverage，sha256 非空且 measured 时算当前源 hash，不符报 `gate: stale coverage: coverage.json was recorded for a different version of %s — re-run record`，旧文件无 sha 保持兼容）；runGate 在 `readCoverage` 前调用。

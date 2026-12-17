@@ -2537,11 +2537,11 @@ func checkCoverageFresh(crateDir string) error {
 	}
 	unit := coverageUnitPath(crateDir)
 	if unit == "" {
-		return nil
+		return fmt.Errorf("gate: stale coverage: cannot locate the recorded unit to verify coverage.json — re-run record")
 	}
 	src, err := os.ReadFile(unit)
 	if err != nil {
-		return nil
+		return fmt.Errorf("gate: stale coverage: cannot read %s to verify coverage.json: %w", unit, err)
 	}
 	sum := sha256.Sum256(src)
 	got := hex.EncodeToString(sum[:])
