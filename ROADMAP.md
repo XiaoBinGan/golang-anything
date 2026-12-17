@@ -257,7 +257,8 @@ strsim-rs 2,784 例、Kotlin-arrow `String.escaped()` 2,391 例、PEAR `Validate
 fmtlib/fmt `test/static-export-test/library.cc`（`foo()`，1 例，无参）——数字与语义见 docs/real-projects.md。
 2026-12-17 又补：Noskcaj19/rust-levenshtein 的 `distance`（2,360 例，含原库多字节 panic 复现与 Rust bench catch_unwind）、
 glureau/klevenshtein 的 `CharSequence.levenshtein`（2,421 例，含原库 off-by-one/UTF-16/越界错误逐条匹配）。
-下一步：Swift/C++ 各再补真实单元（C 现有 zlib 两单元，Rust 现有 strsim-rs + rust-levenshtein，Kotlin 现有 Arrow + klevenshtein），
+2026-12-17 又补：swift-text-diff 的 `JaroWinkler.jaro/similarity`（2,542 例；新增 SwiftPM 模块源文件收集 `SwiftModuleSources`）。
+下一步：C++ 再补真实单元（C 现有 zlib 两单元，Rust 现有 strsim-rs + rust-levenshtein，Kotlin 现有 Arrow + klevenshtein，Swift 现有 swift-string-similarity + swift-text-diff），
 并找比 fmt 的 5 行测试单元更有参数的真实 C++ 单元。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、

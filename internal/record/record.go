@@ -657,10 +657,23 @@ func Run(opts Options) (Summary, error) {
 		binary := filepath.Join(work, "recorder-bin")
 		// Swift's -profile-generate + -profile-coverage-mapping produce an LLVM profraw and mapping that
 		// xcrun's llvm-profdata/llvm-cov export carries line counts for the unit, the same shape C/C++ use.
-		build := exec.CommandContext(ctx, "swiftc", "-O", "-profile-generate", "-profile-coverage-mapping", unitPath, harness, "-o", binary)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
-			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+		sources := append([]string{unitPath}, SwiftModuleSources(unitPath)...)
+		sources = append(sources, harness)
+		buildSwift := func(srcs []string) error {
+			args := append([]string{"-O", "-profile-generate", "-profile-coverage-mapping"}, srcs...)
+			args = append(args, "-o", binary)
+			build := exec.CommandContext(ctx, "swiftc", args...)
+			build.Stderr = os.Stderr
+			return build.Run()
+		}
+		if err := buildSwift(sources); err != nil {
+			// A module's other source files can carry dependencies that need another module's sources
+			// (SwiftTextDiff Core/Support); retry with the unit + recorder alone, as Kotlin does.
+			if len(sources) > 2 && buildSwift([]string{unitPath, harness}) != nil {
+				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+			} else if len(sources) <= 2 {
+				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
+			}
 		}
 		profPath := filepath.Join(work, "swift.profraw")
 		run := exec.CommandContext(ctx, binary)
@@ -1305,6 +1318,56 @@ func CXXProjectFlags(unitPath string) []string {
 		dir = parent
 	}
 	return nil
+}
+
+// SwiftModuleSources collects the other .swift files in the same SwiftPM module: a unit under
+// Sources/<Target>/Core can call a helper under Sources/<Target>/Support (TextDiff's JaroWinkler calls
+// JaroWinklerScoring). Swift compiles one module from all its files; without these, swiftc reports
+// "cannot find X in scope" even though the package builds. A unit outside Sources/ has no module siblings.
+func SwiftModuleSources(unitPath string) []string {
+	unitDir := filepath.Dir(unitPath)
+	dir := unitDir
+	var sourcesDir string
+	for i := 0; i < 8; i++ {
+		if filepath.Base(dir) == "Sources" {
+			sourcesDir = dir
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	if sourcesDir == "" {
+		return nil
+	}
+	rel, err := filepath.Rel(sourcesDir, unitDir)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return nil
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	moduleRoot := sourcesDir
+	if len(parts) > 0 && parts[0] != "." && parts[0] != "" {
+		moduleRoot = filepath.Join(sourcesDir, parts[0])
+	}
+	var out []string
+	_ = filepath.WalkDir(moduleRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".build" || strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".swift") && path != unitPath {
+			out = append(out, path)
+		}
+		return nil
+	})
+	return out
 }
 
 func KotlinPackage(unitPath string) string { return kotlinPackage(unitPath) }

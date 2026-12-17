@@ -507,9 +507,16 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（282 条）
+## 四、让检查本身可信（283 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TextDiff JaroWinkler and load Swift module sources**
+  - Swift 第二个真实单元：`/tmp/swdiff`（`arraypress/swift-text-diff` SSH shallow clone）的 `Sources/TextDiff/Core/JaroWinkler.swift`（21 非空行，`public enum JaroWinkler`，2 个 static 函数 `similarity(_:_:)`/`jaro(_:_:)`，String,String→Double），实际算法在同模块 `Sources/TextDiff/Support/JaroWinklerScoring.swift`。
+  - 工具修复：Swift record 原来只 pass `unitPath harness` 给 swiftc（record.go 的 `swiftc ... unitPath harness`），报 `cannot find 'JaroWinklerScoring' in scope`。新增 `record.SwiftModuleSources(unitPath)`：从单元目录向上最多 8 层找名为 `Sources` 的目录，取 `Sources/<Target>/` 下递归全部 `.swift`（跳过 `.build` 和隐藏目录），返回除单元外的文件；record、bench、fuzz 的 swiftc 源文件列表都追加该结果；record 在整模块编译失败时回退到单元 + recorder（报第一个错误）。测试 `TestSwiftModuleSourcesCollectsSupportFiles`（临时 Sources/TextDiff/Core 与 Support，断言收集 Support 文件并排除自身，无 Sources 时返回空）。
+  - Go 端口 `go-ports/jw/port.go`：Jaro 用 `window=max(max(len(a),len(b))/2-1,0)`（与 strsim 的 saturating 版本不同，长度 1 不 panic）、范围内首个未匹配相等字符、顺序数转置后 `t=float64(transpositions/2)` 整数除、两边空 1/一边空 0/无匹配 0；jaroWinkler 计算 `base + float64(prefix)*0.1*(1-base)`，prefix 最多 4 个相等 rune、**无条件**加成；字符串用 []rune 近似 Swift Character。
+  - 输入：Python 生成 2,300 条字符串对（空串、MARTHA/MARHTA、DWAYNE/DUANE、dixon/dicksonx、café/cafe、😀/中、空格、随机字母），`record --unit Sources/TextDiff/Core/JaroWinkler.swift --inputs go-ports/jw/inputs.jsonl go-ports/jw` → **Recorded 2542 cases for 2 functions**（2300 输入 + 242 生成）。
+  - 实测（crate `/tmp/swdiff/go-ports/jw`，不进仓以免带入源文件）：`gate` **2,542/2,542**，覆盖率 28.6%（6/21 非空行）；`check` **5,084/5,084 calls**；`bench` 2 个函数几何平均 **2.82x faster**；`report` 2,542/2,542、含桥 **2.88x**（2026-12-17 19:52 darwin/arm64）；`fuzz --count 30 --seed 5` **60/60 fresh calls match**。
+  - 文档：README 中/英文 Swift 行追加 TextDiff JaroWinkler 结果与 SwiftModuleSources、Checked on 加 `swift-text-diff JaroWinkler 2,542/2,542`；docs/real-projects.md 新增一节（Jaro 语义、无条件前缀、模块源文件修复）；ROADMAP §五更新（Swift 两单元，下一步 C++）；CHANGELOG 新增与修掉各 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port klevenshtein CharSequence extension to Go**
   - Kotlin 第二个真实单元：`/tmp/klev`（`glureau/klevenshtein` SSH shallow clone）的 `src/main/kotlin/org/glureau/klevenshtein/StringExtensions.kt`（24 非空行），唯一导出扩展函数 `fun CharSequence.levenshtein(rhs: CharSequence): Int`；`CharSequence` 由 `ktDialect` 映射成 String，scaffold 得到 receiver 首参 + `extension:true`（复用 6b119e2 的扩展函数链路）。
   - Go 端口 `go-ports/lv/port.go` 精确保留原库 bug：`lhsLen/rhsLen` 用 Kotlin UTF-16 code unit（`utf16.Encode([]rune(s))`）；循环 `for i := 1; i <= rhsLen-1; i++` / `for j := 1; j <= lhsLen-1; j++`（Kotlin `1..n-1` 漏最后一个字符）；`newCost[0]=i` 每轮设置；cost/newCost 交换；最后返回 `cost[lhsLen-1]`。lhsLen==0 且 rhsLen≥2 时返回 `ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0`，否则 lhsLen==0 返回 `... Index -1 out of bounds for length 0`；其余照原算法。

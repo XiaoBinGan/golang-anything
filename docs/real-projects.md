@@ -454,6 +454,27 @@ combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_comb
 - Kotlin `CharSequence` 索引是 **UTF-16 code unit**：Go 端口用 `utf16.Encode([]rune(s))`，emoji 代理对按两个单元比较。
 - 该单元走 Kotlin record 的扩展函数路径：`receiver.levenshtein(rhs)`；包的导入 `import org.glureau.klevenshtein.*` 与 `--only` 无关，recorder 直接编译单文件 + harness。
 
+## Swift `JaroWinkler`（arraypress/swift-text-diff）：2 个静态函数、2,542 例（2026-12-17）
+
+`arraypress/swift-text-diff` 的 `Sources/TextDiff/Core/JaroWinkler.swift`（21 非空行）是 `public enum JaroWinkler`，
+2 个 static 函数：`jaro(_:_:)` / `similarity(_:_:)`（String,String → Double）；实现委托给同模块
+`Sources/TextDiff/Support/JaroWinklerScoring.swift`（28 行，未单独导出）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、MARTHA/MARHTA、DWAYNE/DUANE、dixon/dicksonx、café/cafe、😀/中、空格、随机字母），加生成器 242 例 → **2,542 例** |
+| `gate` | **2,542 / 2,542**；原式覆盖率 28.6%（6/21 非空行） |
+| `check`（走 `portctl`） | **5,084 / 5,084 calls** |
+| `bench`（100 ms × 两侧） | 2 个函数，几何平均 **2.82x faster** |
+| `report` | 2,542/2,542，含桥 **2.88x**（2026-12-17 19:52 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **60 / 60 fresh calls match** |
+
+语义点：
+
+- **Jaro**：`window = max(max(a.count,b.count)/2 - 1, 0)`（注意长度 1 时是 0 而不是 Swift 另一个库的 -1）；在 `[i-window, i+window]` 内找首个未匹配的相等字符；匹配后按顺序数转置，`t = Double(transpositions / 2)` 是**整数除法**后再转 Double；两边空为 1、一边空为 0、无匹配为 0。
+- **Jaro-Winkler**：`base + Double(prefix) * 0.1 * (1 - base)`，`prefix` 最多 4 个相等 `Character`；该实现**无条件应用**前缀加成（不要求 base > 0.7）。
+- **Swift 模块源文件**：record 原来只编译单元文件 + harness，报 `cannot find 'JaroWinklerScoring' in scope`（依赖在同模块 `Support/` 而非同目录）。新增 `record.SwiftModuleSources`：从单元路径向上找 `Sources/`，取 `Sources/<Target>/` 下递归的全部 `.swift`（排除 `.build`/隐藏目录），record/bench/fuzz 编译时都带上；record 在整模块编译失败时回退到单元 + recorder。测试 `TestSwiftModuleSourcesCollectsSupportFiles`。
+
 ## 怎么重跑
 
 ```sh

@@ -486,7 +486,9 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		binary := filepath.Join(dir, "bench-bin")
-		build := exec.Command("swiftc", "-O", unitPath, harness, "-o", binary)
+		sources := append([]string{"-O", unitPath}, record.SwiftModuleSources(unitPath)...)
+		sources = append(sources, harness, "-o", binary)
+		build := exec.Command("swiftc", sources...)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the timing harness: %w", err)

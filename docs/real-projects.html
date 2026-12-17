@@ -294,6 +294,17 @@ combine 函数可搬：<code>crc32_combine_gen64</code>、<code>crc32_combine_ge
 语义点（原库的 bug 也照搬）：
 </p>
 <ul><li>原式 <code>for (i in 1..rhsLength - 1)</code> 与 <code>for (j in 1..lhsLength - 1)</code> <strong>漏掉两个字符串的最后一个字符</strong>；<code>newCost[0]</code> 初始为 0，每轮设为 i。Go 端口逐行复现，不改「修好」。</li><li><code>lhsLength == 0</code>：若 rhs 长度 ≤1，循环不执行，最后 <code>cost[-1]</code> 抛 <code>ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 0</code>；若 rhs 长度 ≥2，第一次 <code>newCost[0] = i</code> 抛 <code>Index 0 out of bounds for length 0</code>。端口按相同顺序返回同文案错误。</li><li>Kotlin <code>CharSequence</code> 索引是 <strong>UTF-16 code unit</strong>：Go 端口用 <code>utf16.Encode([]rune(s))</code>，emoji 代理对按两个单元比较。</li><li>该单元走 Kotlin record 的扩展函数路径：<code>receiver.levenshtein(rhs)</code>；包的导入 <code>import org.glureau.klevenshtein.*</code> 与 <code>--only</code> 无关，recorder 直接编译单文件 + harness。</li></ul>
+<h2>Swift <code>JaroWinkler</code>（arraypress/swift-text-diff）：2 个静态函数、2,542 例（2026-12-17）</h2>
+<p>
+<code>arraypress/swift-text-diff</code> 的 <code>Sources/TextDiff/Core/JaroWinkler.swift</code>（21 非空行）是 <code>public enum JaroWinkler</code>，
+2 个 static 函数：<code>jaro(_:_:)</code> / <code>similarity(_:_:)</code>（String,String → Double）；实现委托给同模块
+<code>Sources/TextDiff/Support/JaroWinklerScoring.swift</code>（28 行，未单独导出）。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串对（空串、MARTHA/MARHTA、DWAYNE/DUANE、dixon/dicksonx、café/cafe、😀/中、空格、随机字母），加生成器 242 例 → <strong>2,542 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,542 / 2,542</strong>；原式覆盖率 28.6%（6/21 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,084 / 5,084 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>2 个函数，几何平均 <strong>2.82x faster</strong></td></tr><tr><td><code>report</code></td><td>2,542/2,542，含桥 <strong>2.88x</strong>（2026-12-17 19:52 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>60 / 60 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong>Jaro</strong>：<code>window = max(max(a.count,b.count)/2 - 1, 0)</code>（注意长度 1 时是 0 而不是 Swift 另一个库的 -1）；在 <code>[i-window, i+window]</code> 内找首个未匹配的相等字符；匹配后按顺序数转置，<code>t = Double(transpositions / 2)</code> 是<strong>整数除法</strong>后再转 Double；两边空为 1、一边空为 0、无匹配为 0。</li><li><strong>Jaro-Winkler</strong>：<code>base + Double(prefix) * 0.1 * (1 - base)</code>，<code>prefix</code> 最多 4 个相等 <code>Character</code>；该实现<strong>无条件应用</strong>前缀加成（不要求 base &gt; 0.7）。</li><li><strong>Swift 模块源文件</strong>：record 原来只编译单元文件 + harness，报 <code>cannot find &#x27;JaroWinklerScoring&#x27; in scope</code>（依赖在同模块 <code>Support/</code> 而非同目录）。新增 <code>record.SwiftModuleSources</code>：从单元路径向上找 <code>Sources/</code>，取 <code>Sources/&lt;Target&gt;/</code> 下递归的全部 <code>.swift</code>（排除 <code>.build</code>/隐藏目录），record/bench/fuzz 编译时都带上；record 在整模块编译失败时回退到单元 + recorder。测试 <code>TestSwiftModuleSourcesCollectsSupportFiles</code>。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

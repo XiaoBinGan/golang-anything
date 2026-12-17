@@ -319,7 +319,10 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		binary := filepath.Join(dir, "fuzz-bin")
-		build := exec.Command("swiftc", "-O", filepath.Join(root, m.Unit), harness, "-o", binary)
+		unitSwift := filepath.Join(root, m.Unit)
+		sources := append([]string{"-O", unitSwift}, record.SwiftModuleSources(unitSwift)...)
+		sources = append(sources, harness, "-o", binary)
+		build := exec.Command("swiftc", sources...)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
