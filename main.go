@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"flag"
@@ -2445,20 +2446,39 @@ func loadKnownDiffs(crateDir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list []knownDiff
-	if err := json.Unmarshal(raw, &list); err != nil {
+	var rawList []struct {
+		Fn   *string `json:"fn"`
+		Args *[]any  `json:"args"`
+		Why  *string `json:"why"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rawList); err != nil {
+		return nil, fmt.Errorf("known-diffs.json: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("known-diffs.json: trailing data after the entry list")
+		}
 		return nil, fmt.Errorf("known-diffs.json: %w", err)
 	}
 	out := map[string]string{}
-	for _, d := range list {
-		if strings.TrimSpace(d.Why) == "" {
-			return nil, fmt.Errorf("known-diffs.json: the entry for %s has no why", d.Fn)
+	for _, d := range rawList {
+		if d.Fn == nil || strings.TrimSpace(*d.Fn) == "" {
+			return nil, fmt.Errorf("known-diffs.json: an entry has no fn")
 		}
-		key := diff.CallKey(d.Fn, d.Args)
+		if d.Args == nil {
+			return nil, fmt.Errorf("known-diffs.json: the entry for %s is missing args (use [] for a zero-argument call)", *d.Fn)
+		}
+		if d.Why == nil || strings.TrimSpace(*d.Why) == "" {
+			return nil, fmt.Errorf("known-diffs.json: the entry for %s has no why", *d.Fn)
+		}
+		key := diff.CallKey(*d.Fn, *d.Args)
 		if _, dup := out[key]; dup {
-			return nil, fmt.Errorf("known-diffs.json: duplicate entry for %s", d.Fn)
+			return nil, fmt.Errorf("known-diffs.json: duplicate entry for %s", *d.Fn)
 		}
-		out[key] = d.Why
+		out[key] = *d.Why
 	}
 	return out, nil
 }

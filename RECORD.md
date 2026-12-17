@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（292 条）
+## 四、让检查本身可信（293 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: validate known-diffs entries strictly**
+  - gate 深度续：`loadKnownDiffs` 原来 `json.Unmarshal` 到 `[]knownDiff`，未知字段（如把 `args` 写成 `argz`）被忽略且 `Args` 变 nil；对零参导出这会静默匹配，坏条目也可能在很久以后才以 stale 形式暴露。现在用 `json.Decoder` + `DisallowUnknownFields` 解码到 `{Fn *string, Args *[]any, Why *string}`，要求 `fn` 非空、`args` 字段存在（零参必须显式 `[]`）、`why` 非空，并检测数组后的尾随数据；重复键检查保留。
+  - 测试：`cli_test.go` 新增 `TestLoadKnownDiffsRejectsUnknownFieldsAndMissingArgs`（未知字段报 `unknown field`、缺 args 报 `missing args`、空 fn 报 `no fn`、合法条目返回 1 项）；包级测试需 `bytes`/`io` 导入。
+  - 负向对照：`scripts/negative.sh` 第 56 条 known-diffs 块内新增第 60 条两个 `expect_fail`：`known-diffs.json` 含未知字段 `argz` 必须失败、缺 `args` 必须失败，且 stderr 含 `known-diffs.json`；控制总数 60→62。
+  - 文档：`docs/manual.md` known-diffs 说明补“三项必填、未知字段/缺 args 报错、零参写 []”；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: resolve import aliases in the cheat guard**
   - gate 深度续：上一轮按标识符名匹配 `os`/`syscall`/`ioutil`，端口只要 `import o "os"` 再调 `o.ReadFile`/`o.StartProcess`，或 `import s "syscall"` 调 `s.Exec` 就能绕过；`import . "os"` 则没有选择器。
   - 修复：`internal/diff/guard.go` 为每个文件建立 `local name → import path` 映射（默认 `filepath.Base(path)`，有别名用别名，`_` 不映射），选择器规则按解析后的 path 判定（os.StartProcess；syscall.Exec/ForkExec/StartProcess；os.ReadFile/Open/OpenFile/ReadDir；io/ioutil.ReadFile/ReadDir），未解析到导入时回退到旧名字；对 `os`/`syscall`/`io/ioutil` 的 dot-import 直接报 `dot-imports …`。os/exec、plugin 的 import 规则仍按 path 拦截。

@@ -1175,6 +1175,22 @@ gofmt -w go-ports/u-go/port.go
 expect_fail "gate rejects a stale known-diff after the port is fixed" $?
 grep -q 'stale known-diff' ${NEG}/negative-knowndiff/stale.err ||
   { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/stale.err)"; failures=$((failures + 1)); }
+# 60. known-diffs schema: unknown fields and missing args are rejected before matching, so a typo cannot
+#     silently accept a zero-argument call.
+cat > go-ports/u-go/known-diffs.json <<'JSONKNOWN'
+[{"fn":"twice","args":[7],"why":"ok","argz":[1]}]
+JSONKNOWN
+"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/unknown.err 2>&1
+expect_fail "gate rejects an unknown field in known-diffs.json" $?
+grep -q 'known-diffs.json' ${NEG}/negative-knowndiff/unknown.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/unknown.err)"; failures=$((failures + 1)); }
+cat > go-ports/u-go/known-diffs.json <<'JSONKNOWN'
+[{"fn":"twice","why":"ok"}]
+JSONKNOWN
+"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/noargs.err 2>&1
+expect_fail "gate rejects a known-diff with missing args" $?
+grep -q 'known-diffs.json' ${NEG}/negative-knowndiff/noargs.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/noargs.err)"; failures=$((failures + 1)); }
 cd "$ROOT"
 rm -rf ${NEG}/negative-knowndiff
 

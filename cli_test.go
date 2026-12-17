@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,31 @@ func TestBuildNamesTheMissingBridgeStep(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "golang-anything bridge") || !strings.Contains(err.Error(), "cmd/portctl") {
 		t.Fatalf("error does not name the missing bridge step: %v", err)
+	}
+}
+
+func TestLoadKnownDiffsRejectsUnknownFieldsAndMissingArgs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "known-diffs.json")
+	write := func(body string) {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`[{"fn":"f","args":[],"why":"ok","argz":[1]}]`)
+	if _, err := loadKnownDiffs(dir); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Errorf("unknown field err = %v, want unknown field", err)
+	}
+	write(`[{"fn":"f","why":"ok"}]`)
+	if _, err := loadKnownDiffs(dir); err == nil || !strings.Contains(err.Error(), "missing args") {
+		t.Errorf("missing args err = %v, want missing args", err)
+	}
+	write(`[{"fn":"","args":[],"why":"ok"}]`)
+	if _, err := loadKnownDiffs(dir); err == nil || !strings.Contains(err.Error(), "no fn") {
+		t.Errorf("empty fn err = %v, want no fn", err)
+	}
+	write(`[{"fn":"f","args":[],"why":"ok"}]`)
+	if got, err := loadKnownDiffs(dir); err != nil || len(got) != 1 {
+		t.Errorf("valid known-diff = %v, err = %v", got, err)
 	}
 }
