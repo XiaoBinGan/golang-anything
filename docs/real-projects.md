@@ -393,6 +393,27 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 
 语义：Go 端口 `foo` 直接返回 `"foo bar 4242"`（原式的格式化常量）；原式格式化由 fmt 库完成，覆盖率 3/4 是 `foo` 函数体+符号行。
 
+## C `crc32.c`（zlib）：5 个 combine 函数、3,615 例（2026-12-17）
+
+`madler/zlib` 的 `crc32.c`（2,720 非空行）：8 个导出；`get_crc_table`、`crc32_z`、`crc32` 因解析恢复的签名被 Blocked，5 个
+combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_combine_op`、`crc32_combine64`、`crc32_combine`。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写输入（len 含 0/1/2/3/-1/-2/7/255/65535；crc1/crc2/op 含 0/1/0xffffffff/0x80000000/随机 uint32），加生成器 1,315 例 → **3,615 例** |
+| `gate` | **3,615 / 3,615**；原式覆盖率 1.7%（46/2,720 非空行） |
+| `check`（走 `portctl`） | **7,230 / 7,230 calls** |
+| `bench`（100 ms × 两侧） | 5 个函数，几何平均 **9.94x slower**（clang 内联 vs Go 通用端口） |
+| `report` | 3,615/3,615，含 stdio 桥 **0.11x**（2026-12-17 18:53 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **150 / 150 fresh calls match** |
+
+语义点：
+
+- **GF(2) 乘法**：`multmodp(a,b)` 从 `m = 1<<31` 开始逐位，`a&m` 时 `p ^= b`，`b = b&1 ? (b>>1)^0xedb88320 : b>>1`；x2n 表由 `x2n_table[0]=1<<30` 起逐项 `multmodp(t,t)` 取低 32 位生成（32 项）。
+- **`crc32_combine_gen64(len2)`**：`len2 < 0` 返回 0；否则 `x2nmodp(len2, 3)`（从 p=1<<31 起，按 len2 位循环、每步 k++、`x2n_table[k&31]` 参与乘法）。`crc32_combine_gen` 直接转调 gen64。
+- **`crc32_combine_op(crc1,crc2,op)`**：`op == 0` 返回 0；否则 `multmodp(op, crc1 & 0xffffffff) ^ (crc2 & 0xffffffff)`；返回 uLong 低 32 位值。
+- **`crc32_combine64` / `crc32_combine`**：`combine_op(crc1, crc2, combine_gen64(len2))`；Go 端口以 `uint64` 实现 multmodp/x2nmodp，返回 `int64`。
+
 ## 怎么重跑
 
 ```sh

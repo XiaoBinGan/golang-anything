@@ -265,6 +265,16 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 <p>
 语义：Go 端口 <code>foo</code> 直接返回 <code>&quot;foo bar 4242&quot;</code>（原式的格式化常量）；原式格式化由 fmt 库完成，覆盖率 3/4 是 <code>foo</code> 函数体+符号行。
 </p>
+<h2>C <code>crc32.c</code>（zlib）：5 个 combine 函数、3,615 例（2026-12-17）</h2>
+<p>
+<code>madler/zlib</code> 的 <code>crc32.c</code>（2,720 非空行）：8 个导出；<code>get_crc_table</code>、<code>crc32_z</code>、<code>crc32</code> 因解析恢复的签名被 Blocked，5 个
+combine 函数可搬：<code>crc32_combine_gen64</code>、<code>crc32_combine_gen</code>、<code>crc32_combine_op</code>、<code>crc32_combine64</code>、<code>crc32_combine</code>。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写输入（len 含 0/1/2/3/-1/-2/7/255/65535；crc1/crc2/op 含 0/1/0xffffffff/0x80000000/随机 uint32），加生成器 1,315 例 → <strong>3,615 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>3,615 / 3,615</strong>；原式覆盖率 1.7%（46/2,720 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>7,230 / 7,230 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>5 个函数，几何平均 <strong>9.94x slower</strong>（clang 内联 vs Go 通用端口）</td></tr><tr><td><code>report</code></td><td>3,615/3,615，含 stdio 桥 <strong>0.11x</strong>（2026-12-17 18:53 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>150 / 150 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong>GF(2) 乘法</strong>：<code>multmodp(a,b)</code> 从 <code>m = 1&lt;&lt;31</code> 开始逐位，<code>a&amp;m</code> 时 <code>p ^= b</code>，<code>b = b&amp;1 ? (b&gt;&gt;1)^0xedb88320 : b&gt;&gt;1</code>；x2n 表由 <code>x2n_table[0]=1&lt;&lt;30</code> 起逐项 <code>multmodp(t,t)</code> 取低 32 位生成（32 项）。</li><li><strong><code>crc32_combine_gen64(len2)</code></strong>：<code>len2 &lt; 0</code> 返回 0；否则 <code>x2nmodp(len2, 3)</code>（从 p=1&lt;&lt;31 起，按 len2 位循环、每步 k++、<code>x2n_table[k&amp;31]</code> 参与乘法）。<code>crc32_combine_gen</code> 直接转调 gen64。</li><li><strong><code>crc32_combine_op(crc1,crc2,op)</code></strong>：<code>op == 0</code> 返回 0；否则 <code>multmodp(op, crc1 &amp; 0xffffffff) ^ (crc2 &amp; 0xffffffff)</code>；返回 uLong 低 32 位值。</li><li><strong><code>crc32_combine64</code> / <code>crc32_combine</code></strong>：<code>combine_op(crc1, crc2, combine_gen64(len2))</code>；Go 端口以 <code>uint64</code> 实现 multmodp/x2nmodp，返回 <code>int64</code>。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

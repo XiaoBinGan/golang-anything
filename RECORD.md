@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（279 条）
+## 四、让检查本身可信（280 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port zlib crc32 combine functions to Go**
+  - C 第二个真实单元：`/tmp/zlib`（madler/zlib SSH shallow clone）的 `crc32.c`（2,720 非空行）；8 个导出中 `get_crc_table`/`crc32_z`/`crc32` 因 parser recover 的签名 Blocked，5 个 combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_combine_op`、`crc32_combine64`、`crc32_combine`（参数/返回都按 int dialect）。
+  - Go 端口 `go-ports/cr/port.go`：`multmodp(a,b)` 从 m=1<<31 逐位 GF(2) 乘、反射多项式 0xedb88320；`x2nTable[0]=1<<30`，逐项 `multmodp(t,t)` 低 32 位共 32 项；`x2nmodp(n,k)` 从 p=1<<31 按位循环 `x2nTable[k&31]`；gen64 负 len 返回 0；op 的 op==0 返回 0，否则 `multmodp(op, crc1&0xffffffff) ^ (crc2&0xffffffff)`；combine64/combine 转调 op(crc1,crc2,gen64(len))。
+  - 输入：Python 生成 2,300 条（len 边界含负数/0/1/2/3/7/255/65535；crc1/crc2/op 含 0/1/0xffffffff/0x80000000/随机 uint32；5 个函数覆盖），`record --unit crc32.c --inputs go-ports/cr/inputs.jsonl go-ports/cr` → **Recorded 3615 cases for 5 functions**（+生成器 1,315 例）。
+  - 实测（crate `/tmp/zlib/go-ports/cr`，不进仓以免带入 zlib 源文件）：`gate` **3,615/3,615**，覆盖率 1.7%（46/2,720 非空行）；`check` **7,230/7,230 calls**；`bench` 5 个函数几何平均 **9.94x slower**（clang 内联 vs Go 通用端口）；`report` 3,615/3,615、含桥 **0.11x**（2026-12-17 18:53 darwin/arm64）；`fuzz --count 30 --seed 5` **150/150 fresh calls match**。
+  - 文档：README 中/英文 C 行追加 crc32 结果、Checked on 加 `zlib crc32 combine 3,615/3,615`；docs/real-projects.md 新增一节（4 个语义点）；ROADMAP §五更新为 C 有 zlib 两单元、下一步 Kotlin/Rust/Swift/C++；CHANGELOG 新增 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port fmtlib foo and support C++ project flags**
   - ROADMAP §五 的 fmt（C++）：`fmtlib/fmt` 唯一用当前 recorder 可搬的单元是 `test/static-export-test/library.cc`（5 行，`__attribute__((visibility("default"))) std::string foo()` = `fmt::format(FMT_COMPILE("foo bar {}"), 4242)`）；`src/` 的导出要么返回 enum/结构体、要么参数是 `buffer/char*/fmt_arg*`（Blocked），要么依赖 gtest。`scaffold` 后 `record` 得 1 例 `{"fn":"foo","args":[],"ok":"foo bar 4242"}`；Go 端口 `go-ports/lib/port.go` 的 `foo` 返回 `"foo bar 4242"`。
   - 工具修复 1（C++ include/头文件模式）：新增 `record.CXXProjectFlags(unitPath)`，从单元目录向上最多 6 层找最近 `include/` 目录并返回 `-I<abs>`；发现 `<inc>/fmt/base.h` 再返回 `-DFMT_HEADER_ONLY`（fmt 默认需链接 libfmt，头文件模式才可单独编译）；在 record C++ 编译、bench C++ 编译、fuzz C++ 编译三处追加。测试 `TestCXXProjectFlagsFindsIncludeAndFmtHeaderOnly`（无 include → nil；建 `include/fmt/base.h` → `-I<root>/include` + `-DFMT_HEADER_ONLY`）。

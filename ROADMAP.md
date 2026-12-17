@@ -251,11 +251,11 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 
 ## 五、真实项目：扩大到每语言 3 个
 
-`scripts/survey-real.sh` 已能跑任意目录。2026-12-17 已补齐：zlib `adler32.c` 2,754 例、Google.Protobuf C#
+`scripts/survey-real.sh` 已能跑任意目录。2026-12-17 已补齐：zlib `adler32.c` 2,754 例与 `crc32.c` combine 3,615 例、Google.Protobuf C#
 `CodedOutputStream.ComputeSize.cs` 2,682 例与 `WireFormat.GetTagFieldNumber` 2,316 例、commons-lang `ClassPathUtils` 2,482 例、
 strsim-rs 2,784 例、Kotlin-arrow `String.escaped()` 2,391 例、PEAR `Validate` 2,361 例、swift-string-similarity 3,030 例、
 fmtlib/fmt `test/static-export-test/library.cc`（`foo()`，1 例，无参）——数字与语义见 docs/real-projects.md。
-下一步：给仍只有 1 个真实单元的语言各补到 3 个，并找比 fmt 的 5 行测试单元更有参数的真实 C++ 单元。
+下一步：Kotlin/Rust/Swift/C++ 各再补真实单元（C 现有 zlib 两单元），并找比 fmt 的 5 行测试单元更有参数的真实 C++ 单元。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
