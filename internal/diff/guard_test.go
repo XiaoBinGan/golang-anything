@@ -171,15 +171,16 @@ func TestCheatGuardRejectsNetworkImportsAndEnvironmentReads(t *testing.T) {
 import (
 	"net/http"
 	"os"
+	"syscall"
 )
 
-func look() { _, _ = http.Get("http://127.0.0.1:8080/"); _ = os.Getenv("ORIGINAL_URL") }
+func look() { _, _ = http.Get("http://127.0.0.1:8080/"); _ = os.Getenv("ORIGINAL_URL"); _, _ = syscall.Getenv("ORIGINAL_URL") }
 `
 	if err := os.WriteFile(filepath.Join(dir, "net.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(CheatGuard(dir), "\n")
-	for _, want := range []string{"imports net/http (a port must not call the network)", "calls os.Getenv (a port must not read the environment)"} {
+	for _, want := range []string{"imports net/http (a port must not call the network)", "calls os.Getenv (a port must not read the environment)", "calls syscall.Getenv (a port must not read the environment)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
 		}

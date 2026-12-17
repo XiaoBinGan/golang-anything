@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（306 条）
+## 四、让检查本身可信（307 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject syscall.Getenv in the cheat guard**
+  - gate 深度续：环境读取规则只查 `os.Getenv`/`LookupEnv`/`Environ`，端口可 `import "syscall"` 后调 `syscall.Getenv("ORIGINAL_URL")` 来依赖环境给出答案。
+  - 修复：`internal/diff/guard.go` 的 syscall 选择器（按解析后的 pkg path）新增 `Getenv`，报 `calls syscall.Getenv (a port must not read the environment)`。
+  - 测试：`TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 的源文件新增 `syscall.Getenv` 调用，并断言新 finding；原有 guard 测试通过。
+  - 文档：`docs/manual.md` gate 行补 `syscall.Getenv`；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: identify stdlib imports with go/build in the cheat guard**
   - gate 深度续：上一轮的外部 import 规则只看首段是否含 `.`；`go.mod` 的 `replace helper => ../cheat` 可造出无点 import `helper`，被当成标准库放行，helper 代码在 crate 外，guard 扫不到。
   - 修复：`internal/diff/guard.go` 新增 `isStdlibImport(p)`，用 `go/build.Default.Import(p, ".", build.FindOnly)` 并要求 `pkg.Goroot`；外部 import 规则改为 `!own && !isStdlibImport(p) && 非 x/net/x/sys` 就报 `imports <path> (a port may only use the standard library or its own crate)`，无点本地 replace 模块也被拒；x/net/x/sys 仍有各自报错。

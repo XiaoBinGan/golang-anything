@@ -165,6 +165,8 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "Getenv" || x.Sel.Name == "LookupEnv" || x.Sel.Name == "Environ"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read the environment)", name, x.Sel.Name))
+					case pkg == "syscall" && x.Sel.Name == "Getenv":
+						add(fmt.Sprintf("%s calls syscall.Getenv (a port must not read the environment)", name))
 					case pkg == "io/fs" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir" || x.Sel.Name == "WalkDir" || x.Sel.Name == "Glob"):
 						add(fmt.Sprintf("%s calls fs.%s (a port must not read files at run time)", name, x.Sel.Name))
 					case pkg == "io/ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):

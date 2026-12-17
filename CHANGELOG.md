@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝 `syscall.Getenv`**：端口可绕过 `os.Getenv` 规则用 `syscall.Getenv` 读环境变量。syscall 选择器新增 `Getenv`（报 `calls syscall.Getenv (a port must not read the environment)`）；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 增加 syscall.Getenv 断言；docs/manual.md 更新。
 - **cheat guard 用 go/build 判定标准库 import**：外部模块规则原来只看路径首段是否含点，`go.mod` 里 `replace helper => ../cheat` 的无点本地模块会被当作标准库。现在 `isStdlibImport` 用 `build.Default.Import(p, ".", build.FindOnly)` 查 `Goroot`，非 GOROOT 的外部路径（有/无点）都报 `a port may only use the standard library or its own crate`；测试 `TestCheatGuardRejectsExternalModuleImports` 增加无点 `helper` 断言；docs/manual.md 更新。
 - **cheat guard 拒绝外部模块 import**：端口可 import 同模块或远程模块里的 helper 包（代码不在 crate 目录，guard 扫不到）。`CheatGuard` 读取 manifest 的 `crate` 路径，只允许标准库（首段无点）与自身 crate 前缀的 import，其余带域名首段的外部路径报 `imports <path> (a port may only use the standard library or its own crate)`；测试 `TestCheatGuardRejectsExternalModuleImports`；negative.sh 新增第 70 条对照（import 本仓 internal/diff 必须红，删除后 sample 通过）；对照总数 72→73；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.OpenRoot`**：Go 1.24 的 `os.OpenRoot` 可通过 Root 的 `Open`/`ReadFile` 读文件，绕开 `os.Open`/`os.ReadFile` 选择器。`CheatGuard` 的 os 文件读取规则新增 `OpenRoot`（报 `calls os.OpenRoot (a port must not read files at run time)`）；测试 `TestCheatGuardRejectsOpenRoot`；negative.sh 新增第 69 条对照（必须红，删除后 sample 通过）；对照总数 71→72；docs/manual.md 更新。
