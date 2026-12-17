@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（318 条）
+## 四、让检查本身可信（319 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record Lua units with a generated harness**
+  - Lua analyze 之后补 recorder：`internal/record/lua_recorder.go` 生成 Lua harness；读取 unit 源并在 chunk 末尾追加 `return <planned names>`，使 `local function` 也能被取到；调用参数用 `luaLiteral`，`--inputs` 的调用在生成时内联，结果用 `pcall` 捕获并输出 JSONL（字符串/数组/对象/NaN/Infinity/-0 marker）。
+  - `record.go`：`runtimeFor` 识别 `.lua`；新增 `case "lua"` 生成 `work/recorder.lua`，执行 `luajit recorder.lua <staged>`，找不到 `luajit` 时回退 `lua`；错误信息语言列表加入 Lua。
+  - 测试：`internal/record/lua_recorder_test.go` `TestLuaRecorderRunsGlobalAndLocalFunctions`（luajit 存在时执行；unit 含 local `add` 与 global `greet`，带 `--inputs` `greet("Ada")`，验证 global/local 都有成功用例且录到 `hi Ada`）；手动 `scaffold` + `record` Lua fixture 成功（68 cases / 2 functions）。
+  - 文档：README（英/中）Lua 行从 analyze only 升为 Tested（仍无 bench/takeover），ROADMAP 补 record；CHANGELOG 新增 +1。
 - **feat: wire Lua analyze-only into the parser**
   - roadmap §6 续：Lua grammar 已在 parser 依赖中，但 `LangOf` 不认 `.lua`、planned 把它列为未接线；本轮只做 analyze（导出提取），不写 recorder/takeover。
   - 实现：`internal/ts/types.go` 新增 `Lua Lang = "lua"` 与 `.lua` 的 `LangOf`；`internal/ts/parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/lua`、`language()` 返回 `lua.GetLanguage()`、`ParseSource` 调 `luaExports`。`luaExports` 读顶层 `function_statement` 的 `function_name`（仅单个 `identifier`，跳过 `M.mul`/`obj:method`），参数取 `parameter_list` 的 `identifier` 并标 `any`，有 parse error 时写 Blocked；新增 `internal/ts/lua_test.go` `TestLuaExportsReadsTopLevelFunctions`。

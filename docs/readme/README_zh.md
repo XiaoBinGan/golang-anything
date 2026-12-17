@@ -168,7 +168,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**十六种语言在这个工具的路线图上**：十三种已在 parse 接线（十二种能跑 parse → record → gate；Lua 仅 analyze），三种 grammar 已在依赖里、接线未做。
+**十六种语言在这个工具的路线图上**：十三种已在 parse 接线（十三种能 record；Lua 还没有 takeover），三种 grammar 已在依赖里、接线未做。
 下面第一张表是路线图，第二张表是**已经能接管调用方**的那十种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
@@ -186,7 +186,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Rust | **Verified** | `rapidfuzz/strsim-rs`（`jaro`、`jaro_winkler`、`levenshtein`、`normalized_levenshtein`、`osa_distance`、`damerau_levenshtein`、`normalized_damerau_levenshtein`、`sorensen_dice`）：`gate` 2,784/2,784，`check` 走 `portctl` 5,568/5,568，`bench` 320.85x faster，`report` 274.29x，覆盖率 27.7%（323/1166），`fuzz` 240/240；泛型函数与 `hamming`（enum 返回）保持 Blocked。`Noskcaj19/rust-levenshtein`（`distance(&str,&str)`）：`gate` 2,360/2,360，`check` 走 `portctl` 4,708/4,708，`bench` 391.75x faster，`report` 334.83x，覆盖率 23.0%（17/74），`fuzz` 30/30；原式用字节长度索引字符、多字节输入会 panic，端口复现该错误；Rust bench 现在对 panic 的生成调用 catch_unwind。`sophistic/fast-levenshtein`（`levenshtein(&str,&str)`）：`gate` 2,360/2,360，`check` 走 `portctl` 4,720/4,720，`bench` 126.47x faster，`report` 124.09x，覆盖率 16.3%（79/486），`fuzz` 30/30。本仓 fixture：`record` 用 `rustc`/cargo 把生成的 harness 和单元一起编，`gate` 比对答案。标量参数与 `bool`/数字/`String`/`char`/`Vec<u8>` 参数和 `bool`/数字/`String`/`Option`/`Result`/`Vec` 返回能录；`&self` 方法、结构体返回、没有字面量的参数会被**标 Blocked 并写明原因**（`rustBlockUnsupported`），引用了别的 crate 的单元也一样——405k 行的 Rust 工作区给出了 424 个可规划单元，这就是目前能录的那一类。顶层函数（Display 参数）通过内联 tab 协议模块接管；`&self`、结构体返回与其它 crate 保持 Blocked |
 | Swift | **Verified** | `atacan/swift-string-similarity`（`Sources/StringSimilarity/StringSimilarity.swift`；`--only` 6 个函数：`levenshteinDistance`、`levenshteinSimilarity`、`damerauLevenshteinDistance`、`damerauLevenshteinSimilarity`、`tokenSimilarity`、`tokenSortSimilarity`）：`gate` 3,030/3,030，`check` 走 `portctl` 6,060/6,060，`bench` 1.44x faster，`report` 1.43x，覆盖率 26.3%（84/320），`fuzz` 180/180；optional 返回/枚举参数保持 Blocked，jaro 与 mostFreqK 系列因原式在长度 1 区间和负 prefix k 上会 trap 被 `--only` 排除。`arraypress/swift-text-diff` 的 `TextDiff/Core/JaroWinkler.swift`（Swift 第二个真实单元：`JaroWinkler.jaro` / `similarity`）：`gate` 2,542/2,542，`check` 走 `portctl` 5,084/5,084，`bench` 2.82x faster，`report` 2.88x，覆盖率 28.6%（6/21），`fuzz` 60/60；`TextDiff/Core/Levenshtein.swift`（Swift 第三个真实单元：`Levenshtein.distance` / `similarity`）：`gate` 2,542/2,542，`check` 走 `portctl` 5,084/5,084，`bench` 1.13x faster，`report` 1.24x，覆盖率 27.3%（6/22），`fuzz` 60/60；record/bench/fuzz 现在收集同一 SwiftPM 模块 `Sources/<Target>` 下的其它源文件。`record` 生成 `main.swift` 并按 Swift 外部标签调用，`swiftc` 编译运行；`enable` 接管顶层函数与单个类型内的 static/class 函数（`Port.swift` + `portctl`） |
 | Scala | Planned | 同上 |
-| Lua | analyze only | 顶层 `function` / `local function` 导出提取；录制器待写 |
+| Lua | Tested | 顶层 `function` / `local function` 导出提取；本仓 fixture：`luajit` 下 `record` 两个函数 68 例（local 通过 appended return 加载），暂无 bench/takeover |
 | Bash | Planned | 同上 |
 | Elixir | Planned | 同上 |
 
@@ -278,7 +278,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
 `go install` 与原式需要的包管理器。
 
-**支持哪些语言？** 十三种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust；Lua 仅 analyze），
+**支持哪些语言？** 十三种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust；Lua 也能 record，但还没有 takeover），
 另有三种 grammar 已在依赖里、接线未做（Scala、Bash、Elixir），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Lua recorder（generated luajit harness）**：`internal/record/lua_recorder.go` 生成调用脚本：读取 unit 源并把计划函数名追加到 chunk 末尾的 `return`（因此 `local function` 也可调用），调用参数用 Lua literal，`--inputs` 内联，`pcall` 捕获错误并输出 JSONL（NaN/Infinity/-0 marker）；`record` 的 `runtimeFor` 接 `.lua`，优先 `luajit`、回退 `lua`。新增 `TestLuaRecorderRunsGlobalAndLocalFunctions`（luajit 存在时跑，录到 global/local 两函数 + `--inputs` 的 `hi Ada`）；README（英/中）把 Lua 升为 **Tested**（仍无 bench/takeover），ROADMAP 注明 record 已接。
 - **Lua analyze-only 接线**：`LangOf` 识别 `.lua`，tree-sitter `lua` grammar 进入 `language()` 与 `ParseSource`；`luaExports` 提取顶层 `function name(...)`/`local function name(...)`（参数类型 `any`，跳过 `M.mul` 与 `:method`）；planned 列表移除 `.lua`；新增 `TestLuaExportsReadsTopLevelFunctions`；smoke 的 planned 夹具改用 `.scala` 并更新 roadmap 输出断言；README/ROADMAP 更新（Lua 为 analyze only，剩余候选 Scala/Bash/Elixir）；站点重建。
 - **cheat guard 拒绝 `//go:cgo_*` 指令**：端口可在注释里写 `//go:cgo_import_dynamic` 等指令引用本机动态符号而不 `import "C"`；`CheatGuard` 现在把这些指令报 `uses a //go:cgo_* directive (a port must not call native code)`；测试 `TestCheatGuardRejectsEmbedLinknameAndRuntimeFileReads` 增加断言；docs/manual.md 更新。
 - **cheat guard 拒绝低层 syscall socket 调用**：`syscall.Socket`/`Connect`/`Bind`/`Listen`/`Accept`/`Accept4`/`Sendto`/`Recvfrom` 也加入 native syscall 规则（报 `calls syscall.<name> (a port must not call native syscalls)`），与 net 导入规则一致；测试 `TestCheatGuardRejectsSyscallOpenAndXSys` 增加 Socket 断言；docs/manual.md 更新。

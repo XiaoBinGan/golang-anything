@@ -412,6 +412,23 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		return summarise(list, unitPath, opts, work, throws)
+	case "lua":
+		var luaExtras []inputCall
+		if extra != "" {
+			luaExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		recorder := filepath.Join(work, "recorder.lua")
+		if err := os.WriteFile(recorder, []byte(luaRecorder(plan, unitPath, onlySet(opts.Only), luaExtras)), 0o644); err != nil {
+			return Summary{}, err
+		}
+		interp := "luajit"
+		if _, lookErr := exec.LookPath(interp); lookErr != nil {
+			interp = "lua"
+		}
+		cmd = exec.CommandContext(ctx, interp, recorder, staged)
 	case "c", "cpp":
 		// A C or C++ unit cannot be handed JSON either: the program that calls it is generated and compiled
 		// together with it, so the compiler checks every literal.
@@ -1273,6 +1290,8 @@ func runtimeFor(file string) (string, error) {
 		return "powershell", nil
 	case strings.HasSuffix(file, ".rs"):
 		return "rust", nil
+	case strings.HasSuffix(file, ".lua"):
+		return "lua", nil
 	case strings.HasSuffix(file, ".c"):
 		return "c", nil
 	case strings.HasSuffix(file, ".cc"), strings.HasSuffix(file, ".cpp"), strings.HasSuffix(file, ".cxx"),
@@ -1286,7 +1305,7 @@ func runtimeFor(file string) (string, error) {
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
 		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
 		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
-		"Swift (.swift). analyze reads more than it can record, which is why the plan says which languages it found", file)
+		"Swift (.swift) and Lua (.lua). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
 
 // javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the
