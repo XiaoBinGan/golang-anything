@@ -1110,6 +1110,25 @@ rm -f testdata/sample/port-rs/cheat_alias_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the aliased cheat" $?
 
+# 61. cheat guard rejects network imports and environment reads (a port must compute from its arguments).
+cat > testdata/sample/port-rs/cheat_net_tmp.go <<'GO'
+package port
+
+import (
+	"net/http"
+	"os"
+)
+
+func _cheatNet() { _, _ = http.Get("http://127.0.0.1:1/"); _ = os.Getenv("ORIGINAL_URL") }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-net.err 2>&1
+expect_fail "gate's cheat guard rejects network imports and env reads" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-net.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-net.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_net_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the network/env cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

@@ -93,6 +93,9 @@ func CheatGuard(crateDir string) []string {
 			case "plugin":
 				add(fmt.Sprintf("%s imports plugin (a port must not load the original)", name))
 			}
+			if p == "net" || p == "net/http" || p == "net/rpc" || p == "net/smtp" || strings.HasPrefix(p, "golang.org/x/net/") {
+				add(fmt.Sprintf("%s imports %s (a port must not call the network)", name, p))
+			}
 			local := filepath.Base(p)
 			if imp.Name != nil {
 				if imp.Name.Name == "." {
@@ -131,6 +134,8 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
+					case pkg == "os" && (x.Sel.Name == "Getenv" || x.Sel.Name == "LookupEnv" || x.Sel.Name == "Environ"):
+						add(fmt.Sprintf("%s calls os.%s (a port must not read the environment)", name, x.Sel.Name))
 					case pkg == "io/ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls ioutil.%s (a port must not read files at run time)", name, x.Sel.Name))
 					}

@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（293 条）
+## 四、让检查本身可信（294 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject network and environment access in the cheat guard**
+  - gate 深度续：cheat guard 已拦截进程/文件/嵌入，但端口仍可 `import "net/http"` 访问外部服务，或调 `os.Getenv`/`LookupEnv`/`Environ` 按环境给出答案；纯计算端口不应依赖网络或环境。
+  - 修复：`internal/diff/guard.go` 的 import 规则新增 `net`、`net/http`、`net/rpc`、`net/smtp` 及 `golang.org/x/net/` 前缀（报 “imports <path> (a port must not call the network)”）；选择器规则（配合别名解析的 pkg path）新增 `os.Getenv`/`os.LookupEnv`/`os.Environ`（报 “calls os.Getenv (a port must not read the environment)”）。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads`（net/http + os.Getenv 同时报出）；原有 5 个 guard 测试保持通过。
+  - 负向对照：`scripts/negative.sh` 新增第 61 条（`testdata/sample/port-rs/cheat_net_tmp.go` import net/http 并调 os.Getenv，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；对照总数 62→63。
+  - 文档：`docs/manual.md` gate 行补充网络导入与环境读取规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: validate known-diffs entries strictly**
   - gate 深度续：`loadKnownDiffs` 原来 `json.Unmarshal` 到 `[]knownDiff`，未知字段（如把 `args` 写成 `argz`）被忽略且 `Args` 变 nil；对零参导出这会静默匹配，坏条目也可能在很久以后才以 stale 形式暴露。现在用 `json.Decoder` + `DisallowUnknownFields` 解码到 `{Fn *string, Args *[]any, Why *string}`，要求 `fn` 非空、`args` 字段存在（零参必须显式 `[]`）、`why` 非空，并检测数组后的尾随数据；重复键检查保留。
   - 测试：`cli_test.go` 新增 `TestLoadKnownDiffsRejectsUnknownFieldsAndMissingArgs`（未知字段报 `unknown field`、缺 args 报 `missing args`、空 fn 报 `no fn`、合法条目返回 1 项）；包级测试需 `bytes`/`io` 导入。

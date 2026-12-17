@@ -144,3 +144,25 @@ func load() { _, _ = o.ReadFile("x"); _, _ = f.ReadFile("y"); _ = s.Exec("x", ni
 		t.Errorf("CheatGuard did not reject a dot import of os:\n%s", got)
 	}
 }
+
+func TestCheatGuardRejectsNetworkImportsAndEnvironmentReads(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import (
+	"net/http"
+	"os"
+)
+
+func look() { _, _ = http.Get("http://127.0.0.1:8080/"); _ = os.Getenv("ORIGINAL_URL") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "net.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{"imports net/http (a port must not call the network)", "calls os.Getenv (a port must not read the environment)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
+		}
+	}
+}
