@@ -843,8 +843,12 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if err != nil {
 		return Summary{}, err
 	}
-	fingerprint := fingerprint.Of(raw)
-	meta := map[string]any{"unit": opts.Unit.ID, "sha256": fingerprint, "throws": throws}
+	unitFingerprint := fingerprint.Of(raw)
+	casesSHA := ""
+	if casesRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cases.jsonl")); err == nil {
+		casesSHA = fingerprint.Of(casesRaw)
+	}
+	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws, "cases_sha256": casesSHA}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta), 0o644); err != nil {
 		return Summary{}, err
 	}
@@ -852,7 +856,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	for _, c := range list {
 		seen[c.Fn] = true
 	}
-	s := Summary{Cases: len(list), Functions: len(seen), Fingerprint: fingerprint, Throws: throws}
+	s := Summary{Cases: len(list), Functions: len(seen), Fingerprint: unitFingerprint, Throws: throws}
 	if len(opts.TestCommand) > 0 {
 		s.Untested, err = coverage(work, opts.Unit, opts.TestCommand)
 		if err != nil {

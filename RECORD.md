@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（307 条）
+## 四、让检查本身可信（308 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record and verify the cases table hash**
+  - gate 深度续：`recorded-from.json` 只保存原式 unit sha 与 throws；`cases.jsonl` 被改写（把错误 ok 改为端口答案）时 gate 无从发现，prompt 的“改 cases 必须红”只能靠人工 evidence。
+  - 修复：`internal/record/record.go` 的 `summarise` 在写 `recorded-from.json` 时算 `cases.jsonl` 的 `fingerprint.Of`，新增 `cases_sha256` 字段；`main.go` 新增 `checkCasesFresh(crate)`（无字段兼容旧记录；比当前 cases 文件 hash，不符报 `gate: stale cases: cases.jsonl changed since record (sha256 mismatch) — re-record or restore the recorded cases`，无法读取也报 stale cases），runGate 在 diff.Run 前调用。
+  - 测试：`cli_test.go` 新增 `TestCheckCasesFreshRejectsChangedCases`（合法 cases 通过，追加一行后报 stale cases）；需要记录 package 导入。
+  - 负向对照：`scripts/negative.sh` 新增第 71 条（备份 sample cases，追加首行合法用例，gate 必须失败且 stderr 含 `stale cases`；恢复后干净 sample 通过）；控制总数 73→74。
+  - 文档：`docs/manual.md` gate 行补 cases sha/stale cases；站点重建（docs/manual.html）；CHANGELOG 新增 +1；sample 的 recorded-from.json 由 hero/record 重新生成（含 cases_sha256）。
 - **feat: reject syscall.Getenv in the cheat guard**
   - gate 深度续：环境读取规则只查 `os.Getenv`/`LookupEnv`/`Environ`，端口可 `import "syscall"` 后调 `syscall.Getenv("ORIGINAL_URL")` 来依赖环境给出答案。
   - 修复：`internal/diff/guard.go` 的 syscall 选择器（按解析后的 pkg path）新增 `Getenv`，报 `calls syscall.Getenv (a port must not read the environment)`。

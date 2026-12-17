@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record 记录 cases.jsonl 的 sha256，gate 拒绝被改的用例表（gate 深度）**：`recorded-from.json` 原来只有 unit sha 与 throws，改 cases.jsonl（例如把错的 ok 改成端口答案）不会被发现；`summarise` 现在把 `cases_sha256` 写进 `recorded-from.json`，gate 在 diff 前用 `checkCasesFresh` 比对，变化时报 `gate: stale cases: cases.jsonl changed since record (sha256 mismatch) — re-record or restore the recorded cases`（旧记录无字段兼容）。测试 `TestCheckCasesFreshRejectsChangedCases`；negative.sh 新增第 71 条对照（追加合法重复用例也必须红，恢复后 sample 通过）；对照总数 73→74；docs/manual.md 更新。
 - **cheat guard 拒绝 `syscall.Getenv`**：端口可绕过 `os.Getenv` 规则用 `syscall.Getenv` 读环境变量。syscall 选择器新增 `Getenv`（报 `calls syscall.Getenv (a port must not read the environment)`）；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 增加 syscall.Getenv 断言；docs/manual.md 更新。
 - **cheat guard 用 go/build 判定标准库 import**：外部模块规则原来只看路径首段是否含点，`go.mod` 里 `replace helper => ../cheat` 的无点本地模块会被当作标准库。现在 `isStdlibImport` 用 `build.Default.Import(p, ".", build.FindOnly)` 查 `Goroot`，非 GOROOT 的外部路径（有/无点）都报 `a port may only use the standard library or its own crate`；测试 `TestCheatGuardRejectsExternalModuleImports` 增加无点 `helper` 断言；docs/manual.md 更新。
 - **cheat guard 拒绝外部模块 import**：端口可 import 同模块或远程模块里的 helper 包（代码不在 crate 目录，guard 扫不到）。`CheatGuard` 读取 manifest 的 `crate` 路径，只允许标准库（首段无点）与自身 crate 前缀的 import，其余带域名首段的外部路径报 `imports <path> (a port may only use the standard library or its own crate)`；测试 `TestCheatGuardRejectsExternalModuleImports`；negative.sh 新增第 70 条对照（import 本仓 internal/diff 必须红，删除后 sample 通过）；对照总数 72→73；docs/manual.md 更新。

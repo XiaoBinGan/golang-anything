@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"io"
 	"os"
 	"path/filepath"
@@ -206,5 +207,31 @@ func TestLoadKnownDiffsRejectsDuplicateJSONKeys(t *testing.T) {
 	}
 	if _, err := loadKnownDiffs(dir); err == nil || !strings.Contains(err.Error(), "duplicate key") {
 		t.Errorf("duplicate key err = %v, want duplicate key", err)
+	}
+}
+
+func TestCheckCasesFreshRejectsChangedCases(t *testing.T) {
+	dir := t.TempDir()
+	casesPath := filepath.Join(dir, "cases.jsonl")
+	body := "{\"fn\":\"twice\",\"args\":[2],\"ok\":4}\n"
+	if err := os.WriteFile(casesPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := record.FingerprintOf(casesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := fmt.Sprintf(`{"unit":"u.ts","sha256":"x","throws":0,"cases_sha256":"%s"}`, sha)
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCasesFresh(dir); err != nil {
+		t.Errorf("fresh cases rejected: %v", err)
+	}
+	if err := os.WriteFile(casesPath, []byte(body+"{\"fn\":\"twice\",\"args\":[3],\"ok\":6}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCasesFresh(dir); err == nil || !strings.Contains(err.Error(), "stale cases") {
+		t.Errorf("changed cases err = %v, want stale cases", err)
 	}
 }

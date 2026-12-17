@@ -1268,6 +1268,18 @@ rm -f testdata/sample/port-rs/cheat_external_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the external import" $?
 
+# 71. cases integrity: appending a perfectly valid case still changes cases.jsonl; gate must detect the
+#     stale cases_sha256 in recorded-from.json (a modified case table could otherwise fit a wrong port).
+cp testdata/sample/port-rs/cases.jsonl ${NEG}/negative-cases-fresh.jsonl
+head -1 testdata/sample/port-rs/cases.jsonl >> testdata/sample/port-rs/cases.jsonl
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-cases-fresh.err 2>&1
+expect_fail "gate rejects a cases.jsonl changed after record" $?
+grep -q 'stale cases' ${NEG}/negative-cases-fresh.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-cases-fresh.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-cases-fresh.jsonl testdata/sample/port-rs/cases.jsonl
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring cases.jsonl" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

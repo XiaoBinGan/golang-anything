@@ -592,6 +592,9 @@ func runDiff(args []string, gate bool) error {
 	if len(known) > 0 {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs against them
 	}
+	if err := checkCasesFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2611,6 +2614,31 @@ func rejectDuplicateJSONKeys(raw []byte) error {
 	}
 	if dec.More() {
 		return fmt.Errorf("trailing data after the JSON value")
+	}
+	return nil
+}
+
+// checkCasesFresh verifies that cases.jsonl still matches the cases_sha256 recorded by the last record.
+// Older recordings have no cases_sha256 field and keep working; a changed case table (the prompt's "改
+// cases") otherwise lets a wrong port look green.
+func checkCasesFresh(crateDir string) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "recorded-from.json"))
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		CasesSHA256 string `json:"cases_sha256"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || meta.CasesSHA256 == "" {
+		return nil
+	}
+	casesPath := filepath.Join(crateDir, "cases.jsonl")
+	got, err := record.FingerprintOf(casesPath)
+	if err != nil {
+		return fmt.Errorf("gate: stale cases: cannot read cases.jsonl to verify the recording: %w", err)
+	}
+	if got != meta.CasesSHA256 {
+		return fmt.Errorf("gate: stale cases: cases.jsonl changed since record (sha256 mismatch) — re-record or restore the recorded cases")
 	}
 	return nil
 }
