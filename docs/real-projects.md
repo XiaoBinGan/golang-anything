@@ -258,6 +258,30 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **`pathToPackage` = `Objects.requireNonNull(path).replace('/', '.')`**：只把 `/` 换成 `.`，`.`、`\` 与 Unicode 原样保留。
 - 两个方法的 `null` 分支都抛 `NullPointerException`（`requireNonNull`）；生成器的 String 值表不含 null，`--inputs` 的字符串输入也没有 null。
 
+## Rust `strsim-rs`：8 个字符串相似度函数、2,784 例（2026-12-17）
+
+`rapidfuzz/strsim-rs` 的 `src/lib.rs`（1,373 行）：14 个导出；6 个泛型/枚举导出被 `rustBlockUnsupported` 标 Blocked
+（`generic_hamming`/`generic_jaro`/`generic_jaro_winkler`/`generic_levenshtein`/`generic_damerau_levenshtein` 是泛型参数，
+`hamming` 返回 `HammingResult` enum），其余 8 个 `&str,&str` 函数可搬。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,304 条自写字符串输入（边界对：空串、kitten/sitting、Friedrich Nietzsche/Jean-Paul Sartre、é/ß/😀/中文、空白/换行、重复字符；加随机字母表串）经 `record --inputs`，加生成器 480 例 → **2,784 例** |
+| `gate` | **2,784 / 2,784**；原式覆盖率 27.7%（323/1,166 非空行） |
+| `check`（走 `portctl`） | **5,568 / 5,568 calls** |
+| `bench`（100 ms × 两侧） | 8 个函数，几何平均 **320.85x faster**（cargo harness 未开优化；`sorensen_dice` 117.55x） |
+| `report` | 2,784/2,784，含 stdio 桥 **274.29x**（2026-12-17 12:54 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **240 / 240 fresh calls match** |
+
+语义点：
+
+- **Jaro**：搜索半径 `max(a,b)/2 - 1`（饱和到 0），匹配窗口内首次未用字符配成 match；转置数按 b 标志顺序数错配后 **`/= 2`**；匹配数为 0 返回 0，两边都空返回 1，仅一边空返回 0。
+- **Jaro-Winkler**：仅当 Jaro `> 0.7` 时，取前 4 个 Unicode 标量共同前缀 `prefix`，返回 `sim + 0.1*prefix*(1-sim)`。
+- **Levenshtein**：`a.chars()` 的 Unicode 标量距离（不是字节）；`normalized_levenshtein` 在两边空串时为 1，否则 `1 - dist / max(chars(a), chars(b))`。
+- **OSA**：允许一次相邻换位的 DP；`osa_distance("ab","bca") == 3`。
+- **Damerau-Levenshtein**：strsim 用线性空间 Zhao–Sahni 实现（非 OSA，可无限编辑），`damerau_levenshtein("ab","bca") == 2`；归一化同样两边空为 1。
+- **Sørensen–Dice**：先去掉 `char::is_whitespace` 的空白再取 bigram 多重集，重复 bigram 用计数；任一边非空白长度 <2 时是“去空白后整串相等 ? 1 : 0”（含 b 长度 <2 返回 0）；否则 `2*intersection / (len1+len2-2)`。
+
 ## 怎么重跑
 
 ```sh

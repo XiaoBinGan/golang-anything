@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（273 条）
+## 四、让检查本身可信（274 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port strsim-rs to Go with 2784 cases**
+  - Rust 真实项目：`/tmp/strsim`（`rapidfuzz/strsim-rs` SSH shallow clone 到 /tmp/strsim，Cargo.toml 0.11.1，无外部依赖）的 `src/lib.rs`（1,373 行）。14 个导出：`generic_hamming`、`hamming`（返回 HammingResult enum）、`generic_jaro`、`generic_jaro_winkler`、`generic_levenshtein`、`generic_damerau_levenshtein` 被 `rustBlockUnsupported` 标 Blocked；其余 8 个 `&str,&str` 函数可搬。
+  - Go 端口 `go-ports/ss/port.go` 按原式实现：Jaro 搜索范围 `max/2-1`（饱和）、首次未用匹配、转置数 `/2`、匹配 0/空串规则；Jaro-Winkler 仅 sim>0.7 时前 4 个 Unicode 标量共同前缀 `0.1*prefix*(1-sim)`；Levenshtein/归一化（两边空返回 1）；OSA DP（`osa_distance("ab","bca")==3`）；Damerau-Levenshtein 用 Zhao–Sahni 线性 DP 与 last-row map（`damerau_levenshtein("ab","bca")==2`）；Sørensen-Dice 先去 `unicode.IsSpace` blank 再取 bigram 多重集（计数初始 2、匹配减 1），长度 <2 时整串去空白相等则 1/0。
+  - 输入：Python 生成 2,304 条字符串对（空串、kitten/sitting、Friedrich Nietzsche/Jean-Paul Sartre、é/ß/😀/中文、空白换行、重复字符等边界 + 随机字母表），`record --unit src/lib.rs --inputs go-ports/ss/inputs.jsonl go-ports/ss` → **Recorded 2784 cases for 8 functions**（含生成器 480 例）。
+  - 实测（crate `/tmp/strsim/go-ports/ss`，不进仓以免带入 strsim 源文件）：`gate` **2,784/2,784**，覆盖率 27.7%（323/1,166 非空行）；`check` **5,568/5,568 calls**；`bench` 8 个函数几何平均 **320.85x faster**（100 ms 每侧；`sorensen_dice` 117.55x，rustc harness 未优化）；`report` 2,784/2,784、含桥 **274.29x**（2026-12-17 12:54 darwin/arm64）；`fuzz --count 30 --seed 5` **240/240 fresh calls match**。
+  - 文档：README 英文/中文 Rust 行 Tested→**Verified** 并加 strsim 结果、Checked on 行加 strsim-rs 2,784/2,784；docs/real-projects.md 新增一节（数字与 6 个语义点）；CHANGELOG 新增 +1；站点重建。
 - **feat: port commons-lang ClassPathUtils to Go with 2482 cases**
   - Java 第三个真实单元：`/tmp/commons-lang`（apache/commons-lang SSH 稀疏 clone 到 /tmp/commons-lang，sparse checkout src/main/java/org/apache/commons/lang3）的 `org/apache/commons/lang3/ClassPathUtils.java`（213 行）。6 个 public static 导出，4 个 `toFullyQualifiedName`/`toFullyQualifiedPath`（Class<?>/Package 参数）被 Blocked，`packageToPath`/`pathToPackage`（String→String）可搬。
   - Go 端口 `go-ports/cp/port.go`：`packageToPath` = strings.ReplaceAll(s, ".", "/")，`pathToPackage` = strings.ReplaceAll(s, "/", ".")，对应 Java `Objects.requireNonNull(path).replace(char, char)`；输入为字符串才接受，否则 TypeError。

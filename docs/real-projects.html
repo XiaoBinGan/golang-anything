@@ -198,6 +198,17 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义点：
 </p>
 <ul><li><strong><code>packageToPath</code> = <code>Objects.requireNonNull(path).replace(&#x27;.&#x27;, &#x27;/&#x27;)</code></strong>：Java <code>String.replace(char, char)</code> 替换<strong>所有</strong>出现； Go 端口用 <code>strings.ReplaceAll(s, &quot;.&quot;, &quot;/&quot;)</code>，空串、多重点、<code>/</code> 原样保留。</li><li><strong><code>pathToPackage</code> = <code>Objects.requireNonNull(path).replace(&#x27;/&#x27;, &#x27;.&#x27;)</code></strong>：只把 <code>/</code> 换成 <code>.</code>，<code>.</code>、<code>\</code> 与 Unicode 原样保留。</li><li>两个方法的 <code>null</code> 分支都抛 <code>NullPointerException</code>（<code>requireNonNull</code>）；生成器的 String 值表不含 null，<code>--inputs</code> 的字符串输入也没有 null。</li></ul>
+<h2>Rust <code>strsim-rs</code>：8 个字符串相似度函数、2,784 例（2026-12-17）</h2>
+<p>
+<code>rapidfuzz/strsim-rs</code> 的 <code>src/lib.rs</code>（1,373 行）：14 个导出；6 个泛型/枚举导出被 <code>rustBlockUnsupported</code> 标 Blocked
+（<code>generic_hamming</code>/<code>generic_jaro</code>/<code>generic_jaro_winkler</code>/<code>generic_levenshtein</code>/<code>generic_damerau_levenshtein</code> 是泛型参数，
+<code>hamming</code> 返回 <code>HammingResult</code> enum），其余 8 个 <code>&amp;str,&amp;str</code> 函数可搬。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,304 条自写字符串输入（边界对：空串、kitten/sitting、Friedrich Nietzsche/Jean-Paul Sartre、é/ß/😀/中文、空白/换行、重复字符；加随机字母表串）经 <code>record --inputs</code>，加生成器 480 例 → <strong>2,784 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,784 / 2,784</strong>；原式覆盖率 27.7%（323/1,166 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,568 / 5,568 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>8 个函数，几何平均 <strong>320.85x faster</strong>（cargo harness 未开优化；<code>sorensen_dice</code> 117.55x）</td></tr><tr><td><code>report</code></td><td>2,784/2,784，含 stdio 桥 <strong>274.29x</strong>（2026-12-17 12:54 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>240 / 240 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong>Jaro</strong>：搜索半径 <code>max(a,b)/2 - 1</code>（饱和到 0），匹配窗口内首次未用字符配成 match；转置数按 b 标志顺序数错配后 <strong><code>/= 2</code></strong>；匹配数为 0 返回 0，两边都空返回 1，仅一边空返回 0。</li><li><strong>Jaro-Winkler</strong>：仅当 Jaro <code>&gt; 0.7</code> 时，取前 4 个 Unicode 标量共同前缀 <code>prefix</code>，返回 <code>sim + 0.1*prefix*(1-sim)</code>。</li><li><strong>Levenshtein</strong>：<code>a.chars()</code> 的 Unicode 标量距离（不是字节）；<code>normalized_levenshtein</code> 在两边空串时为 1，否则 <code>1 - dist / max(chars(a), chars(b))</code>。</li><li><strong>OSA</strong>：允许一次相邻换位的 DP；<code>osa_distance(&quot;ab&quot;,&quot;bca&quot;) == 3</code>。</li><li><strong>Damerau-Levenshtein</strong>：strsim 用线性空间 Zhao–Sahni 实现（非 OSA，可无限编辑），<code>damerau_levenshtein(&quot;ab&quot;,&quot;bca&quot;) == 2</code>；归一化同样两边空为 1。</li><li><strong>Sørensen–Dice</strong>：先去掉 <code>char::is_whitespace</code> 的空白再取 bigram 多重集，重复 bigram 用计数；任一边非空白长度 &lt;2 时是“去空白后整串相等 ? 1 : 0”（含 b 长度 &lt;2 返回 0）；否则 <code>2*intersection / (len1+len2-2)</code>。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod
