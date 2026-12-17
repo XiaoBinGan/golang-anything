@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（314 条）
+## 四、让检查本身可信（315 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject remaining syscall environment calls**
+  - gate 深度续：syscall 环境规则只查 `Getenv`，而 `syscall.Environ` 同样读环境，`syscall.Setenv`/`Unsetenv` 修改环境（影响纯计算与可复现性）。
+  - 修复：`internal/diff/guard.go` 将 `syscall` 规则扩为 `Getenv`/`Environ`（报 `a port must not read the environment`）与 `Setenv`/`Unsetenv`（报 `a port must not change the environment`）。
+  - 测试：`TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 加 `Environ`/`Setenv`/`Unsetenv` 调用与四条断言。
+  - 文档：`docs/manual.md` gate 行补相应 syscall 环境规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject os.ExpandEnv in the cheat guard**
   - gate 深度续：环境读取规则只查 `os.Getenv`/`LookupEnv`/`Environ` 与 `syscall.Getenv`；端口可 `os.ExpandEnv("$ORIGINAL_URL")` 读环境。
   - 修复：`internal/diff/guard.go` 的 os 环境选择器新增 `ExpandEnv`，报 `calls os.ExpandEnv (a port must not read the environment)`。

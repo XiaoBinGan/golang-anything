@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝其余 syscall 环境调用**：syscall 规则补 `Environ` 读取与 `Setenv`/`Unsetenv` 修改（报 `a port must not read/change the environment`），与 os 环境规则一致；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 扩展；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.ExpandEnv`**：`os.ExpandEnv("$ORIGINAL_URL")` 可读环境变量绕过 `os.Getenv`/`LookupEnv`/`Environ` 规则；现在同一环境读取规则新增 `ExpandEnv`；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 增加断言；docs/manual.md 更新。
 - **known-diffs 不能掩盖端口 panic（gate 深度）**：`diff.Check` 的 panic 计数只看 `out.Mismatch`，而已接受的 known-diff 会先从 mismatch 移走，于是把 panic mismatch 列入 known-diffs 就能绕过 `%d case(s) made the port panic`。新增 `diff.IsPanicMismatch`，known-diff 接受循环只接受非 panic mismatch；panic 条目保持 mismatch 并因未使用报 stale known-diff；测试 `TestIsPanicMismatchDoesNotAcceptPanics`；docs/manual.md 更新。
 - **gate 拒绝原式改动后的过期录制（`stale recording`）**：`recorded-from.json` 已记录 unit 指纹但 gate 未核对；改了原式未重录时 gate 仍拿旧 cases 比对。新增 `checkRecordingFresh`：解析 recorded unit（从 crateDir 向上找或绝对路径），与 `record.FingerprintOf` 比对，unit 找不到/读不了/指纹不符都报 `gate: stale recording: …`；在 diff.Run 前与 `checkCasesFresh` 一起调用。测试 `TestCheckRecordingFreshRejectsChangedUnit`；negative.sh 新增第 72 条对照（修改 sample `src/text.ts` 追加注释必须红，恢复后 sample 通过）；对照总数 74→75；docs/manual.md 更新。
