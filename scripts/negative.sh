@@ -1182,6 +1182,13 @@ rm -f testdata/sample/port-rs/cheat_syscall_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the syscall cheat" $?
 
+# 65. held-out requires at least one compared call: with the original budget at -1 every fresh call is
+#     skipped, and gate must not report 0/0 as a clean held-out proof.
+GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1 "$GO" gate --heldout 5 testdata/sample/port-rs >${NEG}/negative-heldout-skip.err 2>&1
+expect_fail "gate --heldout rejects a run where every fresh call was skipped" $?
+grep -q 'no fresh call was compared' ${NEG}/negative-heldout-skip.err ||
+  { printf 'FAIL  held-out failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-heldout-skip.err)"; failures=$((failures + 1)); }
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

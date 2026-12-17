@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（298 条）
+## 四、让检查本身可信（299 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: require a compared call in the held-out check**
+  - gate 深度续：`gate --heldout N` 在 fuzz 返回后只看 mismatch；若原式把所有 fresh calls 都跳过（例如 `GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1`，`res.Calls-res.Skipped == 0`），会打印 `held-out: 0/0 fresh calls match` 并通过——实际上没有比较任何一个新调用。
+  - 修复：`main.go` 的 held-out 分支先算 `compared := res.Calls - res.Skipped`，为 0 时返回 `gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit`；非零时打印/比较仍用 compared。
+  - 负向对照：`scripts/negative.sh` 新增第 65 条（`GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1 "$GO" gate --heldout 5 testdata/sample/port-rs` 必须失败且 stderr 含 `no fresh call was compared`）；控制总数 66→67。
+  - 文档：`docs/manual.md` 的 `--heldout` 句补“全部跳过/0 个可比较调用也失败”；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject low-level syscall reads in the cheat guard**
   - gate 深度续：cheat guard 拦了 `os.ReadFile` 等 Go 标准接口，但端口仍可 `import "syscall"` 调 `syscall.Open`/`syscall.Syscall` 直接读案例分析文件，或导入 `golang.org/x/sys/...` 使用底层接口；这不经过 os 的 selector 规则。
   - 修复：`internal/diff/guard.go` 的 import 规则新增 `strings.HasPrefix(p, "golang.org/x/sys/")`（报 `imports <path> (a port must not call native syscalls)`）；选择器规则（按别名解析后的 pkg path）在 `syscall` 下新增 `Open`、`Openat`、`Read`、`Syscall`、`RawSyscall`、`Syscall6`、`RawSyscall6`（报 `calls syscall.<name> (a port must not call native syscalls)`），原有 Exec/ForkExec/StartProcess 的报错保持。

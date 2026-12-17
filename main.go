@@ -680,11 +680,16 @@ func runDiff(args []string, gate bool) error {
 				return fmt.Errorf("gate: held-out check: %w", err)
 			}
 		} else {
+			compared := res.Calls - res.Skipped
+			if compared == 0 {
+				return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
+					res.Skipped)
+			}
 			bad := res.Calls - res.Matched - res.Skipped
-			fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, res.Calls-res.Skipped, res.Seed)
+			fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, compared, res.Seed)
 			if bad > 0 {
 				return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
-					bad, res.Calls-res.Skipped, res.Seed, res.Seed, crate)
+					bad, compared, res.Seed, res.Seed, crate)
 			}
 		}
 	}
