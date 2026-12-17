@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（313 条）
+## 四、让检查本身可信（314 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject os.ExpandEnv in the cheat guard**
+  - gate 深度续：环境读取规则只查 `os.Getenv`/`LookupEnv`/`Environ` 与 `syscall.Getenv`；端口可 `os.ExpandEnv("$ORIGINAL_URL")` 读环境。
+  - 修复：`internal/diff/guard.go` 的 os 环境选择器新增 `ExpandEnv`，报 `calls os.ExpandEnv (a port must not read the environment)`。
+  - 测试：`TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 的源新增 `os.ExpandEnv` 调用与断言。
+  - 文档：`docs/manual.md` gate 行补 `ExpandEnv`；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: do not let known-diffs accept port panics**
   - gate 深度续：`main.go` 处理 known-diffs 时把所有命中的 mismatch 从 `out.Mismatch` 移走；`diff.Check` 的 `Panicked` 只数剩余的 mismatch，于是把端口 panic 的差异写成 known-diffs 就能绕过「%d case(s) made the port panic」。
   - 修复：`internal/diff/gate.go` 新增导出 `IsPanicMismatch(m Mismatch)`（`panic ` 前缀或 JSON 含 `"panic"`），`Check` 复用它；`main.go` 的 known-diff 接受循环加 `&& !diff.IsPanicMismatch(m)`，panic mismatch 留在 `out.Mismatch`，其 known-diff 条目未 used 会触发 `stale known-diff`。
