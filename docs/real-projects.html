@@ -71,7 +71,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <nav><a href="install.html">Install</a><a href="manual.html">Manual</a><a href="real-projects.html">Results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a><details class="langpick"><summary>English</summary><div class="menu"><span class="cur">English</span><a href="zh.html">简体中文</a><a href="zh-TW.html">繁體中文</a><a href="ja.html">日本語</a><a href="ko.html">한국어</a><a href="de.html">Deutsch</a><a href="es.html">Español</a><a href="fr.html">Français</a><a href="ru.html">Русский</a><a href="pt-BR.html">Português (Brasil)</a><a href="it.html">Italiano</a><a href="tr.html">Türkçe</a><a href="vi.html">Tiếng Việt</a><a href="th.html">ไทย</a><a href="id.html">Bahasa Indonesia</a></div></details></nav>
 </div></header>
 <main><div class="wrap">
-<h1>拿真实开源项目测：八门语言的头部项目，十一个端口跑绿</h1>
+<h1>拿真实开源项目测：八门语言的头部项目，多个端口跑绿</h1>
 <p>
 <code>analyze</code> 在任何仓库上都能出数；<strong>能不能搬</strong>要到 <code>record → gate</code> 才知道。下面这九个仓库是
 <code>git clone --depth 1</code>（SSH）拉到 <code>/tmp</code> 之后逐个跑出来的结果，日期 <strong>2026-12-03 / 04</strong>，本机 macOS arm64。
@@ -84,7 +84,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <p>
 <code>lodash</code> 是 <strong>0 单元</strong>：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
 </p>
-<h2>十一个跑绿的端口</h2>
+<h2>早先跑绿的十一个端口（2026-12-03 / 04）</h2>
 <p>
 每一行都是<strong>真实项目里的一个函数</strong>，<code>record</code> 出用例、Go 端口写到 <code>gate</code> 绿。Python、C#、Ruby、Java 各两个，PHP 一个：
 </p>
@@ -159,6 +159,23 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义点：
 </p>
 <ul><li><strong><code>typeof null === &quot;object&quot;</code></strong>：<code>isObject(null)</code> 是 <code>true</code>，<code>isObjectLike(null)</code> 是 <code>false</code>。</li><li><strong><code>baseToString(-0)</code> 是 <code>&quot;-0&quot;</code></strong>：<code>value + &#x27;&#x27;</code> 得到 <code>&quot;0&quot;</code>，但源码里 <code>1 / value == -Infinity</code> 把它改回 <code>-0</code>；<code>toString(null)</code> 是 <code>&quot;&quot;</code>。</li><li><strong>数组转字符串</strong>：<code>[null] + &#x27;&#x27;</code> 是 <code>&quot;&quot;</code>（join 时 null/undefined 变空），<code>[[1,2],[3]] + &#x27;&#x27;</code> 是 <code>&quot;1,2,3&quot;</code>，<code>[{&quot;a&quot;:1}] + &#x27;&#x27;</code> 是 <code>&quot;[object Object]&quot;</code>。</li><li><strong><code>isBlank</code></strong>：按 ECMAScript trim 规则（含 U+00A0 NBSP、U+FEFF BOM、U+3000 等），非字符串参数抛 <code>TypeError</code>（22 例）。</li><li><code>isDefined&lt;T&gt;</code> 是泛型，manifest 标 <code>stays in the original</code>（桥只带具体类型），但它的 332 例仍录到并 gate 通过。</li></ul>
+<h2>C# <code>CodedOutputStream.ComputeSize</code>（Google.Protobuf）：19 个可搬函数、2,682 例（2026-12-17）</h2>
+<p>
+<code>protocolbuffers/protobuf</code> 的 <code>csharp/src/Google.Protobuf/CodedOutputStream.ComputeSize.cs</code>（285 行）：
+22 个 public static 导出，<code>ComputeGroupSize</code> / <code>ComputeMessageSize</code>（<code>IMessage</code> 参数）与 <code>ComputeBytesSize</code>
+（<code>ByteString</code> 参数）被 <code>blockUnsupportedTypes</code> 标 Blocked，其余 19 个标量函数可搬。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写调用（19 个函数轮转；int/uint/long/ulong 边界与随机值、float/double 特殊值、空串/emoji/NUL/引号反斜杠字符串、bool）经 <code>record --inputs</code>，加上生成器 → <strong>2,682 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,682 / 2,682</strong>；原式覆盖率 18.1%（47/260 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,364 / 5,364 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>19 个函数，几何平均 <strong>3.27x faster</strong></td></tr><tr><td><code>report</code></td><td>2,682/2,682，含 stdio 桥 <strong>2.93x</strong>（2026-12-17 darwin/arm64）</td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong><code>ComputeInt32Size</code> 的负数固定 10 字节</strong>（符号扩展），非负走 <code>ComputeRawVarint32Size</code>；<code>ComputeEnumSize</code> 透传它。</li><li><strong>varint 阈值</strong>：32 位在 2^7/2^14/2^21/2^28 处从 1–4 跳到 5，64 位到 2^63 前是 9、否则 10。</li><li><strong>zigzag</strong>：<code>ComputeSInt32Size</code>/<code>ComputeSInt64Size</code> 先用 <code>(v&lt;&lt;1)^(v&gt;&gt;31|63)</code> 再算 varint 长度。</li><li><strong><code>ComputeStringSize</code></strong>：UTF-8 字节数 + 该长度的 varint 前缀（<code>ComputeLengthSize</code>），不是 UTF-16 长度。</li><li><strong><code>ComputeTagSize</code></strong>：<code>(fieldNumber &lt;&lt; 3)</code> 按 int32 截断后转 uint 再算 varint。</li><li><strong>固定宽度</strong>：double/fixed64/sfixed64 为 8，float/fixed32/sfixed32 为 4，bool 为 1。</li></ul>
+<p>
+这一轮先修了工具的三个 C# 真问题（见 RECORD 与 CHANGELOG）：partial class 的文件名不是类名（Recorder 调
+<code>CodedOutputStream.ComputeSize.ComputeDoubleSize</code>，CS0117）、sibling 只复制同目录扁平 <code>*.cs</code> 导致
+<code>Collections/</code> 等子目录类型缺失（CS0234）且 <code>unsafe</code> 块未开（CS0227），以及 <code>float</code> 参数收到 1e300
+时 C# 字面量 <code>1e+300f</code> 报 CS0594（<code>CsLiteral</code> 对 <code>float32</code> 超范围夹到 ±Infinity、下溢夹到 0.0f）。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

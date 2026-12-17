@@ -1,4 +1,4 @@
-# 拿真实开源项目测：八门语言的头部项目，十一个端口跑绿
+# 拿真实开源项目测：八门语言的头部项目，多个端口跑绿
 
 `analyze` 在任何仓库上都能出数；**能不能搬**要到 `record → gate` 才知道。下面这九个仓库是
 `git clone --depth 1`（SSH）拉到 `/tmp` 之后逐个跑出来的结果，日期 **2026-12-03 / 04**，本机 macOS arm64。
@@ -20,7 +20,7 @@
 
 `lodash` 是 **0 单元**：它是 UMD 单文件，没有 ESM 导出，工具按「找导出」的方式看过去，那份产物里没有目标。
 
-## 十一个跑绿的端口
+## 早先跑绿的十一个端口（2026-12-03 / 04）
 
 每一行都是**真实项目里的一个函数**，`record` 出用例、Go 端口写到 `gate` 绿。Python、C#、Ruby、Java 各两个，PHP 一个：
 
@@ -178,6 +178,34 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **数组转字符串**：`[null] + ''` 是 `""`（join 时 null/undefined 变空），`[[1,2],[3]] + ''` 是 `"1,2,3"`，`[{"a":1}] + ''` 是 `"[object Object]"`。
 - **`isBlank`**：按 ECMAScript trim 规则（含 U+00A0 NBSP、U+FEFF BOM、U+3000 等），非字符串参数抛 `TypeError`（22 例）。
 - `isDefined<T>` 是泛型，manifest 标 `stays in the original`（桥只带具体类型），但它的 332 例仍录到并 gate 通过。
+
+## C# `CodedOutputStream.ComputeSize`（Google.Protobuf）：19 个可搬函数、2,682 例（2026-12-17）
+
+`protocolbuffers/protobuf` 的 `csharp/src/Google.Protobuf/CodedOutputStream.ComputeSize.cs`（285 行）：
+22 个 public static 导出，`ComputeGroupSize` / `ComputeMessageSize`（`IMessage` 参数）与 `ComputeBytesSize`
+（`ByteString` 参数）被 `blockUnsupportedTypes` 标 Blocked，其余 19 个标量函数可搬。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写调用（19 个函数轮转；int/uint/long/ulong 边界与随机值、float/double 特殊值、空串/emoji/NUL/引号反斜杠字符串、bool）经 `record --inputs`，加上生成器 → **2,682 例** |
+| `gate` | **2,682 / 2,682**；原式覆盖率 18.1%（47/260 非空行） |
+| `check`（走 `portctl`） | **5,364 / 5,364 calls** |
+| `bench`（100 ms × 两侧） | 19 个函数，几何平均 **3.27x faster** |
+| `report` | 2,682/2,682，含 stdio 桥 **2.93x**（2026-12-17 darwin/arm64） |
+
+语义点：
+
+- **`ComputeInt32Size` 的负数固定 10 字节**（符号扩展），非负走 `ComputeRawVarint32Size`；`ComputeEnumSize` 透传它。
+- **varint 阈值**：32 位在 2^7/2^14/2^21/2^28 处从 1–4 跳到 5，64 位到 2^63 前是 9、否则 10。
+- **zigzag**：`ComputeSInt32Size`/`ComputeSInt64Size` 先用 `(v<<1)^(v>>31|63)` 再算 varint 长度。
+- **`ComputeStringSize`**：UTF-8 字节数 + 该长度的 varint 前缀（`ComputeLengthSize`），不是 UTF-16 长度。
+- **`ComputeTagSize`**：`(fieldNumber << 3)` 按 int32 截断后转 uint 再算 varint。
+- **固定宽度**：double/fixed64/sfixed64 为 8，float/fixed32/sfixed32 为 4，bool 为 1。
+
+这一轮先修了工具的三个 C# 真问题（见 RECORD 与 CHANGELOG）：partial class 的文件名不是类名（Recorder 调
+`CodedOutputStream.ComputeSize.ComputeDoubleSize`，CS0117）、sibling 只复制同目录扁平 `*.cs` 导致
+`Collections/` 等子目录类型缺失（CS0234）且 `unsafe` 块未开（CS0227），以及 `float` 参数收到 1e300
+时 C# 字面量 `1e+300f` 报 CS0594（`CsLiteral` 对 `float32` 超范围夹到 ±Infinity、下溢夹到 0.0f）。
 
 ## 怎么重跑
 

@@ -2,6 +2,7 @@ package record
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -166,10 +167,16 @@ func CsLiteral(v any, dialect string) string {
 			switch {
 			case x != x:
 				return "float.NaN"
-			case x > 1e308:
+			case x > math.MaxFloat32:
 				return "float.PositiveInfinity"
-			case x < -1e308:
+			case x < -math.MaxFloat32:
 				return "float.NegativeInfinity"
+			case x != 0 && math.Abs(x) < math.SmallestNonzeroFloat32:
+				// 1e-300f is CS0594 (constant out of range for float); the double rounds to 0.0f.
+				if x < 0 {
+					return "-0.0f"
+				}
+				return "0.0f"
 			}
 			lit := fmt.Sprintf("%v", x)
 			if !strings.ContainsAny(lit, ".eE") {

@@ -179,7 +179,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PHP | **Verified** | PEAR `XML_Util`（5 个静态方法）：`gate` 3,112/3,112，`check` 走 `portctl` 6,224/6,224，`bench` 4.12x；本仓 fixture：代理类过 `php -l`；`enable` 字节一致 |
 | Java | **Verified** | `apache/commons-lang` 的 `CharUtils`（8 个静态方法）：`gate` 2,554/2,554，`check` 走 `portctl` 5,108/5,108，`bench` 4.14x；本仓 fixture：代理过 `javac`；`enable` 后答 7 |
 | Kotlin | Tested | 本仓 fixture；含 `object`/companion/`@JvmStatic` |
-| C# | **Verified** | Newtonsoft.Json 的 `MathUtils`（`IntLength` / `IntToHex` / `ApproxEquals`）：`gate` 3,683/3,683，`check` 走 `portctl` 7,366/7,366，`report` 1.13x；本仓 fixture：代理过 `dotnet build`；`enable` 后答 7 |
+| C# | **Verified** | Newtonsoft.Json 的 `MathUtils`（`IntLength` / `IntToHex` / `ApproxEquals`）：`gate` 3,683/3,683，`check` 走 `portctl` 7,366/7,366，`report` 1.13x；Google.Protobuf 的 `CodedOutputStream.ComputeSize`（19 个标量方法）：`gate` 2,682/2,682，`check` 走 `portctl` 5,364/5,364，`bench` 3.27x，`report` 含桥 2.93x，覆盖率 47/260；本仓 fixture：代理过 `dotnet build`；`enable` 后答 7 |
 | PowerShell | Tested | 本仓 fixture；`enable` 后 `Get-Twice 3` 答 7 |
 | C | Tested | 本仓 fixture；sweep 每轮跑一次 |
 | C++ | Tested | 本仓 fixture；sweep 每轮跑一次 |

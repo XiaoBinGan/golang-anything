@@ -112,3 +112,12 @@ func TestDecimalAndBigDecimalLiterals(t *testing.T) {
 		}
 	}
 }
+
+func TestCSharpFloat32ClampsOutOfRangeConstants(t *testing.T) {
+	if got := CsLiteral(1e300, "float32"); got != "float.PositiveInfinity" {
+		t.Errorf("CsLiteral(1e300, float32) = %s, want float.PositiveInfinity", got)
+	}
+	if got := CsLiteral(1e-300, "float32"); got != "0.0f" {
+		t.Errorf("CsLiteral(1e-300, float32) = %s, want 0.0f", got)
+	}
+}

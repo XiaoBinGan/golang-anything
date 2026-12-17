@@ -71,7 +71,7 @@ Coding agents made rewriting cheap. The hard part is the question after: is the 
 - **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
 - **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
 - **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
-- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29. See [Results](#results).
+- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682. See [Results](#results).
 
 ## Install
 
@@ -162,7 +162,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PHP | **Verified** | PEAR `XML_Util` (5 static methods): `gate` 3,112/3,112, `check` 6,224/6,224 calls through `portctl`, `bench` 4.12x; this repository's fixture: the proxy passes `php -l`; `enable` byte-identical |
 | Java | **Verified** | `apache/commons-lang` `CharUtils` (8 static methods): `gate` 2,554/2,554, `check` 5,108/5,108 calls through `portctl`, `bench` 4.14x; this repository's fixture: the proxy passes `javac`; answers 7 when enabled |
 | Kotlin | Tested | this repository's fixture; `object`/companion/`@JvmStatic` included |
-| C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |
+| C# | **Verified** | Newtonsoft.Json `MathUtils` (`IntLength` / `IntToHex` / `ApproxEquals`): `gate` 3,683/3,683, `check` 7,366/7,366 calls through `portctl`, `report` 1.13x; Google.Protobuf `CodedOutputStream.ComputeSize` (19 scalar methods): `gate` 2,682/2,682, `check` 5,364/5,364 calls through `portctl`, `bench` 3.27x, `report` 2.93x with bridge, coverage 47/260; this repository's fixture: the proxy passes `dotnet build`; answers 7 when enabled |
 | PowerShell | Tested | this repository's fixture; `Get-Twice 3` answers 7 when enabled |
 | C | Tested | this repository's fixture; the sweep runs it every round |
 | C++ | Tested | this repository's fixture; the sweep runs it every round |
