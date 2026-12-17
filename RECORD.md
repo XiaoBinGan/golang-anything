@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（287 条）
+## 四、让检查本身可信（288 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port Clair3 levenshtein to Go**
+  - C 第三个真实单元：`/tmp/clair3`（`HKU-BAL/Clair3` SSH sparse clone，sparse-checkout `/src/levenshtein.c /src/levenshtein.h`）的 `src/levenshtein.c`（59 非空行，MIT，Titus Wormer 实现）。2 个导出：`levenshtein`（strlen wrapper）与 `levenshtein_n(const char*, size_t, const char*, size_t)`（调用方长度可越过缓冲区）；用 `scaffold --only levenshtein` 只选安全单元，避免生成/输入触发原式越界读。
+  - Go 端口 `go-ports/lev/port.go`：`[]byte(a)/[]byte(b)`（strlen 字节语义），空串 shortcut；`cache` 长度 len(x) 初始化为 i+1；按 b 字节 `code` 循环、`bDistance = code==x[ai] ? distance : distance+1`、`distance=cache[ai]`、更新式与原 C 的嵌套三目一致；`a==b` 返回 0 的短路对相同字符串内容成立。
+  - 输入：Python 生成 2,300 条字符串对（空串、a/ab/ba、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），`record --unit src/levenshtein.c --only levenshtein --inputs go-ports/lev/inputs.jsonl go-ports/lev` → **Recorded 2421 cases for 1 functions**（2300 输入 + 121 生成）。
+  - 实测（crate `/tmp/clair3/go-ports/lev`，不进仓以免带入源文件）：`gate` **2,421/2,421**，覆盖率 76.3%（45/59 非空行）；`check` **4,842/4,842 calls**；`bench` **25.92x slower**（5 ns vs 120 ns，1 函数）；`report` 2,421/2,421、含桥 **0.04x**（2026-12-17 21:31 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 C 行追加 Clair3 levenshtein 结果、Checked on 加 `Clair3 levenshtein 2,421/2,421`；docs/real-projects.md 新增一节（`levenshtein_n` 越界风险）；ROADMAP §五更新（C 3 个，下一步 C++）；CHANGELOG 新增 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port klevenshtein sample checkDistance to Go**
   - Kotlin 第三个真实单元：`/tmp/klev3`（`doyaaaaaken/levenshtein-distance-sample` SSH shallow clone）的 `src/main/kotlin/Library.kt`（32 非空行），唯一导出顶层 `fun checkDistance(s1: String, s2: String): Int`。
   - Go 端口 `go-ports/kl/port.go`：`utf16.Encode([]rune(s1/s2))` 取 Kotlin `String.length`/`Char` 索引的 UTF-16 code unit 语义（emoji 代理对 2 单元）；空串任一返回 max(n,m)；建 `(n+1)*(m+1)` 表，首行/首列初始化 i/j；DP 每格 `min(insert,delete,replace)`（replace 相等 0 否则 1），返回 `table[n][m]`。

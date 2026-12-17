@@ -547,6 +547,22 @@ C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `
 任一边长度为 0 返回 `max(n,m)`；其余是完整 `(n+1)×(m+1)` DP（insert/delete/replace 均 +1）。Go 端口用
 `utf16.Encode([]rune(s))` 先转 UTF-16，保证 emoji 代理对按 2 个单元比较（与 Swift 的 grapheme 计数不同）。
 
+## C `levenshtein`（HKU-BAL/Clair3）：1 个函数、2,421 例（2026-12-17）
+
+`HKU-BAL/Clair3` 的 `src/levenshtein.c`（59 非空行，MIT，Titus Wormer 实现）：2 个导出，`levenshtein_n(const char*, size_t, const char*, size_t)`
+调用方传长度，可越过缓冲区；`scaffold --only levenshtein` 只选安全包装 `levenshtein(const char*, const char*)`（内部用 `strlen`）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、a/ab/ba、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），加生成器 121 例 → **2,421 例** |
+| `gate` | **2,421 / 2,421**；原式覆盖率 76.3%（45/59 非空行） |
+| `check`（走 `portctl`） | **4,842 / 4,842 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**25.92x slower**（5 ns vs 120 ns） |
+| `report` | 2,421/2,421，含桥 **0.04x**（2026-12-17 21:31 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义：`levenshtein(a,b)` = `levenshtein_n(a, strlen(a), b, strlen(b))`；`levenshtein_n` 是单行 `cache[len(a)]` 初始化 1..n、按 b 的字节循环计算；Go 端口用 `[]byte`（UTF-8 字节数），空串 shortcut，同样的一维 DP 更新式；早先 `a==b` 的指针短路对应 Go 的相同字符串结果 0。`levenshtein_n` 未纳入——它信任调用方传入的 length，传入超过 `strlen` 的值会读越界，不能作为稳定安全单元。
+
 ## 怎么重跑
 
 ```sh

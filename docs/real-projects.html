@@ -347,6 +347,15 @@ C++ 提取器把 <code>const char*</code> 映射为 String 方言；默认构建
 任一边长度为 0 返回 <code>max(n,m)</code>；其余是完整 <code>(n+1)×(m+1)</code> DP（insert/delete/replace 均 +1）。Go 端口用
 <code>utf16.Encode([]rune(s))</code> 先转 UTF-16，保证 emoji 代理对按 2 个单元比较（与 Swift 的 grapheme 计数不同）。
 </p>
+<h2>C <code>levenshtein</code>（HKU-BAL/Clair3）：1 个函数、2,421 例（2026-12-17）</h2>
+<p>
+<code>HKU-BAL/Clair3</code> 的 <code>src/levenshtein.c</code>（59 非空行，MIT，Titus Wormer 实现）：2 个导出，<code>levenshtein_n(const char*, size_t, const char*, size_t)</code>
+调用方传长度，可越过缓冲区；<code>scaffold --only levenshtein</code> 只选安全包装 <code>levenshtein(const char*, const char*)</code>（内部用 <code>strlen</code>）。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串对（空串、a/ab/ba、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），加生成器 121 例 → <strong>2,421 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,421 / 2,421</strong>；原式覆盖率 76.3%（45/59 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,842 / 4,842 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>25.92x slower</strong>（5 ns vs 120 ns）</td></tr><tr><td><code>report</code></td><td>2,421/2,421，含桥 <strong>0.04x</strong>（2026-12-17 21:31 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义：<code>levenshtein(a,b)</code> = <code>levenshtein_n(a, strlen(a), b, strlen(b))</code>；<code>levenshtein_n</code> 是单行 <code>cache[len(a)]</code> 初始化 1..n、按 b 的字节循环计算；Go 端口用 <code>[]byte</code>（UTF-8 字节数），空串 shortcut，同样的一维 DP 更新式；早先 <code>a==b</code> 的指针短路对应 Go 的相同字符串结果 0。<code>levenshtein_n</code> 未纳入——它信任调用方传入的 length，传入超过 <code>strlen</code> 的值会读越界，不能作为稳定安全单元。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod
