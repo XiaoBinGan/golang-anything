@@ -49,14 +49,18 @@ func CheatGuard(crateDir string) []string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
 		rel, err := filepath.Rel(crateDir, path)
 		if err != nil {
 			rel = path
 		}
 		name := filepath.ToSlash(rel)
+		if strings.HasSuffix(name, ".s") || strings.HasSuffix(name, ".S") || strings.HasSuffix(name, ".syso") {
+			add(fmt.Sprintf("%s is a native assembly/object file (a port must be pure Go)", name))
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
 		if strings.HasSuffix(name, "_test.go") {
 			return nil
 		}

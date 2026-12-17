@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（301 条）
+## 四、让检查本身可信（302 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject assembly and object files in the cheat guard**
+  - gate 深度续：cheat guard 只扫 `.go`，但 Go 包可以包含 `.s` 汇编（直接写 `SYSCALL`/调用 libc，不需要任何 import）或 `.syso` 预编对象；这些文件会被 go build 编入端口，完全绕过 import/选择器规则。
+  - 修复：`internal/diff/guard.go` 的 `WalkDir` 在 Go 文件过滤前检查 `.s`/`.S`/`.syso`，报 `<rel> is a native assembly/object file (a port must be pure Go)`；目录跳过清单不变（cmd/work/vendor/.git 等），因此 `cheatpkg/*.s` 也会被扫到。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsAssemblyAndSysoFiles`（`native_amd64.s` 与 `blob.syso` 都必须报出）；原有 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 68 条（`testdata/sample/port-rs/cheatpkg/cheat_arm64.s` 放汇编，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 69→70。
+  - 文档：`docs/manual.md` gate 行补 .s/.S/.syso 规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject fs helpers in the cheat guard**
   - gate 深度续：cheat guard 拦了 `os.ReadFile`/`os.Open`，但端口可 `fs.ReadFile(os.DirFS("."), "cases"+".jsonl")`：`os.DirFS` 不是 `ReadFile` 选择器，`fs.ReadFile` 也不在规则里，拼接路径又避开字面量检查。
   - 修复：`internal/diff/guard.go` 的 `os` 选择器新增 `DirFS`；新增 `pkg == "io/fs"` 规则拒绝 `ReadFile`/`ReadDir`/`WalkDir`/`Glob`（报 `calls fs.<name> (a port must not read files at run time)`）；dot-import 禁止列表加入 `io/fs`。

@@ -257,3 +257,22 @@ func load() { _, _ = fs.ReadFile(os.DirFS("."), "cases" + ".jsonl") }
 		}
 	}
 }
+
+func TestCheatGuardRejectsAssemblyAndSysoFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "native_amd64.s"), []byte("TEXT ·noop(SB), NOSPLIT, $0-0\nRET\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "blob.syso"), []byte("binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{
+		"native_amd64.s is a native assembly/object file (a port must be pure Go)",
+		"blob.syso is a native assembly/object file (a port must be pure Go)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
+		}
+	}
+}

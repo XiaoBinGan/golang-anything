@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝原生汇编/目标文件**：端口可以放一个 `.s` 文件直接写 `SYSCALL`（无需任何 Go import），或 `.syso` 预编目标文件，绕过全部规则。`CheatGuard` 现在在递归扫描中对 `.s`/`.S`/`.syso` 报 `is a native assembly/object file (a port must be pure Go)`；测试 `TestCheatGuardRejectsAssemblyAndSysoFiles`；negative.sh 新增第 68 条对照（`cheatpkg/cheat_arm64.s` 必须红，删除后 sample 通过）；对照总数 69→70；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.DirFS` 与 `io/fs` 读取**：端口可 `fs.ReadFile(os.DirFS("."), "cases"+".jsonl")` 绕过 `os.ReadFile` 规则。选择器规则新增 `os.DirFS`、`fs.ReadFile`/`fs.ReadDir`/`fs.WalkDir`/`fs.Glob`（按别名解析 pkg path，报 `a port must not read files at run time`）；dot-import 列表加 `io/fs`；测试 `TestCheatGuardRejectsFSHelpers`；negative.sh 新增第 67 条对照（必须红，删除后 sample 通过）；对照总数 68→69；docs/manual.md 更新。
 - **cheat guard 扫描 `answer.go`/`wire.go`/`wasm_support.go`**：原来这三类“生成文件”被跳过，端口可以把读 `cases.jsonl` 或 os/exec 的代码塞进 `answer.go`（它被编译进 port 包）后从 port.go 调用，gate 的 cheat guard 看不到。现在只跳过 `_test.go` 与 `cmd/`/`work/`/`vendor/`/`.git/` 驱动目录，生成 port 文件也扫描；测试 `TestCheatGuardScansAnswerWireAndWasmFiles`（更新 `TestCheatGuardAllowsTheDriverAndACleanPort` 使用 cmd 驱动验证）；negative.sh 新增第 66 条（改坏 answer.go 必须红，恢复后 sample 通过）；对照总数 67→68；docs/manual.md 更新。
 - **held-out 0 个可比较调用不再算通过（gate 深度）**：`gate --heldout N` 当原式把所有 fresh calls 都跳过（例如 fuzz 预算太小）时，`res.Calls-res.Skipped == 0`，gate 原来打印 `held-out: 0/0 fresh calls match` 并通过。现在直接报 `gate: held-out check: no fresh call was compared (… skipped)` 失败。negative.sh 新增第 65 条对照（`GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1` 让原式跳过所有调用，必须红）；对照总数 66→67；docs/manual.md 更新。

@@ -1221,6 +1221,21 @@ rm -f testdata/sample/port-rs/cheat_fs_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the fs cheat" $?
 
+# 68. cheat guard rejects native assembly/object files: a .s file can issue raw syscalls without any Go import.
+mkdir -p testdata/sample/port-rs/cheatpkg
+cat > testdata/sample/port-rs/cheatpkg/cheat_arm64.s <<'ASM'
+#include "textflag.h"
+TEXT ·noop(SB), NOSPLIT, $0-0
+	RET
+ASM
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-asm.err 2>&1
+expect_fail "gate's cheat guard rejects a native assembly file" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-asm.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-asm.err)"; failures=$((failures + 1)); }
+rm -rf testdata/sample/port-rs/cheatpkg
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the assembly cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff
