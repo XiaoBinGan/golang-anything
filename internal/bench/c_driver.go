@@ -8,6 +8,12 @@ import (
 // cBenchSource writes the timing harness for a C or C++ unit: the same literal calls as the recorder,
 // repeated until the budget is spent. It prints the same rows the other harnesses print.
 func cBenchSource(plan map[string][]string, cpp bool) string {
+	return cBenchSourceWithReturns(plan, cpp, nil)
+}
+
+// cBenchSourceWithReturns also knows which functions answer a String: converting std::string to long long
+// via C-style cast is a compile error, so C++ string results use .size(). C's char* path stays numeric.
+func cBenchSourceWithReturns(plan map[string][]string, cpp bool, returns map[string]string) string {
 	var b strings.Builder
 	if cpp {
 		b.WriteString("#include <cstdio>\n#include <cstdlib>\n#include <cmath>\n#include <ctime>\n\n")
@@ -78,7 +84,12 @@ func cBenchSource(plan map[string][]string, cpp bool) string {
 			if cpp {
 				// The unit under test throws on some recorded inputs; a timing loop that lets the exception
 				// escape kills the process, which is what the first C++ bench run did.
-				b.WriteString("\t\t\t\ttry { sink += (long long) " + name + "(" + strings.Join(lits, ", ") + "); }\n")
+				call := name + "(" + strings.Join(lits, ", ") + ")"
+				sinkExpr := "(long long) " + call
+				if returns != nil && returns[name] == "String" {
+					sinkExpr = "(long long) " + call + ".size()"
+				}
+				b.WriteString("\t\t\t\ttry { sink += " + sinkExpr + "; }\n")
 				b.WriteString("\t\t\t\tcatch (...) { sink += 1; }\n")
 			} else {
 				b.WriteString("\t\t\t\tsink += (long long) " + name + "(" + strings.Join(lits, ", ") + ");\n")

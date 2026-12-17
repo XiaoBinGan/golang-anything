@@ -55,9 +55,11 @@ static void emit_bool(const char *fn, const char *args, int v) {
 static void emit_error(const char *fn, const char *args, const char *kind, const char *msg) {
 	printf("{\"fn\":\"%s\",\"args\":%s,\"error\":\"%s: %s\"}\n", fn, args, kind, msg ? msg : "");
 }
-
-int main(void) {
 `)
+	if cpp {
+		b.WriteString("static void emit_str(const char *fn, const char *args, const std::string &v) { emit_str(fn, args, v.c_str()); }\n")
+	}
+	b.WriteString("int main(void) {\n")
 	for _, c := range calls {
 		ts, ok := types[c.Fn]
 		if !ok || len(ts) != len(c.Args) {

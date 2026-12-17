@@ -37,3 +37,13 @@ func TestTheCPPAndCHarnessesAgreeOnTheArguments(t *testing.T) {
 			strings.Count(c, "volatile"), strings.Count(cpp, "volatile"))
 	}
 }
+
+func TestCBenchSourceCastsCppStringResultsWithSize(t *testing.T) {
+	src := cBenchSourceWithReturns(map[string][]string{"foo": {}}, true, map[string]string{"foo": "String"})
+	if !strings.Contains(src, "foo().size()") {
+		t.Errorf("string-returning C++ bench does not use .size():\n%s", src)
+	}
+	if strings.Contains(src, "sink += (long long) foo();") {
+		t.Errorf("string-returning C++ bench still has the invalid C-style cast:\n%s", src)
+	}
+}

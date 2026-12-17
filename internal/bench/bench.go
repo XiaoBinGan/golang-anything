@@ -334,13 +334,14 @@ func Run(opts Options) (Result, error) {
 		}
 		harness := filepath.Join(work, "benchh"+ext)
 		include := "#include \"" + strings.ReplaceAll(unitPath, `\`, "/") + "\"\n"
-		if err := os.WriteFile(harness, []byte(include+cBenchSource(javaPlan(work), cpp)), 0o644); err != nil {
+		if err := os.WriteFile(harness, []byte(include+cBenchSourceWithReturns(javaPlan(work), cpp, javaReturns(work))), 0o644); err != nil {
 			return Result{}, err
 		}
 		binary := filepath.Join(work, "benchh")
 		args := []string{"-O1", "-o", binary, harness, "-lm"}
 		if cpp {
 			args = append(args, "-std=c++17")
+			args = append(args, record.CXXProjectFlags(unitPath)...)
 		}
 		build := exec.Command(compiler, args...)
 		build.Stderr = os.Stderr

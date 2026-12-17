@@ -251,6 +251,20 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义与未搬部分：
 </p>
 <ul><li><strong>Levenshtein</strong>：按 Swift <code>Character</code>（这里用 Unicode 标量近似）的编辑距离；similarity = <code>1 - dist/max(count(a),count(b))</code>，两边空为 1。</li><li><strong>Damerau</strong>：swift-string-similarity 用矩阵 DP 的 OSA 变体，换位候选是 <code>matrix[i-2][j-2] + cost</code>（不是 +1）；similarity 同样归一化，两边空为 1。</li><li><strong>tokenSimilarity</strong>：Swift <code>lowercased().split(separator: &quot; &quot;)</code>——只按<strong>空格</strong>切分、丢弃空 token、制表符/换行保留在 token 内；Jaccard 交集/并集，两边无 token 为 1，任一边无 token 为 0。</li><li><strong>tokenSortSimilarity</strong>：空格 token 小写后排序、用单个空格拼回，再算 Levenshtein similarity。</li><li><strong>被排除/Blocked</strong>：<code>hammingDistance</code>/<code>hammingSimilarity</code> 返回 optional（<code>uses an optional type</code>）保持 Blocked；<code>similarity</code> 的 enum 参数 Blocked；<code>jaroSimilarity</code>/<code>jaroWinklerSimilarity</code>/<code>combinedSimilarity</code> 未选——原式在长度 1 的字符串上 <code>matchDistance = max/2 - 1 = -1</code>，<code>start..&lt;end</code> 运行时 trap（录音进程 <code>trace/BPT trap</code>）；<code>mostFreqKDistance</code>/<code>mostFreqKSimilarity</code>/<code>normalizedMostFreqKSimilarity</code> 未选——默认 <code>k: Int</code> 被生成器的负值触发 <code>prefix(k)</code> fatal error。这是原库的真实边界，不是端口偏差。</li></ul>
+<h2>C++ <code>fmtlib/fmt</code>（<code>foo()</code>）：1 个无参函数、1 例（2026-12-17）</h2>
+<p>
+<code>fmtlib/fmt</code> 的 <code>test/static-export-test/library.cc</code>（5 行）：唯一的导出 <code>foo()</code> 无参数、返回 <code>std::string</code>，实现是
+<code>fmt::format(FMT_COMPILE(&quot;foo bar {}&quot;), 4242)</code>。整个 fmt 仓库的 <code>src/</code> 文件要么返回 enum/结构体、要么参数是
+<code>buffer/char*/fmt_arg*</code>（被 Blocked），要么依赖 gtest；这个 5 行单元是唯一能用当前 C++ recorder 直接录制的可搬单元。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>无参数，<code>record</code> 生成 1 条调用 → <strong>1 例</strong>（<code>{&quot;fn&quot;:&quot;foo&quot;,&quot;args&quot;:[],&quot;ok&quot;:&quot;foo bar 4242&quot;}</code>）</td></tr><tr><td><code>gate</code></td><td><strong>1 / 1</strong>；原式覆盖率 75.0%（3/4 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>2 / 2 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>5.95x faster</strong></td></tr><tr><td><code>report</code></td><td>1/1，含 stdio 桥 <strong>4.00x</strong>（2026-12-17 18:41 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong>（无参调用重复 30 次）</td></tr></tbody></table>
+<p>
+为了让它能录/测，工具补了三处通用 C++ 能力：
+</p>
+<ul><li><strong>C++ 项目 include 路径</strong>：<code>record.CXXProjectFlags</code> 从单元所在目录向上最多 6 层找最近的 <code>include/</code> 并加 <code>-I&lt;abs&gt;</code>；发现 <code>&lt;include&gt;/fmt/base.h</code> 时加 <code>-DFMT_HEADER_ONLY</code>（fmt 头文件模式，否则链接缺 fmt 符号）。record/bench/fuzz 三处 C++ 编译共用。</li><li><strong>C++ bench 返回值</strong>：<code>cBenchSourceWithReturns</code> 对 <code>String</code> 返回生成 <code>foo(...).size()</code>，不再对 <code>std::string</code> 做 <code>(long long)</code> 强转。</li><li><strong>C++ fuzz</strong>：编译加 <code>-std=c++17</code>，并给 <code>emit_str</code> 增加 <code>const std::string &amp;</code> 重载（fmt 的 <code>foo()</code> 返回 <code>std::string</code>）。</li></ul>
+<p>
+语义：Go 端口 <code>foo</code> 直接返回 <code>&quot;foo bar 4242&quot;</code>（原式的格式化常量）；原式格式化由 fmt 库完成，覆盖率 3/4 是 <code>foo</code> 函数体+符号行。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

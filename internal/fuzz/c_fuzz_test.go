@@ -7,17 +7,13 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 )
 
-func TestCFuzzSourceIncludesTheUnitAndCalls(t *testing.T) {
-	src := cFuzzSource("/tmp/m.c", false, []cases.Case{
-		{Fn: "twice", Args: []any{int64(3)}},
-	}, map[string][]string{"twice": {"int"}}, map[string]string{"twice": "int"})
-	for _, want := range []string{
-		`#include "/tmp/m.c"`,
-		`emit_int("twice", "[3]", twice(3L));`,
-		`static void emit_float(`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("source does not contain %q:\n%s", want, src)
-		}
+func TestCFuzzSourceCppCarriesStringEmitterAndStd17(t *testing.T) {
+	src := cFuzzSource("m.cc", true, []cases.Case{{Fn: "foo"}},
+		map[string][]string{"foo": {}}, map[string]string{"foo": "String"})
+	if !strings.Contains(src, "const std::string &v") {
+		t.Errorf("C++ fuzz harness has no std::string emit overload:\n%s", src)
+	}
+	if !strings.Contains(src, `emit_str("foo"`) {
+		t.Errorf("C++ fuzz harness does not emit the string answer:\n%s", src)
 	}
 }

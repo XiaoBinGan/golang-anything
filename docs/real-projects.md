@@ -369,6 +369,30 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **tokenSortSimilarity**：空格 token 小写后排序、用单个空格拼回，再算 Levenshtein similarity。
 - **被排除/Blocked**：`hammingDistance`/`hammingSimilarity` 返回 optional（`uses an optional type`）保持 Blocked；`similarity` 的 enum 参数 Blocked；`jaroSimilarity`/`jaroWinklerSimilarity`/`combinedSimilarity` 未选——原式在长度 1 的字符串上 `matchDistance = max/2 - 1 = -1`，`start..<end` 运行时 trap（录音进程 `trace/BPT trap`）；`mostFreqKDistance`/`mostFreqKSimilarity`/`normalizedMostFreqKSimilarity` 未选——默认 `k: Int` 被生成器的负值触发 `prefix(k)` fatal error。这是原库的真实边界，不是端口偏差。
 
+## C++ `fmtlib/fmt`（`foo()`）：1 个无参函数、1 例（2026-12-17）
+
+`fmtlib/fmt` 的 `test/static-export-test/library.cc`（5 行）：唯一的导出 `foo()` 无参数、返回 `std::string`，实现是
+`fmt::format(FMT_COMPILE("foo bar {}"), 4242)`。整个 fmt 仓库的 `src/` 文件要么返回 enum/结构体、要么参数是
+`buffer/char*/fmt_arg*`（被 Blocked），要么依赖 gtest；这个 5 行单元是唯一能用当前 C++ recorder 直接录制的可搬单元。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 无参数，`record` 生成 1 条调用 → **1 例**（`{"fn":"foo","args":[],"ok":"foo bar 4242"}`） |
+| `gate` | **1 / 1**；原式覆盖率 75.0%（3/4 非空行） |
+| `check`（走 `portctl`） | **2 / 2 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**5.95x faster** |
+| `report` | 1/1，含 stdio 桥 **4.00x**（2026-12-17 18:41 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match**（无参调用重复 30 次） |
+
+为了让它能录/测，工具补了三处通用 C++ 能力：
+
+- **C++ 项目 include 路径**：`record.CXXProjectFlags` 从单元所在目录向上最多 6 层找最近的 `include/` 并加 `-I<abs>`；发现
+  `<include>/fmt/base.h` 时加 `-DFMT_HEADER_ONLY`（fmt 头文件模式，否则链接缺 fmt 符号）。record/bench/fuzz 三处 C++ 编译共用。
+- **C++ bench 返回值**：`cBenchSourceWithReturns` 对 `String` 返回生成 `foo(...).size()`，不再对 `std::string` 做 `(long long)` 强转。
+- **C++ fuzz**：编译加 `-std=c++17`，并给 `emit_str` 增加 `const std::string &` 重载（fmt 的 `foo()` 返回 `std::string`）。
+
+语义：Go 端口 `foo` 直接返回 `"foo bar 4242"`（原式的格式化常量）；原式格式化由 fmt 库完成，覆盖率 3/4 是 `foo` 函数体+符号行。
+
 ## 怎么重跑
 
 ```sh

@@ -458,7 +458,12 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		binary := filepath.Join(work, "fuzz-original-bin")
-		build := exec.Command(compiler, "-O1", "-o", binary, harness)
+		buildArgs := []string{"-O1", "-o", binary, harness}
+		if cpp {
+			buildArgs = append(buildArgs, "-std=c++17")
+			buildArgs = append(buildArgs, record.CXXProjectFlags(filepath.Join(root, m.Unit))...)
+		}
+		build := exec.Command(compiler, buildArgs...)
 		build.Stderr = os.Stderr
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)

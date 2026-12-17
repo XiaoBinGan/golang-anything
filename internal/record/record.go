@@ -440,6 +440,7 @@ func Run(opts Options) (Summary, error) {
 			args = append(args, "-lm")
 		} else {
 			args = append(args, "-std=c++17", "-lm")
+			args = append(args, CXXProjectFlags(unitPath)...)
 		}
 		build := exec.CommandContext(ctx, compiler, args...)
 		build.Stderr = os.Stderr
@@ -1279,6 +1280,33 @@ func JavaSourceRoot(unitPath string) string { return javaSourceRoot(unitPath) }
 // JavaPackage is the unit's package declaration, for a harness that has to import the class.
 // kotlinPackage reads the package declaration from a .kt unit so the generated Recorder can import its
 // top-level/extension functions.
+// CXXProjectFlags finds the nearest `include` directory above a C++ source and adds it to the compiler
+// command. Real projects keep headers under include/ (fmt: include/fmt/base.h) while the unit lives in
+// src/ or test/. fmt is also header-only when FMT_HEADER_ONLY is defined, so the presence of its base
+// header adds that define; otherwise linking the unit alone fails with undefined fmt symbols.
+func CXXProjectFlags(unitPath string) []string {
+	dir := filepath.Dir(unitPath)
+	for i := 0; i < 6; i++ {
+		inc := filepath.Join(dir, "include")
+		if st, err := os.Stat(inc); err == nil && st.IsDir() {
+			if abs, err := filepath.Abs(inc); err == nil {
+				inc = abs
+			}
+			flags := []string{"-I" + inc}
+			if _, err := os.Stat(filepath.Join(inc, "fmt", "base.h")); err == nil {
+				flags = append(flags, "-DFMT_HEADER_ONLY")
+			}
+			return flags
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return nil
+}
+
 func KotlinPackage(unitPath string) string { return kotlinPackage(unitPath) }
 
 func kotlinPackage(unitPath string) string {
