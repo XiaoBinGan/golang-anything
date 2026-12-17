@@ -1200,7 +1200,7 @@ Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw 
 
 $ ./golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
-gate: every case matches, every export is in the port, and every throw path has a failing case.
+gate: every case matches, every export is in the port, and every function with a throw path has a failing case.
 ```
 
 跨语言调用真的通：

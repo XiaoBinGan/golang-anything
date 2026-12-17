@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（310 条）
+## 四、让检查本身可信（311 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: state the throw-path gate rule at function scope**
+  - 文档与 `gate` 成功文案原写“每条抛错路径有失败用例 / every throw path has a failing case”，但 `internal/diff/gate.go` 的 `Check` 实际只做 `out.HasErrorCase(fn)`（函数级：该函数存在任意一条抛错用例）；不能证明每条 throw line 都被走到。
+  - 修复：`main.go` 成功输出改为 `gate: every case matches, every export is in the port, and every function with a throw path has a failing case.`；README.md、docs/manual.md、docs/readme/README_zh.md、docs/rounds.md 的对应英文/中文说法统一改为函数级（“每个含抛错路径的函数至少有一条失败用例”）。
+  - 文档：站点重建（docs/manual.html 等）；CHANGELOG 修掉 +1；无代码行为变化。
 - **fix: keep the cases hash in sync after fuzz --keep**
   - 上一轮新增 `recorded-from.json` 的 `cases_sha256` 后，`fuzz --keep`（`internal/fuzz/fuzz.go`）通过 `cases.Write(casesPath, list)` 追加失败用例但不更新哈希；紧接着运行 `gate` 会被 `checkCasesFresh` 误报 `gate: stale cases: cases.jsonl changed since record`。
   - 修复：`internal/record/record.go` 新增 `UpdateCasesHash(crateDir)`：读 `recorded-from.json`（不存在则 no-op）、反序列化 map、重算 `cases.jsonl` 的 `fingerprint.Of`，写回 `cases_sha256`（保留 unit sha/throws）；`fuzz.Run` 在 `--keep` 写完 cases 后调用，失败返回错误。

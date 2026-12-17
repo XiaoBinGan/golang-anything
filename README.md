@@ -38,7 +38,7 @@ Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw 
 
 $ golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
-gate: every case matches, every export is in the port, and every throw path has a failing case.
+gate: every case matches, every export is in the port, and every function with a throw path has a failing case.
 ```
 
 </details>
@@ -57,7 +57,7 @@ listing every case that differs.
 
 It wires together a few concrete things: `analyze` breaks a repository into portable units and ranks them; `record` stores
 real behaviour in `cases.jsonl`; `gate` is the definition of done (every case matches, every export has at least one case,
-every throw path has a failing case); `enable` is what actually routes callers to Go, and `disable` rolls back byte for byte.
+every function with a throw path has a failing case); `enable` is what actually routes callers to Go, and `disable` rolls back byte for byte.
 **Analysis runs on your machine**, and every conclusion carries its evidence and its limits.
 
 It is **not** a whole-program translator: `synth` covers the pure functions it can translate or table from the calls, your agent writes the rest, and golang-anything proves it behaves the same — or says exactly what
@@ -67,7 +67,7 @@ is still unproven.
 
 Coding agents made rewriting cheap. The hard part is the question after: is the Go version the same thing? Same output, same errors, same edge cases.
 
-- **Done means behaviour, not your test suite.** `gate` passes only when four things hold: every case matches, every export has at least one case, every throw path has a failing case, and every export left in the original carries a reason.
+- **Done means behaviour, not your test suite.** `gate` passes only when four things hold: every case matches, every export has at least one case, every function with a throw path has a failing case, and every export left in the original carries a reason.
 - **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
 - **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
 - **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.

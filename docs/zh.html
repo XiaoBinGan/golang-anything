@@ -100,7 +100,7 @@ Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw 
 
 $ golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
-gate: every case matches, every export is in the port, and every throw path has a failing case.</code></pre>
+gate: every case matches, every export is in the port, and every function with a throw path has a failing case.</code></pre>
 </details>
 <blockquote><p><code>synth</code> 会对能从原式源码翻译的纯函数（Rust/Python 子集）写 Go 端口，或按录到的调用生成决定表；超出这个范围的部分由你的编码助手来写。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，</p><p>全对上才算完成。<a href="install.md">文档</a></p><p>它是 <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> 的<strong>二号任务</strong>：同一套方法——录行为、证明端口——</p><p>目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，</p><p>见 <a href="#我们比一号任务多做的">我们比一号任务多做的</a>。逐项能力对照：<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>。</p></blockquote>
 <p>
@@ -113,7 +113,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 </p>
 <p>
 它连接的是几件具体的事：<code>analyze</code> 把仓库拆成可移植的单元并排序；<code>record</code> 用真实调用把行为存进 <code>cases.jsonl</code>；
-<code>gate</code> 是「完成」的定义（每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例）；
+<code>gate</code> 是「完成」的定义（每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例）；
 <code>enable</code> 才让调用方真的走 Go，<code>disable</code> 按字节回滚。<strong>分析在你自己的机器上跑</strong>，每条结论都带得出证据与限制。
 </p>
 <p>
@@ -123,7 +123,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 <p>
 编码助手让「重写」变便宜了。难的是它之后那个问题：Go 版本是同一个东西吗？同样的输出、同样的报错、同样的边界？
 </p>
-<ul><li><strong>完成看行为，不看你的测试。</strong> <code>gate</code> 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。</li><li><strong>一次一个单元。</strong> 调用方看到同一个 API，其余代码原地不动，<code>disable</code> 按字节回滚。</li><li><strong>整程序也行。</strong> <code>front-door</code> 让 Go 接管入口，没移植的请求回落到原式，程序在每一步都能跑。</li><li><strong>跑在你机器上。</strong> 没有遥测、不要账号；<code>analyze</code> 不需要模型，不烧 token。</li><li><strong>在别人写的真实代码上核过。</strong> <code>Pester</code> 13/13、<code>click</code> 28/28 与 31/31、<code>commons-lang</code> 10/10 与 6/6、 <code>Newtonsoft.Json</code> 16/16 与 17/17、<code>rack</code> 35/35 与 30/30、<code>escape-string-regexp</code> 10/10、<code>symfony/console</code> 29/29。 见 <a href="#结果">结果</a>。</li></ul>
+<ul><li><strong>完成看行为，不看你的测试。</strong> <code>gate</code> 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。</li><li><strong>一次一个单元。</strong> 调用方看到同一个 API，其余代码原地不动，<code>disable</code> 按字节回滚。</li><li><strong>整程序也行。</strong> <code>front-door</code> 让 Go 接管入口，没移植的请求回落到原式，程序在每一步都能跑。</li><li><strong>跑在你机器上。</strong> 没有遥测、不要账号；<code>analyze</code> 不需要模型，不烧 token。</li><li><strong>在别人写的真实代码上核过。</strong> <code>Pester</code> 13/13、<code>click</code> 28/28 与 31/31、<code>commons-lang</code> 10/10 与 6/6、 <code>Newtonsoft.Json</code> 16/16 与 17/17、<code>rack</code> 35/35 与 30/30、<code>escape-string-regexp</code> 10/10、<code>symfony/console</code> 29/29。 见 <a href="#结果">结果</a>。</li></ul>
 <h2>安装</h2>
 <pre><code>go install github.com/XiaoBinGan/golang-anything@latest
 golang-anything setup      # 写 claude / cursor 的 MCP 配置（只碰已装的）；codex 打印 TOML 自己贴，见 docs/install.md
@@ -170,7 +170,7 @@ $ python3 -c &#x27;import sys; sys.path.insert(0,&quot;testdata/sample/port-rs&q
 <h2>它怎么工作</h2>
 <p>
 <strong>完成的定义是行为，不是你的测试。</strong> <code>record</code> 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进
-<code>cases.jsonl</code>。<code>gate</code> 要四件事：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+<code>cases.jsonl</code>。<code>gate</code> 要四件事：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 <code>check</code> 是另一条路：把用例从<strong>真正的 wrapper</strong>（<code>index.cjs</code> 或 <code>portctl</code>）走一遍，而不是走 <code>diff</code> 的替身。
 </p>
 <p>
@@ -249,7 +249,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 并把没证明的部分（<code>--inputs</code> 未接线的语言、返回对象的单元）<strong>明确说出来</strong>。
 </p>
 <p>
-<strong>端口「完成」是什么意思？</strong> 四条同时成立：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、
+<strong>端口「完成」是什么意思？</strong> 四条同时成立：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、
 每个「留在原式」的导出都带理由。<code>gate</code> 打印的就是这四条。
 </p>
 <p>

@@ -705,7 +705,7 @@ func runDiff(args []string, gate bool) error {
 	if cov, ok := readCoverage(crate); ok {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
-	fmt.Println("\ngate: every case matches, every export is in the port, and every throw path has a failing case.")
+	fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
 	return nil
 }
 

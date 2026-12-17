@@ -38,7 +38,7 @@ Recorded 636 cases for 4 functions (13d623b7382de4d1) from src/text.ts; 1 throw 
 
 $ golang-anything gate testdata/sample/port-rs
 636/636 recorded cases match.
-gate: every case matches, every export is in the port, and every throw path has a failing case.
+gate: every case matches, every export is in the port, and every function with a throw path has a failing case.
 ```
 
 </details>
@@ -58,7 +58,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 把端口接到同一批输入上，用**原式的答案**判断端口对不对；对不上就把差异逐条列出来。
 
 它连接的是几件具体的事：`analyze` 把仓库拆成可移植的单元并排序；`record` 用真实调用把行为存进 `cases.jsonl`；
-`gate` 是「完成」的定义（每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例）；
+`gate` 是「完成」的定义（每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例）；
 `enable` 才让调用方真的走 Go，`disable` 按字节回滚。**分析在你自己的机器上跑**，每条结论都带得出证据与限制。
 
 它**不是**整程序翻译器：`synth` 处理它翻得动的纯函数或按调用建表的端口，其余由你的助手写；golang-anything 负责证明端口和原式一样——或者明确告诉你哪里还没证明。
@@ -67,7 +67,7 @@ gate: every case matches, every export is in the port, and every throw path has 
 
 编码助手让「重写」变便宜了。难的是它之后那个问题：Go 版本是同一个东西吗？同样的输出、同样的报错、同样的边界？
 
-- **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+- **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 - **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
 - **整程序也行。** `front-door` 让 Go 接管入口，没移植的请求回落到原式，程序在每一步都能跑。
 - **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
@@ -145,7 +145,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 ## 它怎么工作
 
 **完成的定义是行为，不是你的测试。** `record` 让原式在生成的和给定的输入上跑，把每次调用的返回、抛出的错误、打印的输出存进
-`cases.jsonl`。`gate` 要四件事：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、每个「留在原式」的导出都带理由。
+`cases.jsonl`。`gate` 要四件事：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 `check` 是另一条路：把用例从**真正的 wrapper**（`index.cjs` 或 `portctl`）走一遍，而不是走 `diff` 的替身。
 
 **它不做什么**：`gate` 不跑你的测试、不跑 gofmt/vet——那是这个仓库自己的 `make check`。
@@ -272,7 +272,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **它能自动把我的代码改成 Go 吗？** 不能，也不打算。Go 由你的编码助手写；golang-anything 负责「录行为、证明端口」，
 并把没证明的部分（`--inputs` 未接线的语言、返回对象的单元）**明确说出来**。
 
-**端口「完成」是什么意思？** 四条同时成立：每一例都对上、每个导出至少有一例、每条抛错路径都有一条会失败的用例、
+**端口「完成」是什么意思？** 四条同时成立：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、
 每个「留在原式」的导出都带理由。`gate` 打印的就是这四条。
 
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
