@@ -822,11 +822,34 @@ func exportedBench(name string) string {
 	if name == "" {
 		return ""
 	}
-	r := []rune(name)
-	if r[0] >= 'a' && r[0] <= 'z' {
-		r[0] -= 'a' - 'A'
+	// Qualified names must match scaffold's goName: `f3d::detail::levenshtein` becomes
+	// F3dDetailLevenshtein, and `TreeStyle::default` becomes TreeStyleDefault. Uppercasing only the
+	// first rune produced port.F3d::detail::levenshtein, invalid Go, and bench failed on f3d.
+	var b strings.Builder
+	upper := true
+	for _, r := range name {
+		switch {
+		case r == '-' || r == '.' || r == ' ' || r == ':' || r == '/':
+			upper = true
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_':
+			if upper && r >= 'a' && r <= 'z' {
+				b.WriteRune(r - 32)
+			} else {
+				b.WriteRune(r)
+			}
+			upper = false
+		default:
+			upper = true
+		}
 	}
-	return string(r)
+	out := b.String()
+	if out == "" {
+		return "PortFn"
+	}
+	if out[0] >= '0' && out[0] <= '9' {
+		return "Port" + out
+	}
+	return out
 }
 
 // isStub reports whether every call in a row answered the scaffold's `not implemented: port …`. Those

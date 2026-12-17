@@ -47,3 +47,17 @@ func TestCBenchSourceCastsCppStringResultsWithSize(t *testing.T) {
 		t.Errorf("string-returning C++ bench still has the invalid C-style cast:\n%s", src)
 	}
 }
+
+func TestExportedBenchSanitizesQualifiedNames(t *testing.T) {
+	cases := map[string]string{
+		"twice":                    "Twice",
+		"f3d::detail::levenshtein": "F3dDetailLevenshtein",
+		"TreeStyle::default":       "TreeStyleDefault",
+		"a-b.c":                    "ABC",
+	}
+	for in, want := range cases {
+		if got := exportedBench(in); got != want {
+			t.Errorf("exportedBench(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

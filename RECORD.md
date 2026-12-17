@@ -507,9 +507,19 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（288 条）
+## 四、让检查本身可信（289 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port f3d levenshtein and support C++ namespaces in bench**
+  - C++ 第三个真实单元：`/tmp/f3d`（`f3d-app/f3d` SSH sparse clone，sparse-checkout `/library/src/levenshtein.cxx /library/private/levenshtein.h`）的 `library/src/levenshtein.cxx`（65 非空行），`namespace f3d::detail` 内 `size_t levenshtein(const std::string_view& a, const std::string_view& b)`；递归记忆化 DP，按 byte/char 比较。
+  - 工具修复：
+    1. `cExports` 原来只读顶层 `function_definition`，namespace 内的 `levenshtein` 使 `analyze` 给 0 单元；拆成 `cExports`/`cExportsIn(root,text,prefix)`，递归 `namespace_definition` 的 `body`，用 `namespace name` 字段（nested_namespace_specifier text `f3d::detail`）拼接 `prefix+ns+"::"`，匿名命名空间跳过；`cDialect` 的 String 列表加 `std::string_view`/`string_view`/`const std::string_view`（否则参数是 any，recorder 会传 ints/bools）。测试 `TestCppNamespaceFunctionKeepsQualifiedNameAndStringView`。
+    2. `CXXProjectFlags` 原来只找 `include/`，f3d 头在 `library/private/levenshtein.h`；现在逐层找 `include`/`private`/`inc` 目录：`include` 存在即用（fmt 的 include 只有 `fmt/` 子目录），`private`/`inc` 要求有可见 `.h`。测试 `TestCXXProjectFlagsFindsPrivateHeaderDir`；原 `TestCXXProjectFlagsFindsIncludeAndFmtHeaderOnly` 仍通过。
+    3. `bench.exportedBench` 原来只大写首字母，`f3d::detail::levenshtein` 生成 `port.F3d::detail::levenshtein` 导致 generated gobench 语法错误；现与 scaffold.goName 同规则转驼峰（非字母数字/下划线分隔，首字母大写，数字前缀 Port），输出 `F3dDetailLevenshtein`。测试 `TestExportedBenchSanitizesQualifiedNames`（含 `TreeStyle::default`→`TreeStyleDefault`）。
+  - Go 端口 `go-ports/lev/port.go`：Registry key `f3d::detail::levenshtein`，`[]byte(a)/[]byte(b)` 标准两行 DP（insert/delete/substitute 1，相等 0）；原库递归 DP 同结果。
+  - 输入：Python 生成 2,300 条字符串对（空串、a/ab/ba、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），`record --unit library/src/levenshtein.cxx --inputs go-ports/lev/inputs.jsonl go-ports/lev` → **Recorded 2421 cases for 1 functions**（2300 输入 + 121 生成）。
+  - 实测（crate `/tmp/f3d/go-ports/lev`，不进仓以免带入源文件）：`gate` **2,421/2,421**，覆盖率 56.9%（37/65 非空行）；`check` **4,842/4,842 calls**；`bench` **10.03x slower**（36 ns vs 357 ns，2421 cases）；`report` 2,421/2,421、含桥 **0.10x**（2026-12-17 21:55 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 C++ 行追加 f3d 结果与 3 个工具修复、Checked on 加 `f3d levenshtein 2,421/2,421`；docs/real-projects.md 新增一节（命名空间、string_view、头目录、bench 名）；ROADMAP §五更新为每门语言达 3 个真实单元，下一步 gate 深度；CHANGELOG 新增与修掉各 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port Clair3 levenshtein to Go**
   - C 第三个真实单元：`/tmp/clair3`（`HKU-BAL/Clair3` SSH sparse clone，sparse-checkout `/src/levenshtein.c /src/levenshtein.h`）的 `src/levenshtein.c`（59 非空行，MIT，Titus Wormer 实现）。2 个导出：`levenshtein`（strlen wrapper）与 `levenshtein_n(const char*, size_t, const char*, size_t)`（调用方长度可越过缓冲区）；用 `scaffold --only levenshtein` 只选安全单元，避免生成/输入触发原式越界读。
   - Go 端口 `go-ports/lev/port.go`：`[]byte(a)/[]byte(b)`（strlen 字节语义），空串 shortcut；`cache` 长度 len(x) 初始化为 i+1；按 b 字节 `code` 循环、`bDistance = code==x[ai] ? distance : distance+1`、`distance=cache[ai]`、更新式与原 C 的嵌套三目一致；`a==b` 返回 0 的短路对相同字符串内容成立。

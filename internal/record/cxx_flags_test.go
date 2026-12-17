@@ -30,3 +30,26 @@ func TestCXXProjectFlagsFindsIncludeAndFmtHeaderOnly(t *testing.T) {
 		t.Errorf("flags = %v, want include path and FMT_HEADER_ONLY", got)
 	}
 }
+
+func TestCXXProjectFlagsFindsPrivateHeaderDir(t *testing.T) {
+	root := t.TempDir()
+	unitDir := filepath.Join(root, "library", "src")
+	privateDir := filepath.Join(root, "library", "private")
+	if err := os.MkdirAll(unitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(privateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := filepath.Join(unitDir, "levenshtein.cxx")
+	if err := os.WriteFile(unit, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(privateDir, "levenshtein.h"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := CXXProjectFlags(unit)
+	if len(got) != 1 || got[0] != "-I"+privateDir {
+		t.Errorf("flags = %v, want -I%s", got, privateDir)
+	}
+}

@@ -563,6 +563,27 @@ C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `
 
 语义：`levenshtein(a,b)` = `levenshtein_n(a, strlen(a), b, strlen(b))`；`levenshtein_n` 是单行 `cache[len(a)]` 初始化 1..n、按 b 的字节循环计算；Go 端口用 `[]byte`（UTF-8 字节数），空串 shortcut，同样的一维 DP 更新式；早先 `a==b` 的指针短路对应 Go 的相同字符串结果 0。`levenshtein_n` 未纳入——它信任调用方传入的 length，传入超过 `strlen` 的值会读越界，不能作为稳定安全单元。
 
+## C++ `levenshtein`（f3d-app/f3d）：1 个命名空间函数、2,421 例（2026-12-17）
+
+`f3d-app/f3d` 的 `library/src/levenshtein.cxx`（65 非空行）：`namespace f3d::detail` 内的
+`size_t levenshtein(const std::string_view& a, const std::string_view& b)`，递归记忆化 DP，按字节比较。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、a/ab/ba、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），加生成器 121 例 → **2,421 例** |
+| `gate` | **2,421 / 2,421**；原式覆盖率 56.9%（37/65 非空行） |
+| `check`（走 `portctl`） | **4,842 / 4,842 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**10.03x slower**（36 ns vs 357 ns） |
+| `report` | 2,421/2,421，含桥 **0.10x**（2026-12-17 21:55 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+工具修复（真实 C++ 项目暴露）：
+
+- **命名空间函数提取**：`cExports` 原来只读文件顶层 `function_definition`，把 `namespace f3d::detail { ... }` 整段丢掉，f3d `library/src/levenshtein.cxx` 分析为 0 个单元。现在递归 `namespace_definition` 的 body 并给函数名加前缀（`f3d::detail::levenshtein`）；匿名命名空间跳过（文件私有）；`cDialect` 把 `std::string_view`/`string_view` 映射为 `String`。测试 `TestCppNamespaceFunctionKeepsQualifiedNameAndStringView`。
+- **头文件目录**：`CXXProjectFlags` 在 `include/` 之外也查 `private/`、`inc/`（f3d 的 `library/src` 引用 `library/private/levenshtein.h`）；`include/` 允许为空目录（fmt 的 include 只含 `fmt/` 子目录），`private/`/`inc/` 需可见 `.h`。测试 `TestCXXProjectFlagsFindsPrivateHeaderDir`。
+- **bench 限定名**：`exportedBench` 原来只大写首字母，`f3d::detail::levenshtein` 生成 `port.F3d::detail::levenshtein`（Go 语法错误）。现在按 scaffold 同样规则转成驼峰 `F3dDetailLevenshtein`；测试 `TestExportedBenchSanitizesQualifiedNames`。
+- **语义**：`levenshtein` 是 `std::string_view` 字节的递归记忆化 Levenshtein；Go 端口用 `[]byte` 标准两行 DP（结果相同）。
+
 ## 怎么重跑
 
 ```sh

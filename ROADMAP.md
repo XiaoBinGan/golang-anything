@@ -263,8 +263,9 @@ glureau/klevenshtein 的 `CharSequence.levenshtein`（2,421 例，含原库 off-
 2026-12-17 又补 Rust 第三个单元：sophistic/fast-levenshtein 的 `levenshtein`（2,360 例）、
 Swift 第三个单元：swift-text-diff 的 `Levenshtein.distance/similarity`（2,542 例）、
 Kotlin 第三个单元：doyaaaaaken/levenshtein-distance-sample 的 `checkDistance`（2,421 例）、
-C 第三个单元：HKU-BAL/Clair3 的 `levenshtein`（2,421 例，`--only` 排除可越界的 `levenshtein_n`）。
-下一步：按标题「每语言 3 个」给 C++ 再补 1 个（其余语言已有 3 个）。
+C 第三个单元：HKU-BAL/Clair3 的 `levenshtein`（2,421 例，`--only` 排除可越界的 `levenshtein_n`）、
+C++ 第三个单元：f3d-app/f3d 的 `f3d::detail::levenshtein`（2,421 例，命名空间 + string_view + 私有头目录）。
+至此每门已接线的语言都达到 3 个真实项目/单元（按 docs/real-projects.md 记录）。下一步转向 gate 深度：cheat guard、held-out、known-diffs。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出

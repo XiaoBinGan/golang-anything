@@ -795,11 +795,25 @@ func srcText(src []byte) func(*sitter.Node) string {
 }
 
 // cExports reads the functions a C or C++ file defines at file scope. A static function is private and is
-// left out; so is anything inside a namespace (a bridge calls plain names).
+// left out. C++ namespace functions are kept under their qualified name (f3d::detail::levenshtein): their
+// definitions live in a namespace_definition body and the recorder can call the qualified name.
 func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
+	return cExportsIn(root, text, "")
+}
+
+func cExportsIn(root *sitter.Node, text func(*sitter.Node) string, prefix string) []Fn {
 	var out []Fn
 	for i := 0; i < int(root.NamedChildCount()); i++ {
 		n := root.NamedChild(i)
+		if n.Type() == "namespace_definition" {
+			ns := strings.TrimSpace(text(n.ChildByFieldName("name")))
+			body := n.ChildByFieldName("body")
+			if ns == "" || body == nil {
+				continue // anonymous namespaces are file-private
+			}
+			out = append(out, cExportsIn(body, text, prefix+ns+"::")...)
+			continue
+		}
 		if n.Type() != "function_definition" {
 			continue
 		}
@@ -832,7 +846,7 @@ func cExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 		if private {
 			continue
 		}
-		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
+		fn := Fn{Name: prefix + name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
 		if n.HasError() && !cOnlyExportMacroError(n, text) {
 			blockOnParseError(n, &fn)
 		}
@@ -925,7 +939,7 @@ func cDialect(t string) string {
 		return "float"
 	case "bool", "_Bool":
 		return "boolean"
-	case "char *", "const char *", "std::string", "string", "char*":
+	case "char *", "const char *", "std::string", "string", "char*", "std::string_view", "string_view", "const std::string_view":
 		return "String"
 	case "char":
 		return "char"

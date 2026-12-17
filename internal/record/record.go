@@ -1311,8 +1311,27 @@ func CXXPrelude(cpp bool) string {
 func CXXProjectFlags(unitPath string) []string {
 	dir := filepath.Dir(unitPath)
 	for i := 0; i < 6; i++ {
-		inc := filepath.Join(dir, "include")
-		if st, err := os.Stat(inc); err == nil && st.IsDir() {
+		for _, name := range []string{"include", "private", "inc"} {
+			inc := filepath.Join(dir, name)
+			st, err := os.Stat(inc)
+			if err != nil || !st.IsDir() {
+				continue
+			}
+			// `include/` may hold only subdirectories (fmt/include/fmt/*.h), so accept it as soon as
+			// it exists; private/ and inc/ need a visible header to avoid pointing at random folders.
+			if name != "include" {
+				entries, _ := os.ReadDir(inc)
+				hasHeader := false
+				for _, e := range entries {
+					if !e.IsDir() && strings.HasSuffix(e.Name(), ".h") {
+						hasHeader = true
+						break
+					}
+				}
+				if !hasHeader {
+					continue
+				}
+			}
 			if abs, err := filepath.Abs(inc); err == nil {
 				inc = abs
 			}
