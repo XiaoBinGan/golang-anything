@@ -507,9 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（270 条）
+## 四、让检查本身可信（271 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: smoke guards Java integer inputs**
+  - `scripts/smoke.sh` 在 Java coverage 断言后新增 fixture `$WORK/jvin`：`public final class M { public static int twice(int n) { return n * 2; } }`，`in.jsonl` 一行 `{"fn":"twice","args":[123456789]}`；`try "java: integer inputs stay integer literals"` 跑 scaffold+record 并 grep cases 里的 `"ok":246913578`。修复前（`JavaLiteral` float64 对 int dialect 写 `1.23456789e+08`）javac 编译失败，本条变红；修复后（49674e2）通过。smoke 计数 232→233。
 - **fix: Java --inputs integer values stop becoming double literals**
   - 与 C 的 `CLiteral` 同类问题：Java `--inputs` 的 JSON 数字解成 float64，`JavaLiteral` 的 float64 分支只处理 decimal/float32/默认浮点，`int/long/short/byte` 参数被写成 `1.23456789e+08` 这样的 double 字面量，javac 报 double→int 不兼容（`/tmp/jvin` 的 `public static int twice(int n)` + 输入 123456789 可复现）。
   - 修复：`internal/record/values.go` 抽出 `javaIntLiteral(x int64, d string)`，供 int64 分支和 float64 分支的 `int/long/short/byte` dialect 共用：`int` 超 int32 时 `(int)%dL`、`long` 加 L 且 `MinInt64→Long.MIN_VALUE`、`short/byte` 加对应强制转换。新测试 `TestJavaLiteralWritesIntegerDialectInputsAsIntegers`（123456789、-987654321、123456789L、(short)7、(byte)7）。

@@ -154,6 +154,7 @@
 - 导出的名字是 Go 关键字（PHP 的 `default()`）或参数名撞上预声明标识符（`bool`）时，生成的名字会加后缀，不再产生编不过的 Go。
 
 ### 可信度
+- **smoke 覆盖 Java 整型 `--inputs` 的字面量**：`$WORK/jvin`（`public static int twice(int n)`）输入 `[123456789]`，`record --inputs` 后 cases 必须含 `"ok":246913578`；旧 `JavaLiteral` 会把参数写成 `1.23456789e+08` double 字面量导致 javac 失败（smoke 计数 232→233）。
 - **smoke 覆盖 C 整型 `--inputs` 的浮点指数问题**：新 fixture `$WORK/cuint`（`unsigned long echo(unsigned long n)`）传两条输入 `[-987654321]` 与 `[424242]`，`record --inputs` 后 cases 必须包含 `[424242]`——旧的 `CLiteral` 会把第一个写成 `-9.87654321e+08` 双精度字面量，负 double 转 unsigned 的 UB 让 clang `-O1` 丢掉后续调用；smoke 230→231 之外本轮再加一条（231→232）。同时把 stale 注释「--inputs 只有 Python/Ruby/JS 读、Java/C# 会警告」改为所有已接线录制器都读；`docs/real-projects.md` 的 zlib 表补 `fuzz --count 30 --seed 5 → 60/60`。
 - **smoke 覆盖 C# partial class + 嵌套子目录 + unsafe**：新 fixture `Calc.Part.cs`（partial class `Calc`，文件名与类名不同）调用 `Sub/Helper.cs` 的 `unsafe` 方法 `Helper.Inc`，`record` 必须成功；防住 receiver 类名、递归 sibling 复制与 AllowUnsafeBlocks 三处回归（smoke 230→231）。`docs/real-projects.md` 的 protobuf 表补 `fuzz --count 30 --seed 7 → 570/570`。
 - **smoke 增加 PHP/Kotlin/Swift profile 回归**：三条条件 `try`（工具/扩展缺失时打印 skipped 并通过）——`php: profile finds the hot function`（`php -m` 有 xhprof 才跑，断言输出含 `workload.php`）；`kotlin: profile maps MKt back to M.kt`（kotlinc+jfr+java 才跑，断言输出含 `M.kt`）；`swift: profile maps lib.swift frames`（`sample`+编译出的 app 才跑，断言输出含 `lib.swift`）。smoke 断言数 227→230。
