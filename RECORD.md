@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（305 条）
+## 四、让检查本身可信（306 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: identify stdlib imports with go/build in the cheat guard**
+  - gate 深度续：上一轮的外部 import 规则只看首段是否含 `.`；`go.mod` 的 `replace helper => ../cheat` 可造出无点 import `helper`，被当成标准库放行，helper 代码在 crate 外，guard 扫不到。
+  - 修复：`internal/diff/guard.go` 新增 `isStdlibImport(p)`，用 `go/build.Default.Import(p, ".", build.FindOnly)` 并要求 `pkg.Goroot`；外部 import 规则改为 `!own && !isStdlibImport(p) && 非 x/net/x/sys` 就报 `imports <path> (a port may only use the standard library or its own crate)`，无点本地 replace 模块也被拒；x/net/x/sys 仍有各自报错。
+  - 测试：`TestCheatGuardRejectsExternalModuleImports` 增加 `import "helper"`（无点）必须被拒的断言；`example.com/mod/helper` 与自身 crate import 断言保持通过。
+  - 文档：`docs/manual.md` gate 行改为“标准库（经 go/build 确认为 GOROOT 包）与自身 crate 路径”；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject external module imports in the cheat guard**
   - gate 深度续：cheat guard 只扫 crate 目录；端口可 import 同模块其它目录或远程模块里的 helper 包，把 os/exec/读 cases 的代码藏到 crate 外，guard 看不到。
   - 修复：`internal/diff/guard.go` 读取 crate 根 `golang-anything.json` 的 `crate` 路径，对每个 `.go` import 检查：若不在 `crate` 前缀（相等或 `crate/` 开头）且非标准库（路径首段不含 `.`），报 `imports <path> (a port may only use the standard library or its own crate)`；已单独处理的 C/net/x/sys 路径不重复报。`golang-anything.json` 不存在时保持旧行为（仅标准库/无外部判断）。

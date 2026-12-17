@@ -311,6 +311,15 @@ var _ = helper.X
 	if !strings.Contains(got, "imports example.com/mod/helper (a port may only use the standard library or its own crate)") {
 		t.Errorf("CheatGuard did not reject external helper module:\n%s", got)
 	}
+	// A local replacement module whose import path has no dot was treated as a standard library package
+	// when only the first path segment was checked.
+	if err := os.WriteFile(filepath.Join(dir, "port.go"), []byte("package port\nimport \"helper\"\nvar _ = helper.X\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = strings.Join(CheatGuard(dir), "\n")
+	if !strings.Contains(got, "imports helper (a port may only use the standard library or its own crate)") {
+		t.Errorf("CheatGuard did not reject a dotless replacement module:\n%s", got)
+	}
 	own := `package port
 
 import u "example.com/mod/go-ports/u/sub"

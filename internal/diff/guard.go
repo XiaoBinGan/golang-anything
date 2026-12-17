@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
@@ -118,8 +119,7 @@ func CheatGuard(crateDir string) []string {
 			}
 			if cratePath != "" && p != "C" {
 				own := p == cratePath || strings.HasPrefix(p, cratePath+"/")
-				first := strings.SplitN(p, "/", 2)[0]
-				if !own && strings.Contains(first, ".") && !strings.HasPrefix(p, "golang.org/x/net/") && !strings.HasPrefix(p, "golang.org/x/sys/") {
+				if !own && !isStdlibImport(p) && !strings.HasPrefix(p, "golang.org/x/net/") && !strings.HasPrefix(p, "golang.org/x/sys/") {
 					add(fmt.Sprintf("%s imports %s (a port may only use the standard library or its own crate)", name, p))
 				}
 			}
@@ -177,4 +177,11 @@ func CheatGuard(crateDir string) []string {
 	}
 	sort.Strings(problems)
 	return problems
+}
+
+// isStdlibImport asks go/build whether the import path resolves in GOROOT. Checking the first path segment
+// for a dot let a local replace module named "helper" pass as if it were a standard package.
+func isStdlibImport(p string) bool {
+	pkg, err := build.Default.Import(p, ".", build.FindOnly)
+	return err == nil && pkg.Goroot
 }
