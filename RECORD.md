@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（302 条）
+## 四、让检查本身可信（303 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject duplicate JSON keys in known-diffs**
+  - gate 深度续：`known-diffs.json` 用 `encoding/json` 解码，重复成员取最后一个值；`{"fn":"twice","args":[7],"args":[8],"why":"ok"}` 这类重复 `args`/`why` 会静默改写含义，严格字段/缺字段检查看不出来。
+  - 修复：`main.go` 新增 `rejectDuplicateJSONKeys(raw)`，用 `json.Decoder` token 递归遍历对象/数组，遇到对象重复 key 报 `known-diffs.json: duplicate key "<k>"`，并拒绝 JSON 值后的尾随数据；`loadKnownDiffs` 在严格解码前调用。
+  - 测试：`cli_test.go` 新增 `TestLoadKnownDiffsRejectsDuplicateJSONKeys`（重复 args 报 duplicate key）；原有严格字段测试通过。
+  - 负向对照：`scripts/negative.sh` 第 60 条 known-diffs 块内新增重复键 `expect_fail`（`[{"fn":"twice","args":[7],"args":[8],"why":"ok"}]`，gate 必须失败且 stderr 含 `known-diffs.json`）；控制总数 70→71。
+  - 文档：`docs/manual.md` known-diffs 句补重复 JSON 键报错；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject assembly and object files in the cheat guard**
   - gate 深度续：cheat guard 只扫 `.go`，但 Go 包可以包含 `.s` 汇编（直接写 `SYSCALL`/调用 libc，不需要任何 import）或 `.syso` 预编对象；这些文件会被 go build 编入端口，完全绕过 import/选择器规则。
   - 修复：`internal/diff/guard.go` 的 `WalkDir` 在 Go 文件过滤前检查 `.s`/`.S`/`.syso`，报 `<rel> is a native assembly/object file (a port must be pure Go)`；目录跳过清单不变（cmd/work/vendor/.git 等），因此 `cheatpkg/*.s` 也会被扫到。

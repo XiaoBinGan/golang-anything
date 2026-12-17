@@ -2455,6 +2455,9 @@ func loadKnownDiffs(crateDir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := rejectDuplicateJSONKeys(raw); err != nil {
+		return nil, fmt.Errorf("known-diffs.json: %w", err)
+	}
 	var rawList []struct {
 		Fn   *string `json:"fn"`
 		Args *[]any  `json:"args"`
@@ -2552,6 +2555,62 @@ func checkCoverageFresh(crateDir string) error {
 	got := hex.EncodeToString(sum[:])
 	if got != cov.SHA256 {
 		return fmt.Errorf("gate: stale coverage: coverage.json was recorded for a different version of %s — re-run record", unit)
+	}
+	return nil
+}
+
+// rejectDuplicateJSONKeys rejects objects with duplicate members. encoding/json otherwise keeps the last
+// value, so a duplicated "args" or "why" can silently change a known-diff entry.
+func rejectDuplicateJSONKeys(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var walk func() error
+	walk = func() error {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		delim, ok := tok.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for dec.More() {
+				keyTok, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				key, ok := keyTok.(string)
+				if !ok {
+					return fmt.Errorf("object key is not a string")
+				}
+				if seen[key] {
+					return fmt.Errorf("duplicate key %q", key)
+				}
+				seen[key] = true
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+			_, err = dec.Token()
+			return err
+		case '[':
+			for dec.More() {
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+			_, err = dec.Token()
+			return err
+		}
+		return nil
+	}
+	if err := walk(); err != nil {
+		return err
+	}
+	if dec.More() {
+		return fmt.Errorf("trailing data after the JSON value")
 	}
 	return nil
 }

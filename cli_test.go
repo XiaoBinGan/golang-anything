@@ -196,3 +196,15 @@ func TestCheckCoverageFreshRejectsChangedUnit(t *testing.T) {
 		t.Errorf("missing unit err = %v, want stale coverage", err)
 	}
 }
+
+func TestLoadKnownDiffsRejectsDuplicateJSONKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "known-diffs.json")
+	body := `[{"fn":"twice","args":[7],"args":[8],"why":"ok"}]`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadKnownDiffs(dir); err == nil || !strings.Contains(err.Error(), "duplicate key") {
+		t.Errorf("duplicate key err = %v, want duplicate key", err)
+	}
+}

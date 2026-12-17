@@ -1317,6 +1317,13 @@ JSONKNOWN
 expect_fail "gate rejects a known-diff with missing args" $?
 grep -q 'known-diffs.json' ${NEG}/negative-knowndiff/noargs.err ||
   { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/noargs.err)"; failures=$((failures + 1)); }
+cat > go-ports/u-go/known-diffs.json <<'JSONKNOWN'
+[{"fn":"twice","args":[7],"args":[8],"why":"ok"}]
+JSONKNOWN
+"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/dupkey.err 2>&1
+expect_fail "gate rejects a known-diff with duplicate JSON keys" $?
+grep -q 'known-diffs.json' ${NEG}/negative-knowndiff/dupkey.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/dupkey.err)"; failures=$((failures + 1)); }
 cd "$ROOT"
 rm -rf ${NEG}/negative-knowndiff
 
