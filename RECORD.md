@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（289 条）
+## 四、让检查本身可信（290 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: scan port subpackages in the cheat guard**
+  - gate 深度：`internal/diff/guard.go` 的 `CheatGuard` 原来只遍历 `os.ReadDir(crateDir)` 顶层 `.go` 文件并跳过 `answer.go`/`wire.go`/`*_test.go`；端口可以 import 一个本地子包，在子包里 `import "os/exec"` 或读 `cases.jsonl`，guard 扫不到。现在用 `filepath.WalkDir` 递归扫描整个 crate，跳过 `cmd/`、`work/`、`vendor/`、`.git/`、`.golang-anything/`、`node_modules/`、`__pycache__/`，仍跳过生成的 `answer.go`/`wire.go`/`wasm_support.go` 与 `_test.go`；每条 finding 用相对路径（`cheatpkg/cheat.go imports os/exec`），按路径排序，既有检测规则（os/exec、plugin、os.StartProcess、syscall.Exec/ForkExec/StartProcess、字符串 cases.jsonl）不变。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardScansPortSubpackages`（`internal/cheat/cheat.go` 的 os/exec 根级 port.go 干净时必须报出；`answer.go` 与 `cmd/portctl/main.go` 含 os/exec/cases.jsonl 仍不报）；原有 `TestCheatGuardReportsSpawnAndReading`、`TestCheatGuardAllowsTheDriverAndACleanPort` 保持通过。
+  - 负向对照：`scripts/negative.sh` 新增第 57 条（在 `testdata/sample/port-rs/cheatpkg/cheat.go` 藏 `import "os/exec"`，`gate` 必须失败且错误含 `cheat guard`（路径由单测 `TestCheatGuardScansPortSubpackages` 断言）；删掉后干净 sample 必须通过）；控制总数 57→58。
+  - 文档：`docs/manual.md` 的 gate 行把 cheat guard 改为“递归扫端口及本地子包、跳过 cmd/work/vendor/.git/answer.go/wire.go/wasm_support.go/_test.go、调 syscall.ForkExec”；站点重建；CHANGELOG 新增 +1。
 - **feat: port f3d levenshtein and support C++ namespaces in bench**
   - C++ 第三个真实单元：`/tmp/f3d`（`f3d-app/f3d` SSH sparse clone，sparse-checkout `/library/src/levenshtein.cxx /library/private/levenshtein.h`）的 `library/src/levenshtein.cxx`（65 非空行），`namespace f3d::detail` 内 `size_t levenshtein(const std::string_view& a, const std::string_view& b)`；递归记忆化 DP，按 byte/char 比较。
   - 工具修复：

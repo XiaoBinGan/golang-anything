@@ -50,3 +50,39 @@ const _ = "cases.jsonl" // the generated answer.go may name the file
 		t.Errorf("CheatGuard flagged a clean port or the generated answer.go: %v", got)
 	}
 }
+
+func TestCheatGuardScansPortSubpackages(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "internal", "cheat")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "cheat.go"), []byte("package cheat\nimport \"os/exec\"\nfunc Run() { _ = exec.Command(\"node\", \"orig.js\").Run() }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "port.go"), []byte("package port\nfunc F() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	if !strings.Contains(got, "internal/cheat/cheat.go imports os/exec") {
+		t.Errorf("subpackage cheat was not reported: %s", got)
+	}
+	// Generated command drivers and test files remain allowed.
+	if err := os.WriteFile(filepath.Join(dir, "answer.go"), []byte("package port\nimport \"os/exec\"\nvar _ = \"cases.jsonl\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmdDir := filepath.Join(dir, "cmd", "portctl")
+	if err := os.MkdirAll(cmdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cmdDir, "main.go"), []byte("package main\nimport \"os/exec\"\nfunc main() { _ = exec.Command(\"x\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = strings.Join(CheatGuard(dir), "\n")
+	if strings.Contains(got, "answer.go") || strings.Contains(got, "cmd/portctl") {
+		t.Errorf("generated driver/answer was flagged: %s", got)
+	}
+	if !strings.Contains(got, "internal/cheat/cheat.go imports os/exec") {
+		t.Errorf("subpackage finding vanished after adding generated files: %s", got)
+	}
+}

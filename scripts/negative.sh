@@ -1054,6 +1054,23 @@ grep -q 'fresh calls differ' ${NEG}/negative-pyfuzz/fuzz.err ||
 cd "$ROOT"
 rm -rf ${NEG}/negative-pyfuzz
 
+# 57. cheat guard scans local subpackages, not only the crate root; generated cmd/ and answer.go stay allowed.
+mkdir -p testdata/sample/port-rs/cheatpkg
+cat > testdata/sample/port-rs/cheatpkg/cheat.go <<'GO'
+package cheatpkg
+
+import "os/exec"
+
+func Run() { _ = exec.Command("node", "orig.js").Run() }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-sub.err 2>&1
+expect_fail "gate's cheat guard rejects a spawn hidden in a subpackage" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-sub.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-sub.err)"; failures=$((failures + 1)); }
+rm -rf testdata/sample/port-rs/cheatpkg
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the subpackage cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

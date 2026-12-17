@@ -31,15 +31,44 @@ func CheatGuard(crateDir string) []string {
 			problems = append(problems, msg)
 		}
 	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
-			continue
+	_ = entries // entries used only to confirm the crate directory exists above
+	// Scan every hand-written Go package under the crate, not just top-level files: a port can
+	// import a local subpackage that hides os/exec or the recording reader. Generated command
+	// drivers (cmd/), work/, vendored dependencies and VCS metadata are not the port's own code.
+	skipDirs := map[string]bool{"cmd": true, "work": true, "vendor": true, ".git": true,
+		".golang-anything": true, "node_modules": true, "__pycache__": true}
+	var paths []string
+	_ = filepath.WalkDir(crateDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
 		}
-		name := e.Name()
-		if name == "answer.go" || name == "wire.go" || strings.HasSuffix(name, "_test.go") {
-			continue
+		if d.IsDir() {
+			if path != crateDir && skipDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
 		}
-		path := filepath.Join(crateDir, name)
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(crateDir, path)
+		if err != nil {
+			rel = path
+		}
+		name := filepath.ToSlash(rel)
+		if name == "answer.go" || name == "wire.go" || name == "wasm_support.go" || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		paths = append(paths, path)
+		return nil
+	})
+	sort.Strings(paths)
+	for _, path := range paths {
+		name, err := filepath.Rel(crateDir, path)
+		if err != nil {
+			name = path
+		}
+		name = filepath.ToSlash(name)
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
