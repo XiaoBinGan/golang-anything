@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（272 条）
+## 四、让检查本身可信（273 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port commons-lang ClassPathUtils to Go with 2482 cases**
+  - Java 第三个真实单元：`/tmp/commons-lang`（apache/commons-lang SSH 稀疏 clone 到 /tmp/commons-lang，sparse checkout src/main/java/org/apache/commons/lang3）的 `org/apache/commons/lang3/ClassPathUtils.java`（213 行）。6 个 public static 导出，4 个 `toFullyQualifiedName`/`toFullyQualifiedPath`（Class<?>/Package 参数）被 Blocked，`packageToPath`/`pathToPackage`（String→String）可搬。
+  - Go 端口 `go-ports/cp/port.go`：`packageToPath` = strings.ReplaceAll(s, ".", "/")，`pathToPackage` = strings.ReplaceAll(s, "/", ".")，对应 Java `Objects.requireNonNull(path).replace(char, char)`；输入为字符串才接受，否则 TypeError。
+  - 输入：Python 生成 2,300 条字符串（`.`、`/`、`\\`、空串、多重重叠分隔符、emoji/中文/引号换行），`record --unit org/apache/commons/lang3/ClassPathUtils.java --inputs go-ports/cp/inputs.jsonl go-ports/cp` → **Recorded 2482 cases for 2 functions**（加生成器 182 例）。
+  - 实测（crate `/tmp/commons-lang/src/main/java/go-ports/cp`，不进仓以免带入 commons-lang 源文件）：`gate` **2,482/2,482**，覆盖率 1.0%（2/201 非空行）；`check` **4,964/4,964 calls**；`bench` 2 个函数几何平均 **1.11x faster**；`report` 2,482/2,482、含桥 **1.14x**（2026-12-17 12:30 darwin/arm64）；`fuzz --count 30 --seed 5` **60/60 fresh calls match**（4 个重载仍列 Blocked）。
+  - 文档：README 英文/中文 Java 行追加 ClassPathUtils 结果，Checked on 行加 `commons-lang ClassPathUtils 2,482/2,482`；docs/real-projects.md 新增 ClassPathUtils 一节（数字与 2 个语义点）；站点重建。
 - **docs: ROADMAP real-project list and real-projects intro record protobuf and zlib**
   - `ROADMAP.md` §五 仍把 zlib 列在「下一步」，而 zlib `adler32_combine`/`adler32_combine64` 已在 cc13706 完成（2,754 例、gate/check/bench/report/fuzz 数字见 docs/real-projects.md），Google.Protobuf `CodedOutputStream.ComputeSize.cs` 在 f0b67f6 完成（2,682 例）；§五 改为下一步只剩 Kotlin-arrow、fmt，并注明 zlib/protobuf 已完成。
   - `docs/real-projects.md` 引言写「下面这九个仓库是 … 日期 2026-12-03 / 04」，但文内已有 2026-12-15 的 CPython/Ruby/Java/C#/PHP/TypeScript 与 2026-12-17 的 protobuf/zlib 各节；引言改为「最早这批九个仓库 … 2026-12-03 / 04，之后 2026-12-15 / 17 又补了…」。

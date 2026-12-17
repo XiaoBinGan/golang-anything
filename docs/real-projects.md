@@ -236,6 +236,28 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
   负数 double 转 `uLong` 在 C 中是未定义行为，clang `-O1` 据此把后续调用全优化掉（2754 次 emit 只有 454 例）——
   已改为整数方言输出 `%dL`。
 
+## Java `ClassPathUtils`（apache/commons-lang）：2 个函数、2,482 例（2026-12-17）
+
+`src/main/java/org/apache/commons/lang3/ClassPathUtils.java`（213 行）：6 个 public static 导出，其中 4 个
+`toFullyQualifiedName` / `toFullyQualifiedPath` 重载带 `Class<?>`/`Package` 参数，被 `blockUnsupportedTypes` 标 Blocked；
+其余 `packageToPath(String)` 与 `pathToPackage(String)` 可搬。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串输入（含 `.`、`/`、`\`、空串、多重重叠分隔符、emoji/中文/引号换行）经 `record --inputs`，加生成器 182 例 → **2,482 例** |
+| `gate` | **2,482 / 2,482**；原式覆盖率 1.0%（2/201 非空行，只执行了两个方法） |
+| `check`（走 `portctl`） | **4,964 / 4,964 calls** |
+| `bench`（100 ms × 两侧） | 2 个函数，几何平均 **1.11x faster** |
+| `report` | 2,482/2,482，含 stdio 桥 **1.14x**（2026-12-17 12:30 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **60 / 60 fresh calls match** |
+
+语义点：
+
+- **`packageToPath` = `Objects.requireNonNull(path).replace('.', '/')`**：Java `String.replace(char, char)` 替换**所有**出现；
+  Go 端口用 `strings.ReplaceAll(s, ".", "/")`，空串、多重点、`/` 原样保留。
+- **`pathToPackage` = `Objects.requireNonNull(path).replace('/', '.')`**：只把 `/` 换成 `.`，`.`、`\` 与 Unicode 原样保留。
+- 两个方法的 `null` 分支都抛 `NullPointerException`（`requireNonNull`）；生成器的 String 值表不含 null，`--inputs` 的字符串输入也没有 null。
+
 ## 怎么重跑
 
 ```sh

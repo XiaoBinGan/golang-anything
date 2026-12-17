@@ -187,6 +187,17 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义点：
 </p>
 <ul><li><strong><code>len2 &lt; 0</code> 返回 <code>0xffffffff</code></strong>（invalid adler32 作为调试线索）。</li><li><strong><code>MOD63(len2)</code> 后再算 <code>rem = (unsigned)len2</code></strong>：<code>rem = len2 % 65521</code>；<code>sum1 = adler1 &amp; 0xffff</code>； <code>sum2 = rem * sum1</code>，再 <code>% 65521</code>。</li><li><strong>两次条件减法</strong>：<code>sum1 += (adler2 &amp; 0xffff) + 65521 - 1</code>，连续两次 <code>sum1 -= 65521</code>（若仍 &gt;=）； <code>sum2 += ((adler1&gt;&gt;16)&amp;0xffff) + ((adler2&gt;&gt;16)&amp;0xffff) + 65521 - rem</code>，先 <code>&gt;= 2*65521</code> 减一次、再 <code>&gt;= 65521</code> 减一次。</li><li><strong>返回值 <code>sum1 | (sum2 &lt;&lt; 16)</code></strong>（结果始终在 32 位内；参数在 C 里是 <code>uLong</code>，负 literal 会按 unsigned 回绕——Go 端口用 <code>uint64(a1)</code> 模拟）。</li><li><strong>两个 bug 在录制时暴露</strong>：zlib 公共函数带 <code>ZEXPORT</code> 宏夹在返回类型与函数名之间，tree-sitter 把它放进 ERROR 子节点导致全部 Blocked （已加 <code>cOnlyExportMacroError</code>）；<code>--inputs</code> 的整型参数以 float64 解码、<code>CLiteral</code> 写成 <code>1.23456789e+08</code> 双精度字面量， 负数 double 转 <code>uLong</code> 在 C 中是未定义行为，clang <code>-O1</code> 据此把后续调用全优化掉（2754 次 emit 只有 454 例）—— 已改为整数方言输出 <code>%dL</code>。</li></ul>
+<h2>Java <code>ClassPathUtils</code>（apache/commons-lang）：2 个函数、2,482 例（2026-12-17）</h2>
+<p>
+<code>src/main/java/org/apache/commons/lang3/ClassPathUtils.java</code>（213 行）：6 个 public static 导出，其中 4 个
+<code>toFullyQualifiedName</code> / <code>toFullyQualifiedPath</code> 重载带 <code>Class&lt;?&gt;</code>/<code>Package</code> 参数，被 <code>blockUnsupportedTypes</code> 标 Blocked；
+其余 <code>packageToPath(String)</code> 与 <code>pathToPackage(String)</code> 可搬。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串输入（含 <code>.</code>、<code>/</code>、<code>\</code>、空串、多重重叠分隔符、emoji/中文/引号换行）经 <code>record --inputs</code>，加生成器 182 例 → <strong>2,482 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,482 / 2,482</strong>；原式覆盖率 1.0%（2/201 非空行，只执行了两个方法）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,964 / 4,964 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>2 个函数，几何平均 <strong>1.11x faster</strong></td></tr><tr><td><code>report</code></td><td>2,482/2,482，含 stdio 桥 <strong>1.14x</strong>（2026-12-17 12:30 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>60 / 60 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义点：
+</p>
+<ul><li><strong><code>packageToPath</code> = <code>Objects.requireNonNull(path).replace(&#x27;.&#x27;, &#x27;/&#x27;)</code></strong>：Java <code>String.replace(char, char)</code> 替换<strong>所有</strong>出现； Go 端口用 <code>strings.ReplaceAll(s, &quot;.&quot;, &quot;/&quot;)</code>，空串、多重点、<code>/</code> 原样保留。</li><li><strong><code>pathToPackage</code> = <code>Objects.requireNonNull(path).replace(&#x27;/&#x27;, &#x27;.&#x27;)</code></strong>：只把 <code>/</code> 换成 <code>.</code>，<code>.</code>、<code>\</code> 与 Unicode 原样保留。</li><li>两个方法的 <code>null</code> 分支都抛 <code>NullPointerException</code>（<code>requireNonNull</code>）；生成器的 String 值表不含 null，<code>--inputs</code> 的字符串输入也没有 null。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod
