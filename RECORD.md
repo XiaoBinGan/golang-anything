@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（299 条）
+## 四、让检查本身可信（300 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: scan generated port files in the cheat guard**
+  - gate 深度续：`CheatGuard` 跳过了 `answer.go`、`wire.go`、`wasm_support.go`，但它们是 port 包的一部分（bridge 生成，编译进 portctl/portlib）；端口可在其中塞入 `code read cases.jsonl` 或 os/exec，再由 port.go 调用，gate 的 guard 看不到，只有 testdata crates 的 contract 重生成才间接兜底。
+  - 修复：`internal/diff/guard.go` 的文件过滤只跳过 `_test.go`，不再跳过 `answer.go`/`wire.go`/`wasm_support.go`；目录仍跳过 `cmd/`、`work/`、`vendor/`、`.git/`、`.golang-anything/`、`node_modules/`、`__pycache__/`。注释同步说明生成 port 文件也扫描。
+  - 测试：新增 `TestCheatGuardScansAnswerWireAndWasmFiles`（三个生成文件名里放 `cases.jsonl` 字面量都必须报出）；`TestCheatGuardAllowsTheDriverAndACleanPort` 改为把 os/exec + cases.jsonl 放在 `cmd/driver/main.go` 验证驱动仍豁免；`TestCheatGuardScansPortSubpackages` 去掉 answer.go 豁免断言。
+  - 负向对照：`scripts/negative.sh` 新增第 66 条（备份 sample `answer.go`，追加 `var _ = "cases.jsonl"` 后 gate 必须失败且含 `cheat guard`；恢复后干净 sample 通过）；控制总数 67→68。
+  - 文档：`docs/manual.md` skip 列表更新（扫描生成 port 文件，仅跳过 cmd/work/vendor/.git/_test）；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: require a compared call in the held-out check**
   - gate 深度续：`gate --heldout N` 在 fuzz 返回后只看 mismatch；若原式把所有 fresh calls 都跳过（例如 `GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1`，`res.Calls-res.Skipped == 0`），会打印 `held-out: 0/0 fresh calls match` 并通过——实际上没有比较任何一个新调用。
   - 修复：`main.go` 的 held-out 分支先算 `compared := res.Calls - res.Skipped`，为 0 时返回 `gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit`；非零时打印/比较仍用 compared。

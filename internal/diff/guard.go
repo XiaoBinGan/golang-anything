@@ -12,10 +12,11 @@ import (
 	"strings"
 )
 
-// CheatGuard scans the hand-written Go source of a port for ways of answering from the recording or the
-// original instead of computing the answer: spawning the original (os/exec, os.StartProcess, syscall.Exec)
-// or reading cases.jsonl at run time. The generated files (answer.go, wire.go, cmd/, work/) and tests are
-// skipped: the driver is allowed to read the cases, the port is not.
+// CheatGuard scans the Go source of a port for ways of answering from the recording or the original
+// instead of computing the answer: spawning the original (os/exec, os.StartProcess, syscall.Exec) or
+// reading cases.jsonl at run time. Generated bridge helpers (answer.go, wire.go, wasm_support.go) are
+// compiled into the port package and are scanned too; only tests and the cmd/ driver folders are skipped
+// (the driver is allowed to read the cases, the port is not).
 //
 // It returns one sentence per finding, sorted; an empty slice means clean.
 func CheatGuard(crateDir string) []string {
@@ -56,7 +57,7 @@ func CheatGuard(crateDir string) []string {
 			rel = path
 		}
 		name := filepath.ToSlash(rel)
-		if name == "answer.go" || name == "wire.go" || name == "wasm_support.go" || strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
 		paths = append(paths, path)
