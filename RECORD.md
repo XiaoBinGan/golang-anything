@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（304 条）
+## 四、让检查本身可信（305 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject external module imports in the cheat guard**
+  - gate 深度续：cheat guard 只扫 crate 目录；端口可 import 同模块其它目录或远程模块里的 helper 包，把 os/exec/读 cases 的代码藏到 crate 外，guard 看不到。
+  - 修复：`internal/diff/guard.go` 读取 crate 根 `golang-anything.json` 的 `crate` 路径，对每个 `.go` import 检查：若不在 `crate` 前缀（相等或 `crate/` 开头）且非标准库（路径首段不含 `.`），报 `imports <path> (a port may only use the standard library or its own crate)`；已单独处理的 C/net/x/sys 路径不重复报。`golang-anything.json` 不存在时保持旧行为（仅标准库/无外部判断）。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsExternalModuleImports`（`example.com/mod/helper` 报出；`example.com/mod/go-ports/u/sub` 自身 crate 允许）。
+  - 负向对照：`scripts/negative.sh` 新增第 70 条（`testdata/sample/port-rs/cheat_external_tmp.go` 空白 import 本仓 `internal/diff`，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 72→73。
+  - 文档：`docs/manual.md` gate 行补外部模块 import 规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject os.OpenRoot in the cheat guard**
   - gate 深度续：Go 1.24 引入 `os.OpenRoot`，返回的 Root 可通过 `.Open`/`.ReadFile` 读文件；端口调 `os.OpenRoot(".")` 再读 cases 不会触发 `os.Open`/`os.ReadFile` 选择器。
   - 修复：`internal/diff/guard.go` 的 os 文件读取规则加入 `OpenRoot`（报 `calls os.OpenRoot (a port must not read files at run time)`）；别名解析后的 pkg path 判定不变。

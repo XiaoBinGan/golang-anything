@@ -292,3 +292,35 @@ func load() { _, _ = os.OpenRoot(".") }
 		t.Errorf("CheatGuard did not reject os.OpenRoot:\n%s", got)
 	}
 }
+
+func TestCheatGuardRejectsExternalModuleImports(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"crate":"example.com/mod/go-ports/u"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := `package port
+
+import "example.com/mod/helper"
+
+var _ = helper.X
+`
+	if err := os.WriteFile(filepath.Join(dir, "port.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	if !strings.Contains(got, "imports example.com/mod/helper (a port may only use the standard library or its own crate)") {
+		t.Errorf("CheatGuard did not reject external helper module:\n%s", got)
+	}
+	own := `package port
+
+import u "example.com/mod/go-ports/u/sub"
+
+var _ = u.X
+`
+	if err := os.WriteFile(filepath.Join(dir, "port.go"), []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(CheatGuard(dir), "\n"); strings.Contains(got, "external") || strings.Contains(got, "may only use") {
+		t.Errorf("CheatGuard flagged its own crate import:\n%s", got)
+	}
+}

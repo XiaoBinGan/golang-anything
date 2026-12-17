@@ -1253,6 +1253,21 @@ rm -f testdata/sample/port-rs/cheat_root_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the Root cheat" $?
 
+# 70. cheat guard rejects external module imports: a helper package elsewhere in the module or a remote
+#     module can hide os/exec/cases.jsonl outside the crate directory.
+cat > testdata/sample/port-rs/cheat_external_tmp.go <<'GO'
+package port
+
+import _ "github.com/XiaoBinGan/golang-anything/internal/diff"
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-external.err 2>&1
+expect_fail "gate's cheat guard rejects an external module import" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-external.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-external.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_external_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the external import" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

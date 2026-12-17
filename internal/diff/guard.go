@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -23,6 +24,15 @@ func CheatGuard(crateDir string) []string {
 	entries, err := os.ReadDir(crateDir)
 	if err != nil {
 		return nil
+	}
+	cratePath := ""
+	if raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json")); err == nil {
+		var m struct {
+			Crate string `json:"crate"`
+		}
+		if json.Unmarshal(raw, &m) == nil {
+			cratePath = strings.TrimSpace(m.Crate)
+		}
 	}
 	var problems []string
 	seen := map[string]bool{}
@@ -105,6 +115,13 @@ func CheatGuard(crateDir string) []string {
 			}
 			if strings.HasPrefix(p, "golang.org/x/sys/") {
 				add(fmt.Sprintf("%s imports %s (a port must not call native syscalls)", name, p))
+			}
+			if cratePath != "" && p != "C" {
+				own := p == cratePath || strings.HasPrefix(p, cratePath+"/")
+				first := strings.SplitN(p, "/", 2)[0]
+				if !own && strings.Contains(first, ".") && !strings.HasPrefix(p, "golang.org/x/net/") && !strings.HasPrefix(p, "golang.org/x/sys/") {
+					add(fmt.Sprintf("%s imports %s (a port may only use the standard library or its own crate)", name, p))
+				}
 			}
 			local := filepath.Base(p)
 			if imp.Name != nil {
