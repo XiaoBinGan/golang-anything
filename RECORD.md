@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（291 条）
+## 四、让检查本身可信（292 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: resolve import aliases in the cheat guard**
+  - gate 深度续：上一轮按标识符名匹配 `os`/`syscall`/`ioutil`，端口只要 `import o "os"` 再调 `o.ReadFile`/`o.StartProcess`，或 `import s "syscall"` 调 `s.Exec` 就能绕过；`import . "os"` 则没有选择器。
+  - 修复：`internal/diff/guard.go` 为每个文件建立 `local name → import path` 映射（默认 `filepath.Base(path)`，有别名用别名，`_` 不映射），选择器规则按解析后的 path 判定（os.StartProcess；syscall.Exec/ForkExec/StartProcess；os.ReadFile/Open/OpenFile/ReadDir；io/ioutil.ReadFile/ReadDir），未解析到导入时回退到旧名字；对 `os`/`syscall`/`io/ioutil` 的 dot-import 直接报 `dot-imports …`。os/exec、plugin 的 import 规则仍按 path 拦截。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardResolvesAliasedImports`（`o "os"` 的 ReadFile、`f "io/ioutil"` 的 ReadFile、`s "syscall"` 的 Exec 全部报出；`import . "os"` 报 dot-imports）；原有 4 个 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 59 条（`testdata/sample/port-rs/cheat_alias_tmp.go` 用 `o "os"` 调 `o.ReadFile("cases"+".jsonl")`，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 59→60。
+  - 文档：`docs/manual.md` gate 行补别名解析与 dot-import 拒绝；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject embed and runtime file reads in the cheat guard**
   - gate 深度续：上一轮递归扫子包后，`CheatGuard` 仍只看字符串字面量里的 `cases.jsonl`；端口可用 `//go:embed cases.jsonl` 把录制编译进二进制（注释不是 BasicLit），或用 `os.ReadFile("cases" + ".jsonl")` 拼接路径绕过字面量检查。
   - 修复：`internal/diff/guard.go` 改用 `parser.ParseComments`，遍历 `f.Comments` 拒绝 `//go:embed` 与 `//go:linkname` 指令，并在选择器规则中新增 `os.ReadFile`/`os.Open`/`os.OpenFile`/`os.ReadDir`、`ioutil.ReadFile`/`ReadDir`（错误信息分别为 “uses //go:embed …”“uses //go:linkname …”“calls os.ReadFile (a port must not read files at run time)”）；现有 os/exec、plugin、os.StartProcess、syscall.Exec/ForkExec/StartProcess 与 cases.jsonl 字面量规则保留。

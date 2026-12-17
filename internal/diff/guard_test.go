@@ -113,3 +113,34 @@ func load() ([]byte, error) { return os.ReadFile("cases" + ".jsonl") }
 		}
 	}
 }
+
+func TestCheatGuardResolvesAliasedImports(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import (
+	o "os"
+	s "syscall"
+	f "io/ioutil"
+)
+
+func load() { _, _ = o.ReadFile("x"); _, _ = f.ReadFile("y"); _ = s.Exec("x", nil, nil) }
+`
+	if err := os.WriteFile(filepath.Join(dir, "alias.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{"calls os.ReadFile", "calls ioutil.ReadFile", "calls syscall.Exec"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q through an alias:\n%s", want, got)
+		}
+	}
+	dot := filepath.Join(dir, "dot.go")
+	if err := os.WriteFile(dot, []byte("package port\nimport . \"os\"\nfunc f() { _, _ = ReadFile(\"x\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = strings.Join(CheatGuard(dir), "\n")
+	if !strings.Contains(got, "dot-imports os") {
+		t.Errorf("CheatGuard did not reject a dot import of os:\n%s", got)
+	}
+}

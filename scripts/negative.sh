@@ -1094,6 +1094,22 @@ rm -f testdata/sample/port-rs/cheat_embed_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the embed/file-read cheat" $?
 
+# 59. cheat guard resolves Go import aliases: an aliased os.ReadFile must still be caught.
+cat > testdata/sample/port-rs/cheat_alias_tmp.go <<'GO'
+package port
+
+import o "os"
+
+func _cheatAlias() { _, _ = o.ReadFile("cases" + ".jsonl") }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-alias.err 2>&1
+expect_fail "gate's cheat guard resolves aliased os file reads" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-alias.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-alias.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_alias_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the aliased cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

@@ -84,6 +84,7 @@ func CheatGuard(crateDir string) []string {
 				}
 			}
 		}
+		importNames := map[string]string{}
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
 			switch p {
@@ -92,6 +93,19 @@ func CheatGuard(crateDir string) []string {
 			case "plugin":
 				add(fmt.Sprintf("%s imports plugin (a port must not load the original)", name))
 			}
+			local := filepath.Base(p)
+			if imp.Name != nil {
+				if imp.Name.Name == "." {
+					if p == "os" || p == "syscall" || p == "io/ioutil" {
+						add(fmt.Sprintf("%s dot-imports %s (a port must not hide process/file APIs)", name, p))
+					}
+					continue
+				}
+				if imp.Name.Name != "_" {
+					local = imp.Name.Name
+				}
+			}
+			importNames[local] = p
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch x := n.(type) {
@@ -103,14 +117,21 @@ func CheatGuard(crateDir string) []string {
 				}
 			case *ast.SelectorExpr:
 				if id, ok := x.X.(*ast.Ident); ok {
+					pkg := importNames[id.Name]
+					if pkg == "" {
+						// No import resolved (syntax-broken file): fall back to the conventional name.
+						if id.Name == "os" || id.Name == "syscall" || id.Name == "ioutil" {
+							pkg = id.Name
+						}
+					}
 					switch {
-					case id.Name == "os" && x.Sel.Name == "StartProcess":
+					case pkg == "os" && x.Sel.Name == "StartProcess":
 						add(fmt.Sprintf("%s calls os.StartProcess (a port must not run the original)", name))
-					case id.Name == "syscall" && (x.Sel.Name == "Exec" || x.Sel.Name == "ForkExec" || x.Sel.Name == "StartProcess"):
+					case pkg == "syscall" && (x.Sel.Name == "Exec" || x.Sel.Name == "ForkExec" || x.Sel.Name == "StartProcess"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
-					case id.Name == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
+					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
-					case id.Name == "ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):
+					case pkg == "io/ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls ioutil.%s (a port must not read files at run time)", name, x.Sel.Name))
 					}
 				}
