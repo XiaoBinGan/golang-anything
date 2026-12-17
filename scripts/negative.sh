@@ -1071,6 +1071,29 @@ rm -rf testdata/sample/port-rs/cheatpkg
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the subpackage cheat" $?
 
+# 58. cheat guard scans comments for //go:embed and //go:linkname, and rejects runtime os file reads
+#     (concatenated paths would otherwise evade the cases.jsonl literal check).
+cat > testdata/sample/port-rs/cheat_embed_tmp.go <<'GO'
+package port
+
+import (
+	_ "embed"
+	"os"
+)
+
+//go:embed cases.jsonl
+var _cheatEmbedded string
+
+func _cheatLoad() { _, _ = os.ReadFile("cases" + ".jsonl") }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-embed.err 2>&1
+expect_fail "gate's cheat guard rejects go:embed and dynamic os file reads" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-embed.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-embed.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_embed_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the embed/file-read cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（290 条）
+## 四、让检查本身可信（291 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject embed and runtime file reads in the cheat guard**
+  - gate 深度续：上一轮递归扫子包后，`CheatGuard` 仍只看字符串字面量里的 `cases.jsonl`；端口可用 `//go:embed cases.jsonl` 把录制编译进二进制（注释不是 BasicLit），或用 `os.ReadFile("cases" + ".jsonl")` 拼接路径绕过字面量检查。
+  - 修复：`internal/diff/guard.go` 改用 `parser.ParseComments`，遍历 `f.Comments` 拒绝 `//go:embed` 与 `//go:linkname` 指令，并在选择器规则中新增 `os.ReadFile`/`os.Open`/`os.OpenFile`/`os.ReadDir`、`ioutil.ReadFile`/`ReadDir`（错误信息分别为 “uses //go:embed …”“uses //go:linkname …”“calls os.ReadFile (a port must not read files at run time)”）；现有 os/exec、plugin、os.StartProcess、syscall.Exec/ForkExec/StartProcess 与 cases.jsonl 字面量规则保留。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsEmbedLinknameAndRuntimeFileReads`（源含 `//go:embed cases.jsonl`、`//go:linkname`、`os.ReadFile("cases"+".jsonl")`，断言三个 finding）；原有 3 个 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 58 条（`testdata/sample/port-rs/cheat_embed_tmp.go` 含 go:embed 与 os.ReadFile 拼接路径，`gate` 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 58→59。
+  - 文档：`docs/manual.md` gate 行补 go:embed/go:linkname 与运行期文件读取规则；站点重建（docs/manual.html 更新）；CHANGELOG 新增 +1。
 - **feat: scan port subpackages in the cheat guard**
   - gate 深度：`internal/diff/guard.go` 的 `CheatGuard` 原来只遍历 `os.ReadDir(crateDir)` 顶层 `.go` 文件并跳过 `answer.go`/`wire.go`/`*_test.go`；端口可以 import 一个本地子包，在子包里 `import "os/exec"` 或读 `cases.jsonl`，guard 扫不到。现在用 `filepath.WalkDir` 递归扫描整个 crate，跳过 `cmd/`、`work/`、`vendor/`、`.git/`、`.golang-anything/`、`node_modules/`、`__pycache__/`，仍跳过生成的 `answer.go`/`wire.go`/`wasm_support.go` 与 `_test.go`；每条 finding 用相对路径（`cheatpkg/cheat.go imports os/exec`），按路径排序，既有检测规则（os/exec、plugin、os.StartProcess、syscall.Exec/ForkExec/StartProcess、字符串 cases.jsonl）不变。
   - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardScansPortSubpackages`（`internal/cheat/cheat.go` 的 os/exec 根级 port.go 干净时必须报出；`answer.go` 与 `cmd/portctl/main.go` 含 os/exec/cases.jsonl 仍不报）；原有 `TestCheatGuardReportsSpawnAndReading`、`TestCheatGuardAllowsTheDriverAndACleanPort` 保持通过。

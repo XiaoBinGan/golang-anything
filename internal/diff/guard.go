@@ -70,9 +70,19 @@ func CheatGuard(crateDir string) []string {
 		}
 		name = filepath.ToSlash(name)
 		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, path, nil, 0)
+		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
 			continue // the build will say why; the guard is not a compiler
+		}
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				switch {
+				case strings.HasPrefix(c.Text, "//go:embed"):
+					add(fmt.Sprintf("%s uses //go:embed (a port must compute from its arguments, not bundle the recording)", name))
+				case strings.HasPrefix(c.Text, "//go:linkname"):
+					add(fmt.Sprintf("%s uses //go:linkname (a port must not reach hidden runtime entry points)", name))
+				}
+			}
 		}
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
@@ -98,6 +108,10 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls os.StartProcess (a port must not run the original)", name))
 					case id.Name == "syscall" && (x.Sel.Name == "Exec" || x.Sel.Name == "ForkExec" || x.Sel.Name == "StartProcess"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
+					case id.Name == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
+						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
+					case id.Name == "ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):
+						add(fmt.Sprintf("%s calls ioutil.%s (a port must not read files at run time)", name, x.Sel.Name))
 					}
 				}
 			}

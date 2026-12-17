@@ -86,3 +86,30 @@ func TestCheatGuardScansPortSubpackages(t *testing.T) {
 		t.Errorf("subpackage finding vanished after adding generated files: %s", got)
 	}
 }
+
+func TestCheatGuardRejectsEmbedLinknameAndRuntimeFileReads(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import (
+	_ "embed"
+	"os"
+)
+
+//go:embed cases.jsonl
+var hidden string
+//go:linkname secret runtime.secret
+func secret()
+
+func load() ([]byte, error) { return os.ReadFile("cases" + ".jsonl") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "cheat.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{"//go:embed", "//go:linkname", "calls os.ReadFile"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
+		}
+	}
+}
