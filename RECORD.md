@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（286 条）
+## 四、让检查本身可信（287 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port klevenshtein sample checkDistance to Go**
+  - Kotlin 第三个真实单元：`/tmp/klev3`（`doyaaaaaken/levenshtein-distance-sample` SSH shallow clone）的 `src/main/kotlin/Library.kt`（32 非空行），唯一导出顶层 `fun checkDistance(s1: String, s2: String): Int`。
+  - Go 端口 `go-ports/kl/port.go`：`utf16.Encode([]rune(s1/s2))` 取 Kotlin `String.length`/`Char` 索引的 UTF-16 code unit 语义（emoji 代理对 2 单元）；空串任一返回 max(n,m)；建 `(n+1)*(m+1)` 表，首行/首列初始化 i/j；DP 每格 `min(insert,delete,replace)`（replace 相等 0 否则 1），返回 `table[n][m]`。
+  - 输入：Python 生成 2,300 条字符串对（空串、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），`record --unit src/main/kotlin/Library.kt --inputs go-ports/kl/inputs.jsonl go-ports/kl` → **Recorded 2421 cases for 1 functions**（2300 输入 + 121 生成）。
+  - 实测（crate `/tmp/klev3/go-ports/kl`，不进仓以免带入源文件）：`gate` **2,421/2,421**，覆盖率 53.1%（17/32 非空行）；`check` **4,842/4,842 calls**；`bench` **2.80x slower**（116 ns vs 325 ns，1 函数）；`report` 2,421/2,421、含桥 **0.34x**（2026-12-17 21:10 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 Kotlin 行追加 sample checkDistance 结果、Checked on 加 `klevenshtein-distance-sample 2,421/2,421`；docs/real-projects.md 新增一节（UTF-16 语义）；ROADMAP §五更新（Kotlin 3 个，下一步 C/C++）；CHANGELOG 新增 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port TextDiff Levenshtein to Go with 2542 cases**
   - Swift 第三个真实单元：`/tmp/swdiff`（`arraypress/swift-text-diff` SSH shallow clone）的 `Sources/TextDiff/Core/Levenshtein.swift`（22 非空行，`public enum Levenshtein`，2 个 static 函数 `distance(_:_:)`/`similarity(_:_:)`），算法在同模块 `Sources/TextDiff/Support/EditDistance.swift`（由上一轮的 `SwiftModuleSources` 带入）。
   - Go 端口 `go-ports/lev/port.go`：两行滚动 Levenshtein DP（替换/插入/删除 1，相等 0；空串返回另一长度）；similarity = `1 - distance/max(len(a),len(b))`，两边空返回 1；字符串用 []rune 近似 Swift Character；a==b 不需要单独短路（DP 给 0）。

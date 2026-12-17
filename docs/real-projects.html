@@ -336,6 +336,17 @@ C++ 提取器把 <code>const char*</code> 映射为 String 方言；默认构建
 <p>
 语义：<code>distance</code> 是两行滚动 Levenshtein DP（相等 0、替换/插入/删除 1）；<code>similarity</code> = <code>1 - distance / max(a.count, b.count)</code>，两边空返回 1；按 Swift <code>Character</code>（grapheme cluster）计数，Go 端口用 <code>[]rune</code> 近似生成输入的字符；<code>a == b</code> 短路返回 0。
 </p>
+<h2>Kotlin <code>checkDistance</code>（doyaaaaaken/levenshtein-distance-sample）：1 个函数、2,421 例（2026-12-17）</h2>
+<p>
+<code>doyaaaaaken/levenshtein-distance-sample</code> 的 <code>src/main/kotlin/Library.kt</code>（32 非空行）：唯一导出顶层函数
+<code>fun checkDistance(s1: String, s2: String): Int</code>。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串对（空串、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），加生成器 121 例 → <strong>2,421 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,421 / 2,421</strong>；原式覆盖率 53.1%（17/32 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,842 / 4,842 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>2.80x slower</strong>（116 ns vs 325 ns）</td></tr><tr><td><code>report</code></td><td>2,421/2,421，含桥 <strong>0.34x</strong>（2026-12-17 21:10 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义：<code>s1.length</code> / <code>s2.length</code> 是 Kotlin <strong>UTF-16 code unit</strong> 数，<code>s1[row-1] == s2[col-1]</code> 比较的是 Char（UTF-16 单元）；
+任一边长度为 0 返回 <code>max(n,m)</code>；其余是完整 <code>(n+1)×(m+1)</code> DP（insert/delete/replace 均 +1）。Go 端口用
+<code>utf16.Encode([]rune(s))</code> 先转 UTF-16，保证 emoji 代理对按 2 个单元比较（与 Swift 的 grapheme 计数不同）。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

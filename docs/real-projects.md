@@ -529,6 +529,24 @@ C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `
 
 语义：`distance` 是两行滚动 Levenshtein DP（相等 0、替换/插入/删除 1）；`similarity` = `1 - distance / max(a.count, b.count)`，两边空返回 1；按 Swift `Character`（grapheme cluster）计数，Go 端口用 `[]rune` 近似生成输入的字符；`a == b` 短路返回 0。
 
+## Kotlin `checkDistance`（doyaaaaaken/levenshtein-distance-sample）：1 个函数、2,421 例（2026-12-17）
+
+`doyaaaaaken/levenshtein-distance-sample` 的 `src/main/kotlin/Library.kt`（32 非空行）：唯一导出顶层函数
+`fun checkDistance(s1: String, s2: String): Int`。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、kitten/sitting、café/cafe、😀/é中、空格、Saturday/Sunday、随机字母），加生成器 121 例 → **2,421 例** |
+| `gate` | **2,421 / 2,421**；原式覆盖率 53.1%（17/32 非空行） |
+| `check`（走 `portctl`） | **4,842 / 4,842 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**2.80x slower**（116 ns vs 325 ns） |
+| `report` | 2,421/2,421，含桥 **0.34x**（2026-12-17 21:10 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义：`s1.length` / `s2.length` 是 Kotlin **UTF-16 code unit** 数，`s1[row-1] == s2[col-1]` 比较的是 Char（UTF-16 单元）；
+任一边长度为 0 返回 `max(n,m)`；其余是完整 `(n+1)×(m+1)` DP（insert/delete/replace 均 +1）。Go 端口用
+`utf16.Encode([]rune(s))` 先转 UTF-16，保证 emoji 代理对按 2 个单元比较（与 Swift 的 grapheme 计数不同）。
+
 ## 怎么重跑
 
 ```sh

@@ -261,8 +261,9 @@ glureau/klevenshtein 的 `CharSequence.levenshtein`（2,421 例，含原库 off-
 2026-12-17 又补：brookhong/kv 的 `levenshtein.cpp`（2,421 例；新增 `record.CXXPrelude` 在 unit 前预包含 C++ 标准头，修 `#define min` 宏泄漏）。
 至此每门有真实端口的语言都至少 2 个单元（C/Rust/Kotlin/Swift/C++ 各 2 个；Java/PHP/C# 等 3 个）。
 2026-12-17 又补 Rust 第三个单元：sophistic/fast-levenshtein 的 `levenshtein`（2,360 例）、
-Swift 第三个单元：swift-text-diff 的 `Levenshtein.distance/similarity`（2,542 例）。
-下一步：按标题「每语言 3 个」给 C/Kotlin/C++ 各再补 1 个（Rust、Swift 已有 3 个）。
+Swift 第三个单元：swift-text-diff 的 `Levenshtein.distance/similarity`（2,542 例）、
+Kotlin 第三个单元：doyaaaaaken/levenshtein-distance-sample 的 `checkDistance`（2,421 例）。
+下一步：按标题「每语言 3 个」给 C/C++ 各再补 1 个（Rust/Kotlin/Swift 已有 3 个）。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出
