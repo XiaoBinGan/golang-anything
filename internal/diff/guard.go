@@ -105,7 +105,7 @@ func CheatGuard(crateDir string) []string {
 			local := filepath.Base(p)
 			if imp.Name != nil {
 				if imp.Name.Name == "." {
-					if p == "os" || p == "syscall" || p == "io/ioutil" {
+					if p == "os" || p == "syscall" || p == "io/ioutil" || p == "io/fs" {
 						add(fmt.Sprintf("%s dot-imports %s (a port must not hide process/file APIs)", name, p))
 					}
 					continue
@@ -140,10 +140,12 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
 					case pkg == "syscall" && (x.Sel.Name == "Open" || x.Sel.Name == "Openat" || x.Sel.Name == "Read" || x.Sel.Name == "Syscall" || x.Sel.Name == "RawSyscall" || x.Sel.Name == "Syscall6" || x.Sel.Name == "RawSyscall6"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not call native syscalls)", name, x.Sel.Name))
-					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir"):
+					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir" || x.Sel.Name == "DirFS"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "Getenv" || x.Sel.Name == "LookupEnv" || x.Sel.Name == "Environ"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read the environment)", name, x.Sel.Name))
+					case pkg == "io/fs" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir" || x.Sel.Name == "WalkDir" || x.Sel.Name == "Glob"):
+						add(fmt.Sprintf("%s calls fs.%s (a port must not read files at run time)", name, x.Sel.Name))
 					case pkg == "io/ioutil" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "ReadDir"):
 						add(fmt.Sprintf("%s calls ioutil.%s (a port must not read files at run time)", name, x.Sel.Name))
 					}

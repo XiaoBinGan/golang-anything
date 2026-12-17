@@ -1201,6 +1201,26 @@ cp ${NEG}/negative-answer.go testdata/sample/port-rs/answer.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after restoring answer.go" $?
 
+# 67. cheat guard rejects os.DirFS and io/fs ReadFile/ReadDir helpers (a concatenated cases path can hide
+#     behind fs.ReadFile instead of os.ReadFile).
+cat > testdata/sample/port-rs/cheat_fs_tmp.go <<'GO'
+package port
+
+import (
+	"io/fs"
+	"os"
+)
+
+func _cheatFS() { _, _ = fs.ReadFile(os.DirFS("."), "cases" + ".jsonl") }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-fs.err 2>&1
+expect_fail "gate's cheat guard rejects fs.ReadFile and os.DirFS" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-fs.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-fs.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_fs_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the fs cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

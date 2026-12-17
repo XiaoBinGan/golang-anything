@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（300 条）
+## 四、让检查本身可信（301 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject fs helpers in the cheat guard**
+  - gate 深度续：cheat guard 拦了 `os.ReadFile`/`os.Open`，但端口可 `fs.ReadFile(os.DirFS("."), "cases"+".jsonl")`：`os.DirFS` 不是 `ReadFile` 选择器，`fs.ReadFile` 也不在规则里，拼接路径又避开字面量检查。
+  - 修复：`internal/diff/guard.go` 的 `os` 选择器新增 `DirFS`；新增 `pkg == "io/fs"` 规则拒绝 `ReadFile`/`ReadDir`/`WalkDir`/`Glob`（报 `calls fs.<name> (a port must not read files at run time)`）；dot-import 禁止列表加入 `io/fs`。
+  - 测试：`internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsFSHelpers`（`fs.ReadFile(os.DirFS("."), "cases"+".jsonl")` 同时报 os.DirFS 与 fs.ReadFile）；原有 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 67 条（`testdata/sample/port-rs/cheat_fs_tmp.go` 用 os.DirFS + fs.ReadFile 拼接路径，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 68→69。
+  - 文档：`docs/manual.md` gate 行补 os.DirFS/io/fs 规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: scan generated port files in the cheat guard**
   - gate 深度续：`CheatGuard` 跳过了 `answer.go`、`wire.go`、`wasm_support.go`，但它们是 port 包的一部分（bridge 生成，编译进 portctl/portlib）；端口可在其中塞入 `code read cases.jsonl` 或 os/exec，再由 port.go 调用，gate 的 guard 看不到，只有 testdata crates 的 contract 重生成才间接兜底。
   - 修复：`internal/diff/guard.go` 的文件过滤只跳过 `_test.go`，不再跳过 `answer.go`/`wire.go`/`wasm_support.go`；目录仍跳过 `cmd/`、`work/`、`vendor/`、`.git/`、`.golang-anything/`、`node_modules/`、`__pycache__/`。注释同步说明生成 port 文件也扫描。

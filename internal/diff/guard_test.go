@@ -235,3 +235,25 @@ func load() {
 		}
 	}
 }
+
+func TestCheatGuardRejectsFSHelpers(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+import (
+	"io/fs"
+	"os"
+)
+
+func load() { _, _ = fs.ReadFile(os.DirFS("."), "cases" + ".jsonl") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "fs.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	for _, want := range []string{"calls os.DirFS", "calls fs.ReadFile"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
+		}
+	}
+}
