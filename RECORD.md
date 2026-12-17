@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（268 条）
+## 四、让检查本身可信（269 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: smoke guards C integer inputs and zlib fuzz is recorded**
+  - zlib adler32 端口（`/tmp/zlib/go-ports/za`）补跑 `fuzz --count 30 --seed 5`：**60/60 fresh calls match**（`adler32_z`/`adler32` 两个 Blocked 导出照常列出）；`docs/real-projects.md` 的 zlib 表增加该行。
+  - `scripts/smoke.sh` 新增 fixture `$WORK/cuint`：`unsigned long echo(unsigned long n) { return n; }`，`in.jsonl` 两条 `{"fn":"echo","args":[-987654321]}` 与 `{"fn":"echo","args":[424242]}`；`try "c: integer inputs stay integer literals"` 跑 scaffold+record 并 grep cases 里的 `"args":[424242]`。旧 `CLiteral` 会把 `-987654321`（float64）写成 `-9.87654321e+08` 双精度字面量，负 double 转 unsigned long 的 UB 让 clang -O1 把第二条之后的 emit 优化掉，cases 找不到 `424242`；修复后（本轮已入库 `cc13706` 的 CLiteral）通过。smoke 计数 231→232。
+  - 顺带修正 `scripts/smoke.sh` 第 844 行附近过期注释：`--inputs` 不是「只有 Python/Ruby/JS 读、Java/C# 会警告」，而是所有已接线录制器都读（驱动器式运行时读 inputs.jsonl，生成源码式写进 harness），并列出 smoke 里已覆盖的 Python/PHP/Rust/PowerShell/C/Kotlin。
 - **feat: port zlib adler32_combine to Go with 2754 cases**
   - 真实项目（C）：`/tmp/zlib`（`madler/zlib` SSH shallow clone，HEAD 3a4e515）的 `adler32.c`。上一个 commit 的 `cOnlyExportMacroError` 修完后，`adler32_combine`/`adler32_combine64`（各 `int,int,int -> int`）可搬，`adler32`/`adler32_z`（buffer 参数）Blocked。
   - 录制时又发现一个真 bug：Python 写的 2,300 条输入里整型参数经 `--inputs` 解码为 float64，`CLiteral` 把它们写成 `1.23456789e+08` 等 double 字面量；C 参数是 `uLong`，负 double 转 unsigned 是未定义行为，clang `-O1` 把后续所有调用优化掉——手工编译 recorder.c 无优化时输出 2754 行，`-O1` + profile 标志只输出 454 行（exact 等于生成器用例数）。修复 `internal/record/c_recorder.go` 的 `CLiteral`：对 `int/long/short/byte/sbyte/uint/ulong/ushort/size_t/ssize_t` 方言的 float64 输出 `fmt.Sprintf("%dL", int64(x))`，浮点方言仍 `%v`；新测试 `TestCLiteralWritesIntegerDialectInputsAsIntegers`（123456789→`123456789L`、-987654321→`-987654321L`、4294967295→`4294967295L`、float 3.5→`3.5`）。修后 `record --inputs` → **Recorded 2754 cases for 2 functions**。

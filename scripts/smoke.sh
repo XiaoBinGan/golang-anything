@@ -841,7 +841,8 @@ try "gate says when every recorded case raised" bash -c "
   $GO build go-ports/boom-ps >/dev/null 2>&1
   $GO gate go-ports/boom-ps 2>&1 | grep -q 'every recorded case for'
 "
-# `--inputs` is read by the Python, Ruby and JavaScript drivers at run time and by nobody else; Java and C# warn.
+# Every wired recorder reads --inputs: driver-style languages read inputs.jsonl at run time, generated-source
+# languages write the calls into the harness (the cases below cover Python, PHP, Rust, PowerShell, C, Kotlin).
 # A supplied call has to land in cases.jsonl, not merely be accepted.
 rm -rf "$WORK/pyin" && mkdir -p "$WORK/pyin/src" "$WORK/pyin/go-ports"
 cat > "$WORK/pyin/src/mod.py" <<'PYSRC'
@@ -1320,6 +1321,13 @@ try "c: analyze finds it"        bash -c "mkdir -p $WORK/cc && printf 'int twice
 try "c: record runs the original" bash -c "cd '$WORK/cc' && printf 'module cc\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.c go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.c go-ports/m-go 2>&1 | grep -q 'cases'"
 try "c: record measures coverage" bash -c "grep -q '\"measured\": true' '$WORK/cc/go-ports/m-go/coverage.json'"
 try "c: --inputs and --only reach the recorder" bash -c "cd '$WORK/cc' && printf '{\"fn\":\"twice\",\"args\":[5]}\n' > inputs.jsonl && $GO record --unit m.c --only twice --inputs inputs.jsonl go-ports/m-go >/dev/null 2>&1 && grep -q '\"args\":\[5\]' go-ports/m-go/cases.jsonl"
+# A float64 from --inputs must become an integer literal for an integer parameter: a negative double
+# converted to unsigned long is undefined in C, and clang -O1 dropped every later call after it.
+mkdir -p "$WORK/cuint"
+printf 'unsigned long echo(unsigned long n) { return n; }\n' > "$WORK/cuint/m.c"
+printf 'module cuint\n\ngo 1.24\n' > "$WORK/cuint/go.mod"
+printf '{"fn":"echo","args":[-987654321]}\n{"fn":"echo","args":[424242]}\n' > "$WORK/cuint/in.jsonl"
+try "c: integer inputs stay integer literals" bash -c "cd '$WORK/cuint' && $GO scaffold --unit m.c go-ports/m-go >/dev/null 2>&1 && sed -i '' 's|example.com/m-go|cuint/go-ports/m-go|g' go-ports/m-go/*.go go-ports/m-go/golang-anything.json go-ports/m-go/cmd/*/main.go 2>/dev/null; $GO record --unit m.c --inputs in.jsonl go-ports/m-go >/dev/null 2>&1 && grep -q '\"args\":\[424242\]' go-ports/m-go/cases.jsonl"
 try "c++: analyze finds it"      bash -c "mkdir -p $WORK/cx && printf 'int twice(int n) { return n * 2; }\n' > $WORK/cx/m.cpp && $GO analyze '$WORK/cx' | grep -q cpp"
 try "c++: record runs the original" bash -c "cd '$WORK/cx' && printf 'module cx\\n\\ngo 1.24\\n' > go.mod && $GO scaffold --unit m.cpp go-ports/m-go >/dev/null 2>&1 && $GO record --unit m.cpp go-ports/m-go 2>&1 | grep -q 'cases'"
 try "swift: analyze reads exports" bash -c "mkdir -p $WORK/sw2 && printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > $WORK/sw2/A.swift && $GO analyze '$WORK/sw2' | grep -q 'A.swift'"
