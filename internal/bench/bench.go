@@ -290,11 +290,7 @@ func Run(opts Options) (Result, error) {
 		Crate string `json:"crate"`
 		// The typed entry point takes the parameter types the recorder wrote; the cases carry []any, and the
 		// assertion is most of what a row would otherwise be timing.
-		Exports []struct {
-			Name    string   `json:"name"`
-			Params  []string `json:"params"`
-			Returns string   `json:"returns"`
-		} `json:"exports"`
+		Exports []benchExport `json:"exports"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return Result{}, err
@@ -406,11 +402,21 @@ func Run(opts Options) (Result, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Unit.cs"), src, 0o644); err != nil {
 			return Result{}, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, "Bench.cs"), []byte(csharpBenchSource(javaPlan(work), javaClass(m.Unit), record.CsNamespace(unitPath))), 0o644); err != nil {
+		if err := record.CopyCSharpSiblings(unitPath, dir); err != nil {
+			return Result{}, err
+		}
+		csClass := javaClass(m.Unit)
+		for _, e := range m.Exports {
+			if e.Receiver != "" {
+				csClass = e.Receiver
+				break
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Bench.cs"), []byte(csharpBenchSource(javaPlan(work), csClass, record.CsNamespace(unitPath))), 0o644); err != nil {
 			return Result{}, err
 		}
 		proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n" +
-			"    <TargetFramework>net11.0</TargetFramework>\n    <Nullable>disable</Nullable>\n" +
+			"    <TargetFramework>net11.0</TargetFramework>\n    <Nullable>disable</Nullable>\n    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n" +
 			"    <AssemblyName>bench</AssemblyName>\n  </PropertyGroup>\n</Project>\n"
 		if err := os.WriteFile(filepath.Join(dir, "bench.csproj"), []byte(proj), 0o644); err != nil {
 			return Result{}, err
@@ -634,11 +640,7 @@ func unitPath(crateDir, rel string) (string, error) {
 //
 // One cargo package is built once and re-run per export: the dependency graph is the slow part, and rewriting
 // only `src/main.rs` keeps that build cached.
-func rustBenchRows(crateDir, work, unitPath string, exports []struct {
-	Name    string   `json:"name"`
-	Params  []string `json:"params"`
-	Returns string   `json:"returns"`
-}, repeat int) ([]byte, error) {
+func rustBenchRows(crateDir, work, unitPath string, exports []benchExport, repeat int) ([]byte, error) {
 	root := record.RustCrateRoot(unitPath)
 	if root == "" {
 		return nil, fmt.Errorf("timing a Rust unit needs its crate's Cargo.toml, and none was found above %s", unitPath)
@@ -706,11 +708,7 @@ func readRows(path string) ([]Row, error) {
 //
 // `toInt` and `strconv` are always emitted, even when no entry needs them: the driver's imports are a fixed
 // string, and a conditional import is an unused-import error in every crate that does not use it.
-func typedTable(exports []struct {
-	Name    string   `json:"name"`
-	Params  []string `json:"params"`
-	Returns string   `json:"returns"`
-}, unit string) string {
+func typedTable(exports []benchExport, unit string) string {
 	// A JVM `int` is 32 bits: the typed entry point takes int32, and passing a Go int is a compile error the first time
 	// a Kotlin or Java crate is benched.
 	javaLike := strings.HasSuffix(unit, ".java") || strings.HasSuffix(unit, ".kt") || strings.HasSuffix(unit, ".cs")
@@ -897,4 +895,13 @@ func quoteAll(names []string) []string {
 		out[i] = "`" + n + "`"
 	}
 	return out
+}
+
+// benchExport is one manifest export as bench reads it. Receiver names the declaring class: a C# partial
+// class can live in a file with a different name (CodedOutputStream.ComputeSize.cs -> CodedOutputStream).
+type benchExport struct {
+	Name     string   `json:"name"`
+	Params   []string `json:"params"`
+	Returns  string   `json:"returns"`
+	Receiver string   `json:"receiver"`
 }

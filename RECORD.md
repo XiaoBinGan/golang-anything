@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（263 条）
+## 四、让检查本身可信（264 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: C# partial classes and nested project sources record again**
+  - 拿真实库 Google.Protobuf (`protocolbuffers/protobuf`，稀疏 clone 到 `/tmp/protobuf/csharp/src/Google.Protobuf`) 的 `CodedOutputStream.ComputeSize.cs` 做 C# 真实端口：analyze 给出 22 导出（3 个 IMessage/ByteString 参数被 Blocked，19 个标量可搬）。scaffold 后 `record` 两次编译失败。
+  - 第一个 bug：`record.go` 的 C# recorder 用 `csClassName(opts.Unit.Files[0])`（文件基名）当类名；partial class 文件 `CodedOutputStream.ComputeSize.cs` 的真实类是 `CodedOutputStream`，生成的 `Recorder.cs` 调 `CodedOutputStream.ComputeSize.ComputeDoubleSize(...)`，dotnet 报 CS0117 `CodedOutputStream 未包含 ComputeSize 的定义`（23 行）。修：`csharpClassForUnit(files, exports)` 优先取 manifest export 的 `receiver`，无 receiver 才退回文件基名；`internal/fuzz/fuzz.go` 的 C# className 同样改用 receiver；`internal/bench/bench.go` 把 manifest 的 export 匿名 struct 提为 `benchExport` 并加 `Receiver string`，rustBenchRows/typedTable 改用该类型，C# bench 类名也取 receiver。
+  - 第二个 bug：C# sibling 只 glob 同目录扁平 `*.cs` 并写成 `Sibling_<base>.cs`；protobuf 的 `Collections/`、`WellKnownTypes/`、`Reflection/` 等子目录类型缺失 → build 报 CS0234/CS0246，fallback 删掉 Sibling 后重试 unit alone 再报 CS0246（IMessage/ByteString）。另外真实库有 unsafe 代码，record 的 csproj 没开 AllowUnsafeBlocks → CS0227。修：新增 `internal/record/csharp_sources.go` 的 `CopyCSharpSiblings(unitPath, dir)`，递归复制到 `dir/Sib/<相对路径>`（保留子目录、跳过 bin/obj/go-ports/.git/work/node_modules/.golang-anything，2000 文件上限），record/fuzz/bench 的 C# 分支统一调用；三处 csproj 都加 `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`；record fallback 从删 `Sibling_*.cs` 改为 `os.RemoveAll(dir/Sib)`，删掉旧 `siblingFiles` helper。
+  - 实测修后：`/tmp/protobuf/csharp/src/Google.Protobuf` 的 `record --unit CodedOutputStream.ComputeSize.cs go-ports/pb` 输出 **Recorded 382 cases for 19 functions**；coverlet coverage.json 为 `covered:45, total:260, percent:17.3, measured:true`。
+  - 测试：`internal/record/csharp_class_test.go` 的 `TestCSharpClassForUnitUsesTheReceiver`（receiver 优先、无 receiver 用文件基名）；`internal/record/csharp_sources_test.go` 的 `TestCopyCSharpSiblingsKeepsFoldersAndSkipsOutputs`（保留 Collections/、跳过 Unit.cs/bin/obj）。
 - **test: smoke guards the PHP xhprof, Kotlin JFR and Swift sample profile paths**
   - 新加的三种 profile（PHP xhprof、Kotlin JFR facade 映射、Swift sample）只有单测，没有端到端 smoke；`scripts/smoke.sh` 在现有 C# profile 段后增加三条条件 `try`（每个都自带 fixture，工具缺失时 echo skipped 仍算通过）：
     - `php: profile finds the hot function`：`$WORK/phpprof2/workload.php` 定义 `hot`，`php -m | grep -qix xhprof` 为真时跑 `profile --command 'php workload.php'`，断言报表出现 `workload.php`；

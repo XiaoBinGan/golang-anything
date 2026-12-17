@@ -472,6 +472,13 @@ func Run(opts Options) (Result, error) {
 		unitPath := filepath.Join(root, m.Unit)
 		className := filepath.Base(unitPath)
 		className = strings.TrimSuffix(className, filepath.Ext(className))
+		// Partial classes may live in a differently named file; the export receiver is the real class.
+		for _, e := range m.Exports {
+			if e.Receiver != "" {
+				className = e.Receiver
+				break
+			}
+		}
 		dir := filepath.Join(work, "fuzzcs")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return Result{}, err
@@ -483,26 +490,16 @@ func Run(opts Options) (Result, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Unit.cs"), src, 0o644); err != nil {
 			return Result{}, err
 		}
-		// A promoted unit's proxy instantiates the class in its sibling file: without it dotnet answers CS0246.
-		if siblings, err := filepath.Glob(filepath.Join(filepath.Dir(unitPath), "*.cs")); err == nil {
-			for _, f := range siblings {
-				if f == unitPath {
-					continue
-				}
-				body, err := os.ReadFile(f)
-				if err != nil {
-					continue
-				}
-				if err := os.WriteFile(filepath.Join(dir, "Sibling_"+filepath.Base(f)), body, 0o644); err != nil {
-					return Result{}, err
-				}
-			}
+		// A promoted unit's proxy instantiates the class in its sibling file, and real projects split a
+		// namespace across subfolders: copy the C# sources recursively under Sib/.
+		if err := record.CopyCSharpSiblings(unitPath, dir); err != nil {
+			return Result{}, err
 		}
 		prog := csharpFuzzSource(className, record.CsNamespace(unitPath), calls, byFn)
 		if err := os.WriteFile(filepath.Join(dir, "Program.cs"), []byte(prog), 0o644); err != nil {
 			return Result{}, err
 		}
-		proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <Nullable>disable</Nullable>\n    <AssemblyName>fuzzrun</AssemblyName>\n  </PropertyGroup>\n</Project>\n"
+		proj := "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <Nullable>disable</Nullable>\n    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n    <AssemblyName>fuzzrun</AssemblyName>\n  </PropertyGroup>\n</Project>\n"
 		if err := os.WriteFile(filepath.Join(dir, "fuzzrun.csproj"), []byte(proj), 0o644); err != nil {
 			return Result{}, err
 		}

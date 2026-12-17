@@ -561,23 +561,16 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(filepath.Join(dir, "Unit.cs"), src, 0o644); err != nil {
 			return Summary{}, err
 		}
-		// A promoted unit is a proxy in its own file and the class it instantiates is a sibling: dotnet cannot see it
-		// otherwise, the same way `require_once` carries PHP's shim.
-		if siblings, err := filepath.Glob(filepath.Join(filepath.Dir(unitPath), "*.cs")); err == nil {
-			for _, f := range siblings {
-				if f == unitPath {
-					continue
-				}
-				body, err := os.ReadFile(f)
-				if err != nil {
-					continue
-				}
-				if err := os.WriteFile(filepath.Join(dir, "Sibling_"+filepath.Base(f)), body, 0o644); err != nil {
-					return Summary{}, err
-				}
-			}
+		// A promoted unit is a proxy in its own file and the class it instantiates is a sibling, and real
+		// projects split a namespace across subfolders. Copy the C# sources recursively under Sib/.
+		if err := CopyCSharpSiblings(unitPath, dir); err != nil {
+			return Summary{}, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClassName(opts.Unit.Files[0]), csNamespace(unitPath), onlySet(opts.Only), csExtras)), 0o644); err != nil {
+		// A partial class can live in a file whose name is not the class: CodedOutputStream.ComputeSize.cs
+		// declares partial class CodedOutputStream. The manifest carries that receiver; fall back to the
+		// file base only for units the extractor could not attach to a class.
+		csClass := csharpClassForUnit(opts.Unit.Files, opts.Unit.Exports)
+		if err := os.WriteFile(filepath.Join(dir, "Recorder.cs"), []byte(csharpRecorder(plan, csClass, csNamespace(unitPath), onlySet(opts.Only), csExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		proj := `<Project Sdk="Microsoft.NET.Sdk">
@@ -587,6 +580,7 @@ func Run(opts Options) (Summary, error) {
     <Nullable>disable</Nullable>
     <AssemblyName>recorder</AssemblyName>
     <RootNamespace>recorder</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 </Project>
 `
@@ -611,9 +605,7 @@ func Run(opts Options) (Summary, error) {
 			// Func<> shim against System.Func<>) and CS0246 for types defined two folders away. Retry with the
 			// unit alone: `MathUtils.IntLength` needs nothing else, and the first error is what gets reported
 			// if the retry fails too.
-			for _, f := range siblingFiles(dir) {
-				_ = os.Remove(f)
-			}
+			_ = os.RemoveAll(filepath.Join(dir, "Sib"))
 			fmt.Fprintf(os.Stderr, "golang-anything: the unit's siblings do not compile together; retrying with the unit alone\n")
 			if err2 := build(); err2 != nil {
 				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
@@ -1300,15 +1292,6 @@ func onlySet(only []string) map[string]bool {
 	return out
 }
 
-// siblingFiles lists the Sibling_*.cs copies the C# branch wrote next to the unit.
-func siblingFiles(dir string) []string {
-	files, err := filepath.Glob(filepath.Join(dir, "Sibling_*.cs"))
-	if err != nil {
-		return nil
-	}
-	return files
-}
-
 // csNamespace answers the file's namespace declaration (the block form real libraries use), or "".
 // CsNamespace is the unit's namespace declaration, for a harness that has to import the class.
 func CsNamespace(unitPath string) string { return csNamespace(unitPath) }
@@ -1326,4 +1309,21 @@ func csNamespace(unitPath string) string {
 		return ""
 	}
 	return string(decl[1])
+}
+
+// csharpClassForUnit picks the class a C# unit's exports are called through: the first export with a
+// receiver wins, otherwise the file's base name. A partial class can live in a differently named file
+// (CodedOutputStream.ComputeSize.cs -> CodedOutputStream); using the file base made Recorder.cs call
+// CodedOutputStream.ComputeSize.ComputeDoubleSize, which javac/dotnet reject as a missing type.
+func csharpClassForUnit(files []string, exports []analyze.Export) string {
+	name := ""
+	if len(files) > 0 {
+		name = csClassName(files[0])
+	}
+	for _, e := range exports {
+		if e.Receiver != "" {
+			return e.Receiver
+		}
+	}
+	return name
 }
