@@ -227,11 +227,11 @@ golang-anything runs on your machine: the CLI and the MCP server send no code, r
 ## Questions
 
 **Can it rewrite my code into Go automatically?** No, and it does not try. The Go is written by your coding agent;
-golang-anything records behaviour and proves the port — and **says out loud** what is unproven (languages whose `--inputs`
-is not wired, units that return objects).
+golang-anything records behaviour and proves the port — and **says out loud** what is unproven (units that return objects,
+exports that stay Blocked with a reason).
 
 **What does "done" mean for a port?** Four things at once: every case matches, every export has at least one case, every
-throw path has a failing case, every export left in the original carries a reason. `gate` prints exactly those four.
+function with a throw path has a failing case, every export left in the original carries a reason. `gate` prints exactly those four.
 
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.

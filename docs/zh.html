@@ -246,7 +246,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 <h2>常见问题</h2>
 <p>
 <strong>它能自动把我的代码改成 Go 吗？</strong> 不能，也不打算。Go 由你的编码助手写；golang-anything 负责「录行为、证明端口」，
-并把没证明的部分（<code>--inputs</code> 未接线的语言、返回对象的单元）<strong>明确说出来</strong>。
+并把没证明的部分（返回对象的单元、标了 Blocked 的导出及原因）<strong>明确说出来</strong>。
 </p>
 <p>
 <strong>端口「完成」是什么意思？</strong> 四条同时成立：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、

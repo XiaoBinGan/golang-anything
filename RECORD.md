@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（311 条）
+## 四、让检查本身可信（312 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: update stale inputs help and throw-path docs**
+  - 文档/帮助过期：`main.go` 的 record `--inputs` flag 描述仍写 `java and c# warn that they are not wired yet`，README 问答题仍把“`--inputs` 未接线的语言”列为未证明项（中文 README 同样），但所有已接线录制器都读 `--inputs`；改成“every wired recorder reads it (drivers at run time, generated-source languages inline the calls)”与“units that return objects / exports that stay Blocked with a reason”（中文：返回对象的单元、标了 Blocked 的导出及原因）。
+  - 同时清理上一轮换行处漏改的 README.md 事实句：把“every\nthrow path has a failing case”改成“every function with a throw path has a failing case”。
+  - 文档：站点重建（index/zh 等）；CHANGELOG 修掉 +1。
 - **fix: state the throw-path gate rule at function scope**
   - 文档与 `gate` 成功文案原写“每条抛错路径有失败用例 / every throw path has a failing case”，但 `internal/diff/gate.go` 的 `Check` 实际只做 `out.HasErrorCase(fn)`（函数级：该函数存在任意一条抛错用例）；不能证明每条 throw line 都被走到。
   - 修复：`main.go` 成功输出改为 `gate: every case matches, every export is in the port, and every function with a throw path has a failing case.`；README.md、docs/manual.md、docs/readme/README_zh.md、docs/rounds.md 的对应英文/中文说法统一改为函数级（“每个含抛错路径的函数至少有一条失败用例”）。
