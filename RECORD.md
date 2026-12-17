@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（281 条）
+## 四、让检查本身可信（282 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port klevenshtein CharSequence extension to Go**
+  - Kotlin 第二个真实单元：`/tmp/klev`（`glureau/klevenshtein` SSH shallow clone）的 `src/main/kotlin/org/glureau/klevenshtein/StringExtensions.kt`（24 非空行），唯一导出扩展函数 `fun CharSequence.levenshtein(rhs: CharSequence): Int`；`CharSequence` 由 `ktDialect` 映射成 String，scaffold 得到 receiver 首参 + `extension:true`（复用 6b119e2 的扩展函数链路）。
+  - Go 端口 `go-ports/lv/port.go` 精确保留原库 bug：`lhsLen/rhsLen` 用 Kotlin UTF-16 code unit（`utf16.Encode([]rune(s))`）；循环 `for i := 1; i <= rhsLen-1; i++` / `for j := 1; j <= lhsLen-1; j++`（Kotlin `1..n-1` 漏最后一个字符）；`newCost[0]=i` 每轮设置；cost/newCost 交换；最后返回 `cost[lhsLen-1]`。lhsLen==0 且 rhsLen≥2 时返回 `ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0`，否则 lhsLen==0 返回 `... Index -1 out of bounds for length 0`；其余照原算法。
+  - 输入：Python 生成 2,300 条字符串对（空串、a/ab/abc、kitten/sitting、gumbo/gambol、空格制表符、é中😀、大小写），`record --unit src/main/kotlin/org/glureau/klevenshtein/StringExtensions.kt --inputs go-ports/lv/inputs.jsonl go-ports/lv` → **Recorded 2421 cases for 1 functions**（2300 输入 + 121 生成，含 7 个数组越界 error）。
+  - 实测（crate `/tmp/klev/go-ports/lv`，不进仓以免带入源文件）：`gate` **2,421/2,421**，覆盖率 66.7%（16/24 非空行）；`check` **4,698/4,698 calls**；`bench` **1.42x slower**（88 ns vs 125 ns，1 函数）；`report` 2,421/2,421、含桥 **0.68x**（2026-12-17 19:31 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 Kotlin 行追加 klevenshtein 结果、Checked on 加 `klevenshtein 2,421/2,421`；docs/real-projects.md 新增一节（语义 + 3 个 bug 点）；ROADMAP §五更新为 Kotlin 两单元、下一步 Swift/C++；CHANGELOG 新增 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port rust-levenshtein distance and catch Rust bench panics**
   - Rust 第二个真实单元：`/tmp/rlev2`（`Noskcaj19/rust-levenshtein` SSH shallow clone）的 `src/lib.rs`（74 非空行，零依赖），唯一导出 `pub fn distance(s: &str, t: &str) -> usize`；Cargo.toml 包名 `levenshtein`。
   - Go 端口 `go-ports/lv/port.go`：标准两行滚动 Levenshtein DP（`chars`），但严格复现原库边界：`m=s.len()`、`n=t.len()` 为 UTF-8 字节数而 `s0/s1` 为 `[]rune`；当 `i >= len(s0)` 返回 `index out of bounds: the len is X but the index is Y`，否则 `j >= len(s1)` 返回同格式错误（顺序同 Rust 的 `s0[i] == s1[j]` 左到右）。生成器带 Unicode 的 12 个用例因此以 error 记录，端口逐条匹配。

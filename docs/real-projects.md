@@ -433,6 +433,27 @@ combine 函数可搬：`crc32_combine_gen64`、`crc32_combine_gen`、`crc32_comb
 - **原库的 panic**：`m = s.len()`、`n = t.len()` 是 UTF-8 **字节数**，循环却用 `s0[i]`/`s1[j]` 索引 `Vec<char>`；多字节字符串会越界 panic（如 `distance("a","héllo")`：len 5，index 5）。Rust 录制器把这 12 例记成 `error`，Go 端口在相同位置返回同样的 `index out of bounds: the len is X but the index is Y`，gate 逐条比对通过。
 - **Rust bench 修复**：生成的时间测试会对这些 Unicode 用例 panic；`RustTimingSource` 现将每次 call 包在 `std::panic::catch_unwind` 中、跳过 panic 的元组，并在 main 开头 `set_hook` 静默 panic 输出，bench/report 不再退出 101。
 
+## Kotlin `CharSequence.levenshtein`（glureau/klevenshtein）：1 个扩展函数、2,421 例（2026-12-17）
+
+`glureau/klevenshtein` 的 `src/main/kotlin/org/glureau/klevenshtein/StringExtensions.kt`（24 非空行）：
+唯一导出 `fun CharSequence.levenshtein(rhs: CharSequence): Int`（扩展函数，receiver 作为第一个参数）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、a/ab/abc、kitten/sitting、gumbo/gambol、空格制表符、é中😀、大小写），加生成器 121 例 → **2,421 例** |
+| `gate` | **2,421 / 2,421**（含 `ArrayIndexOutOfBoundsException` 错误用例）；原式覆盖率 66.7%（16/24 非空行） |
+| `check`（走 `portctl`） | **4,698 / 4,698 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**1.42x slower** |
+| `report` | 2,421/2,421，含 stdio 桥 **0.68x**（2026-12-17 19:31 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义点（原库的 bug 也照搬）：
+
+- 原式 `for (i in 1..rhsLength - 1)` 与 `for (j in 1..lhsLength - 1)` **漏掉两个字符串的最后一个字符**；`newCost[0]` 初始为 0，每轮设为 i。Go 端口逐行复现，不改「修好」。
+- `lhsLength == 0`：若 rhs 长度 ≤1，循环不执行，最后 `cost[-1]` 抛 `ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 0`；若 rhs 长度 ≥2，第一次 `newCost[0] = i` 抛 `Index 0 out of bounds for length 0`。端口按相同顺序返回同文案错误。
+- Kotlin `CharSequence` 索引是 **UTF-16 code unit**：Go 端口用 `utf16.Encode([]rune(s))`，emoji 代理对按两个单元比较。
+- 该单元走 Kotlin record 的扩展函数路径：`receiver.levenshtein(rhs)`；包的导入 `import org.glureau.klevenshtein.*` 与 `--only` 无关，recorder 直接编译单文件 + harness。
+
 ## 怎么重跑
 
 ```sh

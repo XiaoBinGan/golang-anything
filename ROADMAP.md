@@ -255,8 +255,10 @@ gate      1428/1428 match — every export in the port, every throw path has a f
 `CodedOutputStream.ComputeSize.cs` 2,682 例与 `WireFormat.GetTagFieldNumber` 2,316 例、commons-lang `ClassPathUtils` 2,482 例、
 strsim-rs 2,784 例、Kotlin-arrow `String.escaped()` 2,391 例、PEAR `Validate` 2,361 例、swift-string-similarity 3,030 例、
 fmtlib/fmt `test/static-export-test/library.cc`（`foo()`，1 例，无参）——数字与语义见 docs/real-projects.md。
-2026-12-17 又补：Noskcaj19/rust-levenshtein 的 `distance`（2,360 例，含原库多字节 panic 复现与 Rust bench catch_unwind）。
-下一步：Kotlin/Swift/C++ 各再补真实单元（C 现有 zlib 两单元，Rust 现有 strsim-rs + rust-levenshtein），并找比 fmt 的 5 行测试单元更有参数的真实 C++ 单元。
+2026-12-17 又补：Noskcaj19/rust-levenshtein 的 `distance`（2,360 例，含原库多字节 panic 复现与 Rust bench catch_unwind）、
+glureau/klevenshtein 的 `CharSequence.levenshtein`（2,421 例，含原库 off-by-one/UTF-16/越界错误逐条匹配）。
+下一步：Swift/C++ 各再补真实单元（C 现有 zlib 两单元，Rust 现有 strsim-rs + rust-levenshtein，Kotlin 现有 Arrow + klevenshtein），
+并找比 fmt 的 5 行测试单元更有参数的真实 C++ 单元。
 
 **现在有几份真实的**（`ls testdata/realworld*/go-ports` 可核对）：`byteToHex-go`、`shellQuote-go`（realworld）、`uleb-go`、
 `jadx-go`、`jp-go`——五个**已入库**的 crate 来自真实仓库，其余在 `sample/`、`waves/`、`markers/`。这份清单不要手写——跑 `./scripts/real-crates.sh`，它从每个 crate 的 manifest 里读出

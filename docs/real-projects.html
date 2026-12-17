@@ -284,6 +284,16 @@ combine 函数可搬：<code>crc32_combine_gen64</code>、<code>crc32_combine_ge
 语义与边界：
 </p>
 <ul><li><strong>标准 Levenshtein</strong>：<code>s0=chars(s)</code>、<code>s1=chars(t)</code>，两行滚动 DP，代价 1，返回 <code>usize</code>。</li><li><strong>原库的 panic</strong>：<code>m = s.len()</code>、<code>n = t.len()</code> 是 UTF-8 <strong>字节数</strong>，循环却用 <code>s0[i]</code>/<code>s1[j]</code> 索引 <code>Vec&lt;char&gt;</code>；多字节字符串会越界 panic（如 <code>distance(&quot;a&quot;,&quot;héllo&quot;)</code>：len 5，index 5）。Rust 录制器把这 12 例记成 <code>error</code>，Go 端口在相同位置返回同样的 <code>index out of bounds: the len is X but the index is Y</code>，gate 逐条比对通过。</li><li><strong>Rust bench 修复</strong>：生成的时间测试会对这些 Unicode 用例 panic；<code>RustTimingSource</code> 现将每次 call 包在 <code>std::panic::catch_unwind</code> 中、跳过 panic 的元组，并在 main 开头 <code>set_hook</code> 静默 panic 输出，bench/report 不再退出 101。</li></ul>
+<h2>Kotlin <code>CharSequence.levenshtein</code>（glureau/klevenshtein）：1 个扩展函数、2,421 例（2026-12-17）</h2>
+<p>
+<code>glureau/klevenshtein</code> 的 <code>src/main/kotlin/org/glureau/klevenshtein/StringExtensions.kt</code>（24 非空行）：
+唯一导出 <code>fun CharSequence.levenshtein(rhs: CharSequence): Int</code>（扩展函数，receiver 作为第一个参数）。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串对（空串、a/ab/abc、kitten/sitting、gumbo/gambol、空格制表符、é中😀、大小写），加生成器 121 例 → <strong>2,421 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,421 / 2,421</strong>（含 <code>ArrayIndexOutOfBoundsException</code> 错误用例）；原式覆盖率 66.7%（16/24 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,698 / 4,698 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>1.42x slower</strong></td></tr><tr><td><code>report</code></td><td>2,421/2,421，含 stdio 桥 <strong>0.68x</strong>（2026-12-17 19:31 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义点（原库的 bug 也照搬）：
+</p>
+<ul><li>原式 <code>for (i in 1..rhsLength - 1)</code> 与 <code>for (j in 1..lhsLength - 1)</code> <strong>漏掉两个字符串的最后一个字符</strong>；<code>newCost[0]</code> 初始为 0，每轮设为 i。Go 端口逐行复现，不改「修好」。</li><li><code>lhsLength == 0</code>：若 rhs 长度 ≤1，循环不执行，最后 <code>cost[-1]</code> 抛 <code>ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 0</code>；若 rhs 长度 ≥2，第一次 <code>newCost[0] = i</code> 抛 <code>Index 0 out of bounds for length 0</code>。端口按相同顺序返回同文案错误。</li><li>Kotlin <code>CharSequence</code> 索引是 <strong>UTF-16 code unit</strong>：Go 端口用 <code>utf16.Encode([]rune(s))</code>，emoji 代理对按两个单元比较。</li><li>该单元走 Kotlin record 的扩展函数路径：<code>receiver.levenshtein(rhs)</code>；包的导入 <code>import org.glureau.klevenshtein.*</code> 与 <code>--only</code> 无关，recorder 直接编译单文件 + harness。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod
