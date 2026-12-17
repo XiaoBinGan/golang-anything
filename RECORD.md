@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（316 条）
+## 四、让检查本身可信（317 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject cgo linker directives in the cheat guard**
+  - gate 深度续：testguard 只在注释里检查 `//go:embed` 与 `//go:linkname`；`//go:cgo_import_dynamic`/`//go:cgo_import_static`/`//go:cgo_export_dynamic`/`//go:cgo_export_static` 可在不 `import "C"` 时声明原生符号。
+  - 修复：`internal/diff/guard.go` 的注释扫描新增上述 `//go:cgo_*` 前缀，报 `uses a //go:cgo_* directive (a port must not call native code)`。
+  - 测试：`TestCheatGuardRejectsEmbedLinknameAndRuntimeFileReads` 的源增加 `//go:cgo_import_dynamic` 注释并断言 finding。
+  - 文档：`docs/manual.md` gate 行补 `//go:cgo_*`；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject low-level syscall socket calls**
   - gate 深度续：syscall 规则拦了 Open/Read/Syscall 等，但 `syscall.Socket`/`Connect`/`Bind`/`Listen`/`Accept`/`Accept4`/`Sendto`/`Recvfrom` 仍可绕过 `net` 导入规则直接开网络。
   - 修复：`internal/diff/guard.go` 的 syscall native 规则加入上述 socket 名称，统一报 `calls syscall.<name> (a port must not call native syscalls)`。

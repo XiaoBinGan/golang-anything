@@ -97,6 +97,8 @@ func CheatGuard(crateDir string) []string {
 					add(fmt.Sprintf("%s uses //go:embed (a port must compute from its arguments, not bundle the recording)", name))
 				case strings.HasPrefix(c.Text, "//go:linkname"):
 					add(fmt.Sprintf("%s uses //go:linkname (a port must not reach hidden runtime entry points)", name))
+				case strings.HasPrefix(c.Text, "//go:cgo_import_dynamic") || strings.HasPrefix(c.Text, "//go:cgo_import_static") || strings.HasPrefix(c.Text, "//go:cgo_export_dynamic") || strings.HasPrefix(c.Text, "//go:cgo_export_static"):
+					add(fmt.Sprintf("%s uses a //go:cgo_* directive (a port must not call native code)", name))
 				}
 			}
 		}

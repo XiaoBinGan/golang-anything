@@ -119,6 +119,7 @@ import (
 var hidden string
 //go:linkname secret runtime.secret
 func secret()
+//go:cgo_import_dynamic libc_system system "/usr/lib/libSystem.B.dylib"
 
 func load() ([]byte, error) { return os.ReadFile("cases" + ".jsonl") }
 `
@@ -126,7 +127,7 @@ func load() ([]byte, error) { return os.ReadFile("cases" + ".jsonl") }
 		t.Fatal(err)
 	}
 	got := strings.Join(CheatGuard(dir), "\n")
-	for _, want := range []string{"//go:embed", "//go:linkname", "calls os.ReadFile"} {
+	for _, want := range []string{"//go:embed", "//go:linkname", "uses a //go:cgo_* directive", "calls os.ReadFile"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("CheatGuard did not report %q:\n%s", want, got)
 		}

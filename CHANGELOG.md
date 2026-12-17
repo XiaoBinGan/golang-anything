@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝 `//go:cgo_*` 指令**：端口可在注释里写 `//go:cgo_import_dynamic` 等指令引用本机动态符号而不 `import "C"`；`CheatGuard` 现在把这些指令报 `uses a //go:cgo_* directive (a port must not call native code)`；测试 `TestCheatGuardRejectsEmbedLinknameAndRuntimeFileReads` 增加断言；docs/manual.md 更新。
 - **cheat guard 拒绝低层 syscall socket 调用**：`syscall.Socket`/`Connect`/`Bind`/`Listen`/`Accept`/`Accept4`/`Sendto`/`Recvfrom` 也加入 native syscall 规则（报 `calls syscall.<name> (a port must not call native syscalls)`），与 net 导入规则一致；测试 `TestCheatGuardRejectsSyscallOpenAndXSys` 增加 Socket 断言；docs/manual.md 更新。
 - **cheat guard 拒绝其余 syscall 环境调用**：syscall 规则补 `Environ` 读取与 `Setenv`/`Unsetenv` 修改（报 `a port must not read/change the environment`），与 os 环境规则一致；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 扩展；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.ExpandEnv`**：`os.ExpandEnv("$ORIGINAL_URL")` 可读环境变量绕过 `os.Getenv`/`LookupEnv`/`Environ` 规则；现在同一环境读取规则新增 `ExpandEnv`；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 增加断言；docs/manual.md 更新。
