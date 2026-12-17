@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（276 条）
+## 四、让检查本身可信（277 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port Google.Protobuf WireFormat.GetTagFieldNumber to Go**
+  - C# 第三个真实单元（同一 protobuf clone `/tmp/protobuf`）：`csharp/src/Google.Protobuf/WireFormat.cs`。3 个 public static 导出：`GetTagWireType` 返回 `WireType` enum → `returns a type the recorder cannot print`；`MakeTag(int, WireType)` 第二参数枚举 → `has a parameter type the recorder has no literal for`；仅 `GetTagFieldNumber(uint tag): int` 可搬。
+  - Go 端口 `go-ports/wf/port.go`：`int64(uint32(tag) >> 3)`（C# `(int)(tag >> 3)`；tag 为 uint，结果 0..536,870,911）。输入 Python 生成 2,300 条 uint（全范围随机 + 0/1/7/8/2^29/2^31 等边界）；`record --unit WireFormat.cs --inputs go-ports/wf/inputs.jsonl go-ports/wf` → **Recorded 2316 cases for 1 functions**（+生成器 16 例）。
+  - 实测（crate `/tmp/protobuf/csharp/src/Google.Protobuf/go-ports/wf`）：`gate` **2,316/2,316**，覆盖率 1.3%（1/76 非空行）；`check` **4,632/4,632 calls**；`bench` **30.90x faster**（1 函数，100 ms 每侧）；`report` 2,316/2,316、含桥 **2.75x**（2026-12-17 15:13 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**（两个 Blocked enum 导出照常列出）。
+  - 文档：README 中/英文 C# 行追加 WireFormat 结果、Checked on 加 `WireFormat.GetTagFieldNumber 2,316/2,316`；docs/real-projects.md 新增一节（1 个语义点）；CHANGELOG 新增 +1；站点重建。
 - **feat: port PEAR Validate to Go with 2361 cases**
   - PHP 第三个真实单元：把 PEAR 的 `PEAR/Validate.php` + `PEAR/Common.php` + `PEAR.php` 拷到 `/tmp/pearsrc`（保持目录结构，PHP 默认 pear include_path 可解析 require_once），`analyze` 得到 4 个可搬静态方法：`validGroupName`、`validState`、`getValidStates`、`validVersion`（参数未声明类型，manifest params `any`、returns 空）。
   - Go 端口 `go-ports/pv/port.go`：`phpString` 模拟 PHP 未类型化参数的字符串强转（null→`""`、true→`"1"`、false→`""`、float64 整数/小数→十进制，字符串原样）；`validGroupName` 用 `/^[A-Za-z][a-zA-Z0-9_]+$/`，`validVersion` 用 `(?i)^\d+(?:\.\d+)*(?:[a-zA-Z]+\d*)?$`，`getValidStates` 返回固定数组，`validState` 用 `in_array` 非严格规则：字符串大小写敏感精确匹配、bool true 为 true（PHP 里 true == 任意非空字符串）、false/null/int/float 为 false。

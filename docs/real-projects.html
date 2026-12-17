@@ -229,6 +229,16 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义点：
 </p>
 <ul><li><strong><code>validGroupName</code></strong>：<code>/^[A-Za-z][a-zA-Z0-9_]+\z/</code>（首字母后<strong>至少</strong>一个字母/数字/下划线，<code>&quot;a&quot;</code> 为 false，<code>&quot;abc&quot;</code> 为 true）；PHP 的 <code>preg_match</code> 对未类型化参数做字符串强转（null→<code>&quot;&quot;</code>、true→<code>&quot;1&quot;</code>、false→<code>&quot;&quot;</code>、数字→十进制）。</li><li><strong><code>validVersion</code></strong>：<code>/^\d+(?:\.\d+)*(?:[a-zA-Z]+\d*)?\z/i</code>（可带版本后缀 <code>1.2.3beta4</code>；<code>v1.2</code>、<code>1.</code>、<code>1..2</code> 为 false）。</li><li><strong><code>validState</code></strong>：<code>in_array</code> <strong>非严格比较</strong>——<code>true</code> 与任意非空字符串相等（所以 <code>validState(true)</code> 为 <strong>true</strong>）；数字与这些非数字字符串比较为 false；<code>false</code>/null 为 false；字符串大小写敏感。</li><li><strong><code>getValidStates</code></strong>：固定返回 <code>[&#x27;snapshot&#x27;,&#x27;devel&#x27;,&#x27;alpha&#x27;,&#x27;beta&#x27;,&#x27;stable&#x27;]</code>。</li></ul>
+<h2>C# <code>WireFormat.GetTagFieldNumber</code>（Google.Protobuf）：1 个函数、2,316 例（2026-12-17）</h2>
+<p>
+<code>csharp/src/Google.Protobuf/WireFormat.cs</code>：3 个 public static 导出，<code>GetTagWireType</code>（返回 <code>WireType</code> enum）与
+<code>MakeTag</code>（第二参数是 enum）被 <code>blockUnsupportedTypes</code> 标 Blocked，仅 <code>GetTagFieldNumber(uint tag)</code>（返回 int）可搬。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写 uint 输入（0..2^32-1 随机值与 0/1/7/8/2^29/2^31 等边界）经 <code>record --inputs</code>，加生成器 16 例 → <strong>2,316 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,316 / 2,316</strong>；原式覆盖率 1.3%（1/76 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>4,632 / 4,632 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>1 个函数，<strong>30.90x faster</strong></td></tr><tr><td><code>report</code></td><td>2,316/2,316，含 stdio 桥 <strong>2.75x</strong>（2026-12-17 15:13 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>30 / 30 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义：<code>GetTagFieldNumber</code> = <code>(int)(tag &gt;&gt; 3)</code>；tag 是 <code>uint</code>（0..2^32-1），结果落在 0..536,870,911，按 int 返回。Go 端口先
+<code>uint32(f)</code> 再右移 3 位转 <code>int64</code>。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

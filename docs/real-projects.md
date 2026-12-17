@@ -328,6 +328,23 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 - **`validState`**：`in_array` **非严格比较**——`true` 与任意非空字符串相等（所以 `validState(true)` 为 **true**）；数字与这些非数字字符串比较为 false；`false`/null 为 false；字符串大小写敏感。
 - **`getValidStates`**：固定返回 `['snapshot','devel','alpha','beta','stable']`。
 
+## C# `WireFormat.GetTagFieldNumber`（Google.Protobuf）：1 个函数、2,316 例（2026-12-17）
+
+`csharp/src/Google.Protobuf/WireFormat.cs`：3 个 public static 导出，`GetTagWireType`（返回 `WireType` enum）与
+`MakeTag`（第二参数是 enum）被 `blockUnsupportedTypes` 标 Blocked，仅 `GetTagFieldNumber(uint tag)`（返回 int）可搬。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写 uint 输入（0..2^32-1 随机值与 0/1/7/8/2^29/2^31 等边界）经 `record --inputs`，加生成器 16 例 → **2,316 例** |
+| `gate` | **2,316 / 2,316**；原式覆盖率 1.3%（1/76 非空行） |
+| `check`（走 `portctl`） | **4,632 / 4,632 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**30.90x faster** |
+| `report` | 2,316/2,316，含 stdio 桥 **2.75x**（2026-12-17 15:13 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义：`GetTagFieldNumber` = `(int)(tag >> 3)`；tag 是 `uint`（0..2^32-1），结果落在 0..536,870,911，按 int 返回。Go 端口先
+`uint32(f)` 再右移 3 位转 `int64`。
+
 ## 怎么重跑
 
 ```sh
