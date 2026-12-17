@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（277 条）
+## 四、让检查本身可信（278 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port swift-string-similarity to Go with 3030 cases**
+  - Swift 真实项目（补齐 Swift Verified）：`/tmp/swstr`（`atacan/swift-string-similarity` SSH shallow clone 到 /tmp/swstr）的 `Sources/StringSimilarity/StringSimilarity.swift`（15 个 public func，零 import）。`scaffold --only levenshteinDistance,levenshteinSimilarity,damerauLevenshteinDistance,damerauLevenshteinSimilarity,tokenSimilarity,tokenSortSimilarity` 选 6 个可搬函数；`hammingDistance`/`hammingSimilarity` 因 optional 返回被 `blockUnsupportedTypes`（uses an optional type）Blocked，`similarity` 的 enum 参数 Blocked；`jaroSimilarity`/`jaroWinklerSimilarity`/`combinedSimilarity` 在长度 1 输入上原式 `matchDistance = max/2 - 1 = -1` 导致 `start..<end` trap（record 进程 trace/BPT trap），`mostFreqKDistance`/`mostFreqKSimilarity`/`normalizedMostFreqKSimilarity` 在负 `k` 输入上 `prefix(k)` fatal error，均用 `--only` 排除，未改原式。
+  - Go 端口 `go-ports/ss/port.go`：Levenshtein 标准 DP + similarity（两边空 1）；Damerau 按原式矩阵 OSA 变体（换位 `matrix[i-2][j-2] + cost`）+ similarity；tokenSimilarity 按 Swift `lowercased().split(separator: " ")`（只按空格切、丢空 token、制表符/换行留在 token 内）做 Jaccard；tokenSortSimilarity 小写空格 token 排序拼接后算 Levenshtein similarity；字符串使用 []rune 近似 Swift Character。
+  - 输入：Python 生成 2,304 条字符串对（空串、kitten/sitting、词序互换、空格/换行、é/ß/中/😀、大小写、重复词），`record --unit Sources/StringSimilarity/StringSimilarity.swift --only ... --inputs go-ports/ss/inputs.jsonl go-ports/ss` → **Recorded 3030 cases for 6 functions**（+生成器 726 例）。
+  - 实测（crate `/tmp/swstr/go-ports/ss`，不进仓以免带入源文件）：`gate` **3,030/3,030**，覆盖率 26.3%（84/320 非空行）；`check` **6,060/6,060 calls**；`bench` 6 个函数几何平均 **1.44x faster**；`report` 3,030/3,030、含桥 **1.43x**（2026-12-17 18:30 darwin/arm64）；`fuzz --count 30 --seed 5` **180/180 fresh calls match**。
+  - 文档：README 中/英文 Swift 行 Tested→**Verified**（数字与排除原因）、Checked on 加 swift-string-similarity 3,030/3,030；docs/real-projects.md 新增一节（4 个语义点 + Blocked/trap 边界）；CHANGELOG 新增 +1；站点重建。
 - **feat: port Google.Protobuf WireFormat.GetTagFieldNumber to Go**
   - C# 第三个真实单元（同一 protobuf clone `/tmp/protobuf`）：`csharp/src/Google.Protobuf/WireFormat.cs`。3 个 public static 导出：`GetTagWireType` 返回 `WireType` enum → `returns a type the recorder cannot print`；`MakeTag(int, WireType)` 第二参数枚举 → `has a parameter type the recorder has no literal for`；仅 `GetTagFieldNumber(uint tag): int` 可搬。
   - Go 端口 `go-ports/wf/port.go`：`int64(uint32(tag) >> 3)`（C# `(int)(tag >> 3)`；tag 为 uint，结果 0..536,870,911）。输入 Python 生成 2,300 条 uint（全范围随机 + 0/1/7/8/2^29/2^31 等边界）；`record --unit WireFormat.cs --inputs go-ports/wf/inputs.jsonl go-ports/wf` → **Recorded 2316 cases for 1 functions**（+生成器 16 例）。

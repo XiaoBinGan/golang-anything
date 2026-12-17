@@ -239,6 +239,18 @@ PEAR 的 <code>XML/Util.php</code>（963 行）。选 5 个不依赖 PEAR_Error�
 语义：<code>GetTagFieldNumber</code> = <code>(int)(tag &gt;&gt; 3)</code>；tag 是 <code>uint</code>（0..2^32-1），结果落在 0..536,870,911，按 int 返回。Go 端口先
 <code>uint32(f)</code> 再右移 3 位转 <code>int64</code>。
 </p>
+<h2>Swift <code>StringSimilarity</code>（swift-string-similarity）：6 个函数、3,030 例（2026-12-17）</h2>
+<p>
+<code>atacan/swift-string-similarity</code> 的 <code>Sources/StringSimilarity/StringSimilarity.swift</code>（15 个 public func，零 import）。
+用 <code>scaffold --only</code> 选 6 个可搬函数（Levenshtein/Damerau 距离与归一化、token 与 token-sort Jaccard/Levenshtein）：
+<code>levenshteinDistance</code>、<code>levenshteinSimilarity</code>、<code>damerauLevenshteinDistance</code>、<code>damerauLevenshteinSimilarity</code>、
+<code>tokenSimilarity</code>、<code>tokenSortSimilarity</code>。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,304 条自写字符串对（空串、kitten/sitting、词序互换、空格/制表符/换行、é/ß/中/😀、大小写、重复词）经 <code>record --inputs</code>，加生成器 726 例 → <strong>3,030 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>3,030 / 3,030</strong>；原式覆盖率 26.3%（84/320 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>6,060 / 6,060 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>6 个函数，几何平均 <strong>1.44x faster</strong></td></tr><tr><td><code>report</code></td><td>3,030/3,030，含 stdio 桥 <strong>1.43x</strong>（2026-12-17 18:30 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>180 / 180 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义与未搬部分：
+</p>
+<ul><li><strong>Levenshtein</strong>：按 Swift <code>Character</code>（这里用 Unicode 标量近似）的编辑距离；similarity = <code>1 - dist/max(count(a),count(b))</code>，两边空为 1。</li><li><strong>Damerau</strong>：swift-string-similarity 用矩阵 DP 的 OSA 变体，换位候选是 <code>matrix[i-2][j-2] + cost</code>（不是 +1）；similarity 同样归一化，两边空为 1。</li><li><strong>tokenSimilarity</strong>：Swift <code>lowercased().split(separator: &quot; &quot;)</code>——只按<strong>空格</strong>切分、丢弃空 token、制表符/换行保留在 token 内；Jaccard 交集/并集，两边无 token 为 1，任一边无 token 为 0。</li><li><strong>tokenSortSimilarity</strong>：空格 token 小写后排序、用单个空格拼回，再算 Levenshtein similarity。</li><li><strong>被排除/Blocked</strong>：<code>hammingDistance</code>/<code>hammingSimilarity</code> 返回 optional（<code>uses an optional type</code>）保持 Blocked；<code>similarity</code> 的 enum 参数 Blocked；<code>jaroSimilarity</code>/<code>jaroWinklerSimilarity</code>/<code>combinedSimilarity</code> 未选——原式在长度 1 的字符串上 <code>matchDistance = max/2 - 1 = -1</code>，<code>start..&lt;end</code> 运行时 trap（录音进程 <code>trace/BPT trap</code>）；<code>mostFreqKDistance</code>/<code>mostFreqKSimilarity</code>/<code>normalizedMostFreqKSimilarity</code> 未选——默认 <code>k: Int</code> 被生成器的负值触发 <code>prefix(k)</code> fatal error。这是原库的真实边界，不是端口偏差。</li></ul>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

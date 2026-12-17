@@ -345,6 +345,30 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 语义：`GetTagFieldNumber` = `(int)(tag >> 3)`；tag 是 `uint`（0..2^32-1），结果落在 0..536,870,911，按 int 返回。Go 端口先
 `uint32(f)` 再右移 3 位转 `int64`。
 
+## Swift `StringSimilarity`（swift-string-similarity）：6 个函数、3,030 例（2026-12-17）
+
+`atacan/swift-string-similarity` 的 `Sources/StringSimilarity/StringSimilarity.swift`（15 个 public func，零 import）。
+用 `scaffold --only` 选 6 个可搬函数（Levenshtein/Damerau 距离与归一化、token 与 token-sort Jaccard/Levenshtein）：
+`levenshteinDistance`、`levenshteinSimilarity`、`damerauLevenshteinDistance`、`damerauLevenshteinSimilarity`、
+`tokenSimilarity`、`tokenSortSimilarity`。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,304 条自写字符串对（空串、kitten/sitting、词序互换、空格/制表符/换行、é/ß/中/😀、大小写、重复词）经 `record --inputs`，加生成器 726 例 → **3,030 例** |
+| `gate` | **3,030 / 3,030**；原式覆盖率 26.3%（84/320 非空行） |
+| `check`（走 `portctl`） | **6,060 / 6,060 calls** |
+| `bench`（100 ms × 两侧） | 6 个函数，几何平均 **1.44x faster** |
+| `report` | 3,030/3,030，含 stdio 桥 **1.43x**（2026-12-17 18:30 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **180 / 180 fresh calls match** |
+
+语义与未搬部分：
+
+- **Levenshtein**：按 Swift `Character`（这里用 Unicode 标量近似）的编辑距离；similarity = `1 - dist/max(count(a),count(b))`，两边空为 1。
+- **Damerau**：swift-string-similarity 用矩阵 DP 的 OSA 变体，换位候选是 `matrix[i-2][j-2] + cost`（不是 +1）；similarity 同样归一化，两边空为 1。
+- **tokenSimilarity**：Swift `lowercased().split(separator: " ")`——只按**空格**切分、丢弃空 token、制表符/换行保留在 token 内；Jaccard 交集/并集，两边无 token 为 1，任一边无 token 为 0。
+- **tokenSortSimilarity**：空格 token 小写后排序、用单个空格拼回，再算 Levenshtein similarity。
+- **被排除/Blocked**：`hammingDistance`/`hammingSimilarity` 返回 optional（`uses an optional type`）保持 Blocked；`similarity` 的 enum 参数 Blocked；`jaroSimilarity`/`jaroWinklerSimilarity`/`combinedSimilarity` 未选——原式在长度 1 的字符串上 `matchDistance = max/2 - 1 = -1`，`start..<end` 运行时 trap（录音进程 `trace/BPT trap`）；`mostFreqKDistance`/`mostFreqKSimilarity`/`normalizedMostFreqKSimilarity` 未选——默认 `k: Int` 被生成器的负值触发 `prefix(k)` fatal error。这是原库的真实边界，不是端口偏差。
+
 ## 怎么重跑
 
 ```sh
