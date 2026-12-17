@@ -326,6 +326,16 @@ C++ 提取器把 <code>const char*</code> 映射为 String 方言；默认构建
 语义：Go 端口用标准 <code>[]rune</code> 两行 DP，与 <code>strsim::levenshtein</code> 同递推（替换代价 1、插入/删除代价 1）；原库的
 前缀/后缀裁剪、Myers 位并行、banded 与 <code>chars_block</code> 都只是优化，不改答案；Unicode 标量按 <code>rune</code> 计数。
 </p>
+<h2>Swift <code>Levenshtein</code>（arraypress/swift-text-diff）：2 个静态函数、2,542 例（2026-12-17）</h2>
+<p>
+<code>arraypress/swift-text-diff</code> 的 <code>Sources/TextDiff/Core/Levenshtein.swift</code>（22 非空行，<code>public enum Levenshtein</code>）：
+2 个 static 函数 <code>distance(_:_:)</code> / <code>similarity(_:_:)</code>（String,String → Int/Double），算法在
+<code>Sources/TextDiff/Support/EditDistance.swift</code>（同模块，靠 <code>SwiftModuleSources</code> 带入编译）。
+</p>
+<table><thead><tr><th>步骤</th><th>实际数字</th></tr></thead><tbody><tr><td>输入</td><td>2,300 条自写字符串对（空串、kitten/sitting、café/cafe、😀/é中、空格、MARTHA/MARHTA、随机字母），加生成器 242 例 → <strong>2,542 例</strong></td></tr><tr><td><code>gate</code></td><td><strong>2,542 / 2,542</strong>；原式覆盖率 27.3%（6/22 非空行）</td></tr><tr><td><code>check</code>（走 <code>portctl</code>）</td><td><strong>5,084 / 5,084 calls</strong></td></tr><tr><td><code>bench</code>（100 ms × 两侧）</td><td>2 个函数，几何平均 <strong>1.13x faster</strong></td></tr><tr><td><code>report</code></td><td>2,542/2,542，含桥 <strong>1.24x</strong>（2026-12-17 20:52 darwin/arm64）</td></tr><tr><td><code>fuzz</code></td><td><code>--count 30 --seed 5</code> → <strong>60 / 60 fresh calls match</strong></td></tr></tbody></table>
+<p>
+语义：<code>distance</code> 是两行滚动 Levenshtein DP（相等 0、替换/插入/删除 1）；<code>similarity</code> = <code>1 - distance / max(a.count, b.count)</code>，两边空返回 1；按 Swift <code>Character</code>（grapheme cluster）计数，Go 端口用 <code>[]rune</code> 近似生成输入的字符；<code>a == b</code> 短路返回 0。
+</p>
 <h2>怎么重跑</h2>
 <pre><code>cd /tmp &amp;&amp; git clone --depth 1 git@github.com:&lt;repo&gt;.git r &amp;&amp; cd r
 printf &#x27;module r\n\ngo 1.24\n&#x27; &gt; go.mod

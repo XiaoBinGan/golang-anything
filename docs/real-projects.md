@@ -512,6 +512,23 @@ C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `
 语义：Go 端口用标准 `[]rune` 两行 DP，与 `strsim::levenshtein` 同递推（替换代价 1、插入/删除代价 1）；原库的
 前缀/后缀裁剪、Myers 位并行、banded 与 `chars_block` 都只是优化，不改答案；Unicode 标量按 `rune` 计数。
 
+## Swift `Levenshtein`（arraypress/swift-text-diff）：2 个静态函数、2,542 例（2026-12-17）
+
+`arraypress/swift-text-diff` 的 `Sources/TextDiff/Core/Levenshtein.swift`（22 非空行，`public enum Levenshtein`）：
+2 个 static 函数 `distance(_:_:)` / `similarity(_:_:)`（String,String → Int/Double），算法在
+`Sources/TextDiff/Support/EditDistance.swift`（同模块，靠 `SwiftModuleSources` 带入编译）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、kitten/sitting、café/cafe、😀/é中、空格、MARTHA/MARHTA、随机字母），加生成器 242 例 → **2,542 例** |
+| `gate` | **2,542 / 2,542**；原式覆盖率 27.3%（6/22 非空行） |
+| `check`（走 `portctl`） | **5,084 / 5,084 calls** |
+| `bench`（100 ms × 两侧） | 2 个函数，几何平均 **1.13x faster** |
+| `report` | 2,542/2,542，含桥 **1.24x**（2026-12-17 20:52 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **60 / 60 fresh calls match** |
+
+语义：`distance` 是两行滚动 Levenshtein DP（相等 0、替换/插入/删除 1）；`similarity` = `1 - distance / max(a.count, b.count)`，两边空返回 1；按 Swift `Character`（grapheme cluster）计数，Go 端口用 `[]rune` 近似生成输入的字符；`a == b` 短路返回 0。
+
 ## 怎么重跑
 
 ```sh
