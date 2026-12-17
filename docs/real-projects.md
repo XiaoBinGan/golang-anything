@@ -494,6 +494,24 @@ C++ 提取器把 `const char*` 映射为 String 方言；默认构建未定义 `
 - **算法**：先剥掉共同前缀；`len1==0` 返回 `len2`、`len2==0` 返回 `len1`；一维 `v[len2+1]` DP，`cost = 0` 当当前字符相等 **或** 当前与前一字符互换（`i>0 && j>0 && word1[i-1]==word2[j] && word1[i]==word2[j-1]`，即相邻换位），否则 1；每步 `min(v[j+1]+1, current+1, v[j]+cost)`；返回最后一个 `next`。按 C 字符串**字节**计算（Go 端口用 `[]byte`，Unicode 按 UTF-8 字节数）。
 - **`#define min(x,y)` 泄漏**：unit 在 harness 顶部被 `#include`，其 `min` 宏改写了随后 libc++ `<string>`/`<char_traits>` 的声明，record 报 20 个编译错误。新增 `record.CXXPrelude(cpp)`（`<cstdio> <cstdlib> <cmath> <cstring> <string> <stdexcept>`），record/bench 在 `#include "unit"` 前先预包含；同一 unit 的 `record` 成功并给 121 个生成用例。测试 `TestCXXPreludeProtectsStandardHeadersFromUnitMacros`。
 
+## Rust `levenshtein`（fast-levenshtein）：1 个函数、2,360 例（2026-12-17）
+
+`sophistic/fast-levenshtein` 的 `src/lib.rs`（486 非空行，edition 2024）：唯一导出
+`pub fn levenshtein(a: &str, b: &str) -> usize`；实现用 Myers 位并行 + banded 优化，文档与测试保证与
+`strsim::levenshtein` 同答案（Unicode 标量值，不是字节）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写字符串对（空串、kitten/sitting、Müller/Mueller、café/cafe、😀/é中、空格、随机字母），加生成器 60 例 → **2,360 例** |
+| `gate` | **2,360 / 2,360**；原式覆盖率 16.3%（79/486 非空行） |
+| `check`（走 `portctl`） | **4,720 / 4,720 calls** |
+| `bench`（100 ms × 两侧） | 1 个函数，**126.47x faster**（35.75 µs vs 283 ns；cargo harness 未开 `--release`） |
+| `report` | 2,360/2,360，含 stdio 桥 **124.09x**（2026-12-17 20:33 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **30 / 30 fresh calls match** |
+
+语义：Go 端口用标准 `[]rune` 两行 DP，与 `strsim::levenshtein` 同递推（替换代价 1、插入/删除代价 1）；原库的
+前缀/后缀裁剪、Myers 位并行、banded 与 `chars_block` 都只是优化，不改答案；Unicode 标量按 `rune` 计数。
+
 ## 怎么重跑
 
 ```sh

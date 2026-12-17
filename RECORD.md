@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（284 条）
+## 四、让检查本身可信（285 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port fast-levenshtein to Go with 2360 cases**
+  - Rust 第三个真实单元：`/tmp/fastlev`（`sophistic/fast-levenshtein` SSH shallow clone）的 `src/lib.rs`（486 非空行，edition 2024，dev-deps 只有 strsim/rapidfuzz，不参与 cargo harness 构建），唯一导出 `pub fn levenshtein(a: &str, b: &str) -> usize`；文档规定与 `strsim::levenshtein` 同答案（Unicode 标量）。cargo 构建成功，record 生成 60 例。
+  - Go 端口 `go-ports/lv/port.go`：`[]rune(a)/[]rune(b)` 标准两行 Levenshtein DP（prev/cur、替换/插入/删除代价 1），与原库前缀/后缀裁剪、Myers 位并行、banded 的优化路径答案相同；不复制内部复杂度。
+  - 输入：Python 生成 2,300 条字符串对（空串、kitten/sitting、Müller/Mueller、café/cafe、😀/é中、空格、随机字母），`record --unit src/lib.rs --inputs go-ports/lv/inputs.jsonl go-ports/lv` → **Recorded 2360 cases for 1 functions**（2300 输入 + 60 生成）。
+  - 实测（crate `/tmp/fastlev/go-ports/lv`，不进仓以免带入源文件）：`gate` **2,360/2,360**，覆盖率 16.3%（79/486 非空行）；`check` **4,720/4,720 calls**；`bench` **126.47x faster**（35.75 µs vs 283 ns，1 函数，cargo harness 未开 --release）；`report` 2,360/2,360、含桥 **124.09x**（2026-12-17 20:33 darwin/arm64）；`fuzz --count 30 --seed 5` **30/30 fresh calls match**。
+  - 文档：README 中/英文 Rust 行追加 fast-levenshtein 结果、Checked on 加 `fast-levenshtein 2,360/2,360`；docs/real-projects.md 新增一节（语义）；ROADMAP §五更新（Rust 3 个，下一步 C/Kotlin/Swift/C++ 各补 1 个）；CHANGELOG 新增 +1；站点重建（不提交另一会话的 docs/enable.*）。
 - **feat: port kv C++ levenshtein and preload C++ standard headers**
   - C++ 第二个真实单元：`/tmp/kv`（`brookhong/kv` SSH shallow clone）的 `levenshtein.cpp`（58 非空行），唯一导出 `unsigned int levenshtein(const char *word1, const char *word2)`；C++ extractor 把 `const char*` 映射为 String、返回 unsigned int 映射 int，默认未定义 `LEV_CASE_INSENSITIVE` 按字节比较。
   - 工具修复：record 的 C++ harness 在顶部 `#include "unit"`，unit 自己的 `#define min(x,y)` 宏随后改写 libc++ `<string>/<char_traits>` 声明，record 报 20 个编译错误。新增 `record.CXXPrelude(cpp bool)`（`<cstdio> <cstdlib> <cmath> <cstring> <string> <stdexcept>`，C 返回空），record 与 bench 在 `#include "unit"` 前拼接（fuzz 本身已先包含标准头）；标准 include guard 使 recorder 后续重复包含无害。测试 `TestCXXPreludeProtectsStandardHeadersFromUnitMacros`（C 空、C++ 含 `<string>`/`<stdexcept>`/`<cstring>`）。
