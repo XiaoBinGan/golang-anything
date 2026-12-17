@@ -227,6 +227,7 @@ import (
 func load() {
 	_, _ = syscall.Open("cases.jsonl", syscall.O_RDONLY, 0)
 	_, _, _ = syscall.Syscall(0, 0, 0, 0)
+	_, _ = syscall.Socket(2, 1, 0)
 	_, _ = unix.Read(0, nil)
 }
 `
@@ -237,6 +238,7 @@ func load() {
 	for _, want := range []string{
 		"calls syscall.Open (a port must not call native syscalls)",
 		"calls syscall.Syscall (a port must not call native syscalls)",
+		"calls syscall.Socket (a port must not call native syscalls)",
 		"imports golang.org/x/sys/unix (a port must not call native syscalls)",
 	} {
 		if !strings.Contains(got, want) {

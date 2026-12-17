@@ -159,7 +159,8 @@ func CheatGuard(crateDir string) []string {
 						add(fmt.Sprintf("%s calls os.StartProcess (a port must not run the original)", name))
 					case pkg == "syscall" && (x.Sel.Name == "Exec" || x.Sel.Name == "ForkExec" || x.Sel.Name == "StartProcess"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not run the original)", name, x.Sel.Name))
-					case pkg == "syscall" && (x.Sel.Name == "Open" || x.Sel.Name == "Openat" || x.Sel.Name == "Read" || x.Sel.Name == "Syscall" || x.Sel.Name == "RawSyscall" || x.Sel.Name == "Syscall6" || x.Sel.Name == "RawSyscall6"):
+					case pkg == "syscall" && (x.Sel.Name == "Open" || x.Sel.Name == "Openat" || x.Sel.Name == "Read" || x.Sel.Name == "Syscall" || x.Sel.Name == "RawSyscall" || x.Sel.Name == "Syscall6" || x.Sel.Name == "RawSyscall6" ||
+						x.Sel.Name == "Socket" || x.Sel.Name == "Connect" || x.Sel.Name == "Bind" || x.Sel.Name == "Listen" || x.Sel.Name == "Accept" || x.Sel.Name == "Accept4" || x.Sel.Name == "Sendto" || x.Sel.Name == "Recvfrom"):
 						add(fmt.Sprintf("%s calls syscall.%s (a port must not call native syscalls)", name, x.Sel.Name))
 					case pkg == "os" && (x.Sel.Name == "ReadFile" || x.Sel.Name == "Open" || x.Sel.Name == "OpenFile" || x.Sel.Name == "ReadDir" || x.Sel.Name == "DirFS" || x.Sel.Name == "OpenRoot"):
 						add(fmt.Sprintf("%s calls os.%s (a port must not read files at run time)", name, x.Sel.Name))

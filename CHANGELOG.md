@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **cheat guard 拒绝低层 syscall socket 调用**：`syscall.Socket`/`Connect`/`Bind`/`Listen`/`Accept`/`Accept4`/`Sendto`/`Recvfrom` 也加入 native syscall 规则（报 `calls syscall.<name> (a port must not call native syscalls)`），与 net 导入规则一致；测试 `TestCheatGuardRejectsSyscallOpenAndXSys` 增加 Socket 断言；docs/manual.md 更新。
 - **cheat guard 拒绝其余 syscall 环境调用**：syscall 规则补 `Environ` 读取与 `Setenv`/`Unsetenv` 修改（报 `a port must not read/change the environment`），与 os 环境规则一致；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 扩展；docs/manual.md 更新。
 - **cheat guard 拒绝 `os.ExpandEnv`**：`os.ExpandEnv("$ORIGINAL_URL")` 可读环境变量绕过 `os.Getenv`/`LookupEnv`/`Environ` 规则；现在同一环境读取规则新增 `ExpandEnv`；测试 `TestCheatGuardRejectsNetworkImportsAndEnvironmentReads` 增加断言；docs/manual.md 更新。
 - **known-diffs 不能掩盖端口 panic（gate 深度）**：`diff.Check` 的 panic 计数只看 `out.Mismatch`，而已接受的 known-diff 会先从 mismatch 移走，于是把 panic mismatch 列入 known-diffs 就能绕过 `%d case(s) made the port panic`。新增 `diff.IsPanicMismatch`，known-diff 接受循环只接受非 panic mismatch；panic 条目保持 mismatch 并因未使用报 stale known-diff；测试 `TestIsPanicMismatchDoesNotAcceptPanics`；docs/manual.md 更新。

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（315 条）
+## 四、让检查本身可信（316 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject low-level syscall socket calls**
+  - gate 深度续：syscall 规则拦了 Open/Read/Syscall 等，但 `syscall.Socket`/`Connect`/`Bind`/`Listen`/`Accept`/`Accept4`/`Sendto`/`Recvfrom` 仍可绕过 `net` 导入规则直接开网络。
+  - 修复：`internal/diff/guard.go` 的 syscall native 规则加入上述 socket 名称，统一报 `calls syscall.<name> (a port must not call native syscalls)`。
+  - 测试：`TestCheatGuardRejectsSyscallOpenAndXSys` 源增加 `syscall.Socket` 调用与断言。
+  - 文档：`docs/manual.md` gate 行补 syscall socket 名称；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject remaining syscall environment calls**
   - gate 深度续：syscall 环境规则只查 `Getenv`，而 `syscall.Environ` 同样读环境，`syscall.Setenv`/`Unsetenv` 修改环境（影响纯计算与可复现性）。
   - 修复：`internal/diff/guard.go` 将 `syscall` 规则扩为 `Getenv`/`Environ`（报 `a port must not read the environment`）与 `Setenv`/`Unsetenv`（报 `a port must not change the environment`）。
