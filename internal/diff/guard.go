@@ -92,6 +92,8 @@ func CheatGuard(crateDir string) []string {
 				add(fmt.Sprintf("%s imports os/exec (a port must not run the original)", name))
 			case "plugin":
 				add(fmt.Sprintf("%s imports plugin (a port must not load the original)", name))
+			case "C":
+				add(fmt.Sprintf("%s imports C (cgo: a port must not call native code)", name))
 			}
 			if p == "net" || p == "net/http" || p == "net/rpc" || p == "net/smtp" || strings.HasPrefix(p, "golang.org/x/net/") {
 				add(fmt.Sprintf("%s imports %s (a port must not call the network)", name, p))

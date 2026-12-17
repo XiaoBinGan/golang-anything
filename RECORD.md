@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（294 条）
+## 四、让检查本身可信（295 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject cgo imports in the cheat guard**
+  - gate 深度续：cheat guard 拦截了 Go 的进程/文件/网络/环境入口，但端口仍可 `import "C"` 在 cgo 里调用 libc 的 `system()`、`fopen()` 等，绕过所有 Go import/选择器规则。
+  - 修复：`internal/diff/guard.go` 的 import 规则新增 `case "C":`，报 `imports C (cgo: a port must not call native code)`；测试 `internal/diff/guard_test.go` 新增 `TestCheatGuardRejectsCgoImports`（含 `#include <stdlib.h>` 的 cgo 文件必须报出），原有 6 个 guard 测试通过。
+  - 负向对照：`scripts/negative.sh` 新增第 62 条（`testdata/sample/port-rs/cheat_cgo_tmp.go` 用 `import "C"` 调 `C.system`，gate 必须失败且含 `cheat guard`；删除后干净 sample 通过）；控制总数 63→64。
+  - 文档：`docs/manual.md` gate 行补 `import "C"` cgo 拒绝；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject network and environment access in the cheat guard**
   - gate 深度续：cheat guard 已拦截进程/文件/嵌入，但端口仍可 `import "net/http"` 访问外部服务，或调 `os.Getenv`/`LookupEnv`/`Environ` 按环境给出答案；纯计算端口不应依赖网络或环境。
   - 修复：`internal/diff/guard.go` 的 import 规则新增 `net`、`net/http`、`net/rpc`、`net/smtp` 及 `golang.org/x/net/` 前缀（报 “imports <path> (a port must not call the network)”）；选择器规则（配合别名解析的 pkg path）新增 `os.Getenv`/`os.LookupEnv`/`os.Environ`（报 “calls os.Getenv (a port must not read the environment)”）。

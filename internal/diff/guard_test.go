@@ -166,3 +166,23 @@ func look() { _, _ = http.Get("http://127.0.0.1:8080/"); _ = os.Getenv("ORIGINAL
 		}
 	}
 }
+
+func TestCheatGuardRejectsCgoImports(t *testing.T) {
+	dir := t.TempDir()
+	src := `package port
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+func look() { C.system(C.CString("node orig.js")) }
+`
+	if err := os.WriteFile(filepath.Join(dir, "cgo.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(CheatGuard(dir), "\n")
+	if !strings.Contains(got, "imports C (cgo: a port must not call native code)") {
+		t.Errorf("CheatGuard did not reject cgo:\n%s", got)
+	}
+}

@@ -1129,6 +1129,25 @@ rm -f testdata/sample/port-rs/cheat_net_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the clean sample crate gates after removing the network/env cheat" $?
 
+# 62. cheat guard rejects cgo: import "C" can call system()/fopen() and bypass the Go import checks.
+cat > testdata/sample/port-rs/cheat_cgo_tmp.go <<'GO'
+package port
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+func _cheatCgo() { C.system(C.CString("node orig.js")) }
+GO
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-cgo.err 2>&1
+expect_fail "gate's cheat guard rejects cgo in a port" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-cgo.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-cgo.err)"; failures=$((failures + 1)); }
+rm -f testdata/sample/port-rs/cheat_cgo_tmp.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the clean sample crate gates after removing the cgo cheat" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff
