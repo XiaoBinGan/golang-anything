@@ -651,6 +651,9 @@ func Run(opts Options) (Result, error) {
 		if err := cases.Write(casesPath, list); err != nil {
 			return Result{}, err
 		}
+		if err := record.UpdateCasesHash(dir); err != nil {
+			return Result{}, err
+		}
 	}
 	for _, e := range m.Exports {
 		if e.Blocked != "" {

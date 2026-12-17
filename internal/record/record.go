@@ -1168,6 +1168,29 @@ func mustJSON(v any) []byte {
 	return append(b, '\n')
 }
 
+// UpdateCasesHash refreshes the cases_sha256 field in recorded-from.json after a command legitimately
+// appends to cases.jsonl (fuzz --keep). It is a no-op when the crate has no recorded-from.json.
+func UpdateCasesHash(crateDir string) error {
+	metaPath := filepath.Join(crateDir, "recorded-from.json")
+	raw, err := os.ReadFile(metaPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return err
+	}
+	casesRaw, err := os.ReadFile(filepath.Join(crateDir, "cases.jsonl"))
+	if err != nil {
+		return err
+	}
+	meta["cases_sha256"] = fingerprint.Of(casesRaw)
+	return os.WriteFile(metaPath, mustJSON(meta), 0o644)
+}
+
 // FingerprintOf is the fingerprint `record` writes, for tests and for `diff`.
 func FingerprintOf(path string) (string, error) {
 	raw, err := os.ReadFile(path)

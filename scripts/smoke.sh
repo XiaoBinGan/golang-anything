@@ -989,6 +989,7 @@ try "bench --json says typed"   bash -c "$GO bench --json '$CRATE' | python3 -c 
 try "fuzz --count --seed"       "$GO" fuzz --count 20 --seed 7 "$CRATE"
 try "gate --heldout"          bash -c "$GO gate --heldout 20 --heldout-seed 7 '$CRATE' | grep -q 'held-out: 80/80 fresh calls match'"
 try "fuzz --keep"               "$GO" fuzz --count 20 --seed 8 --keep "$CRATE"
+try "gate after fuzz --keep"     "$GO" gate "$CRATE"
 # diff has no --json: --json belongs to analyze and doctor, and writing a test for a flag that does not
 # exist says nothing about either. The report is what carries diff's numbers.
 # Parsing is not enough: the JSON has to carry the checks the text output prints, or a caller that reads JSON

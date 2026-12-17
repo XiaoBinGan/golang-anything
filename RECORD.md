@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（309 条）
+## 四、让检查本身可信（310 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: keep the cases hash in sync after fuzz --keep**
+  - 上一轮新增 `recorded-from.json` 的 `cases_sha256` 后，`fuzz --keep`（`internal/fuzz/fuzz.go`）通过 `cases.Write(casesPath, list)` 追加失败用例但不更新哈希；紧接着运行 `gate` 会被 `checkCasesFresh` 误报 `gate: stale cases: cases.jsonl changed since record`。
+  - 修复：`internal/record/record.go` 新增 `UpdateCasesHash(crateDir)`：读 `recorded-from.json`（不存在则 no-op）、反序列化 map、重算 `cases.jsonl` 的 `fingerprint.Of`，写回 `cases_sha256`（保留 unit sha/throws）；`fuzz.Run` 在 `--keep` 写完 cases 后调用，失败返回错误。
+  - 测试：新增 `internal/record/cases_hash_test.go` `TestUpdateCasesHashRefreshesRecordedFrom`（更新 cases 后 cases_sha256 与 FingerprintOf 一致，原 sha/throws/unit 保留）；`scripts/smoke.sh` 在已有 `fuzz --keep` 后追加 `try "gate after fuzz --keep" "$GO" gate "$CRATE"`（smoke 断言 233→234）。
+  - 文档：CHANGELOG 修掉 +1；本条目 RECORD 第四节 +1。
 - **feat: reject recordings whose original unit changed**
   - gate 深度续：`recorded-from.json` 保存了原式 unit 的 `sha256`，但 gate 从未核对；原式源码改过、未重新 record 时，gate 仍按旧 cases 比对并通过，用例已经不对应当前原式。
   - 修复：`main.go` 新增 `checkRecordingFresh(crateDir)`：读 `recorded-from.json` 的 `sha256`/`unit`（无 sha 的旧记录兼容），unit 为绝对路径或从 crateDir 向上最多 10 层查找，使用 `record.FingerprintOf(unitPath)` 比对；找不到/读不了/指纹不符分别返回 `gate: stale recording: …`；runGate 在 `diff.Run` 前调用（紧接着 `checkCasesFresh`）。
