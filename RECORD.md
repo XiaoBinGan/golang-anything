@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（275 条）
+## 四、让检查本身可信（276 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port PEAR Validate to Go with 2361 cases**
+  - PHP 第三个真实单元：把 PEAR 的 `PEAR/Validate.php` + `PEAR/Common.php` + `PEAR.php` 拷到 `/tmp/pearsrc`（保持目录结构，PHP 默认 pear include_path 可解析 require_once），`analyze` 得到 4 个可搬静态方法：`validGroupName`、`validState`、`getValidStates`、`validVersion`（参数未声明类型，manifest params `any`、returns 空）。
+  - Go 端口 `go-ports/pv/port.go`：`phpString` 模拟 PHP 未类型化参数的字符串强转（null→`""`、true→`"1"`、false→`""`、float64 整数/小数→十进制，字符串原样）；`validGroupName` 用 `/^[A-Za-z][a-zA-Z0-9_]+$/`，`validVersion` 用 `(?i)^\d+(?:\.\d+)*(?:[a-zA-Z]+\d*)?$`，`getValidStates` 返回固定数组，`validState` 用 `in_array` 非严格规则：字符串大小写敏感精确匹配、bool true 为 true（PHP 里 true == 任意非空字符串）、false/null/int/float 为 false。
+  - 输入：Python 生成 2,300 条（`getValidStates` 无参、`validState` 混合 true/false/null/0/1/-1/状态词/随机词、group/version 边界与随机含 emoji 字符串），`record --unit PEAR/Validate.php --inputs go-ports/pv/inputs.jsonl go-ports/pv` → **Recorded 2361 cases for 4 functions**。
+  - 实测（crate `/tmp/pearsrc/go-ports/pv`，不进仓以免带入 PEAR 源文件）：`gate` **2,361/2,361**，覆盖率 0.7%（4/590 非空行）；`check` **4,722/4,722 calls**；`bench` 4 个函数几何平均 **4.93x faster**；`report` 2,361/2,361、含桥 **4.85x**（2026-12-17 13:59 darwin/arm64）；`fuzz --count 30 --seed 5` **120/120 fresh calls match**（fuzz 的 PHP 原式对 null 调 preg_match 向 stderr 打 deprecation，答案仍一致）。
+  - 文档：README 英文/中文 PHP 行追加 PEAR Validate 结果、Checked on 行加 `PEAR Validate 2,361/2,361`；docs/real-projects.md 新增一节（4 个语义点）；站点重建；CHANGELOG 新增 +1。
 - **feat: port Arrow String.escaped and Kotlin extension support**
   - Kotlin 真实项目（补齐 ROADMAP §五 的 Kotlin-arrow）：`/tmp/arrow`（arrow-kt/arrow SSH 稀疏 clone，sparse-checkout `arrow-libs/core/arrow-core/src`）的 `kotlin/arrow/core/string.kt`（6 行，package `arrow.core`），唯一导出 `public fun String.escaped(): String`。
   - 一路修出的工具缺口：

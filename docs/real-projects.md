@@ -307,6 +307,27 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
   也同样导入；Kotlin record/fuzz 在兄弟源文件编不过时回退到「单元 + harness」，并新增 `gaCallsN` 分批（每 100 调用一个方法，
   避免 2,300 条输入让 JVM 报 `Method too large: RecorderKt.main ()V`）。
 
+## PHP `Validate`（PEAR）：4 个静态方法、2,361 例（2026-12-17）
+
+`PEAR/Validate.php`（590 非空行的另一半来自 PEAR/Common.php）：导出 4 个静态方法——`validGroupName`、
+`validState`、`getValidStates`、`validVersion`（参数未声明类型，analyze 给 `any`，返回类型为空/any）。
+
+| 步骤 | 实际数字 |
+| --- | --- |
+| 输入 | 2,300 条自写调用（状态词大小写/变体、版本号格式、组名边界、数字/布尔/null 值；字符串含 emoji/中文/空白）经 `record --inputs`，加生成器 61 例 → **2,361 例** |
+| `gate` | **2,361 / 2,361**；原式覆盖率 0.7%（4/590 非空行，只执行了 4 个方法） |
+| `check`（走 `portctl`） | **4,722 / 4,722 calls** |
+| `bench`（100 ms × 两侧） | 4 个函数，几何平均 **4.93x faster** |
+| `report` | 2,361/2,361，含 stdio 桥 **4.85x**（2026-12-17 13:59 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 5` → **120 / 120 fresh calls match**（PHP 对 null 的 `preg_match` 打印 deprecation 到 stderr，不影响答案） |
+
+语义点：
+
+- **`validGroupName`**：`/^[A-Za-z][a-zA-Z0-9_]+\z/`（首字母后**至少**一个字母/数字/下划线，`"a"` 为 false，`"abc"` 为 true）；PHP 的 `preg_match` 对未类型化参数做字符串强转（null→`""`、true→`"1"`、false→`""`、数字→十进制）。
+- **`validVersion`**：`/^\d+(?:\.\d+)*(?:[a-zA-Z]+\d*)?\z/i`（可带版本后缀 `1.2.3beta4`；`v1.2`、`1.`、`1..2` 为 false）。
+- **`validState`**：`in_array` **非严格比较**——`true` 与任意非空字符串相等（所以 `validState(true)` 为 **true**）；数字与这些非数字字符串比较为 false；`false`/null 为 false；字符串大小写敏感。
+- **`getValidStates`**：固定返回 `['snapshot','devel','alpha','beta','stable']`。
+
 ## 怎么重跑
 
 ```sh
