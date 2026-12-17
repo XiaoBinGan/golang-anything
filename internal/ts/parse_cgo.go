@@ -17,6 +17,7 @@ import (
 	"github.com/smacker/go-tree-sitter/java"
 	"github.com/smacker/go-tree-sitter/javascript"
 	"github.com/smacker/go-tree-sitter/kotlin"
+	"github.com/smacker/go-tree-sitter/lua"
 	"github.com/smacker/go-tree-sitter/php"
 	"github.com/smacker/go-tree-sitter/python"
 	"github.com/smacker/go-tree-sitter/ruby"
@@ -54,6 +55,9 @@ func language(l Lang) *sitter.Language {
 	case Swift:
 		// Grammar only: analyze extracts exports; there is no Swift recorder or takeover yet.
 		return swift.GetLanguage()
+	case Lua:
+		// Grammar only: analyze extracts top-level functions; record and takeover are not written yet.
+		return lua.GetLanguage()
 	case PowerShell:
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
@@ -128,6 +132,10 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 	}
 	if lang == C || lang == Cpp {
 		out.Fns = append(out.Fns, cExports(root, text)...)
+		return out, nil
+	}
+	if lang == Lua {
+		out.Fns = append(out.Fns, luaExports(root, text)...)
 		return out, nil
 	}
 	if lang == Swift {
@@ -1757,4 +1765,50 @@ func cOnlyExportMacroError(n *sitter.Node, text func(*sitter.Node) string) bool 
 		}
 	}
 	return errors == 1
+}
+
+// luaExports reads top-level `function name(...)` and `local function name(...)` declarations. Lua has no
+// static types in the header, so parameters are `any`; dotted/colon methods and table fields are left out
+// until a recorder knows how to carry a receiver.
+func luaExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
+	var out []Fn
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		n := root.NamedChild(i)
+		if n.Type() != "function_statement" {
+			continue
+		}
+		name := ""
+		var params *sitter.Node
+		for j := 0; j < int(n.NamedChildCount()); j++ {
+			c := n.NamedChild(j)
+			switch c.Type() {
+			case "function_name":
+				if c.NamedChildCount() == 1 && c.NamedChild(0).Type() == "identifier" {
+					name = text(c.NamedChild(0))
+				}
+			case "identifier":
+				if name == "" {
+					name = text(c)
+				}
+			case "parameter_list":
+				params = c
+			}
+		}
+		if name == "" || strings.HasPrefix(name, "_") {
+			continue
+		}
+		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
+		if params != nil {
+			for j := 0; j < int(params.NamedChildCount()); j++ {
+				if c := params.NamedChild(j); c.Type() == "identifier" {
+					fn.Params = append(fn.Params, Param{Name: text(c), Type: "any"})
+				}
+			}
+		}
+		if n.HasError() {
+			fn.Blocked = "sits inside a parse error: the parser recovered around it, so its signature is a guess"
+		}
+		out = append(out, fn)
+	}
+	return out
 }

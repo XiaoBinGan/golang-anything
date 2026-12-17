@@ -14,7 +14,7 @@ func TestAnEmptyPlanAnswersWithEmptyLists(t *testing.T) {
 	dir := t.TempDir()
 	// A language on the roadmap, so the walk has a source file it cannot read: the case where a plan comes back empty
 	// and a JSON consumer asks `units` whether it is empty.
-	if err := os.WriteFile(filepath.Join(dir, "lib.lua"), []byte("print('hi')\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "lib.scala"), []byte("object Lib {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rep, err := Run(dir)

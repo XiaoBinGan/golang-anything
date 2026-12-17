@@ -11,7 +11,6 @@ import "sort"
 var planned = map[string]string{
 	".scala": "Scala",
 	".sc":    "Scala",
-	".lua":   "Lua",
 	".sh":    "Bash",
 	".bash":  "Bash",
 	".ex":    "Elixir",

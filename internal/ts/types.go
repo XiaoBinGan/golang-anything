@@ -119,6 +119,9 @@ const (
 	// Swift is wired for `analyze` only: the grammar it its dependency, exports are extracted, and record has no
 	// driver for it yet.
 	Swift Lang = "swift"
+	// Lua is wired for `analyze` only: the grammar ships in the parser dependency and top-level functions are
+	// extracted; record and takeover are not written yet.
+	Lua Lang = "lua"
 )
 
 // LangOf picks a grammar from a file name, and reports whether it knows the language.
@@ -153,6 +156,8 @@ func LangOf(path string) (Lang, bool) {
 		return Rust, true
 	case strings.HasSuffix(path, ".swift"):
 		return Swift, true
+	case strings.HasSuffix(path, ".lua"):
+		return Lua, true
 	}
 	return "", false
 }

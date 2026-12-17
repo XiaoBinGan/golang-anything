@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（317 条）
+## 四、让检查本身可信（318 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire Lua analyze-only into the parser**
+  - roadmap §6 续：Lua grammar 已在 parser 依赖中，但 `LangOf` 不认 `.lua`、planned 把它列为未接线；本轮只做 analyze（导出提取），不写 recorder/takeover。
+  - 实现：`internal/ts/types.go` 新增 `Lua Lang = "lua"` 与 `.lua` 的 `LangOf`；`internal/ts/parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/lua`、`language()` 返回 `lua.GetLanguage()`、`ParseSource` 调 `luaExports`。`luaExports` 读顶层 `function_statement` 的 `function_name`（仅单个 `identifier`，跳过 `M.mul`/`obj:method`），参数取 `parameter_list` 的 `identifier` 并标 `any`，有 parse error 时写 Blocked；新增 `internal/ts/lua_test.go` `TestLuaExportsReadsTopLevelFunctions`。
+  - planned/文档：`internal/analyze/planned.go` 删除 `.lua`；`ROADMAP.md` 候选改为 Scala、Bash、Elixir 并注明 Lua analyze-only；README（英/中）加 `Lua | analyze only` 行、移除 Planned 的 Lua、更新语言总量/wired 句子；smoke 的 planned 夹具从 `.lua` 改为 `.scala` 并更新输出断言；`internal/analyze/empty_test.go` 用 `.scala` 空单元；站点重建。
+  - 测试：Lua 新测试 + doccheck/smoke/negative 全套验证（见提交）。
 - **feat: reject cgo linker directives in the cheat guard**
   - gate 深度续：testguard 只在注释里检查 `//go:embed` 与 `//go:linkname`；`//go:cgo_import_dynamic`/`//go:cgo_import_static`/`//go:cgo_export_dynamic`/`//go:cgo_export_static` 可在不 `import "C"` 时声明原生符号。
   - 修复：`internal/diff/guard.go` 的注释扫描新增上述 `//go:cgo_*` 前缀，报 `uses a //go:cgo_* directive (a port must not call native code)`。

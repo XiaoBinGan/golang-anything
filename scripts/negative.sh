@@ -289,7 +289,8 @@ python3 - internal/analyze/planned.go <<'PYR'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-open(p, 'w').write(s.replace('\t".lua":   "Lua",\n', ''))
+lines = [l for l in s.splitlines(True) if '"Scala"' not in l]
+open(p, 'w').write(''.join(lines))
 PYR
 ./scripts/doccheck.sh >${NEG}/negative-planned.txt 2>&1
 expect_fail "doccheck notices a roadmap language removed from the code only" $?
