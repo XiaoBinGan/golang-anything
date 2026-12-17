@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（308 条）
+## 四、让检查本身可信（309 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject recordings whose original unit changed**
+  - gate 深度续：`recorded-from.json` 保存了原式 unit 的 `sha256`，但 gate 从未核对；原式源码改过、未重新 record 时，gate 仍按旧 cases 比对并通过，用例已经不对应当前原式。
+  - 修复：`main.go` 新增 `checkRecordingFresh(crateDir)`：读 `recorded-from.json` 的 `sha256`/`unit`（无 sha 的旧记录兼容），unit 为绝对路径或从 crateDir 向上最多 10 层查找，使用 `record.FingerprintOf(unitPath)` 比对；找不到/读不了/指纹不符分别返回 `gate: stale recording: …`；runGate 在 `diff.Run` 前调用（紧接着 `checkCasesFresh`）。
+  - 测试：`cli_test.go` 新增 `TestCheckRecordingFreshRejectsChangedUnit`（fresh 通过，改源文件后报 `stale recording`）。
+  - 负向对照：`scripts/negative.sh` 新增第 72 条（备份 sample `src/text.ts`，追加注释后 gate 必须失败且含 `stale recording`；恢复后干净 sample 通过）；控制总数 74→75。
+  - 文档：`docs/manual.md` gate 行补 `stale recording` 与 cases 校验；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: record and verify the cases table hash**
   - gate 深度续：`recorded-from.json` 只保存原式 unit sha 与 throws；`cases.jsonl` 被改写（把错误 ok 改为端口答案）时 gate 无从发现，prompt 的“改 cases 必须红”只能靠人工 evidence。
   - 修复：`internal/record/record.go` 的 `summarise` 在写 `recorded-from.json` 时算 `cases.jsonl` 的 `fingerprint.Of`，新增 `cases_sha256` 字段；`main.go` 新增 `checkCasesFresh(crate)`（无字段兼容旧记录；比当前 cases 文件 hash，不符报 `gate: stale cases: cases.jsonl changed since record (sha256 mismatch) — re-record or restore the recorded cases`，无法读取也报 stale cases），runGate 在 diff.Run 前调用。

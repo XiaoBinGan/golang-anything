@@ -592,6 +592,9 @@ func runDiff(args []string, gate bool) error {
 	if len(known) > 0 {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs against them
 	}
+	if err := checkRecordingFresh(crate); err != nil {
+		return err
+	}
 	if err := checkCasesFresh(crate); err != nil {
 		return err
 	}
@@ -2639,6 +2642,55 @@ func checkCasesFresh(crateDir string) error {
 	}
 	if got != meta.CasesSHA256 {
 		return fmt.Errorf("gate: stale cases: cases.jsonl changed since record (sha256 mismatch) — re-record or restore the recorded cases")
+	}
+	return nil
+}
+
+// checkRecordingFresh verifies that the recorded unit still has the fingerprint written by the last record.
+// The source changing without a new record makes every recorded case stale even if the port is unchanged.
+func checkRecordingFresh(crateDir string) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "recorded-from.json"))
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		SHA256 string `json:"sha256"`
+		Unit   string `json:"unit"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || strings.TrimSpace(meta.SHA256) == "" {
+		return nil
+	}
+	unit := strings.TrimSpace(meta.Unit)
+	if unit == "" {
+		return fmt.Errorf("gate: stale recording: recorded-from.json has no unit — re-record")
+	}
+	var unitPath string
+	if filepath.IsAbs(unit) {
+		unitPath = unit
+	} else {
+		dir := crateDir
+		for i := 0; i < 10; i++ {
+			cand := filepath.Join(dir, filepath.FromSlash(unit))
+			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+				unitPath = cand
+				break
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	if unitPath == "" {
+		return fmt.Errorf("gate: stale recording: cannot locate recorded unit %s — re-record", unit)
+	}
+	got, err := record.FingerprintOf(unitPath)
+	if err != nil {
+		return fmt.Errorf("gate: stale recording: cannot read %s to verify the recording: %w", unitPath, err)
+	}
+	if got != meta.SHA256 {
+		return fmt.Errorf("gate: stale recording: %s changed since record (fingerprint mismatch) — re-record", unit)
 	}
 	return nil
 }

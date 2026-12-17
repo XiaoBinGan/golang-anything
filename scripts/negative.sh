@@ -1280,6 +1280,18 @@ cp ${NEG}/negative-cases-fresh.jsonl testdata/sample/port-rs/cases.jsonl
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the sample crate gates after restoring cases.jsonl" $?
 
+# 72. recording freshness: changing the original unit after record makes recorded cases stale; gate must
+#     reject the old recording instead of trusting recorded-from.json's fingerprint.
+cp testdata/sample/src/text.ts ${NEG}/negative-unit.ts
+printf '\n// changed after record\n' >> testdata/sample/src/text.ts
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-recording.err 2>&1
+expect_fail "gate rejects a recording whose original unit changed" $?
+grep -q 'stale recording' ${NEG}/negative-recording.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-recording.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-unit.ts testdata/sample/src/text.ts
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring the original unit" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

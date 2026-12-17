@@ -235,3 +235,35 @@ func TestCheckCasesFreshRejectsChangedCases(t *testing.T) {
 		t.Errorf("changed cases err = %v, want stale cases", err)
 	}
 }
+
+func TestCheckRecordingFreshRejectsChangedUnit(t *testing.T) {
+	root := t.TempDir()
+	crate := filepath.Join(root, "go-ports", "u")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := filepath.Join(root, "src", "u.ts")
+	if err := os.WriteFile(unit, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fp, err := record.FingerprintOf(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := fmt.Sprintf(`{"unit":"src/u.ts","sha256":"%s","throws":0}`, fp)
+	if err := os.WriteFile(filepath.Join(crate, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRecordingFresh(crate); err != nil {
+		t.Errorf("fresh recording rejected: %v", err)
+	}
+	if err := os.WriteFile(unit, []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRecordingFresh(crate); err == nil || !strings.Contains(err.Error(), "stale recording") {
+		t.Errorf("changed unit err = %v, want stale recording", err)
+	}
+}
