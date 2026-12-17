@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（265 条）
+## 四、让检查本身可信（266 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: smoke covers C# partial classes, nested unsafe sources and protobuf fuzz**
+  - Google.Protobuf ComputeSize 端口（`/tmp/protobuf/csharp/src/Google.Protobuf/go-ports/pb`）补跑 `fuzz --count 30 --seed 7`：**570/570 fresh calls match**（3 个 Blocked 导出照常列出），说明 C# fuzz harness 的 receiver 类名 + 递归 sibling/AllowUnsafeBlocks 修复在真实项目上也成立；`docs/real-projects.md` 的表格增加该行。
+  - 为防回归，`scripts/smoke.sh` 在 C# coverage 断言后加 fixture `$WORK/cspartial`：`src/Calc.Part.cs` 声明 `partial class Calc`（文件名≠类名）并调用 `Helper.Inc`，`src/Sub/Helper.cs` 的 `Helper.Inc` 是 `unsafe` 方法（`int* p = &n; return *p + 1`）；`try "C# partial class in nested unsafe sources records"` 跑 scaffold+record 断言 `Recorded`。三处修复（`csharpClassForUnit` 的 receiver、`CopyCSharpSiblings` 递归复制、csproj 的 AllowUnsafeBlocks）任一回退都会让这条红。smoke 断言数 230→231。
 - **feat: port Google.Protobuf CodedOutputStream.ComputeSize with 2682 cases**
   - 真实项目端口（C#）：`/tmp/protobuf`（SSH 稀疏 clone protocolbuffers/protobuf 的 csharp/src/Google.Protobuf）的 `CodedOutputStream.ComputeSize.cs`（285 行）。analyze 22 个导出，3 个（ComputeGroupSize/ComputeMessageSize/ComputeBytesSize，IMessage/ByteString 参数）被 `blockUnsupportedTypes` 标 Blocked，19 个标量可搬。
   - 录制前遇到并修掉的两个工具问题（已在上一个 commit `04bebf1` 入库：partial class receiver 类名、递归 sibling/AllowUnsafeBlocks）之外，本轮又发现第三个：自写输入给 `ComputeFloatSize(float)` 传 1e300 时 `CsLiteral` 的 float32 分支没夹范围，生成 `1e+300f`，dotnet 报 CS0594「浮点常量超出 float 类型的范围」；`internal/record/csharp_recorder.go` 加 `x > math.MaxFloat32` → `float.PositiveInfinity`、`x < -math.MaxFloat32` → `float.NegativeInfinity`、`0<|x|<SmallestNonzeroFloat32` → `0.0f`/`-0.0f`，测试 `TestCSharpFloat32ClampsOutOfRangeConstants`。

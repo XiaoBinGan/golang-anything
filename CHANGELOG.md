@@ -150,6 +150,7 @@
 - 导出的名字是 Go 关键字（PHP 的 `default()`）或参数名撞上预声明标识符（`bool`）时，生成的名字会加后缀，不再产生编不过的 Go。
 
 ### 可信度
+- **smoke 覆盖 C# partial class + 嵌套子目录 + unsafe**：新 fixture `Calc.Part.cs`（partial class `Calc`，文件名与类名不同）调用 `Sub/Helper.cs` 的 `unsafe` 方法 `Helper.Inc`，`record` 必须成功；防住 receiver 类名、递归 sibling 复制与 AllowUnsafeBlocks 三处回归（smoke 230→231）。`docs/real-projects.md` 的 protobuf 表补 `fuzz --count 30 --seed 7 → 570/570`。
 - **smoke 增加 PHP/Kotlin/Swift profile 回归**：三条条件 `try`（工具/扩展缺失时打印 skipped 并通过）——`php: profile finds the hot function`（`php -m` 有 xhprof 才跑，断言输出含 `workload.php`）；`kotlin: profile maps MKt back to M.kt`（kotlinc+jfr+java 才跑，断言输出含 `M.kt`）；`swift: profile maps lib.swift frames`（`sample`+编译出的 app 才跑，断言输出含 `lib.swift`）。smoke 断言数 227→230。
 
 - `make check`：gofmt + `go vet` + 单测 + 契约 + 矩阵 + 证据 + 冒烟（项数以 `./scripts/smoke.sh` 的输出为准——每加一条用例它就会变，写死只会变成下一个漂移）。

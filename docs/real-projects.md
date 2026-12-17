@@ -192,6 +192,7 @@ PEAR 的 `XML/Util.php`（963 行）。选 5 个不依赖 PEAR_Error、不重载
 | `check`（走 `portctl`） | **5,364 / 5,364 calls** |
 | `bench`（100 ms × 两侧） | 19 个函数，几何平均 **3.27x faster** |
 | `report` | 2,682/2,682，含 stdio 桥 **2.93x**（2026-12-17 darwin/arm64） |
+| `fuzz` | `--count 30 --seed 7` → **570 / 570 fresh calls match** |
 
 语义点：
 

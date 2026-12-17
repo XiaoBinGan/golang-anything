@@ -201,6 +201,25 @@ python3 -c 'import sys;p=sys.argv[1];s=open(p).read();s=s.replace("return nil, f
   "$WORK/csprom/go-ports/c-go/port.go"
 try "C# record"                  bash -c "cd '$WORK/csprom' && $GO record --unit MathsPromoted.cs go-ports/c-go"
 try "C# record measures coverage (coverlet)" bash -c "if [ -x '$HOME/.dotnet/tools/coverlet' ] || command -v coverlet >/dev/null 2>&1; then grep -q '\"measured\": true' '$WORK/csprom/go-ports/c-go/coverage.json'; else echo 'coverlet not installed: skipped'; fi"
+# A partial class whose file name is Calc.Part.cs, a nested Sub/ source using unsafe: covers the receiver
+# class name, recursive sibling copy and AllowUnsafeBlocks fixes found through Google.Protobuf.
+mkdir -p "$WORK/cspartial/src/Sub"
+cat > "$WORK/cspartial/src/Calc.Part.cs" <<'CSPART'
+namespace PartTest {
+    public sealed partial class Calc {
+        public static int Twice(int n) { return Helper.Inc(n) + n; }
+    }
+}
+CSPART
+cat > "$WORK/cspartial/src/Sub/Helper.cs" <<'CSHELP'
+namespace PartTest {
+    public static class Helper {
+        public static unsafe int Inc(int n) { int* p = &n; return *p + 1; }
+    }
+}
+CSHELP
+printf 'module smoke-cspartial\n\ngo 1.24\n' > "$WORK/cspartial/go.mod"
+try "C# partial class in nested unsafe sources records" bash -c "cd '$WORK/cspartial' && $GO scaffold --unit src/Calc.Part.cs go-ports/cp >/dev/null 2>&1 && sed -i '' 's|example.com/cp|smoke-cspartial/go-ports/cp|g' go-ports/cp/*.go go-ports/cp/golang-anything.json go-ports/cp/cmd/*/main.go 2>/dev/null; $GO record --unit src/Calc.Part.cs go-ports/cp 2>&1 | grep -q Recorded"
 try "C# bridge"                  bash -c "cd '$WORK/csprom' && $GO bridge go-ports/c-go"
 try "C# build"                   bash -c "cd '$WORK/csprom' && $GO build --fast go-ports/c-go"
 try "C# gate"                    bash -c "cd '$WORK/csprom' && $GO gate go-ports/c-go"
