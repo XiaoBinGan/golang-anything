@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（271 条）
+## 四、让检查本身可信（272 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: ROADMAP real-project list and real-projects intro record protobuf and zlib**
+  - `ROADMAP.md` §五 仍把 zlib 列在「下一步」，而 zlib `adler32_combine`/`adler32_combine64` 已在 cc13706 完成（2,754 例、gate/check/bench/report/fuzz 数字见 docs/real-projects.md），Google.Protobuf `CodedOutputStream.ComputeSize.cs` 在 f0b67f6 完成（2,682 例）；§五 改为下一步只剩 Kotlin-arrow、fmt，并注明 zlib/protobuf 已完成。
+  - `docs/real-projects.md` 引言写「下面这九个仓库是 … 日期 2026-12-03 / 04」，但文内已有 2026-12-15 的 CPython/Ruby/Java/C#/PHP/TypeScript 与 2026-12-17 的 protobuf/zlib 各节；引言改为「最早这批九个仓库 … 2026-12-03 / 04，之后 2026-12-15 / 17 又补了…」。
+  - 站点重建 21 页（docs/real-projects.html 更新）；doccheck 通过。
 - **test: smoke guards Java integer inputs**
   - `scripts/smoke.sh` 在 Java coverage 断言后新增 fixture `$WORK/jvin`：`public final class M { public static int twice(int n) { return n * 2; } }`，`in.jsonl` 一行 `{"fn":"twice","args":[123456789]}`；`try "java: integer inputs stay integer literals"` 跑 scaffold+record 并 grep cases 里的 `"ok":246913578`。修复前（`JavaLiteral` float64 对 int dialect 写 `1.23456789e+08`）javac 编译失败，本条变红；修复后（49674e2）通过。smoke 计数 232→233。
 - **fix: Java --inputs integer values stop becoming double literals**

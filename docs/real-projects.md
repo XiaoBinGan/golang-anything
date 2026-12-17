@@ -1,7 +1,8 @@
 # 拿真实开源项目测：八门语言的头部项目，多个端口跑绿
 
-`analyze` 在任何仓库上都能出数；**能不能搬**要到 `record → gate` 才知道。下面这九个仓库是
-`git clone --depth 1`（SSH）拉到 `/tmp` 之后逐个跑出来的结果，日期 **2026-12-03 / 04**，本机 macOS arm64。
+`analyze` 在任何仓库上都能出数；**能不能搬**要到 `record → gate` 才知道。最早这批九个仓库是
+`git clone --depth 1`（SSH）拉到 `/tmp` 之后逐个跑出来的结果，日期 **2026-12-03 / 04**，本机 macOS arm64；
+之后在 **2026-12-15 / 17** 又补了 CPython/Ruby/Java/C#/PHP/TypeScript 与 Google.Protobuf、zlib 的单节记录（见下文）。
 
 ## 一个仓库一句话
 

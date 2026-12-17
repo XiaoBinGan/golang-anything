@@ -73,8 +73,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <main><div class="wrap">
 <h1>拿真实开源项目测：八门语言的头部项目，多个端口跑绿</h1>
 <p>
-<code>analyze</code> 在任何仓库上都能出数；<strong>能不能搬</strong>要到 <code>record → gate</code> 才知道。下面这九个仓库是
-<code>git clone --depth 1</code>（SSH）拉到 <code>/tmp</code> 之后逐个跑出来的结果，日期 <strong>2026-12-03 / 04</strong>，本机 macOS arm64。
+<code>analyze</code> 在任何仓库上都能出数；<strong>能不能搬</strong>要到 <code>record → gate</code> 才知道。最早这批九个仓库是
+<code>git clone --depth 1</code>（SSH）拉到 <code>/tmp</code> 之后逐个跑出来的结果，日期 <strong>2026-12-03 / 04</strong>，本机 macOS arm64；
+之后在 <strong>2026-12-15 / 17</strong> 又补了 CPython/Ruby/Java/C#/PHP/TypeScript 与 Google.Protobuf、zlib 的单节记录（见下文）。
 </p>
 <h2>一个仓库一句话</h2>
 <table><thead><tr><th>语言</th><th>仓库</th><th>单元</th><th>导出</th><th>可搬</th></tr></thead><tbody><tr><td>Python</td><td><code>pallets/flask</code></td><td>16</td><td>57</td><td>56</td></tr><tr><td>Ruby</td><td><code>rack/rack</code>（2.2.8）</td><td>22</td><td>77</td><td>65</td></tr><tr><td>Java</td><td><code>apache/commons-lang</code></td><td>115</td><td>1947</td><td>1947</td></tr><tr><td>Kotlin + Java</td><td><code>square/okio</code></td><td>189</td><td>2155</td><td>2066</td></tr><tr><td>PHP</td><td><code>symfony/console</code></td><td>126</td><td>546</td><td>163</td></tr><tr><td>C# + PowerShell</td><td><code>Pester/Pester</code></td><td>122</td><td>616</td><td>616</td></tr><tr><td>C#</td><td><code>JamesNK/Newtonsoft.Json</code></td><td>37</td><td>285</td><td>282</td></tr><tr><td>TypeScript/JS</td><td><code>date-fns/date-fns</code></td><td>555</td><td>591</td><td>414</td></tr></tbody></table>
