@@ -121,3 +121,15 @@ func TestACallWithNoArgumentsJoins(t *testing.T) {
 		t.Fatalf("different arguments share a key: %q", a)
 	}
 }
+
+func TestIsPanicMismatchDoesNotAcceptPanics(t *testing.T) {
+	if !IsPanicMismatch(Mismatch{Got: "panic boom"}) {
+		t.Error("panic prefix not recognized")
+	}
+	if !IsPanicMismatch(Mismatch{Got: `{"panic":true}`}) {
+		t.Error("panic marker not recognized")
+	}
+	if IsPanicMismatch(Mismatch{Got: "7"}) {
+		t.Error("a normal answer was called a panic")
+	}
+}

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（312 条）
+## 四、让检查本身可信（313 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: do not let known-diffs accept port panics**
+  - gate 深度续：`main.go` 处理 known-diffs 时把所有命中的 mismatch 从 `out.Mismatch` 移走；`diff.Check` 的 `Panicked` 只数剩余的 mismatch，于是把端口 panic 的差异写成 known-diffs 就能绕过「%d case(s) made the port panic」。
+  - 修复：`internal/diff/gate.go` 新增导出 `IsPanicMismatch(m Mismatch)`（`panic ` 前缀或 JSON 含 `"panic"`），`Check` 复用它；`main.go` 的 known-diff 接受循环加 `&& !diff.IsPanicMismatch(m)`，panic mismatch 留在 `out.Mismatch`，其 known-diff 条目未 used 会触发 `stale known-diff`。
+  - 测试：`internal/diff/gate_test.go` 新增 `TestIsPanicMismatchDoesNotAcceptPanics`。
+  - 文档：`docs/manual.md` known-diffs 句补“端口的 panic 不能被 known-diff 接受”；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **fix: update stale inputs help and throw-path docs**
   - 文档/帮助过期：`main.go` 的 record `--inputs` flag 描述仍写 `java and c# warn that they are not wired yet`，README 问答题仍把“`--inputs` 未接线的语言”列为未证明项（中文 README 同样），但所有已接线录制器都读 `--inputs`；改成“every wired recorder reads it (drivers at run time, generated-source languages inline the calls)”与“units that return objects / exports that stay Blocked with a reason”（中文：返回对象的单元、标了 Blocked 的导出及原因）。
   - 同时清理上一轮换行处漏改的 README.md 事实句：把“every\nthrow path has a failing case”改成“every function with a throw path has a failing case”。

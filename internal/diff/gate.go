@@ -55,7 +55,7 @@ func Check(out Outcome, throws map[string]int, blocked map[string]string) GateCh
 	sort.Strings(checks.Untested)
 	checks.Missing = out.Missing
 	for _, m := range out.Mismatch {
-		if strings.HasPrefix(m.Got, "panic ") || strings.Contains(m.Got, "\"panic\"") {
+		if IsPanicMismatch(m) {
 			checks.Panicked++
 		}
 	}
@@ -89,4 +89,10 @@ func (c GateChecks) Failed(matched, total int) []string {
 // Passed is true when nothing above fired.
 func (c GateChecks) Passed(matched, total int) bool {
 	return len(c.Failed(matched, total)) == 0 && total > 0
+}
+
+// IsPanicMismatch reports whether a mismatch is a port panic. Known-diffs must not accept these: a
+// panicking port has not computed the answer.
+func IsPanicMismatch(m Mismatch) bool {
+	return strings.HasPrefix(m.Got, "panic ") || strings.Contains(m.Got, "\"panic\"")
 }

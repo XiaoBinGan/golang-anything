@@ -609,7 +609,7 @@ func runDiff(args []string, gate bool) error {
 		accepted := 0
 		for _, m := range out.Mismatch {
 			key := diff.CallKey(m.Fn, m.Args)
-			if _, ok := known[key]; ok {
+			if _, ok := known[key]; ok && !diff.IsPanicMismatch(m) {
 				used[key] = true
 				accepted++
 				continue
