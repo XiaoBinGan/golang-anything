@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
@@ -735,5 +736,30 @@ func TestCheckManifestFreshRejectsUnitMismatch(t *testing.T) {
 	}
 	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "does not match recorded-from unit") {
 		t.Errorf("unit mismatch err = %v, want recorded-from unit mismatch", err)
+	}
+}
+
+func TestCheckGobenchFreshRejectsChangedGobench(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"crate":"example.com/x/go-ports/u","unit":"u.ts","exports":[{"name":"twice","params":["number"],"returns":"number","blocked":""}]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "gobench"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := bench.GobenchSource("example.com/x/go-ports/u", "u.ts", []bench.Export{{Name: "twice", Params: []string{"number"}, Returns: "number"}})
+	file := filepath.Join(dir, "cmd", "gobench", "main.go")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkGobenchFresh(dir); err != nil {
+		t.Errorf("generated gobench rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkGobenchFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed gobench err = %v, want stale generated file", err)
 	}
 }

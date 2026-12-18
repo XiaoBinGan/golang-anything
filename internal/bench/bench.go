@@ -255,6 +255,18 @@ func fail(err error) {
 }
 `
 
+// GobenchSource is the generated cmd/gobench/main.go with typed prepare entries.
+func GobenchSource(crate, unit string, exports []Export) string {
+	src := strings.ReplaceAll(portDriver, cratePlaceholder, crate)
+	return strings.ReplaceAll(src, "%TYPED_CALL%", typedTable(exports, unit))
+}
+
+// GobenchPlainSource is the registry-only fallback written when the typed entry points do not compile.
+func GobenchPlainSource(crate, unit string) string {
+	src := strings.ReplaceAll(portDriver, cratePlaceholder, crate)
+	return strings.ReplaceAll(src, "%TYPED_CALL%", typedTable(nil, unit))
+}
+
 const cratePlaceholder = "__CRATE__"
 
 // Run measures both sides and returns the rows.
@@ -593,9 +605,7 @@ func Run(opts Options) (Result, error) {
 	if err := os.MkdirAll(benchDir, 0o755); err != nil {
 		return Result{}, err
 	}
-	src := strings.ReplaceAll(portDriver, cratePlaceholder, m.Crate)
-	src = strings.ReplaceAll(src, "%TYPED_CALL%", typedTable(m.Exports, m.Unit))
-	if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(GobenchSource(m.Crate, m.Unit, m.Exports)), 0o644); err != nil {
 		return Result{}, err
 	}
 	portOut := filepath.Join(work, "bench-port.json")
@@ -609,9 +619,7 @@ func Run(opts Options) (Result, error) {
 		// A port that only fills `Registry` (a synth-generated table, or a hand-written port) has no typed entry
 		// points. The driver then measures the registry path, which is what every crate did before the typed
 		// wrappers existed; say nothing extra, just measure the shape the crate has.
-		plain := strings.ReplaceAll(portDriver, cratePlaceholder, m.Crate)
-		plain = strings.ReplaceAll(plain, "%TYPED_CALL%", typedTable(nil, m.Unit))
-		if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(plain), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(GobenchPlainSource(m.Crate, m.Unit)), 0o644); err != nil {
 			return Result{}, err
 		}
 		run = exec.Command(toolchain.Go(), "run", "./cmd/gobench", casesPath, portOut,
@@ -958,6 +966,9 @@ func quoteAll(names []string) []string {
 	}
 	return out
 }
+
+// Export is one manifest export as bench reads it.
+type Export = benchExport
 
 // benchExport is one manifest export as bench reads it. Receiver names the declaring class: a C# partial
 // class can live in a file with a different name (CodedOutputStream.ComputeSize.cs -> CodedOutputStream).

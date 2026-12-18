@@ -660,6 +660,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkSwiftFresh(crate); err != nil {
 		return err
 	}
+	if err := checkGobenchFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3361,6 +3364,46 @@ func checkSwiftFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.SwiftSource(names) {
 		return fmt.Errorf("gate: stale generated file: Port.swift does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkGobenchFresh compares cmd/gobench/main.go with the bench template (typed or registry fallback).
+func checkGobenchFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "cmd", "gobench", "main.go")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Crate   string `json:"crate"`
+		Unit    string `json:"unit"`
+		Exports []struct {
+			Name    string   `json:"name"`
+			Params  []string `json:"params"`
+			Returns string   `json:"returns"`
+			Blocked string   `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	typed := make([]bench.Export, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		typed = append(typed, bench.Export{Name: e.Name, Params: e.Params, Returns: e.Returns})
+	}
+	if string(raw) != bench.GobenchSource(m.Crate, m.Unit, typed) && string(raw) != bench.GobenchPlainSource(m.Crate, m.Unit) {
+		return fmt.Errorf("gate: stale generated file: cmd/gobench/main.go does not match the bench template — run bench")
 	}
 	return nil
 }
