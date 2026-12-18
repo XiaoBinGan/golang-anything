@@ -86,3 +86,30 @@ func TestManifestMatchesUnitRequiresUnit(t *testing.T) {
 		t.Errorf("no-unit err = %v, want has no unit", err)
 	}
 }
+
+func TestManifestMatchesUnitCratePath(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crate := filepath.Join(root, "go-ports", "u")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(crate, "golang-anything.json")
+	body := `{"unit":"src/unit.lua","crate":"example.com/m/go-ports/u","files":["src/unit.lua"],"exports":[]}`
+	if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{ID: "src/unit.lua", Files: []string{"src/unit.lua"}}
+	if err := manifestMatchesUnit(crate, unit); err != nil {
+		t.Errorf("matching crate path rejected: %v", err)
+	}
+	body = `{"unit":"src/unit.lua","crate":"example.com/other/u","files":["src/unit.lua"],"exports":[]}`
+	if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifestMatchesUnit(crate, unit); err == nil || !strings.Contains(err.Error(), "does not match module path") {
+		t.Errorf("crate path mismatch err = %v, want module path mismatch", err)
+	}
+}

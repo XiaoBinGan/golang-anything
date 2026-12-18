@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（375 条）
+## 四、让检查本身可信（376 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify manifest crate against the module path in record**
+  - gate 深度续：`manifestMatchesUnit` 只要求 crate 非空，未核对它是否等于 crate 目录在最近 `go.mod` 中的真实 import path；在 record 前改 crate 可以让 driver/portctl/wasm 模板都跟着改而绕过。
+  - 修复：`internal/record/record.go` 新增 `expectedCrateFromModule`（向上找 go.mod，解析 module 行并拼相对路径），`manifestMatchesUnit` 比较 manifest.crate，若 go.mod 存在且不一致返回 `golang-anything.json crate %q does not match module path %q — re-scaffold`；无 go.mod 临时目录保持兼容。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitCratePath`（匹配通过，错误路径报 module path mismatch）。
+  - 文档：`docs/manual.md` record 行补 crate 与 go.mod 一致性；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify work/addon.c against the fastbridge template**
   - gate 深度续：`work/addon.c` 是 fastbridge 生成的 cgo/N-API wrapper，check --fast 使用它；gate 之前未核对。
   - 修复：`internal/fastbridge/fastbridge.go` 导出 `AddonSource()` 返回 `addonSource`，`Run` 复用它写 work/addon.c；`main.go` 新增 `checkAddonFresh`，文件存在且与模板不一致报 `gate: stale generated file: work/addon.c does not match the fastbridge template — run build --fast`。

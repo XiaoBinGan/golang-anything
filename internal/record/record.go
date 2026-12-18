@@ -1599,6 +1599,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	if m.Crate == "" {
 		return fmt.Errorf("golang-anything.json has no crate — re-scaffold")
 	}
+	if want, ok := expectedCrateFromModule(crateDir); ok && m.Crate != want {
+		return fmt.Errorf("golang-anything.json crate %q does not match module path %q — re-scaffold", m.Crate, want)
+	}
 	haveFiles := map[string]bool{}
 	for _, f := range unit.Files {
 		haveFiles[f] = true
@@ -1662,4 +1665,42 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		}
 	}
 	return nil
+}
+
+// expectedCrateFromModule computes the import path of crateDir from the nearest go.mod module line.
+func expectedCrateFromModule(crateDir string) (string, bool) {
+	abs, err := filepath.Abs(crateDir)
+	if err != nil {
+		return "", false
+	}
+	dir := abs
+	for {
+		raw, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			module := ""
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "module ") {
+					module = strings.TrimSpace(strings.TrimPrefix(line, "module "))
+					break
+				}
+			}
+			if module == "" {
+				return "", false
+			}
+			rel, err := filepath.Rel(dir, abs)
+			if err != nil || strings.HasPrefix(rel, "..") {
+				return "", false
+			}
+			if rel == "." {
+				return module, true
+			}
+			return module + "/" + filepath.ToSlash(rel), true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		dir = parent
+	}
 }
