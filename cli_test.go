@@ -821,7 +821,7 @@ func TestCheckManifestFreshRejectsCrateModuleMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := filepath.Join(dir, "golang-anything.json")
-	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/other/u","exports":[]}`), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/other/u","files":["u.ts"],"exports":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sum, err := record.FingerprintOf(manifest)
@@ -864,5 +864,24 @@ func TestScaffoldDefaultsCrateToModulePath(t *testing.T) {
 	}
 	if m.Crate != "example.com/m/go-ports/u" {
 		t.Fatalf("scaffold crate = %q, want module path example.com/m/go-ports/u", m.Crate)
+	}
+}
+
+func TestCheckManifestFreshRejectsUnitMissingFromFiles(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/u","files":["other.ts"],"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"u.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "files do not include its unit") {
+		t.Errorf("unit-not-in-files err = %v, want files do not include its unit", err)
 	}
 }

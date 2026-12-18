@@ -2789,12 +2789,25 @@ func checkManifestFresh(crateDir string) error {
 		return fmt.Errorf("gate: stale manifest: cannot read golang-anything.json to verify the recording: %w", err)
 	}
 	var m struct {
-		Crate string `json:"crate"`
-		Unit  string `json:"unit"`
+		Crate string   `json:"crate"`
+		Unit  string   `json:"unit"`
+		Files []string `json:"files"`
 	}
 	manifestParsed := json.Unmarshal(manifestRaw, &m) == nil
 	if meta.Unit != "" && manifestParsed && m.Unit != "" && m.Unit != meta.Unit {
 		return fmt.Errorf("gate: stale manifest: golang-anything.json unit %q does not match recorded-from unit %q — re-record", m.Unit, meta.Unit)
+	}
+	if manifestParsed && m.Unit != "" {
+		listed := false
+		for _, f := range m.Files {
+			if f == m.Unit {
+				listed = true
+				break
+			}
+		}
+		if !listed {
+			return fmt.Errorf("gate: stale manifest: golang-anything.json files do not include its unit %q — re-record", m.Unit)
+		}
 	}
 	if manifestParsed && m.Crate != "" {
 		if want, ok := record.CratePathFromModule(crateDir); ok && m.Crate != want {

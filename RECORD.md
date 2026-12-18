@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（380 条）
+## 四、让检查本身可信（381 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify the manifest unit is listed in files in gate**
+  - gate 深度续：record 已要求 manifest.files 包含 unit，但旧记录或手工记录的 gate 只校验 manifest hash，未独立核对。
+  - 修复：`main.go` 的 `checkManifestFresh` 解析 manifest.files；unit 非空但不在 files 中时返回 `gate: stale manifest: golang-anything.json files do not include its unit %q — re-record`。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsUnitMissingFromFiles`。
+  - 文档：`docs/manual.md` gate 行补 files 含 unit；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: require the manifest files to include the unit**
   - gate 深度续：`manifestMatchesUnit` 只比较 files 集合是否与 unit.Files 一致，未要求 manifest.unit 自身出现在 files 中；手工改掉 unit/f 元数据时可能留下不自洽记录。
   - 修复：在 files 集合比较后检查 `wantFiles[m.Unit]`，缺失返回 `golang-anything.json files do not include its unit %q — re-scaffold`。
