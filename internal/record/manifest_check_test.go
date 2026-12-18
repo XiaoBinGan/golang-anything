@@ -134,3 +134,14 @@ func TestManifestMatchesUnitRejectsUnsafeUnit(t *testing.T) {
 		t.Errorf("unsafe unit err = %v, want not relative", err)
 	}
 }
+
+func TestManifestMatchesUnitChecksLine(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"src/unit.lua","crate":"example.com/u","files":["src/unit.lua"],"exports":[{"name":"twice","params":[],"returns":"","line":9}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{ID: "src/unit.lua", Files: []string{"src/unit.lua"}, Exports: []analyze.Export{{Name: "twice", Line: 2}}}
+	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "export \"twice\" does not match") {
+		t.Errorf("line mismatch err = %v, want export mismatch", err)
+	}
+}

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（384 条）
+## 四、让检查本身可信（385 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: compare manifest export line in record**
+  - gate 深度续：`manifestMatchesUnit` 比较 params/returns/blocked/receiver/extension/throw_lines，但漏了 `line`；在 record 前改行号不会触发元数据错误。
+  - 修复：manifest export 结构增加 `line`，与 `analyze.Export.Line` 比较；不一致仍报 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitChecksLine`。
+  - 文档：`docs/manual.md` record 行补行号；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject unsafe recorded unit paths in gate**
   - gate 深度续：`checkRecordingFresh` 支持 recorded-from.unit 为绝对路径，也允许 `..` 相对路径；手工改 recorded-from 可让 gate 读取模块外文件。
   - 修复：`main.go` 的 `checkRecordingFresh` 先检查 unit clean 后路径，绝对或 `..`/`../` 前缀报 `gate: stale recording: recorded-from.json unit path %q is not relative — re-record`，并移除绝对路径分支。
