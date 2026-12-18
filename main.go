@@ -654,6 +654,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkKotlinFresh(crate); err != nil {
 		return err
 	}
+	if err := checkPowerShellFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3270,6 +3273,42 @@ func checkKotlinFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.KotlinSource(names) {
 		return fmt.Errorf("gate: stale generated file: Port.kt does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkPowerShellFresh compares port.ps1 with the bridge template and the manifest's non-blocked exports.
+func checkPowerShellFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "port.ps1")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Exports []struct {
+			Name    string `json:"name"`
+			Blocked string `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		names = append(names, e.Name)
+	}
+	if string(raw) != bridge.PowerShellSource(names) {
+		return fmt.Errorf("gate: stale generated file: port.ps1 does not match the bridge template — run bridge")
 	}
 	return nil
 }

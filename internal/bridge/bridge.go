@@ -25,6 +25,15 @@ type Options struct {
 	Exports  []string
 }
 
+// PowerShellSource is the generated port.ps1 template with one function wrapper per export.
+func PowerShellSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf("function %s {\n    param([Parameter(ValueFromRemainingArguments = $true)]$Rest)\n    Invoke-GoPort %q $Rest\n}\n", name, name))
+	}
+	return fmt.Sprintf(ps1Wrapper, strings.Join(wrappers, ""))
+}
+
 // KotlinSource is the generated Port.kt template with one wrapper per export.
 func KotlinSource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -382,12 +391,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	psWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		psWrappers = append(psWrappers, fmt.Sprintf("function %s {\n    param([Parameter(ValueFromRemainingArguments = $true)]$Rest)\n    Invoke-GoPort %q $Rest\n}\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.ps1"),
-		[]byte(fmt.Sprintf(ps1Wrapper, strings.Join(psWrappers, ""))), 0o644); err != nil {
+		[]byte(PowerShellSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 

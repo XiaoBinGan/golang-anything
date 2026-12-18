@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（368 条）
+## 四、让检查本身可信（369 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify port.ps1 against the bridge template**
+  - gate 深度续：`port.ps1` 是 bridge 生成的 PowerShell stdio wrapper，包含每个导出函数与 tab 协议；此前未按模板核对。
+  - 修复：`internal/bridge/bridge.go` 导出 `PowerShellSource(exports)`（抽取 ps1Wrapper 模板并生成 `function name` wrappers），`Run` 复用它写 port.ps1；`main.go` 新增 `checkPowerShellFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: port.ps1 does not match the bridge template — run bridge`。
+  - 测试：`cli_test.go` 新增 `TestCheckPowerShellFreshRejectsChangedPowerShell`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 port.ps1；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify Port.kt against the bridge template**
   - gate 深度续：`Port.kt` 是 bridge 生成的 Kotlin stdio wrapper，包含每个导出 `fun name(vararg args)` 方法与 JSON wire；此前未按模板核对。
   - 修复：`internal/bridge/bridge.go` 导出 `KotlinSource(exports)`（抽取 ktWrapper 模板并生成 wrappers），`Run` 复用它写 Port.kt；`main.go` 新增 `checkKotlinFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: Port.kt does not match the bridge template — run bridge`。
