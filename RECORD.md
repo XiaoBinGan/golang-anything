@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（343 条）
+## 四、让检查本身可信（344 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: update roadmap and parity for all sixteen wired languages**
+  - 文档准确性：ROADMAP §6 标题仍写“从十二种到十六种，还剩四种要接线”；PARITY 语言节仍写十二种已接线、四种在路线图上、enable 十种、fuzz 十一种。
+  - 更新：ROADMAP §6 标题改为“十六种语言已全部接线”；PARITY 语言节改为十六种全部 parse 接线、十四种 record、十二种 enable、十四种 fuzz，并注明 Scala/Elixir 仅 analyze、C/C++/Scala/Elixir 无 takeover；不改变代码行为。
+  - 文档：站点重建（如有变化）；CHANGELOG 修掉 +1。
 - **feat: add Lua enable/disable takeover**
   - 运行时缺口：Lua 已能 record/fuzz/bench/profile/coverage，但 `enable` 没有 `.lua` 块；takeover 拒绝 Lua。
   - 实现：`internal/switched/switched.go` 的 `takeover` 识别 `.lua`，`needed` 要求 `port.lua`+`portctl`，`renderLua` 输出 `-- >>>` 块（`dofile("<rel>/port.lua")` + 保存原函数并 `function name(...) return _go_port_call("name", ...) end`），`removeChecked` 识别 `-- >>>`；`internal/bridge/bridge.go` 写 `port.lua`（`io.popen` 调 `portctl --tab`，shell quote 参数，解析 `ok\t`/`err\t`）并加入返回 files。

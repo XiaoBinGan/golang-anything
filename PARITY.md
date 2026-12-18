@@ -65,13 +65,9 @@
 Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言，在本工具引的 133 个包（`inittrace`
 合计 0.156 ms，几乎全是 stdlib）。确定性赢它需要拆「分发器 + 引擎」，代价是每条真命令 +2 ms。
 
-## 语言：十二种已接线，一种「完整」；另有四种在路线图上
+## 语言：十六种已全部接线，一种「完整」
 
-这一节是本文件里唯一一处**明确落后**的地方，写清楚比含糊过去好。落后的原因不是「做不到」：剩下的四种语言
-（Scala、Bash、Lua、Elixir）的 grammar 已在 `smacker/go-tree-sitter` 里，缺的是导出提取、录制器与接管三样活，逐条写在 [ROADMAP](ROADMAP.md) 第六节；
-[README](README.md) 的语言表把它们标成 `Planned`，没接线之前不会进这张表。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写：
-`analyze → record → gate → check` 表里十二种语言都有，`enable` 有十种（`C`、`C++` 没有，原因见
-[docs/enable.md](docs/enable.md#为什么-cc-没有)），`fuzz` 十一种语言的驱动都已接入（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。
+十六种路线图语言都已经在 `analyze` 接线：十四种能 `record → gate → check`，Scala/Elixir 目前仅 analyze；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)），Scala/Elixir 也还没有 takeover 与 recorder。当前 `enable` 覆盖十二种，`fuzz` 覆盖十四种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |

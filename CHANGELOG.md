@@ -156,6 +156,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **ROADMAP/PARITY 语言状态同步**：ROADMAP §6 标题从“从十二种到十六种，还剩四种要接线”改为“十六种语言已全部接线”；PARITY 语言节从“十二种已接线、四种在路线图上”更新为十六种全部 parse 接线、十四种 record、十二种 enable、十四种 fuzz，并注明 Scala/Elixir 仍仅 analyze。
 - **gate 不再信任 `work/godriver` 预编译二进制**：`driverCommand` 原来在本机 time 比源码新时直接运行 `work/godriver`；伪造/替换该二进制或它的 mtime 可绕过由 `cmd/godriver/main.go` 哈希保护的源码。现在 `driverCommand` 始终用 `go run ./cmd/godriver` 从源码编译（Go build cache 降低开销）；测试 `TestDriverCommandAlwaysRunsFromSource`；docs/manual.md 更新。
 - **manual 语言能力表补 Lua/Bash/Scala/Elixir 与 Lua/Bash 覆盖说明**：docs/manual.md 的运行时能力表原只列到 Swift；补 Lua（record/fuzz/bench/debug hook 覆盖）、Bash（record/fuzz/bench/xtrace 覆盖）、Scala/Elixir（仅 analyze）；gate 行的覆盖语言说明补 Lua/Bash；站点重建。
 - **`--inputs` flag 帮助与 README 还在说 Java/C# 未接线**：`main.go` 的 record `--inputs` 帮助仍写“java and c# warn that they are not wired yet”，README/中文 README 也说“`--inputs` 未接线的语言”是未证明项；实际所有已接线录制器都读 `--inputs`（docs/manual 已写）。改成“every wired recorder reads it (drivers at run time, generated-source languages inline the calls)”/“返回对象的单元、标了 Blocked 的导出及原因”；同时把 README 换行处仍残留的“every throw path”改成“every function with a throw path”。站点重建。

@@ -292,7 +292,7 @@ Rust 从「不读」变成「读 + 能录标量函数」：`LangOf` 认 `.rs`，
 结构体返回值、无字面量的参数（`&dyn Fn` 等）——这些导出现在由 `rustBlockUnsupported` 标 Blocked 并写明原因，不再留在计划里当 0 例。
 见 [docs/manual.md](docs/manual.md) 的 Rust 一节。
 
-## 六、从十二种到十六种：grammar 已经有了，还剩四种要接线
+## 六、十六种语言已全部接线：grammar 已经在依赖里
 
 `smacker/go-tree-sitter` 这个依赖**自带**下面这些 grammar（`ls $(go env GOMODCACHE)/github.com/smacker/go-tree-sitter@*/`）：
 bash、c、cpp、csharp、css、cue、dockerfile、elixir、elm、golang、groovy、hcl、html、java、javascript、kotlin、lua、
