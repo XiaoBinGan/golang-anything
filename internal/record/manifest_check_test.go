@@ -113,3 +113,14 @@ func TestManifestMatchesUnitCratePath(t *testing.T) {
 		t.Errorf("crate path mismatch err = %v, want module path mismatch", err)
 	}
 }
+
+func TestManifestMatchesUnitRequiresUnitInFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"src/unit.lua","crate":"example.com/u","files":["src/other.lua"],"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{ID: "src/unit.lua", Files: []string{"src/other.lua"}}
+	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "files do not include its unit") {
+		t.Errorf("unit-in-files err = %v, want unit-in-files mismatch", err)
+	}
+}

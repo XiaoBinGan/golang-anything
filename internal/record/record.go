@@ -1627,6 +1627,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		return fmt.Errorf("golang-anything.json files do not match the analyzed unit (manifest-only: %s; unit-only: %s) — re-scaffold",
 			strings.Join(fileExtra, ", "), strings.Join(fileMissing, ", "))
 	}
+	if m.Unit != "" && !wantFiles[m.Unit] {
+		return fmt.Errorf("golang-anything.json files do not include its unit %q — re-scaffold", m.Unit)
+	}
 	have := map[string]analyze.Export{}
 	for _, e := range unit.Exports {
 		have[e.Name] = e
