@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（358 条）
+## 四、让检查本身可信（359 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify index.wasm.mjs against the wasmbridge template**
+  - gate 深度续：`index.wasm.mjs` 是 wasmbridge 生成的 JS 调用 wrapper，包含 export 名单与 typed direct map；此前未按模板核对。
+  - 修复：`internal/wasmbridge/wasmbridge.go` 导出 `WrapperSource(crateDir, names, exports)`（detectPortStyle + wrapper 占位替换 + directMap），`Run` 复用它写 index.wasm.mjs；`main.go` 新增 `checkWasmWrapperFresh`，按 manifest 的导出名与 typed exports 重建期望并比较，`runGate` 在 wasm main 检查后调用，不一致报 `gate: stale generated file: index.wasm.mjs does not match the wasmbridge template — run wasm`。
+  - 测试：`cli_test.go` 新增 `TestCheckWasmWrapperFreshRejectsChangedWrapper`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 index.wasm.mjs；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **fix: keep absolute interpreter commands on their profile paths**
   - 运行时 bug：native profile 的 `isNativeWorkload` 只看命令路径是否为可执行文件，`/opt/homebrew/bin/node` 等绝对路径解释器会被当作 native 可执行文件走 `sample`，绕过 Node 的 cpuprofile 路径。
   - 修复：`internal/profile/swift.go` 的 `isNativeWorkload` 按 `filepath.Base(path)` 排除 node/nodejs/deno/bun/python/python3/ruby/php/java/dotnet/pwsh/bash/sh/zsh/lua/luajit/elixir/scala。

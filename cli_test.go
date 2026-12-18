@@ -471,3 +471,26 @@ func TestCheckWasmMainFreshRejectsChangedModule(t *testing.T) {
 		t.Errorf("changed wasm module err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckWasmWrapperFreshRejectsChangedWrapper(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"crate":"example.com/x/go-ports/u","exports":[{"name":"twice","params":["number"],"returns":"number","blocked":""}]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exports := []wasmbridge.Export{{Name: "twice", Params: []string{"number"}, Returns: "number"}}
+	file := filepath.Join(dir, "index.wasm.mjs")
+	src := wasmbridge.WrapperSource(dir, []string{"twice"}, exports)
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWasmWrapperFresh(dir); err != nil {
+		t.Errorf("generated wasm wrapper rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWasmWrapperFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed wasm wrapper err = %v, want stale generated file", err)
+	}
+}

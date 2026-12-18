@@ -290,6 +290,24 @@ func bytesAt(ptr, n uint32) string {
 %SUPPORT%
 `
 
+// WrapperSource is the generated index.wasm.mjs template. gate compares an existing wrapper with it so
+// an edited JS caller cannot bypass the typed direct map or the wire encoder.
+func WrapperSource(crateDir string, names []string, exports []Export) string {
+	if crateDir != "" {
+		detectPortStyle(crateDir)
+	}
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = fmt.Sprintf("%q", name)
+	}
+	js := strings.ReplaceAll(wrapper, "%EXPORTS%", "["+strings.Join(quoted, ", ")+"]")
+	js = strings.ReplaceAll(js, "%JSWIRE_DECODE%", jswire.Decode)
+	js = strings.ReplaceAll(js, "%JSWIRE_ENCODE%", jswire.Encode)
+	js = strings.ReplaceAll(js, "REPLACE_OFFSET", fmt.Sprint(ReplyOffset))
+	js = strings.ReplaceAll(js, "%DIRECT_MAP%", directMap(exports))
+	return strings.ReplaceAll(js, "%REPLY_OFFSET%", fmt.Sprint(ReplyOffset))
+}
+
 // SupportSource is the generated wasm_support.go template for the typed exports. gate compares the
 // checked-in file with it so an edited wrapper cannot bypass the port's call path.
 // ModuleSource is the generated cmd/portwasm/main.go template. It carries the crate path and typed
@@ -381,18 +399,8 @@ func Run(opts Options) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(wasmDir, "main.go"), []byte(ModuleSource(dir, opts.Crate, opts.Typed)), 0o644); err != nil {
 		return nil, err
 	}
-	quoted := make([]string, len(opts.Exports))
-	for i, name := range opts.Exports {
-		quoted[i] = fmt.Sprintf("%q", name)
-	}
-	js := strings.ReplaceAll(wrapper, "%EXPORTS%", "["+strings.Join(quoted, ", ")+"]")
-	js = strings.ReplaceAll(js, "%JSWIRE_DECODE%", jswire.Decode)
-	js = strings.ReplaceAll(js, "%JSWIRE_ENCODE%", jswire.Encode)
-	js = strings.ReplaceAll(js, "REPLACE_OFFSET", fmt.Sprint(ReplyOffset))
-	js = strings.ReplaceAll(js, "%DIRECT_MAP%", directMap(opts.Typed))
-	js = strings.ReplaceAll(js, "%REPLY_OFFSET%", fmt.Sprint(ReplyOffset))
 	wrapperPath := filepath.Join(dir, "index.wasm.mjs")
-	if err := os.WriteFile(wrapperPath, []byte(js), 0o644); err != nil {
+	if err := os.WriteFile(wrapperPath, []byte(WrapperSource(dir, opts.Exports, opts.Typed)), 0o644); err != nil {
 		return nil, err
 	}
 

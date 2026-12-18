@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 index.wasm.mjs 模板**：`wasmbridge.WrapperSource(crateDir, names, exports)` 组装 wasm JS wrapper，`Run` 复用它；gate 新增 `checkWasmWrapperFresh`，按 manifest 的导出名和 typed exports 比较，不一致报 `gate: stale generated file: index.wasm.mjs does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmWrapperFreshRejectsChangedWrapper`；docs/manual.md 更新。
 - **gate 核对 cmd/portwasm/main.go 模板**：`wasmbridge.ModuleSource(crateDir, crate, exports)` 组装 module 模板与 direct entries，`Run` 复用它写 wasm 模块；gate 新增 `checkWasmMainFresh`，按 manifest crate/typed exports 比较，不一致报 `gate: stale generated file: cmd/portwasm/main.go does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmMainFreshRejectsChangedModule`；docs/manual.md 更新。
 - **gate 核对 wasm_support.go 模板**：`wasmbridge` 导出 `SupportSource(exports)` 并由 `Run` 复用；gate 新增 `checkWasmSupportFresh`，当 `wasm_support.go` 存在时用 manifest 的 typed exports 生成期望内容并比较，不一致报 `gate: stale generated file: wasm_support.go does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmSupportFreshRejectsChangedSupport`；docs/manual.md 更新。
 - **C++ 原生 sample profile 符号回退**：`sample` 对 C++ 帧只有 `hot(long)` 而没有源行；`summariseSwiftSample` 不再丢弃无源位置的帧，`profile.Run` 按去参数/`::` 后的函数名匹配 `analyze.Unit.Exports`，回填 File/Line 后再映射 Unit；新增 `TestNativeProfilerFindsCXXHotFunction`；manual C/C++ 行与 README 中/英 C++ 行更新。

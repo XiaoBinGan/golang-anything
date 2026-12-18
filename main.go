@@ -624,6 +624,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkWasmMainFresh(crate); err != nil {
 		return err
 	}
+	if err := checkWasmWrapperFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2915,6 +2918,47 @@ func checkWasmMainFresh(crateDir string) error {
 	}
 	if string(raw) != wasmbridge.ModuleSource(crateDir, m.Crate, typed) {
 		return fmt.Errorf("gate: stale generated file: cmd/portwasm/main.go does not match the wasmbridge template — run wasm")
+	}
+	return nil
+}
+
+// checkWasmWrapperFresh compares index.wasm.mjs with the wasmbridge wrapper template and the manifest's
+// export names/typed shapes.
+func checkWasmWrapperFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "index.wasm.mjs")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Exports []struct {
+			Name    string   `json:"name"`
+			Params  []string `json:"params"`
+			Returns string   `json:"returns"`
+			Blocked string   `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.Exports))
+	typed := make([]wasmbridge.Export, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		names = append(names, e.Name)
+		if e.Blocked != "" {
+			continue
+		}
+		typed = append(typed, wasmbridge.Export{Name: e.Name, Params: e.Params, Returns: e.Returns})
+	}
+	if string(raw) != wasmbridge.WrapperSource(crateDir, names, typed) {
+		return fmt.Errorf("gate: stale generated file: index.wasm.mjs does not match the wasmbridge template — run wasm")
 	}
 	return nil
 }
