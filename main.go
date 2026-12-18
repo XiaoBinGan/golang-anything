@@ -633,6 +633,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkPythonFresh(crate); err != nil {
 		return err
 	}
+	if err := checkRubyFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3037,6 +3040,42 @@ func checkPythonFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.PythonSource(names) {
 		return fmt.Errorf("gate: stale generated file: port.py does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkRubyFresh compares port.rb with the bridge template and the manifest's non-blocked exports.
+func checkRubyFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "port.rb")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Exports []struct {
+			Name    string `json:"name"`
+			Blocked string `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		names = append(names, e.Name)
+	}
+	if string(raw) != bridge.RubySource(names) {
+		return fmt.Errorf("gate: stale generated file: port.rb does not match the bridge template — run bridge")
 	}
 	return nil
 }

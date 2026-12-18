@@ -25,6 +25,15 @@ type Options struct {
 	Exports  []string
 }
 
+// RubySource is the generated port.rb template with one module method per export.
+func RubySource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf("  def self.%s(*args)\n    GoPort.call(%q, *args)\n  end\n", name, name))
+	}
+	return fmt.Sprintf(rb, strings.Join(wrappers, ""))
+}
+
 // PythonSource is the generated port.py template: one child process, one call at a time behind a lock.
 // gate compares an existing port.py with it so an edited wrapper cannot bypass the generated bridge.
 func PythonSource(exports []string) string {
@@ -308,12 +317,8 @@ func Run(opts Options) ([]string, error) {
 
 	// Ruby and PHP get the same wrapper over the stdio bridge: their runtimes cannot load a Node addon, but
 	// every one of them can start a process and write a line of JSON to it.
-	rubyWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		rubyWrappers = append(rubyWrappers, fmt.Sprintf("  def self.%s(*args)\n    GoPort.call(%q, *args)\n  end\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.rb"),
-		[]byte(fmt.Sprintf(rb, strings.Join(rubyWrappers, ""))), 0o644); err != nil {
+		[]byte(RubySource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 
