@@ -904,21 +904,21 @@ try "a PHP unit records through the project's autoloader" bash -c "
 # "languages this tool does not read", which reads as "cannot" for Swift/Scala/Lua/Bash/Go.
 rm -rf "$WORK/planned" && mkdir -p "$WORK/planned/src"
 printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > "$WORK/planned/src/lib.swift"
-printf 'object Lib { def twice(n: Int): Int = n * 2 }\n' > "$WORK/planned/src/run.scala"
+printf 'f() { echo hi; }\n' > "$WORK/planned/src/run.sh"
 printf 'defmodule Calc do\n  def twice(n), do: n * 2\nend\n' > "$WORK/planned/src/calc.ex"
 printf 'module planned\n\ngo 1.24\n' > "$WORK/planned/go.mod"
 try "analyze and map name the languages on the roadmap" bash -c "
   set -e
   cd '$WORK/planned'
   out=\$($GO analyze . 2>&1)
-  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Elixir, Scala'
+  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Bash, Elixir'
   printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
   # The same fact has to reach an agent that reads --json, not only a person reading the text.
   $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
   $GO analyze --json . 2>/dev/null | grep -q '\"Elixir\"'
   # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
   ! $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
-  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Elixir, Scala'
+  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Bash, Elixir'
   # The note explains a hole; it must not become the plan. A repository with one readable and one unread source file has
   # to print both the note and the unit it can carry.
   rm -rf '$WORK/mixed' && mkdir -p '$WORK/mixed/src'

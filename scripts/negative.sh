@@ -289,7 +289,7 @@ python3 - internal/analyze/planned.go <<'PYR'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-lines = [l for l in s.splitlines(True) if '"Scala"' not in l]
+lines = [l for l in s.splitlines(True) if '"Bash"' not in l]
 open(p, 'w').write(''.join(lines))
 PYR
 ./scripts/doccheck.sh >${NEG}/negative-planned.txt 2>&1

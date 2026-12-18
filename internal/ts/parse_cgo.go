@@ -22,6 +22,7 @@ import (
 	"github.com/smacker/go-tree-sitter/python"
 	"github.com/smacker/go-tree-sitter/ruby"
 	"github.com/smacker/go-tree-sitter/rust"
+	"github.com/smacker/go-tree-sitter/scala"
 	"github.com/smacker/go-tree-sitter/swift"
 	"github.com/smacker/go-tree-sitter/typescript/tsx"
 	"github.com/smacker/go-tree-sitter/typescript/typescript"
@@ -58,6 +59,9 @@ func language(l Lang) *sitter.Language {
 	case Lua:
 		// Grammar only: analyze extracts top-level functions; record and takeover are not written yet.
 		return lua.GetLanguage()
+	case Scala:
+		// Grammar only: analyze extracts object methods and top-level defs; no recorder yet.
+		return scala.GetLanguage()
 	case PowerShell:
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
@@ -136,6 +140,10 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 	}
 	if lang == Lua {
 		out.Fns = append(out.Fns, luaExports(root, text)...)
+		return out, nil
+	}
+	if lang == Scala {
+		out.Fns = append(out.Fns, scalaExports(root, text)...)
 		return out, nil
 	}
 	if lang == Swift {
@@ -1809,6 +1817,91 @@ func luaExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			fn.Blocked = "sits inside a parse error: the parser recovered around it, so its signature is a guess"
 		}
 		out = append(out, fn)
+	}
+	return out
+}
+
+// scalaExports reads methods of `object` definitions and Scala 3 top-level `def`s. Class instance methods
+// need an instance and stay out until a recorder can carry one; params/types are extracted for analysis.
+func scalaExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
+	var out []Fn
+	addDef := func(n *sitter.Node, owner string, method bool) {
+		name := ""
+		for i := 0; i < int(n.NamedChildCount()); i++ {
+			if c := n.NamedChild(i); c.Type() == "identifier" {
+				name = text(c)
+				break
+			}
+		}
+		if name == "" || strings.HasPrefix(name, "_") {
+			return
+		}
+		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Method: method, Receiver: owner, Params: []Param{}}
+		var params *sitter.Node
+		for i := 0; i < int(n.NamedChildCount()); i++ {
+			c := n.NamedChild(i)
+			if c.Type() == "parameters" {
+				params = c
+				continue
+			}
+			if params != nil && fn.Returns == "" && c.Type() != "identifier" && c.Type() != "parameters" &&
+				(strings.Contains(c.Type(), "type") || c.Type() == "generic_type") {
+				fn.Returns = text(c)
+			}
+		}
+		if params != nil {
+			for i := 0; i < int(params.NamedChildCount()); i++ {
+				p := params.NamedChild(i)
+				if p.Type() != "parameter" {
+					continue
+				}
+				pname, ptype := "", "any"
+				for j := 0; j < int(p.NamedChildCount()); j++ {
+					c := p.NamedChild(j)
+					if c.Type() == "identifier" && pname == "" {
+						pname = text(c)
+					} else if j > 0 && (strings.Contains(c.Type(), "type") || c.Type() == "generic_type") {
+						ptype = text(c)
+					}
+				}
+				if pname != "" {
+					fn.Params = append(fn.Params, Param{Name: pname, Type: ptype})
+				}
+			}
+		}
+		if n.HasError() {
+			fn.Blocked = "sits inside a parse error: the parser recovered around it, so its signature is a guess"
+		}
+		out = append(out, fn)
+	}
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		n := root.NamedChild(i)
+		switch n.Type() {
+		case "function_definition":
+			addDef(n, "", false)
+		case "object_definition":
+			owner := ""
+			for j := 0; j < int(n.NamedChildCount()); j++ {
+				if c := n.NamedChild(j); c.Type() == "identifier" {
+					owner = text(c)
+					break
+				}
+			}
+			if owner == "" {
+				continue
+			}
+			for j := 0; j < int(n.NamedChildCount()); j++ {
+				body := n.NamedChild(j)
+				if body.Type() != "template_body" {
+					continue
+				}
+				for k := 0; k < int(body.NamedChildCount()); k++ {
+					if m := body.NamedChild(k); m.Type() == "function_definition" {
+						addDef(m, owner, true)
+					}
+				}
+			}
+		}
 	}
 	return out
 }

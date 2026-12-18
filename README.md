@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**Sixteen languages are on this tool's roadmap**: thirteen are wired in parse and record (Lua has no takeover yet), three have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the ten that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**Sixteen languages are on this tool's roadmap**: fourteen are wired in parse (thirteen record; Scala is analyze only; Lua has no takeover yet), two have their grammar in the dependency already and are not wired. The first table is the roadmap; the second is the ten that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Rust | **Verified** | `rapidfuzz/strsim-rs` (`jaro`, `jaro_winkler`, `levenshtein`, `normalized_levenshtein`, `osa_distance`, `damerau_levenshtein`, `normalized_damerau_levenshtein`, `sorensen_dice`): `gate` 2,784/2,784, `check` 5,568/5,568 calls through `portctl`, `bench` 320.85x faster, `report` 274.29x, coverage 27.7% (323/1166), `fuzz` 240/240; generic functions and `hamming` (enum answer) stay Blocked. `Noskcaj19/rust-levenshtein` (`distance(&str,&str)`): `gate` 2,360/2,360, `check` 4,708/4,708 calls through `portctl`, `bench` 391.75x faster, `report` 334.83x, coverage 23.0% (17/74), `fuzz` 30/30; the original indexes chars with byte lengths and panics on multibyte input, the port reproduces that error, and Rust bench now catch_unwinds panicking generated calls. `sophistic/fast-levenshtein` (`levenshtein(&str,&str)`): `gate` 2,360/2,360, `check` 4,720/4,720 calls through `portctl`, `bench` 126.47x faster, `report` 124.09x, coverage 16.3% (79/486), `fuzz` 30/30. This repository's fixture: `record` compiles a generated harness with `rustc`/cargo, and `gate` compares the answers. Scalar parameters and `bool`/number/`String`/`char`/`&[u8]`/`Vec<u8>` parameters with `bool`/number/`String`/`Option`/`Result`/`Vec` answers record; a `&self` method, a struct answer or a parameter without a literal is **Blocked with a reason** (`rustBlockUnsupported`). A unit that names other crates records when it sits in a real cargo crate (cargo harness); a standalone file that cannot compile stays an error, not Blocked — a 405k-line workspace produced 424 plannable units. Top-level functions with Display parameters take over over an inline tab-protocol module; `&self`, struct answers and literal-less parameters stay Blocked |
 | Swift | **Verified** | `atacan/swift-string-similarity` (`Sources/StringSimilarity/StringSimilarity.swift`; `--only` 6 functions: `levenshteinDistance`, `levenshteinSimilarity`, `damerauLevenshteinDistance`, `damerauLevenshteinSimilarity`, `tokenSimilarity`, `tokenSortSimilarity`): `gate` 3,030/3,030, `check` 6,060/6,060 calls through `portctl`, `bench` 1.44x faster, `report` 1.43x, coverage 26.3% (84/320), `fuzz` 180/180; optional returns / enum parameters stay Blocked, jaro and mostFreqK families excluded by `--only` (the original traps on length-1 ranges and negative prefix k). `arraypress/swift-text-diff` `TextDiff/Core/JaroWinkler.swift` (2nd Swift real unit: `JaroWinkler.jaro` / `similarity`): `gate` 2,542/2,542, `check` 5,084/5,084 calls through `portctl`, `bench` 2.82x faster, `report` 2.88x, coverage 28.6% (6/21), `fuzz` 60/60; `TextDiff/Core/Levenshtein.swift` (3rd Swift real unit: `Levenshtein.distance` / `similarity`): `gate` 2,542/2,542, `check` 5,084/5,084 calls through `portctl`, `bench` 1.13x faster, `report` 1.24x, coverage 27.3% (6/22), `fuzz` 60/60; record/bench/fuzz now collect the same SwiftPM module's other sources under `Sources/<Target>`. record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |
 | Lua | Tested | top-level `function` / `local function` extraction; this repository's fixture: `record` 68 cases for 2 functions with `luajit` (locals loaded by an appended return), `fuzz` uses the generated `LuaAnswersSource` runner, `bench` times recorded calls with `LuaBenchSource`; no takeover yet |
-| Scala | Planned | same |
+| Scala | analyze only | `object` methods and Scala 3 top-level `def`s; class instance methods and record/takeover not wired |
 | Bash | Planned | same |
 | Elixir | Planned | same |
 
@@ -236,8 +236,8 @@ function with a throw path has a failing case, every export left in the original
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
-**Which languages?** Thirteen wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust; Lua records too, without takeover), plus three
-whose grammar already ships in the dependency and are not wired yet (Scala, Bash, Elixir) — see [Languages](#languages).
+**Which languages?** Fourteen wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua; Scala analyze only), plus two
+whose grammar already ships in the dependency and are not wired yet (Bash, Elixir) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
 answers differently, item by item in [PARITY.md](PARITY.md).

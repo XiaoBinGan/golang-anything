@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（321 条）
+## 四、让检查本身可信（322 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire Scala analyze-only into the parser**
+  - roadmap §6 续：Scala grammar 已在 parser 依赖中；本轮只做 analyze（`object` 方法与顶层 def 提取），不写 recorder/takeover。
+  - 实现：`internal/ts/types.go` 新增 `Scala Lang`，`LangOf` 识别 `.scala`/`.sc`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/scala`、`language()` 返回 `scala.GetLanguage()`、`ParseSource` 调 `scalaExports`。`scalaExports` 下钻 `object_definition` 的 `template_body` 取 `function_definition`（Method/Receiver、参数名与类型、返回类型、parse error Blocked），也读顶层 `function_definition`；class 实例方法暂不提取。新增 `internal/ts/scala_test.go` `TestScalaExportsReadsObjectMethods`。
+  - 文档/夹具：`internal/analyze/planned.go` 删除 `.scala`/`.sc`，ReadableExtensions 加 `.scala`/`.sc`，unsupported 删除 `.scala`；`ROADMAP.md` 候选改为 Bash、Elixir 并注明 Scala analyze-only；README（英/中）加 Scala analyze only 行、移除 Planned 的 Scala、更新语言计数；smoke planned 夹具的 Scala 文件改成 `.sh` 并把断言改为 `Bash, Elixir`；`empty_test.go` 用 `.sh`；站点重建。
+  - 测试：Scala 新测试 + 既有 analyze/ts 测试（见提交）。
 - **feat: benchmark Lua units with a generated harness**
   - Lua runtime 缺口：`bench` 的 original runner 没有 `.lua`，会落入 node；Lua 也没有直接 JSON 库可读 cases。
   - 实现：`internal/record/lua_bench.go` 新增 `LuaBenchSource(unitPath, []cases.Case, minMS, repeat)`：在 Go 侧把 cases 转为 Lua 字面量分组，生成 loader（appended return）与 `os.clock` 计时循环（warm-up、repeat、最少 minMS 或 10000 轮），输出 bench 的 JSON 行数组；`internal/bench/bench.go` 增加 `.lua` 分支，读 cases.jsonl 生成 `work/bench.lua`，`luajit` 优先/`lua` 回退执行写 `origOut`。
