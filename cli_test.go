@@ -788,3 +788,24 @@ func TestCheckPortlibFreshRejectsChangedPortlib(t *testing.T) {
 		t.Errorf("changed portlib err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckAddonFreshRejectsChangedAddon(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := fastbridge.AddonSource()
+	file := filepath.Join(dir, "work", "addon.c")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAddonFresh(dir); err != nil {
+		t.Errorf("generated addon.c rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAddonFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed addon.c err = %v, want stale generated file", err)
+	}
+}

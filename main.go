@@ -666,6 +666,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkPortlibFresh(crate); err != nil {
 		return err
 	}
+	if err := checkAddonFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3433,6 +3436,22 @@ func checkPortlibFresh(crateDir string) error {
 	}
 	if string(raw) != fastbridge.LibSource(m.Crate) {
 		return fmt.Errorf("gate: stale generated file: cmd/portlib/main.go does not match the fastbridge template — run build --fast")
+	}
+	return nil
+}
+
+// checkAddonFresh compares work/addon.c with the fastbridge N-API template when the file exists.
+func checkAddonFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "work", "addon.c")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if string(raw) != fastbridge.AddonSource() {
+		return fmt.Errorf("gate: stale generated file: work/addon.c does not match the fastbridge template — run build --fast")
 	}
 	return nil
 }

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 work/addon.c 模板**：`fastbridge.AddonSource()` 暴露 N-API C wrapper 模板，`Run` 复用它；gate 新增 `checkAddonFresh`，当 work/addon.c 存在且与模板不一致时报 `gate: stale generated file: work/addon.c does not match the fastbridge template — run build --fast`；新增 `TestCheckAddonFreshRejectsChangedAddon`；docs/manual.md 更新。
 - **gate 核对 cmd/portlib/main.go 模板**：`fastbridge.LibSource(crate)` 抽取 c-shared driver 模板，`Run` 复用它；gate 新增 `checkPortlibFresh`，按 manifest crate 重建期望并比较，不一致报 `gate: stale generated file: cmd/portlib/main.go does not match the fastbridge template — run build --fast`；新增 `TestCheckPortlibFreshRejectsChangedPortlib`；docs/manual.md 更新。
 - **gate 核对 cmd/gobench/main.go 模板**：`bench.GobenchSource`/`GobenchPlainSource` 抽取 typed/registry 两个 bench driver 模板，`Run` 复用；gate 新增 `checkGobenchFresh`，按 manifest crate/unit/typed exports 生成期望并接受 typed 或 plain 回退，不一致报 `gate: stale generated file: cmd/gobench/main.go does not match the bench template — run bench`；新增 `TestCheckGobenchFreshRejectsChangedGobench`；docs/manual.md 更新。
 - **gate 核对 manifest unit 与 recorded-from unit**：`checkManifestFresh` 在 manifest hash 校验前比较 manifest.unit 与 recorded-from.unit，不一致报 `gate: stale manifest: golang-anything.json unit %q does not match recorded-from unit %q — re-record`；新增 `TestCheckManifestFreshRejectsUnitMismatch`；docs/manual.md 更新。

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（374 条）
+## 四、让检查本身可信（375 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify work/addon.c against the fastbridge template**
+  - gate 深度续：`work/addon.c` 是 fastbridge 生成的 cgo/N-API wrapper，check --fast 使用它；gate 之前未核对。
+  - 修复：`internal/fastbridge/fastbridge.go` 导出 `AddonSource()` 返回 `addonSource`，`Run` 复用它写 work/addon.c；`main.go` 新增 `checkAddonFresh`，文件存在且与模板不一致报 `gate: stale generated file: work/addon.c does not match the fastbridge template — run build --fast`。
+  - 测试：`cli_test.go` 新增 `TestCheckAddonFreshRejectsChangedAddon`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 work/addon.c；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **docs: update the parity command matrix**
   - 文档准确性：PARITY 的命令矩阵仍是 10 列旧表，写 fuzz 仅 TS/JS、enable 只有 TS/Python/Ruby，且下方仍称 PHP enable 缺失；与当前 16 种语言、12 种 enable 不符。
   - 更新：改为“命令 -> 覆盖范围”表：analyze/map/scaffold 16、record/diff/gate/check 14、bench 14、fuzz 14、shadow TS/JS、enable 12；同步下方说明与 smoke 示例（Ruby），不改变代码行为。

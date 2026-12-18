@@ -446,6 +446,9 @@ NAPI_MODULE_INIT() {
 
 const cratePlaceholder = "__CRATE__"
 
+// AddonSource is the generated work/addon.c template for the cgo/N-API in-process bridge.
+func AddonSource() string { return addonSource }
+
 // LibSource is the generated cmd/portlib/main.go template for the c-shared in-process bridge.
 func LibSource(crate string) string {
 	return strings.ReplaceAll(libSource, cratePlaceholder, crate)
@@ -472,7 +475,7 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 	addonC := filepath.Join(work, "addon.c")
-	if err := os.WriteFile(addonC, []byte(addonSource), 0o644); err != nil {
+	if err := os.WriteFile(addonC, []byte(AddonSource()), 0o644); err != nil {
 		return nil, err
 	}
 
