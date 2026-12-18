@@ -13,20 +13,20 @@ import (
 func TestManifestMatchesUnit(t *testing.T) {
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "golang-anything.json")
-	if err := os.WriteFile(manifest, []byte(`{"unit":"src/unit.lua","exports":[{"name":"twice"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"unit":"src/unit.lua","crate":"example.com/u","exports":[{"name":"twice"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	unit := analyze.Unit{ID: "src/unit.lua", Exports: []analyze.Export{{Name: "twice"}}}
 	if err := manifestMatchesUnit(dir, unit); err != nil {
 		t.Errorf("matching manifest rejected: %v", err)
 	}
-	if err := os.WriteFile(manifest, []byte(`{"unit":"src/other.lua","exports":[{"name":"twice"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"unit":"src/other.lua","crate":"example.com/u","exports":[{"name":"twice"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "does not match the analyzed unit") {
 		t.Errorf("unit mismatch err = %v, want unit mismatch", err)
 	}
-	if err := os.WriteFile(manifest, []byte(`{"unit":"src/unit.lua","exports":[{"name":"twice"},{"name":"hidden"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"unit":"src/unit.lua","crate":"example.com/u","exports":[{"name":"twice"},{"name":"hidden"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "manifest-only: hidden") {
@@ -37,7 +37,7 @@ func TestManifestMatchesUnit(t *testing.T) {
 func TestManifestMatchesUnitChecksMetadata(t *testing.T) {
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "golang-anything.json")
-	body := `{"unit":"src/unit.lua","exports":[{"name":"twice","params":["any"],"returns":"any","blocked":"","receiver":"","throw_lines":[]}]}`
+	body := `{"unit":"src/unit.lua","crate":"example.com/u","exports":[{"name":"twice","params":["any"],"returns":"any","blocked":"","receiver":"","throw_lines":[]}]}`
 	if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,22 @@ func TestManifestMatchesUnitChecksMetadata(t *testing.T) {
 	if err := manifestMatchesUnit(dir, unit); err != nil {
 		t.Errorf("matching metadata rejected: %v", err)
 	}
-	body = `{"unit":"src/unit.lua","exports":[{"name":"twice","params":["string"],"returns":"any"}]}`
+	body = `{"unit":"src/unit.lua","crate":"example.com/u","exports":[{"name":"twice","params":["string"],"returns":"any"}]}`
 	if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "export \"twice\" does not match") {
 		t.Errorf("metadata mismatch err = %v, want export mismatch", err)
+	}
+}
+
+func TestManifestMatchesUnitRequiresCrate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"src/unit.lua","exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{ID: "src/unit.lua"}
+	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "has no crate") {
+		t.Errorf("no-crate err = %v, want has no crate", err)
 	}
 }

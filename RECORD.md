@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（347 条）
+## 四、让检查本身可信（348 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: require a manifest crate in record**
+  - gate 深度续：`manifestMatchesUnit` 未检查 manifest 的 `crate`；crate 为空时，`checkDriverFresh`/`checkControlFresh` 的模板校验会跳过（二者只在 `m.Crate != ""` 时比较），而 record 仍会把该 manifest 哈希记下。
+  - 修复：`manifestMatchesUnit` 解析 `crate`，为空时返回 `golang-anything.json has no crate — re-scaffold`；现有 manifest/unit 元数据测试补 crate；新增 `TestManifestMatchesUnitRequiresCrate`。
+  - 文档：`docs/manual.md` record 行补 crate 非空；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: compare manifest export metadata in record**
   - gate 深度续：`manifestMatchesUnit` 只比较 export 名称；在 record 前改变 params/returns/blocked/receiver 仍能让 manifest 与当前 analyze 结果不一致而被哈希接受。
   - 修复：`manifestMatchesUnit` 解析 params[].type、returns、blocked、receiver、extension、throw_lines，并与 `analyze.Export` 逐项比较；不一致返回 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`。

@@ -1575,6 +1575,7 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	}
 	var m struct {
 		Unit    string `json:"unit"`
+		Crate   string `json:"crate"`
 		Exports []struct {
 			Name       string   `json:"name"`
 			Params     []string `json:"params"`
@@ -1590,6 +1591,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	}
 	if m.Unit != "" && m.Unit != unit.ID {
 		return fmt.Errorf("golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold", m.Unit, unit.ID)
+	}
+	if m.Crate == "" {
+		return fmt.Errorf("golang-anything.json has no crate — re-scaffold")
 	}
 	have := map[string]analyze.Export{}
 	for _, e := range unit.Exports {
