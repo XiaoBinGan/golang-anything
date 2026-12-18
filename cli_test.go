@@ -382,3 +382,28 @@ func TestCheckWireFreshRejectsChangedWire(t *testing.T) {
 		t.Errorf("changed wire err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckControlFreshRejectsChangedPortctl(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cmd", "portctl")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"crate":"example.com/mod/go-ports/u"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(path, "main.go")
+	src := bridge.ControlSource("example.com/mod/go-ports/u")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkControlFresh(dir); err != nil {
+		t.Errorf("generated portctl rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkControlFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed portctl err = %v, want stale generated file", err)
+	}
+}

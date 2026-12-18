@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（340 条）
+## 四、让检查本身可信（341 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify cmd/portctl against the bridge template**
+  - gate 深度续：`cmd/portctl/main.go` 是 `check` 包装调用的 stdio 控制进程，改写它可以报告端口没算出的答案；gate 不直接使用 portctl，但 `check` 的证明链依赖生成模板。
+  - 修复：`internal/bridge/bridge.go` 抽出并导出 `ControlSource()`（bridge.Run 用它写 portctl）；`main.go` 新增 `checkControlFresh(crate)`，portctl 存在且内容不等于 `bridge.ControlSource()` 报 `gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge`，runGate 在 wire 检查之后调用。
+  - 测试/负向对照：`cli_test.go` 新增 `TestCheckControlFreshRejectsChangedPortctl`；`scripts/negative.sh` 新增第 76 条（向 sample portctl 追加注释后 gate 必须失败且含 `stale generated file`；恢复后通过）；控制总数 78→79。
+  - 文档：`docs/manual.md` gate 行补 portctl 模板规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: profile Bash workloads with xtrace timestamps**
   - Bash runtime 缺口：`profile` 对 `bash script.sh` 会落入 node 分支；Bash 没有内置采样器。
   - 实现：`internal/profile/bash.go` 新增 `isBashWorkload`、`bashProfileInit`（通过 `BASH_ENV` 在启动前打开 fd 3、设置 `BASH_XTRACEFD=3`、`PS4='@${EPOCHREALTIME}@${BASH_SOURCE[0]}@${FUNCNAME[0]:-main}@${LINENO}@ '`、`set -x`）和 `summariseBash`（解析 trace 相邻时间戳，把 delta 归因到前一事件的 function/file/line，再复用 `summarisePython`）；`profile.Run` 识别 Bash workload，构造 `bash script args` 并设置 BASH_ENV。

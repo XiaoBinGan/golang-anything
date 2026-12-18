@@ -615,6 +615,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkWireFresh(crate); err != nil {
 		return err
 	}
+	if err := checkControlFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2795,6 +2798,30 @@ func checkWireFresh(crateDir string) error {
 	}
 	if string(raw) != scaffold.WireSource() {
 		return fmt.Errorf("gate: stale generated file: wire.go does not match the scaffold template — re-scaffold")
+	}
+	return nil
+}
+
+// checkControlFresh compares cmd/portctl/main.go with the bridge template. The CLI `check` uses portctl;
+// an edited copy could report answers the port never produced even when gate's diff passed.
+func checkControlFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "cmd", "portctl", "main.go")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Crate string `json:"crate"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil || m.Crate == "" {
+		return nil
+	}
+	if string(raw) != bridge.ControlSource(m.Crate) {
+		return fmt.Errorf("gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge")
 	}
 	return nil
 }
