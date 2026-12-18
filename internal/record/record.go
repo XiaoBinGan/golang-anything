@@ -1576,7 +1576,13 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	var m struct {
 		Unit    string `json:"unit"`
 		Exports []struct {
-			Name string `json:"name"`
+			Name       string   `json:"name"`
+			Params     []string `json:"params"`
+			Returns    string   `json:"returns"`
+			Blocked    string   `json:"blocked"`
+			Receiver   string   `json:"receiver"`
+			Extension  bool     `json:"extension"`
+			ThrowLines []int    `json:"throw_lines"`
 		} `json:"exports"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -1585,9 +1591,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	if m.Unit != "" && m.Unit != unit.ID {
 		return fmt.Errorf("golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold", m.Unit, unit.ID)
 	}
-	have := map[string]bool{}
+	have := map[string]analyze.Export{}
 	for _, e := range unit.Exports {
-		have[e.Name] = true
+		have[e.Name] = e
 	}
 	want := map[string]bool{}
 	for _, e := range m.Exports {
@@ -1595,7 +1601,7 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	}
 	var extra, missing []string
 	for n := range want {
-		if !have[n] {
+		if _, ok := have[n]; !ok {
 			extra = append(extra, n)
 		}
 	}
@@ -1609,6 +1615,18 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		sort.Strings(missing)
 		return fmt.Errorf("golang-anything.json does not match the analyzed unit exports (manifest-only: %s; unit-only: %s) — re-scaffold",
 			strings.Join(extra, ", "), strings.Join(missing, ", "))
+	}
+	for _, me := range m.Exports {
+		ue := have[me.Name]
+		wantTypes := make([]string, len(ue.Params))
+		for i, p := range ue.Params {
+			wantTypes[i] = p.Type
+		}
+		if strings.Join(me.Params, "\x00") != strings.Join(wantTypes, "\x00") ||
+			me.Returns != ue.Returns || me.Blocked != ue.Blocked || me.Receiver != ue.Receiver ||
+			me.Extension != ue.Extension || fmt.Sprint(me.ThrowLines) != fmt.Sprint(ue.ThrowLines) {
+			return fmt.Errorf("golang-anything.json export %q does not match the analyzed unit — re-scaffold", me.Name)
+		}
 	}
 	return nil
 }

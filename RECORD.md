@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（346 条）
+## 四、让检查本身可信（347 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: compare manifest export metadata in record**
+  - gate 深度续：`manifestMatchesUnit` 只比较 export 名称；在 record 前改变 params/returns/blocked/receiver 仍能让 manifest 与当前 analyze 结果不一致而被哈希接受。
+  - 修复：`manifestMatchesUnit` 解析 params[].type、returns、blocked、receiver、extension、throw_lines，并与 `analyze.Export` 逐项比较；不一致返回 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitChecksMetadata`（匹配通过，params type 改 string 报 export mismatch）。
+  - 文档：`docs/manual.md` record 行补元数据；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify the manifest unit in record**
   - gate 深度续：上一轮 `manifestMatchesUnit` 只比较 exports 名称；在 record 前修改 manifest.unit 可以让 manifest 指向另一个单元，同时保留 exports 名称，从而绕过导出检查（coverage 的 unit 定位也随之偏移）。
   - 修复：`internal/record/record.go` 的 `manifestMatchesUnit` 解析 manifest 的 `unit`，非空且不等于 `unit.ID` 时返回 `golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold`；缺失 `unit` 保持兼容。
