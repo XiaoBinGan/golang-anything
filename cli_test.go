@@ -809,3 +809,29 @@ func TestCheckAddonFreshRejectsChangedAddon(t *testing.T) {
 		t.Errorf("changed addon.c err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsCrateModuleMismatch(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "go-ports", "u")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/other/u","exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"u.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "does not match module path") {
+		t.Errorf("crate/module mismatch err = %v, want module path mismatch", err)
+	}
+}

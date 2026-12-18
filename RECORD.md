@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（377 条）
+## 四、让检查本身可信（378 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify manifest crate against go.mod in gate**
+  - gate 深度续：record 已核对 manifest crate 与 go.mod 模块路径，但旧记录/手工记录的 gate 只校验 manifest hash，未独立核对 crate path。
+  - 修复：`main.go` 的 `checkManifestFresh` 解析 manifest.crate，并用 `record.CratePathFromModule(crateDir)` 比较；不一致返回 `gate: stale manifest: golang-anything.json crate %q does not match module path %q — re-scaffold`；无 go.mod 临时目录保持兼容。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsCrateModuleMismatch`。
+  - 文档：`docs/manual.md` gate 行补 crate/module 一致性；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: derive the scaffold crate path from go.mod**
   - 问题：`runScaffold` 未传 `--crate` 时固定写 `example.com/<base>`；新增的 `manifestMatchesUnit` crate/module path 校验让许多位于真实 go.mod 下的临时 crate（smoke Lua/Bash/各语言 fixture）record 失败。
   - 修复：把 `expectedCrateFromModule` 导出为 `record.CratePathFromModule`（保持 manifest 校验复用）；`runScaffold` 未传 `--crate` 且最近 go.mod 存在时用模块路径 + crate 相对目录，无 go.mod 保持 `example.com/<base>`。

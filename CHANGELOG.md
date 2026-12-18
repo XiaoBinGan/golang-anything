@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 manifest crate 与 go.mod 模块路径**：`checkManifestFresh` 在 hash 校验前用 `record.CratePathFromModule` 计算 crate 目录的 module path，manifest.crate 不一致报 `gate: stale manifest: golang-anything.json crate %q does not match module path %q — re-scaffold`；新增 `TestCheckManifestFreshRejectsCrateModuleMismatch`；docs/manual.md 更新。
 - **scaffold 默认从 go.mod 推导 crate path**：`record.CratePathFromModule` 导出并在 `runScaffold` 未传 `--crate` 时使用最近 go.mod 的 module + 相对目录；无 go.mod 仍用 `example.com/<base>`；修复临时 fixture scaffold 后 manifest crate 与 module path 不匹配导致 record 失败；docs/manual.md 更新。
 - **record 核对 manifest crate 与 go.mod 模块路径**：`manifestMatchesUnit` 新增 `expectedCrateFromModule`，从最近 go.mod 计算 crate 目录的 import path，manifest.crate 不一致报 `golang-anything.json crate %q does not match module path %q — re-scaffold`；新增 `TestManifestMatchesUnitCratePath`；docs/manual.md 更新。
 - **gate 核对 work/addon.c 模板**：`fastbridge.AddonSource()` 暴露 N-API C wrapper 模板，`Run` 复用它；gate 新增 `checkAddonFresh`，当 work/addon.c 存在且与模板不一致时报 `gate: stale generated file: work/addon.c does not match the fastbridge template — run build --fast`；新增 `TestCheckAddonFreshRejectsChangedAddon`；docs/manual.md 更新。
