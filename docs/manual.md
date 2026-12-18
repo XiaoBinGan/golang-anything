@@ -110,7 +110,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | — | — |
 | Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | rustc `-C instrument-coverage` + rustup `llvm-tools`（与 rustc 的 LLVM 版本匹配） | — | 有（顶层函数，Display 参数） |
 | Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | `sample`（macOS：call graph 定位 + Sort by top of stack 自耗时，仅 `(in app)` 的仓库内帧） | 有（顶层函数与单个类型内 static/class func） |
-| Lua | 有（generated harness） | 有（LuaAnswersSource） | 有（LuaBenchSource） | `debug.sethook` line event（按 unit chunk 过滤） | — | — |
+| Lua | 有（generated harness） | 有（LuaAnswersSource） | 有（LuaBenchSource） | `debug.sethook` line event（按 unit chunk 过滤） | Lua `debug.sethook` call/return hook 计时 | — |
 | Bash | 有（generated harness） | 有（BashAnswersSource） | 有（BashBenchSource） | Bash xtrace/BASH_XTRACEFD（`PS4` 带源文件与行号） | — | — |
 | Scala | 仅 analyze（object/顶层 def） | — | — | — | — | — |
 | Elixir | 仅 analyze（defmodule 公开 def） | — | — | — | — | — |

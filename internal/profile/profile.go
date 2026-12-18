@@ -80,6 +80,7 @@ func Run(opts Options) (Report, error) {
 	}
 
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
+	luaScript, luaArgs, isLua := isLuaWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
@@ -140,6 +141,21 @@ func Run(opts Options) (Report, error) {
 		}
 		args := append([]string{wrapper, filepath.Join(profDir, "python-profile.json"), repo, rbScript}, rbArgs...)
 		cmd = exec.Command("ruby", args...)
+	} else if isLua {
+		wrapper := filepath.Join(profDir, "lua_profile.lua")
+		if err := os.WriteFile(wrapper, []byte(luaProfiler), 0o644); err != nil {
+			return Report{}, err
+		}
+		scriptPath := luaScript
+		if !filepath.IsAbs(scriptPath) {
+			scriptPath = filepath.Join(repo, scriptPath)
+		}
+		interp := "luajit"
+		if _, lookErr := exec.LookPath(interp); lookErr != nil {
+			interp = "lua"
+		}
+		args := append([]string{wrapper, filepath.Join(profDir, "lua-profile.json"), scriptPath}, luaArgs...)
+		cmd = exec.Command(interp, args...)
 	} else if isPy {
 		wrapper := filepath.Join(profDir, "python_profile.py")
 		if err := os.WriteFile(wrapper, []byte(pythonProfiler), 0o644); err != nil {
@@ -204,6 +220,13 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+	} else if isLua {
+		path = filepath.Join(profDir, "lua-profile.json")
+		rows, err := readPythonProfile(path)
+		if err != nil {
+			return Report{}, fmt.Errorf("no profile at %s: %w", path, err)
+		}
+		hot, samples = summarisePython(rows, repo)
 	} else if isPy || isRb {
 		path = filepath.Join(profDir, "python-profile.json")
 		rows, err := readPythonProfile(path)

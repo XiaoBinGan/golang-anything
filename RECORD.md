@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（338 条）
+## 四、让检查本身可信（339 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile Lua workloads with a debug hook**
+  - Lua runtime 缺口：`profile` 对 Lua 工作量会落到 node 分支；Lua 没有内置采样器。
+  - 实现：`internal/profile/lua.go` 新增 `luaProfiler`（`debug.sethook(..., "cr")`，call/return 维护栈并用 `os.clock` 算 self 时间，输出 file/line/function/calls/self_s rows）与 `isLuaWorkload`（`luajit`/`lua` 脚本或裸 `.lua`）；`profile.Run` 在 Lua workload 时写 `lua_profile.lua`，执行 `luajit`（无则 `lua`）生成 `lua-profile.json`，复用 `readPythonProfile`/`summarisePython` 得到 Hot。
+  - 测试：`internal/profile/lua_test.go` 新增 `TestLuaProfilerFindsHotFunction`（luajit 可用时 profile 一个 `hot.lua`，验证 Hot 含 `hot` 且 file=hot.lua）。
+  - 文档：README（英/中）Lua 行与 docs/manual.md 表补 profile；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify wire.go against the scaffold template**
   - gate 深度续：`wire.go` 是 scaffold 生成的编解码器（NaN/Infinity/-0/undefined/UTF-16 marker）；gate 的产物扫描能查 API 但不能阻止改写逻辑，之前没有模板比对。
   - 修复：`internal/scaffold/scaffold.go` 抽出并导出 `WireSource()`（scaffold.Run 用它写 wire.go）；`main.go` 新增 `checkWireFresh(crate)`，若 `wire.go` 存在且内容不等于 `scaffold.WireSource()` 报 `gate: stale generated file: wire.go does not match the scaffold template — re-scaffold`，runGate 在 diff 前调用（answer 检查之后）。

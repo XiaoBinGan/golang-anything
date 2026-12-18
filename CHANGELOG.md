@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Lua profile**：`internal/profile/lua.go` 的 `luaProfiler` 在 LuaJIT/Lua debug call/return hook 上维护调用栈和 `os.clock` self 时间，输出与 Python profile 相同的 rows；`profile.Run` 识别 `luajit`/`lua` workload（或裸 `.lua`），运行 `lua-profile.json` 并用 `summarisePython` 映射 hot 函数；新增 `TestLuaProfilerFindsHotFunction`；README 中/英 Lua 行与 manual 表补 profile。
 - **gate 用模板核对 `wire.go`**：`wire.go` 是 scaffold 生成的 JSON marker 编解码器，被改写可在端口看到参数前篡改值；抽出 `scaffold.WireSource()`，新增 `checkWireFresh`，与模板不一致报 `gate: stale generated file: wire.go does not match the scaffold template — re-scaffold`；negative #66 因 wire.go 现在被模板先拦截，改用 `wasm_support.go` 继续验证 cheat guard 扫描生成文件；新增 `TestCheckWireFreshRejectsChangedWire`。
 - **gate 用模板核对 `answer.go`**：`answer.go` 是 bridge 生成的 port.dispatch 辅助（编译进 port 包），被改写可绕过端口；抽出 `bridge.AnswerSource()`，gate 新增 `checkAnswerFresh` 比对文件内容，不一致报 `gate: stale generated file: answer.go does not match the bridge template — run bridge`；新增 `TestCheckAnswerFreshRejectsChangedAnswer`；docs/manual.md 更新。
 - **gate 用模板核对生成的 `cmd/godriver`**：上一轮只比对 `recorded-from.driver_sha256`，若在 record 前修改 driver（或 manifest 被改写），哈希会被一起记录，无法发现。`scaffold.DriverSource(crate)` 导出生成模板；`checkDriverFresh` 先读 manifest.crate 生成 expected 与 `cmd/godriver/main.go` 比对，不一致报 `gate: stale driver: … does not match the generated driver — re-scaffold`，再做哈希校验；新增 `TestDriverSourceUsesCrateModulePath` 与 `TestCheckDriverFreshRejectsDriverEditedBeforeManifestCheck`；docs/manual.md 更新。
