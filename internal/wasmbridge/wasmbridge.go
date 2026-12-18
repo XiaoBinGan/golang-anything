@@ -292,6 +292,17 @@ func bytesAt(ptr, n uint32) string {
 
 // SupportSource is the generated wasm_support.go template for the typed exports. gate compares the
 // checked-in file with it so an edited wrapper cannot bypass the port's call path.
+// ModuleSource is the generated cmd/portwasm/main.go template. It carries the crate path and typed
+// direct entries; gate compares an existing file with it so an edited module cannot bypass the wrapper.
+func ModuleSource(crateDir, crate string, exports []Export) string {
+	if crateDir != "" {
+		detectPortStyle(crateDir)
+	}
+	src := strings.ReplaceAll(module, cratePlaceholder, crate)
+	direct := directEntries(exports)
+	return strings.ReplaceAll(src, "%DIRECT%", direct)
+}
+
 func SupportSource(crateDir string, exports []Export) string {
 	if crateDir != "" {
 		detectPortStyle(crateDir)
@@ -363,16 +374,11 @@ func Run(opts Options) ([]string, error) {
 	if err := os.MkdirAll(wasmDir, 0o755); err != nil {
 		return nil, err
 	}
-	detectPortStyle(dir)
-	src := strings.ReplaceAll(module, cratePlaceholder, opts.Crate)
-
 	support := filepath.Join(dir, "wasm_support.go")
 	if err := os.WriteFile(support, []byte(SupportSource(dir, opts.Typed)), 0o644); err != nil {
 		return nil, err
 	}
-	direct := directEntries(opts.Typed)
-	wasmSrc := strings.ReplaceAll(src, "%DIRECT%", direct)
-	if err := os.WriteFile(filepath.Join(wasmDir, "main.go"), []byte(wasmSrc), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(wasmDir, "main.go"), []byte(ModuleSource(dir, opts.Crate, opts.Typed)), 0o644); err != nil {
 		return nil, err
 	}
 	quoted := make([]string, len(opts.Exports))

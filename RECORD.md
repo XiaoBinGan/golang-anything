@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（356 条）
+## 四、让检查本身可信（357 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify cmd/portwasm/main.go against the wasmbridge template**
+  - gate 深度续：`wasm_support.go` 模板检查已加，但 `cmd/portwasm/main.go` 仍由 wasmbridge 生成且未核对；它决定 wasm 模块的 typed direct entries，改写可绕过 wasm 调用路径。
+  - 修复：`internal/wasmbridge/wasmbridge.go` 导出 `ModuleSource(crateDir, crate, exports)`（detectPortStyle + module 占位替换 + directEntries），`Run` 用它写 cmd/portwasm/main.go；`main.go` 新增 `checkWasmMainFresh` 并从 manifest 重建 typed exports，`runGate` 在 wasm_support 检查后调用，不一致报 `gate: stale generated file: cmd/portwasm/main.go does not match the wasmbridge template — run wasm`。
+  - 测试：`cli_test.go` 新增 `TestCheckWasmMainFreshRejectsChangedModule`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 cmd/portwasm/main.go；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify wasm_support.go against the wasmbridge template**
   - gate 深度续：`wasm_support.go` 是 wasmbridge 生成的 typed wrapper，调用 port 函数；gate 之前只靠 cheat guard 扫描，没有像 answer/wire/driver/portctl 那样核对生成模板，改写它可绕过 wasm 调用路径的检查。
   - 修复：`internal/wasmbridge/wasmbridge.go` 导出 `SupportSource(exports)`（组装 crateSupport + imports + supportFor），`Run` 用它写 wasm_support.go；`main.go` 新增 `checkWasmSupportFresh`，从 manifest 的 typed exports 生成期望内容比较，`runGate` 在 control 检查后调用，不一致报 `gate: stale generated file: wasm_support.go does not match the wasmbridge template — run wasm`。
