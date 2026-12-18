@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（385 条）
+## 四、让检查本身可信（386 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject unsafe manifest file paths in record**
+  - gate 深度续：gate 已拒绝 manifest.files 的空/绝对/越界路径，但 record 的 `manifestMatchesUnit` 仍可在 files 集合比较前接受这些路径（虽然正常 unit.Files 是相对的）。
+  - 修复：`manifestMatchesUnit` 在遍历 wantFiles 时 clean 后检查空串、绝对路径、`..`/`../`，命中报 `golang-anything.json files contain unsafe path %q — re-scaffold`。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitRejectsUnsafeFile`。
+  - 文档：`docs/manual.md` record 行补 files 路径规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: compare manifest export line in record**
   - gate 深度续：`manifestMatchesUnit` 比较 params/returns/blocked/receiver/extension/throw_lines，但漏了 `line`；在 record 前改行号不会触发元数据错误。
   - 修复：manifest export 结构增加 `line`，与 `analyze.Export.Line` 比较；不一致仍报 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`。

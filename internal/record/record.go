@@ -1625,6 +1625,12 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 			fileMissing = append(fileMissing, f)
 		}
 	}
+	for f := range wantFiles {
+		clean := filepath.ToSlash(filepath.Clean(f))
+		if f == "" || filepath.IsAbs(f) || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("golang-anything.json files contain unsafe path %q — re-scaffold", f)
+		}
+	}
 	if len(fileExtra) > 0 || len(fileMissing) > 0 {
 		sort.Strings(fileExtra)
 		sort.Strings(fileMissing)

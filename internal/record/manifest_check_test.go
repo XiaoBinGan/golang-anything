@@ -145,3 +145,14 @@ func TestManifestMatchesUnitChecksLine(t *testing.T) {
 		t.Errorf("line mismatch err = %v, want export mismatch", err)
 	}
 }
+
+func TestManifestMatchesUnitRejectsUnsafeFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"u.ts","crate":"example.com/u","files":["../u.ts"],"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{ID: "u.ts", Files: []string{"../u.ts"}}
+	if err := manifestMatchesUnit(dir, unit); err == nil || !strings.Contains(err.Error(), "unsafe path") {
+		t.Errorf("unsafe file err = %v, want unsafe path", err)
+	}
+}

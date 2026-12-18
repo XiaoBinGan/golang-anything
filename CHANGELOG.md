@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record 拒绝 manifest.files 的绝对/越界路径**：`manifestMatchesUnit` 遍历 files，空串、绝对路径、`..`/`../` 前缀报 `golang-anything.json files contain unsafe path %q — re-scaffold`；新增 `TestManifestMatchesUnitRejectsUnsafeFile`；docs/manual.md 更新。
 - **record 核对 manifest export.line**：`manifestMatchesUnit` 的元数据比较新增 `line`，与 `analyze.Export.Line` 不一致报 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`；新增 `TestManifestMatchesUnitChecksLine`；docs/manual.md 更新。
 - **gate 拒绝 recorded-from.unit 的绝对/越界路径**：`checkRecordingFresh` 不再允许绝对 unit 路径，也不接受 `..`/`../` 前缀，报 `gate: stale recording: recorded-from.json unit path %q is not relative — re-record`；新增 `TestCheckRecordingFreshRejectsUnsafeUnit`；docs/manual.md 更新。
 - **record/gate 拒绝 manifest.unit 的绝对/越界路径**：`manifestMatchesUnit` 对空 unit/绝对或 `..` 路径报 `golang-anything.json unit path %q is not relative — re-scaffold`；`checkManifestFresh` 对同样问题报 `gate: stale manifest: golang-anything.json has unsafe unit path %q — re-record`；新增 `TestManifestMatchesUnitRejectsUnsafeUnit` 与 `TestCheckManifestFreshRejectsUnsafeUnit`；docs/manual.md 更新。
