@@ -446,6 +446,11 @@ NAPI_MODULE_INIT() {
 
 const cratePlaceholder = "__CRATE__"
 
+// LibSource is the generated cmd/portlib/main.go template for the c-shared in-process bridge.
+func LibSource(crate string) string {
+	return strings.ReplaceAll(libSource, cratePlaceholder, crate)
+}
+
 // Run writes the sources, compiles the library and the addon, and returns what it wrote.
 func Run(opts Options) ([]string, error) {
 	dir, err := filepath.Abs(opts.CrateDir)
@@ -456,8 +461,7 @@ func Run(opts Options) ([]string, error) {
 	if err := os.MkdirAll(lib, 0o755); err != nil {
 		return nil, err
 	}
-	src := strings.ReplaceAll(libSource, cratePlaceholder, opts.Crate)
-	if err := os.WriteFile(filepath.Join(lib, "main.go"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(lib, "main.go"), []byte(LibSource(opts.Crate)), 0o644); err != nil {
 		return nil, err
 	}
 	// The addon source sits in its own folder: a C file in the crate's package folder makes `go build`

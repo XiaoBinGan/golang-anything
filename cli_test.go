@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
+	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/wasmbridge"
@@ -761,5 +762,29 @@ func TestCheckGobenchFreshRejectsChangedGobench(t *testing.T) {
 	}
 	if err := checkGobenchFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
 		t.Errorf("changed gobench err = %v, want stale generated file", err)
+	}
+}
+
+func TestCheckPortlibFreshRejectsChangedPortlib(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"crate":"example.com/x/go-ports/u"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "portlib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := fastbridge.LibSource("example.com/x/go-ports/u")
+	file := filepath.Join(dir, "cmd", "portlib", "main.go")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPortlibFresh(dir); err != nil {
+		t.Errorf("generated portlib rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPortlibFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed portlib err = %v, want stale generated file", err)
 	}
 }

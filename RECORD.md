@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（372 条）
+## 四、让检查本身可信（373 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify cmd/portlib against the fastbridge template**
+  - gate 深度续：`cmd/portlib/main.go` 是 fastbridge 生成的 c-shared 库入口（JSON in/out），gate 之前未按模板核对。
+  - 修复：`internal/fastbridge/fastbridge.go` 导出 `LibSource(crate)`，`Run` 复用它写 cmd/portlib/main.go；`main.go` 新增 `checkPortlibFresh`，按 manifest crate 重建期望并比较，不一致报 `gate: stale generated file: cmd/portlib/main.go does not match the fastbridge template — run build --fast`。
+  - 测试：`cli_test.go` 新增 `TestCheckPortlibFreshRejectsChangedPortlib`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 cmd/portlib/main.go；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify cmd/gobench against the bench template**
   - gate 深度续：`cmd/gobench/main.go` 是 bench 生成的计时 driver，带 typed prepare 表；bench 在 typed 入口编译失败时会写 registry 回退版本；gate 此前未按模板核对。
   - 修复：`internal/bench/bench.go` 导出 `Export` 别名、`GobenchSource(crate, unit, exports)` 与 `GobenchPlainSource(crate, unit)`，`Run` 复用；`main.go` 新增 `checkGobenchFresh`，按 manifest crate/unit/非 blocked exports 重建期望，接受 typed 或 registry 两种模板，不一致报 `gate: stale generated file: cmd/gobench/main.go does not match the bench template — run bench`。

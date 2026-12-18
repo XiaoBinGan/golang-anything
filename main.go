@@ -663,6 +663,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkGobenchFresh(crate); err != nil {
 		return err
 	}
+	if err := checkPortlibFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3404,6 +3407,32 @@ func checkGobenchFresh(crateDir string) error {
 	}
 	if string(raw) != bench.GobenchSource(m.Crate, m.Unit, typed) && string(raw) != bench.GobenchPlainSource(m.Crate, m.Unit) {
 		return fmt.Errorf("gate: stale generated file: cmd/gobench/main.go does not match the bench template — run bench")
+	}
+	return nil
+}
+
+// checkPortlibFresh compares cmd/portlib/main.go with the fastbridge template and manifest crate.
+func checkPortlibFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "cmd", "portlib", "main.go")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Crate string `json:"crate"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil || m.Crate == "" {
+		return nil
+	}
+	if string(raw) != fastbridge.LibSource(m.Crate) {
+		return fmt.Errorf("gate: stale generated file: cmd/portlib/main.go does not match the fastbridge template — run build --fast")
 	}
 	return nil
 }
