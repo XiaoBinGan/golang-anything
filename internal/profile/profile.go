@@ -224,9 +224,13 @@ func Run(opts Options) (Report, error) {
 		path = swiftSamplePath
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return Report{}, fmt.Errorf("no Swift sample at %s: %w", path, err)
+			return Report{}, fmt.Errorf("no sample at %s: %w", path, err)
 		}
-		hot, samples, err = summariseSwiftSample(raw, repo)
+		if isNative {
+			hot, samples, err = summariseNativeSample(raw, repo)
+		} else {
+			hot, samples, err = summariseSwiftSample(raw, repo)
+		}
 		if err != nil {
 			return Report{}, err
 		}
@@ -297,6 +301,31 @@ func Run(opts Options) (Report, error) {
 			rep.Hot[i].Portable = "no export a bridge can carry"
 		}
 	}
+	// C++ symbols have arguments and no source line in sample output; match the function name to a unit
+	// export and recover its file/line from the plan.
+	byExport := map[string]struct {
+		unit analyze.Unit
+		line int
+	}{}
+	for _, u := range plan.Units {
+		for _, e := range u.Exports {
+			if _, ok := byExport[e.Name]; !ok {
+				byExport[e.Name] = struct {
+					unit analyze.Unit
+					line int
+				}{u, e.Line}
+			}
+		}
+	}
+	for i := range rep.Hot {
+		if rep.Hot[i].File != "" {
+			continue
+		}
+		if e, ok := byExport[rep.Hot[i].Function]; ok {
+			rep.Hot[i].File = e.unit.ID
+			rep.Hot[i].Line = e.line
+		}
+	}
 	// Java frames name a class, not a file: match "<Class>.java" against the unit whose file has that base name.
 	byBase := map[string]analyze.Unit{}
 	for _, u := range plan.Units {
@@ -338,6 +367,13 @@ func Run(opts Options) (Report, error) {
 			}
 		}
 	}
+	kept := rep.Hot[:0]
+	for _, h := range rep.Hot {
+		if h.File != "" {
+			kept = append(kept, h)
+		}
+	}
+	rep.Hot = kept
 	return rep, nil
 }
 

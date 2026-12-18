@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（354 条）
+## 四、让检查本身可信（355 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: map native C++ sample symbols to units**
+  - 运行时缺口：`sample` 对 C++ 可执行文件只给 `hot(long)` 符号、没有 `hot.cpp:line` 源位置；`summariseSwiftSample` 因无位置直接跳过，profile 报 `Nothing in the repository ran`。
+  - 修复：`summariseSwiftSample` 保留无源位置的汇总行，函数名去掉参数与 `::` 前缀；`profile.Run` 新增 `byExport`（analyze.Unit.Exports 名称 -> unit/line）回填 File/Line，再走原有 byBase/Unit 映射，最后过滤仍无 File 的行。
+  - 测试：新增 `TestNativeProfilerFindsCXXHotFunction`（clang++ -g -O0 编译 hot.cpp，sample 后要求 Hot 含 hot + hot.cpp）。
+  - 文档：`docs/manual.md` C/C++ profile 格与 README 中/英 C++ 行更新；站点重建（docs/manual.html 等）；CHANGELOG 新增 +1。
 - **feat: require a manifest unit in record**
   - gate 深度续：`manifestMatchesUnit` 的 unit 检查写成 `m.Unit != "" && m.Unit != unit.ID`，空 unit 被放行；空 unit 会让 coverage 的 unit 定位/新鲜度检查退化。
   - 修复：`manifestMatchesUnit` 先要求 `m.Unit != ""`，否则返回 `golang-anything.json has no unit — re-scaffold`；再比较 unit.ID。

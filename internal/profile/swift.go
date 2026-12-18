@@ -42,6 +42,16 @@ var (
 // location, and the "Sort by top of stack" section gives self sample counts (the leaf frame of each
 // sample). Only app frames whose location lies inside the repository become Hot rows.
 func summariseSwiftSample(raw []byte, repo string) ([]Hot, int, error) {
+	return summariseSample(raw, repo, false)
+}
+
+// summariseNativeSample keeps frames whose symbols have no source location, so profile.Run can map C++
+// symbols back to a unit export by name.
+func summariseNativeSample(raw []byte, repo string) ([]Hot, int, error) {
+	return summariseSample(raw, repo, true)
+}
+
+func summariseSample(raw []byte, repo string, includeUnknown bool) ([]Hot, int, error) {
 	if real, err := filepath.EvalSymlinks(repo); err == nil {
 		repo = real
 	}
@@ -115,13 +125,16 @@ func summariseSwiftSample(raw []byte, repo string) ([]Hot, int, error) {
 		if i := strings.Index(body, "  (in "); i >= 0 {
 			body = strings.TrimSpace(body[:i])
 		}
-		where, ok := locations[body]
-		if !ok {
+		where := locations[body]
+		if where.file == "" && !includeUnknown {
 			continue
 		}
 		name := body
 		if i := strings.IndexAny(name, "("); i > 0 {
 			name = name[:i]
+		}
+		if i := strings.LastIndex(name, "::"); i >= 0 {
+			name = name[i+2:]
 		}
 		h, ok := merged[body]
 		if !ok {

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **C++ 原生 sample profile 符号回退**：`sample` 对 C++ 帧只有 `hot(long)` 而没有源行；`summariseSwiftSample` 不再丢弃无源位置的帧，`profile.Run` 按去参数/`::` 后的函数名匹配 `analyze.Unit.Exports`，回填 File/Line 后再映射 Unit；新增 `TestNativeProfilerFindsCXXHotFunction`；manual C/C++ 行与 README 中/英 C++ 行更新。
 - **record 要求 manifest unit 非空**：`manifestMatchesUnit` 原先允许 `unit` 为空（只检查非空时匹配），空 unit 会让 `coverageUnitPath` 找不到源、gate 的 freshness 行为退化；现在为空返回 `golang-anything.json has no unit — re-scaffold`；新增 `TestManifestMatchesUnitRequiresUnit`；docs/manual.md 更新。
 - **gate 拒绝空 manifest crate**：`checkDriverFresh` 与 `checkControlFresh` 在 manifest 存在但 `crate` 为空时原先会跳过模板校验；现在两者都报 `gate: stale manifest: golang-anything.json has no crate — re-scaffold`；新增 `TestGateRejectsEmptyManifestCrate`；docs/manual.md 更新。
 - **原生 Rust 可执行文件 profile**：`isNativeWorkload` 已覆盖 Rust 二进制，`.rs` 源定位正则支持 Rust 符号（名称保留 mangled）；新增 `TestNativeProfilerFindsRustHotFunction`（rustc -g -C opt-level=0 编译 `hot.rs`，sample 后验证 Hot 含 hot.rs 且函数名含 hot）；manual Rust 行与 README 中/英补 profile 说明。

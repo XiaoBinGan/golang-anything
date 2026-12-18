@@ -74,3 +74,35 @@ fn main() { let mut s = 0u64; for _ in 0..5000000 { s = s.wrapping_add(hot(100))
 		t.Fatalf("profile did not report a Rust hot frame in hot.rs: %+v", rep.Hot)
 	}
 }
+
+func TestNativeProfilerFindsCXXHotFunction(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sample"); err != nil {
+		t.Skip("macOS sample is not available")
+	}
+	clangxx, err := exec.LookPath("clang++")
+	if err != nil {
+		t.Skip("clang++ is not installed")
+	}
+	dir := t.TempDir()
+	src := "#include <cstdio>\n__attribute__((noinline)) long hot(long n) { long s=0; for (long i=0;i<n;i++) s+=i; return s; }\nint main() { long s=0; for (long j=0;j<20000000;j++) s+=hot(100); std::printf(\"%ld\\n\", s); return 0; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "hot.cpp"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "hotcpp")
+	if b, err := exec.Command(clangxx, "-g", "-O0", "-o", bin, filepath.Join(dir, "hot.cpp")).CombinedOutput(); err != nil {
+		t.Fatalf("clang++: %v\n%s", err, b)
+	}
+	rep, err := Run(Options{Repo: dir, Command: []string{bin}, Top: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, h := range rep.Hot {
+		if h.File == "hot.cpp" && h.Function == "hot" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("profile did not map C++ hot to hot.cpp: %+v", rep.Hot)
+	}
+}
