@@ -1021,6 +1021,9 @@ try "wasm"                      "$GO" wasm "$CRATE"
 echo
 echo "== the finished port: gate, check, diff, bench, fuzz =="
 cp testdata/sample/port-rs/port.go "$CRATE/port.go"
+# wasm_support.go was generated against the scaffold's registry-style port; the finished port is typed,
+# so regenerate the wasm wrappers before gate verifies the generated template.
+"$GO" wasm "$CRATE" >/dev/null 2>&1
 # The addon carries a compiled copy of port.go: replacing the source without rebuilding it leaves check
 # comparing against the stubs, which reads as 328 differences in a port that is right.
 "$GO" build --fast "$CRATE" >/dev/null 2>&1

@@ -618,6 +618,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkControlFresh(crate); err != nil {
 		return err
 	}
+	if err := checkWasmSupportFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2830,6 +2833,46 @@ func checkControlFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.ControlSource(m.Crate) {
 		return fmt.Errorf("gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkWasmSupportFresh compares wasm_support.go with the wasmbridge template for the manifest's
+// typed exports. The wasm wrapper calls port functions directly; an edited support file could lie
+// about the call path even when the native gate passes.
+func checkWasmSupportFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "wasm_support.go")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Exports []struct {
+			Name    string   `json:"name"`
+			Params  []string `json:"params"`
+			Returns string   `json:"returns"`
+			Blocked string   `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	typed := make([]wasmbridge.Export, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		typed = append(typed, wasmbridge.Export{Name: e.Name, Params: e.Params, Returns: e.Returns})
+	}
+	if string(raw) != wasmbridge.SupportSource(crateDir, typed) {
+		return fmt.Errorf("gate: stale generated file: wasm_support.go does not match the wasmbridge template — run wasm")
 	}
 	return nil
 }

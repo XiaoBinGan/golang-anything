@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 wasm_support.go 模板**：`wasmbridge` 导出 `SupportSource(exports)` 并由 `Run` 复用；gate 新增 `checkWasmSupportFresh`，当 `wasm_support.go` 存在时用 manifest 的 typed exports 生成期望内容并比较，不一致报 `gate: stale generated file: wasm_support.go does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmSupportFreshRejectsChangedSupport`；docs/manual.md 更新。
 - **C++ 原生 sample profile 符号回退**：`sample` 对 C++ 帧只有 `hot(long)` 而没有源行；`summariseSwiftSample` 不再丢弃无源位置的帧，`profile.Run` 按去参数/`::` 后的函数名匹配 `analyze.Unit.Exports`，回填 File/Line 后再映射 Unit；新增 `TestNativeProfilerFindsCXXHotFunction`；manual C/C++ 行与 README 中/英 C++ 行更新。
 - **record 要求 manifest unit 非空**：`manifestMatchesUnit` 原先允许 `unit` 为空（只检查非空时匹配），空 unit 会让 `coverageUnitPath` 找不到源、gate 的 freshness 行为退化；现在为空返回 `golang-anything.json has no unit — re-scaffold`；新增 `TestManifestMatchesUnitRequiresUnit`；docs/manual.md 更新。
 - **gate 拒绝空 manifest crate**：`checkDriverFresh` 与 `checkControlFresh` 在 manifest 存在但 `crate` 为空时原先会跳过模板校验；现在两者都报 `gate: stale manifest: golang-anything.json has no crate — re-scaffold`；新增 `TestGateRejectsEmptyManifestCrate`；docs/manual.md 更新。

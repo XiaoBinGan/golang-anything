@@ -290,6 +290,26 @@ func bytesAt(ptr, n uint32) string {
 %SUPPORT%
 `
 
+// SupportSource is the generated wasm_support.go template for the typed exports. gate compares the
+// checked-in file with it so an edited wrapper cannot bypass the port's call path.
+func SupportSource(crateDir string, exports []Export) string {
+	if crateDir != "" {
+		detectPortStyle(crateDir)
+	}
+	body := supportFor(exports)
+	strconvImport := ""
+	if strings.Contains(body, "strconv.") {
+		strconvImport = "\t\"strconv\"\n"
+	}
+	mathImport := ""
+	if strings.Contains(body, "math.") {
+		mathImport = "\t\"math\"\n"
+	}
+	supportSrc := strings.ReplaceAll(crateSupport, "%MATH%", mathImport)
+	supportSrc = strings.ReplaceAll(supportSrc, "%STRCONV%", strconvImport)
+	return strings.ReplaceAll(supportSrc, "%SUPPORT%", body)
+}
+
 // supportFor writes the typed wrappers for the exports whose shape is known.
 func supportFor(exports []Export) string {
 	var b strings.Builder
@@ -347,19 +367,7 @@ func Run(opts Options) ([]string, error) {
 	src := strings.ReplaceAll(module, cratePlaceholder, opts.Crate)
 
 	support := filepath.Join(dir, "wasm_support.go")
-	body := supportFor(opts.Typed)
-	strconvImport := ""
-	if strings.Contains(body, "strconv.") {
-		strconvImport = "\t\"strconv\"\n"
-	}
-	mathImport := ""
-	if strings.Contains(body, "math.") {
-		mathImport = "\t\"math\"\n"
-	}
-	supportSrc := strings.ReplaceAll(crateSupport, "%MATH%", mathImport)
-	supportSrc = strings.ReplaceAll(supportSrc, "%STRCONV%", strconvImport)
-	supportSrc = strings.ReplaceAll(supportSrc, "%SUPPORT%", body)
-	if err := os.WriteFile(support, []byte(supportSrc), 0o644); err != nil {
+	if err := os.WriteFile(support, []byte(SupportSource(dir, opts.Typed)), 0o644); err != nil {
 		return nil, err
 	}
 	direct := directEntries(opts.Typed)

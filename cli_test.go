@@ -6,6 +6,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
+	"github.com/XiaoBinGan/golang-anything/internal/wasmbridge"
 	"io"
 	"os"
 	"path/filepath"
@@ -421,5 +422,27 @@ func TestGateRejectsEmptyManifestCrate(t *testing.T) {
 	}
 	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "has no crate") {
 		t.Errorf("empty crate err = %v, want has no crate", err)
+	}
+}
+
+func TestCheckWasmSupportFreshRejectsChangedSupport(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"crate":"example.com/x/go-ports/u","exports":[{"name":"twice","params":["number"],"returns":"number","blocked":""}]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := wasmbridge.SupportSource(dir, []wasmbridge.Export{{Name: "twice", Params: []string{"number"}, Returns: "number"}})
+	file := filepath.Join(dir, "wasm_support.go")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWasmSupportFresh(dir); err != nil {
+		t.Errorf("generated wasm support rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWasmSupportFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed wasm support err = %v, want stale generated file", err)
 	}
 }
