@@ -639,6 +639,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkBashFresh(crate); err != nil {
 		return err
 	}
+	if err := checkLuaFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3095,6 +3098,22 @@ func checkBashFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.BashSource() {
 		return fmt.Errorf("gate: stale generated file: port.sh does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkLuaFresh compares port.lua with the bridge Lua template.
+func checkLuaFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "port.lua")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if string(raw) != bridge.LuaSource() {
+		return fmt.Errorf("gate: stale generated file: port.lua does not match the bridge template — run bridge")
 	}
 	return nil
 }

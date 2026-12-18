@@ -25,6 +25,9 @@ type Options struct {
 	Exports  []string
 }
 
+// LuaSource is the generated port.lua template with the tab-protocol _go_port_call helper.
+func LuaSource() string { return luaWrapper }
+
 // BashSource is the generated port.sh template with the tab-protocol _go_port_call helper.
 func BashSource() string { return bashWrapper }
 
@@ -386,7 +389,7 @@ func Run(opts Options) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.sh"), []byte(BashSource()), 0o644); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.lua"), []byte(luaWrapper), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.lua"), []byte(LuaSource()), 0o644); err != nil {
 		return nil, err
 	}
 

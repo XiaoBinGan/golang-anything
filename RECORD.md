@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（363 条）
+## 四、让检查本身可信（364 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify port.lua against the bridge template**
+  - gate 深度续：`port.lua` 是 bridge 生成的 Lua stdio wrapper，包含 `_go_port_call` tab 协议实现；此前未按模板核对。
+  - 修复：`internal/bridge/bridge.go` 导出 `LuaSource()` 返回 `luaWrapper`，`Run` 复用它写 port.lua；`main.go` 新增 `checkLuaFresh`，`runGate` 在 bash 检查后调用，文件存在且与模板不一致报 `gate: stale generated file: port.lua does not match the bridge template — run bridge`。
+  - 测试：`cli_test.go` 新增 `TestCheckLuaFreshRejectsChangedLuaWrapper`（模板通过，追加注释失败）。
+  - 文档：`docs/manual.md` gate 行补 port.lua；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify port.sh against the bridge template**
   - gate 深度续：`port.sh` 是 bridge 生成的 Bash stdio wrapper，包含 `_go_port_call` tab 协议实现；此前未按模板核对。
   - 修复：`internal/bridge/bridge.go` 导出 `BashSource()` 返回 `bashWrapper`，`Run` 复用它写 port.sh；`main.go` 新增 `checkBashFresh`，`runGate` 在 ruby 检查后调用，文件存在且与模板不一致报 `gate: stale generated file: port.sh does not match the bridge template — run bridge`。

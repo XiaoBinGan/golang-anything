@@ -575,3 +575,21 @@ func TestCheckBashFreshRejectsChangedShellWrapper(t *testing.T) {
 		t.Errorf("changed port.sh err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckLuaFreshRejectsChangedLuaWrapper(t *testing.T) {
+	dir := t.TempDir()
+	src := bridge.LuaSource()
+	file := filepath.Join(dir, "port.lua")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLuaFresh(dir); err != nil {
+		t.Errorf("generated port.lua rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n-- changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLuaFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed port.lua err = %v, want stale generated file", err)
+	}
+}
