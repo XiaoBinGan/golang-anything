@@ -162,6 +162,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **manual 修正原生 sample profile 的 C++ 声明**：实测 `sample` 对 clang++ `-g -O0` 的 C++ 可执行文件只给出 `hot(long)` 符号、没有 `hot.cpp:line` 源位置，`profile` 对 C++ 会报 `Nothing in the repository ran`；能力表将该格改为“C 可执行文件需 `-g`；C++ 目前只显示符号，不计入 Hot”，不改变代码行为。
 - **ROADMAP/PARITY 语言状态同步**：ROADMAP §6 标题从“从十二种到十六种，还剩四种要接线”改为“十六种语言已全部接线”；PARITY 语言节从“十二种已接线、四种在路线图上”更新为十六种全部 parse 接线、十四种 record、十二种 enable、十四种 fuzz，并注明 Scala/Elixir 仍仅 analyze。
 - **gate 不再信任 `work/godriver` 预编译二进制**：`driverCommand` 原来在本机 time 比源码新时直接运行 `work/godriver`；伪造/替换该二进制或它的 mtime 可绕过由 `cmd/godriver/main.go` 哈希保护的源码。现在 `driverCommand` 始终用 `go run ./cmd/godriver` 从源码编译（Go build cache 降低开销）；测试 `TestDriverCommandAlwaysRunsFromSource`；docs/manual.md 更新。
 - **manual 语言能力表补 Lua/Bash/Scala/Elixir 与 Lua/Bash 覆盖说明**：docs/manual.md 的运行时能力表原只列到 Swift；补 Lua（record/fuzz/bench/debug hook 覆盖）、Bash（record/fuzz/bench/xtrace 覆盖）、Scala/Elixir（仅 analyze）；gate 行的覆盖语言说明补 Lua/Bash；站点重建。

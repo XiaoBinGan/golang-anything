@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（350 条）
+## 四、让检查本身可信（351 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: limit native sample profile claim to C**
+  - 实测发现：`sample` 对 `clang++ -g -fstandalone-debug -O0` 的 C++ 可执行文件只给出 `hot(long)` 符号，没有 `hot.cpp:line` 源位置，`profile` 报告 `Nothing in the repository ran`；C 可执行文件（clang -g）可以定位源行。
+  - 修复：`docs/manual.md` 的 C/C++ 行 profile 格改为“macOS `sample`（C 可执行文件需 `-g` 调试信息；C++ 目前只显示符号，不计入 Hot）”；不改变代码行为。
+  - 文档：站点重建（docs/manual.html）；CHANGELOG 修掉 +1。
 - **feat: check manifest files in record**
   - gate 深度续：`manifestMatchesUnit` 只核对 unit/crate/exports 元数据，未核对 manifest.files；在 record 前删/改 files（例如指向别的 unit 文件列表）仍可被接受。
   - 修复：`manifestMatchesUnit` 解析 `files`，按集合与 `analyze.Unit.Files` 比较，差异报 `golang-anything.json files do not match the analyzed unit (manifest-only: …; unit-only: …) — re-scaffold`。
