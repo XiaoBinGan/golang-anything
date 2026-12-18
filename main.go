@@ -592,6 +592,11 @@ func runDiff(args []string, gate bool) error {
 	if len(known) > 0 {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs against them
 	}
+	if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
+		if _, metaErr := os.Stat(filepath.Join(crate, "recorded-from.json")); metaErr != nil {
+			return fmt.Errorf("gate: missing recorded-from.json — run record before gate")
+		}
+	}
 	if err := checkRecordingFresh(crate); err != nil {
 		return err
 	}

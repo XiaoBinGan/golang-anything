@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 要求 cases.jsonl 配套 recorded-from.json**：删掉 `recorded-from.json` 会绕过录制/用例/manifest 三项新鲜度检查。runGate 在 cases.jsonl 存在而 recorded-from.json 缺失时直接报 `gate: missing recorded-from.json — run record before gate`；negative.sh 新增第 74 条对照（删除 sample recorded-from 必须红，恢复后通过）；对照总数 76→77；docs/manual.md 更新。
 - **Bash bench harness**：`record.BashBenchSource(unitPath, cases, minMS, repeat)` 生成 Bash 计时脚本：`source` unit、参数 shell quote、`declare -F` 检查、`EPOCHREALTIME` 纳秒计时（无则回退 python3）、输出的 bench JSON 行；`bench` 增加 `.sh`/`.bash` 分支读取 cases.jsonl 生成 `work/bench.sh` 执行写 `origOut`；新增 `TestBashBenchSourceTimesRecordedCalls`；README 中/英 Bash 行注明 bench。
 - **record 记录 manifest 指纹，gate 拒绝被改的 manifest**：`recorded-from.json` 新增 `manifest_sha256`（`summarise` 对 `golang-anything.json` 取 `fingerprint.Of`）；gate 新增 `checkManifestFresh`，manifest 指纹不符/读不了报 `gate: stale manifest: …`（无字段兼容旧记录），在 diff 前与 `checkRecordingFresh`/`checkCasesFresh` 一起调用；测试 `TestCheckManifestFreshRejectsChangedManifest`；negative.sh 新增第 73 条对照（appending newline 必须红，恢复后 sample 通过）；对照总数 75→76；docs/manual.md 更新；sample recorded-from 由 hero 重新生成。
 - **Bash fuzz runner**：`record.BashAnswersSource(unitPath, []BashCall)` 生成只运行给定调用的 Bash harness（复用 recorder 的 source/declare -F/jesc/emit harness）；`fuzz` 增加 `.sh`/`.bash` 分支，按 manifest 参数类型转 `[]record.BashCall`，写 `work/fuzz-original.sh`，`bash` 执行写 `fuzz-original.jsonl`；新增 `TestBashAnswersSourceRunsSuppliedCalls`。

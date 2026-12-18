@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（327 条）
+## 四、让检查本身可信（328 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: require recorded-from.json when gating a recorded crate**
+  - gate 深度续：`checkRecordingFresh`/`checkCasesFresh`/`checkManifestFresh` 在 `recorded-from.json` 缺失时都静默返回 nil；删掉这个文件就能绕过三项新鲜度检查。
+  - 修复：`main.go` runGate 在 `cases.jsonl` 存在而 `recorded-from.json` 缺失时返回 `gate: missing recorded-from.json — run record before gate`（没有 cases 的 crate 仍按原路径报缺用例，不改变旧流程）。
+  - 负向对照：`scripts/negative.sh` 新增第 74 条（备份并删除 sample recorded-from，gate 必须失败且 stderr 含 `missing recorded-from`；恢复后干净 sample 通过）；控制总数 76→77。
+  - 文档：`docs/manual.md` gate 行补 missing recorded-from 规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: benchmark Bash units with a generated harness**
   - Bash runtime 缺口：`bench` original runner 没有 `.sh`/`.bash`，会落入 node；Bash 也读不了 JSON cases。
   - 实现：`internal/record/bash_bench.go` 新增 `BashBenchSource(unitPath, []cases.Case, minMS, repeat)`：在 Go 侧把 cases 转成单引号参数、函数名→参数行映射，生成 Bash 计时脚本（`source`、`declare -F`、`EPOCHREALTIME` 纳秒计时/`python3` 回退、warm-up、repeat、最少 minMS 或 10000 轮、JSON rows）；`internal/bench/bench.go` 增加 `.sh`/`.bash` 分支读 cases 生成 `work/bench.sh`，`bash` 执行写 `origOut`。

@@ -1304,6 +1304,18 @@ cp ${NEG}/negative-manifest.json testdata/sample/port-rs/golang-anything.json
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the sample crate gates after restoring golang-anything.json" $?
 
+# 74. a crate with cases.jsonl must carry recorded-from.json: deleting the metadata must not bypass
+#     recording/cases/manifest freshness checks.
+cp testdata/sample/port-rs/recorded-from.json ${NEG}/negative-recorded-from.json
+rm testdata/sample/port-rs/recorded-from.json
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-recorded-from.err 2>&1
+expect_fail "gate rejects a crate with cases but no recorded-from.json" $?
+grep -q 'missing recorded-from' ${NEG}/negative-recorded-from.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-recorded-from.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-recorded-from.json testdata/sample/port-rs/recorded-from.json
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring recorded-from.json" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff
