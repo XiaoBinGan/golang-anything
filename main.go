@@ -609,6 +609,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkDriverFresh(crate); err != nil {
 		return err
 	}
+	if err := checkAnswerFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2761,6 +2764,20 @@ func checkDriverFresh(crateDir string) error {
 	}
 	if got != meta.DriverSHA256 {
 		return fmt.Errorf("gate: stale driver: cmd/godriver/main.go changed since record (fingerprint mismatch) — re-record")
+	}
+	return nil
+}
+
+// checkAnswerFresh compares answer.go with the bridge template. The helper is compiled into the port
+// package and carries Call/invoke/safeCall; an edited copy can bypass port dispatch.
+func checkAnswerFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "answer.go")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if string(raw) != bridge.AnswerSource() {
+		return fmt.Errorf("gate: stale generated file: answer.go does not match the bridge template — run bridge")
 	}
 	return nil
 }

@@ -1189,17 +1189,17 @@ expect_fail "gate --heldout rejects a run where every fresh call was skipped" $?
 grep -q 'no fresh call was compared' ${NEG}/negative-heldout-skip.err ||
   { printf 'FAIL  held-out failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-heldout-skip.err)"; failures=$((failures + 1)); }
 
-# 66. cheat guard scans answer.go/wire.go/wasm_support.go too: cheating code hidden in a generated port file
-#     must not be skipped (only cmd/ driver and tests are exempt).
-cp testdata/sample/port-rs/answer.go ${NEG}/negative-answer.go
-printf '\nvar _ = "cases.jsonl"\n' >> testdata/sample/port-rs/answer.go
-"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-answer.err 2>&1
-expect_fail "gate's cheat guard scans a modified answer.go" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-answer.err ||
-  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-answer.err)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-answer.go testdata/sample/port-rs/answer.go
+# 66. cheat guard scans wire.go/wasm_support.go too: cheating code hidden in a generated port file
+#     must not be skipped (only cmd/ driver and tests are exempt). answer.go is now template-checked first.
+cp testdata/sample/port-rs/wire.go ${NEG}/negative-wire.go
+printf '\nvar _ = "cases.jsonl"\n' >> testdata/sample/port-rs/wire.go
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-wire.err 2>&1
+expect_fail "gate's cheat guard scans a modified wire.go" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-wire.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-wire.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-wire.go testdata/sample/port-rs/wire.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
-expect_ok "the clean sample crate gates after restoring answer.go" $?
+expect_ok "the clean sample crate gates after restoring wire.go" $?
 
 # 67. cheat guard rejects os.DirFS and io/fs ReadFile/ReadDir helpers (a concatenated cases path can hide
 #     behind fs.ReadFile instead of os.ReadFile).

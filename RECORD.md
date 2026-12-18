@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（336 条）
+## 四、让检查本身可信（337 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify answer.go against the bridge template**
+  - gate 深度续：`answer.go` 由 bridge 生成并编译进 port 包（`Call`/`invoke`/`safeCall`），cheat guard 虽扫描 API 但无法阻止改写 dispatch；之前没有模板比对。
+  - 修复：`internal/bridge/bridge.go` 抽出并导出 `AnswerSource()`（bridge.Run 用它写 answer.go）；`main.go` 新增 `checkAnswerFresh(crate)`，若 `answer.go` 存在且内容不等于 `bridge.AnswerSource()` 报 `gate: stale generated file: answer.go does not match the bridge template — run bridge`，runGate 在 diff 前调用（位于 driver 检查之后）。
+  - 测试：`cli_test.go` 新增 `TestCheckAnswerFreshRejectsChangedAnswer`（模板通过，追加注释报 stale generated file）。
+  - 文档：`docs/manual.md` gate 行补 answer.go 模板规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify the generated driver against its template**
   - gate 深度续：`driver_sha256` 是 record 时写入的；如果 driver 在 record 之前就被修改，哈希会把修改一起接受，单靠哈希无法证明它仍是生成文件。
   - 修复：`internal/scaffold/scaffold.go` 抽出模板为导出函数 `DriverSource(crate string)`（`driver := DriverSource(opts.Crate)`）；`main.go` 的 `checkDriverFresh` 先读 manifest 的 `crate`，用 `scaffold.DriverSource(crate)` 生成 expected 与 `cmd/godriver/main.go` 比较，不一致报 `gate: stale driver: cmd/godriver/main.go does not match the generated driver — re-scaffold`，然后保留 `driver_sha256` 校验。

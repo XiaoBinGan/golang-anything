@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"io"
@@ -345,5 +346,22 @@ func TestCheckDriverFreshRejectsDriverEditedBeforeManifestCheck(t *testing.T) {
 	}
 	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "stale driver") {
 		t.Errorf("edited driver err = %v, want stale driver", err)
+	}
+}
+
+func TestCheckAnswerFreshRejectsChangedAnswer(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "answer.go")
+	if err := os.WriteFile(path, []byte(bridge.AnswerSource()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAnswerFresh(dir); err != nil {
+		t.Errorf("generated answer rejected: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(bridge.AnswerSource()+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAnswerFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed answer err = %v, want stale generated file", err)
 	}
 }
