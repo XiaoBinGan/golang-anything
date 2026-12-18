@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（324 条）
+## 四、让检查本身可信（325 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add Bash to the fuzz runner**
+  - Bash fuzz 缺口：`fuzz` original runner 没有 `.sh`/`.bash`，会落入 node，无法询问原式 fresh calls。
+  - 修复：`internal/record/bash_recorder.go` 抽出 `BashAnswersSource(unitPath, []BashCall)` 与 `bashRecorderSource(..., includePlan bool, ...)`；`internal/fuzz/fuzz.go` 增加 `.sh`/`.bash` 分支，按 manifest export 参数类型构造 `record.BashCall`，生成 `work/fuzz-original.sh` 并用 `bash` 执行写 `origOut`。
+  - 测试：`internal/record/bash_recorder_test.go` 新增 `TestBashAnswersSourceRunsSuppliedCalls`（`twice(21)` 得到 1 条 `ok:"42"`）；原 Bash recorder 测试继续通过。
+  - 文档：README（英/中）Bash 行补 `fuzz` runner；CHANGELOG 新增 +1。
 - **feat: record Bash units with a generated harness**
   - Bash analyze 之后补 recorder：`internal/record/bash_recorder.go` 生成 `recorder.sh`；`source <unit>` 加载函数（含 `name() {}` / `function name {}`），`declare -F` 检查存在，参数用 Bash single-quote 字面量，`--inputs` 在生成时内联，函数 stdout（经 `$(...)` 去尾换行）作为 `ok` 字符串，非零退出写 `error`，`jesc` 转义 JSON 字段。
   - `record.go`：`runtimeFor` 识别 `.sh`/`.bash`；新增 `case "bash"` 生成 `work/recorder.sh`，执行 `bash recorder.sh <staged>`（脚本首行 `exec > "$1"` 写 staged）；无 recorder 错误列表加入 Bash。

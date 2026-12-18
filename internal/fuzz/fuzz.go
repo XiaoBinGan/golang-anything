@@ -558,6 +558,24 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
+	case strings.HasSuffix(m.Unit, ".sh"), strings.HasSuffix(m.Unit, ".bash"):
+		types := map[string][]string{}
+		for _, e := range m.Exports {
+			types[e.Name] = e.Params
+		}
+		var bcalls []record.BashCall
+		for _, c := range calls {
+			p, ok := types[c.Fn]
+			if !ok {
+				continue
+			}
+			bcalls = append(bcalls, record.BashCall{Fn: c.Fn, Args: c.Args, Types: p})
+		}
+		script := filepath.Join(work, "fuzz-original.sh")
+		if err := os.WriteFile(script, []byte(record.BashAnswersSource(filepath.Join(root, m.Unit), bcalls)), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("bash", script, origOut)
 	case strings.HasSuffix(m.Unit, ".lua"):
 		types := map[string][]string{}
 		for _, e := range m.Exports {

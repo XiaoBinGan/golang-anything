@@ -12,6 +12,30 @@ import (
 // literals, captures stdout as the answer, and prints the JSONL case shape. Bash has no static parameter
 // types or return annotations, so values are strings and errors are a non-zero exit status.
 func bashRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, extras ...[]inputCall) string {
+	return bashRecorderSource(plan, unitPath, only, true, extras...)
+}
+
+// BashCall is one call for BashAnswersSource: the fuzz runner supplies its own call list rather than
+// letting the recorder also generate the default literal grid.
+type BashCall struct {
+	Fn    string
+	Args  []any
+	Types []string
+}
+
+// BashAnswersSource returns a harness that sources the unit and calls exactly the given calls, writing
+// JSONL answers to arg[1].
+func BashAnswersSource(unitPath string, calls []BashCall) string {
+	plan := map[string]planEntry{}
+	var extras []inputCall
+	for _, c := range calls {
+		plan[c.Fn] = planEntry{Types: c.Types}
+		extras = append(extras, inputCall{Fn: c.Fn, Args: c.Args})
+	}
+	return bashRecorderSource(plan, unitPath, nil, false, extras)
+}
+
+func bashRecorderSource(plan map[string]planEntry, unitPath string, only map[string]bool, includePlan bool, extras ...[]inputCall) string {
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		if len(only) > 0 && !only[name] {
@@ -57,10 +81,12 @@ func bashRecorder(plan map[string]planEntry, unitPath string, only map[string]bo
 		}
 		b.WriteString("\n")
 	}
-	for _, name := range names {
-		entry := plan[name]
-		for _, args := range planCalls(entry.Types) {
-			addCall(name, args, entry.Types)
+	if includePlan {
+		for _, name := range names {
+			entry := plan[name]
+			for _, args := range planCalls(entry.Types) {
+				addCall(name, args, entry.Types)
+			}
 		}
 	}
 	for _, list := range extras {
