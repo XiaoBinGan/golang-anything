@@ -412,6 +412,19 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		return summarise(list, unitPath, opts, work, throws)
+	case "bash":
+		var bashExtras []inputCall
+		if extra != "" {
+			bashExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		recorder := filepath.Join(work, "recorder.sh")
+		if err := os.WriteFile(recorder, []byte(bashRecorder(plan, unitPath, onlySet(opts.Only), bashExtras)), 0o644); err != nil {
+			return Summary{}, err
+		}
+		cmd = exec.CommandContext(ctx, "bash", recorder, staged)
 	case "lua":
 		var luaExtras []inputCall
 		if extra != "" {
@@ -1292,6 +1305,8 @@ func runtimeFor(file string) (string, error) {
 		return "rust", nil
 	case strings.HasSuffix(file, ".lua"):
 		return "lua", nil
+	case strings.HasSuffix(file, ".sh"), strings.HasSuffix(file, ".bash"):
+		return "bash", nil
 	case strings.HasSuffix(file, ".c"):
 		return "c", nil
 	case strings.HasSuffix(file, ".cc"), strings.HasSuffix(file, ".cpp"), strings.HasSuffix(file, ".cxx"),
@@ -1305,7 +1320,7 @@ func runtimeFor(file string) (string, error) {
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
 		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
 		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
-		"Swift (.swift) and Lua (.lua). analyze reads more than it can record, which is why the plan says which languages it found", file)
+		"Swift (.swift), Lua (.lua) and Bash (.sh .bash). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
 
 // javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（323 条）
+## 四、让检查本身可信（324 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record Bash units with a generated harness**
+  - Bash analyze 之后补 recorder：`internal/record/bash_recorder.go` 生成 `recorder.sh`；`source <unit>` 加载函数（含 `name() {}` / `function name {}`），`declare -F` 检查存在，参数用 Bash single-quote 字面量，`--inputs` 在生成时内联，函数 stdout（经 `$(...)` 去尾换行）作为 `ok` 字符串，非零退出写 `error`，`jesc` 转义 JSON 字段。
+  - `record.go`：`runtimeFor` 识别 `.sh`/`.bash`；新增 `case "bash"` 生成 `work/recorder.sh`，执行 `bash recorder.sh <staged>`（脚本首行 `exec > "$1"` 写 staged）；无 recorder 错误列表加入 Bash。
+  - 测试：`internal/record/bash_recorder_test.go` `TestBashRecorderRunsFunctionAndInputs`（`twice() { echo $(( $1 * 2 )) }`，带 `--inputs` 的 `twice(21)` 断言录到 `ok:"42"`）；手动 scaffold+record 得到 `twice` 19 cases（`src/text.sh`）。
+  - 文档：README（英/中）Bash 从 analyze only 升为 Tested（暂无 takeover），并更新 14 种 record 的说明；ROADMAP 注明 record；CHANGELOG 新增 +1。
 - **feat: wire Bash analyze-only into the parser**
   - roadmap §6 续：Bash grammar 已在 parser 依赖中；本轮只做 analyze（顶层 shell function 提取），不写 recorder/takeover。
   - 实现：`internal/ts/types.go` 新增 `Bash Lang`，`LangOf` 识别 `.sh`/`.bash`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/bash`、`language()` 返回 `bash.GetLanguage()`、`ParseSource` 调 `bashExports`。`bashExports` 只读顶层 `function_definition`，取第一个 `word` 作名字，递归 body 的 `variable_name` 中 `$1..$9` 推断 `argN` 参数（type any），跳过 `_` 开头与 parse error（Blocked）。新增 `internal/ts/bash_test.go` `TestBashExportsReadsFunctionsAndPositionalArgs`。

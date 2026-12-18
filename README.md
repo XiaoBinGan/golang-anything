@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**Sixteen languages are on this tool's roadmap**: fifteen are wired in parse (thirteen record; Scala and Bash are analyze only; Lua has no takeover yet), one has its grammar in the dependency already and is not wired. The first table is the roadmap; the second is the ten that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**Sixteen languages are on this tool's roadmap**: fifteen are wired in parse (fourteen record; Scala is analyze only; Lua and Bash have no takeover yet), one has its grammar in the dependency already and is not wired. The first table is the roadmap; the second is the ten that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Swift | **Verified** | `atacan/swift-string-similarity` (`Sources/StringSimilarity/StringSimilarity.swift`; `--only` 6 functions: `levenshteinDistance`, `levenshteinSimilarity`, `damerauLevenshteinDistance`, `damerauLevenshteinSimilarity`, `tokenSimilarity`, `tokenSortSimilarity`): `gate` 3,030/3,030, `check` 6,060/6,060 calls through `portctl`, `bench` 1.44x faster, `report` 1.43x, coverage 26.3% (84/320), `fuzz` 180/180; optional returns / enum parameters stay Blocked, jaro and mostFreqK families excluded by `--only` (the original traps on length-1 ranges and negative prefix k). `arraypress/swift-text-diff` `TextDiff/Core/JaroWinkler.swift` (2nd Swift real unit: `JaroWinkler.jaro` / `similarity`): `gate` 2,542/2,542, `check` 5,084/5,084 calls through `portctl`, `bench` 2.82x faster, `report` 2.88x, coverage 28.6% (6/21), `fuzz` 60/60; `TextDiff/Core/Levenshtein.swift` (3rd Swift real unit: `Levenshtein.distance` / `similarity`): `gate` 2,542/2,542, `check` 5,084/5,084 calls through `portctl`, `bench` 1.13x faster, `report` 1.24x, coverage 27.3% (6/22), `fuzz` 60/60; record/bench/fuzz now collect the same SwiftPM module's other sources under `Sources/<Target>`. record compiles a generated `main.swift` with the external labels; `enable` wraps top-level functions and static/class funcs of one type over `Port.swift` + `portctl` |
 | Lua | Tested | top-level `function` / `local function` extraction; this repository's fixture: `record` 68 cases for 2 functions with `luajit` (locals loaded by an appended return), `fuzz` uses the generated `LuaAnswersSource` runner, `bench` times recorded calls with `LuaBenchSource`; no takeover yet |
 | Scala | analyze only | `object` methods and Scala 3 top-level `def`s; class instance methods and record/takeover not wired |
-| Bash | analyze only | top-level `name() {}` / `function name {}` extraction; positional `$1..$9` infer `argN` parameters; record/takeover not wired |
+| Bash | Tested | top-level `name() {}` / `function name {}` extraction; positional `$1..$9` infer `argN` parameters; this repository's fixture: `record` 19 cases for `twice` via generated Bash harness; no takeover yet |
 | Elixir | Planned | same |
 
 **Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
@@ -236,7 +236,7 @@ function with a throw path has a failing case, every export left in the original
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
-**Which languages?** Fifteen wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua; Scala and Bash analyze only), plus one
+**Which languages?** Fifteen wired (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash; Scala analyze only), plus one
 whose grammar already ships in the dependency and is not wired yet (Elixir) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
