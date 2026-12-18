@@ -1211,7 +1211,7 @@ cat > "$WORK/swprof2/lib.swift" <<'SWSW'
 SWSW
 cat > "$WORK/swprof2/main.swift" <<'SWMAIN'
 var total = 0
-for _ in 0..<100 { total &+= fib(31) }
+for _ in 0..<300 { total &+= fib(31) }
 print(total)
 SWMAIN
 ( cd "$WORK/swprof2" && swiftc -g -O lib.swift main.swift -o app >/dev/null 2>&1 )

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 拒绝 manifest.files 重复项**：`checkManifestFresh` 用 seen 集合检查 files，重复报 `gate: stale manifest: golang-anything.json repeats file %q — re-record`；新增 `TestCheckManifestFreshRejectsDuplicateFile`；docs/manual.md 更新。
 - **record 拒绝 manifest.files 的绝对/越界路径**：`manifestMatchesUnit` 遍历 files，空串、绝对路径、`..`/`../` 前缀报 `golang-anything.json files contain unsafe path %q — re-scaffold`；新增 `TestManifestMatchesUnitRejectsUnsafeFile`；docs/manual.md 更新。
 - **record 核对 manifest export.line**：`manifestMatchesUnit` 的元数据比较新增 `line`，与 `analyze.Export.Line` 不一致报 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`；新增 `TestManifestMatchesUnitChecksLine`；docs/manual.md 更新。
 - **gate 拒绝 recorded-from.unit 的绝对/越界路径**：`checkRecordingFresh` 不再允许绝对 unit 路径，也不接受 `..`/`../` 前缀，报 `gate: stale recording: recorded-from.json unit path %q is not relative — re-record`；新增 `TestCheckRecordingFreshRejectsUnsafeUnit`；docs/manual.md 更新。
@@ -194,6 +195,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **稳定 Swift profile smoke**：`swift: profile maps lib.swift frames` 的 workload 从 100 次 fib(31) 增至 300 次，避免 `sample` 捕获不到帧导致 gate 偶发失败。
 - **补 scaffold 显式 --crate 覆盖默认值的测试**：新增 `TestScaffoldExplicitCrateBeatsModulePath`，在 go.mod 存在时传 `--crate example.com/custom`，断言 manifest.crate 保持显式值。
 - **补 scaffold 默认 crate path 的测试**：新增 `TestScaffoldDefaultsCrateToModulePath`，在带 `module example.com/m` 的 go.mod 下 scaffold `src/lib.ts`，断言 manifest.crate 为 `example.com/m/go-ports/u`。
 - **PARITY 命令矩阵同步**：旧表只有 10 列且写 fuzz 仅 TS/JS、enable 仅 TS/Python/Ruby、PHP enable 缺失；改为按覆盖范围列出 analyze 16、record/gate/check 14、bench 14、fuzz 14、shadow TS/JS、enable 12，并更新下方说明与 smoke 示例。

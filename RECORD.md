@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（387 条）
+## 四、让检查本身可信（388 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject duplicate manifest file entries in gate**
+  - gate 深度续：`checkManifestFresh` 校验路径安全与包含 unit，但未拒绝 files 重复项；手工 manifest 可含重复路径，影响 file 列表语义。
+  - 修复：遍历 files 时用 seen map 检测重复，报 `gate: stale manifest: golang-anything.json repeats file %q — re-record`。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsDuplicateFile`（files:["u.ts","u.ts"]）。
+  - 文档：`docs/manual.md` gate 行补 files 重复；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
+  - 同时稳定 Swift profile smoke：把 workload 从 100 次 fib(31) 增至 300 次，避免 `sample` 偶发漏帧导致 gate/negative 的 smoke 失败。
 - **test: cover explicit scaffold crate override**
   - 新默认值可能遮蔽显式 `--crate`：`runScaffold` 现在优先从 go.mod 推导，需要确认显式参数仍生效。
   - 测试：`cli_test.go` 新增 `TestScaffoldExplicitCrateBeatsModulePath`，在带 go.mod 的临时目录传 `--crate example.com/custom`，断言 manifest.crate 为显式值。

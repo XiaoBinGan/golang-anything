@@ -2804,11 +2804,16 @@ func checkManifestFresh(crateDir string) error {
 	}
 	if manifestParsed && m.Unit != "" {
 		listed := false
+		seen := map[string]bool{}
 		for _, f := range m.Files {
 			clean := filepath.ToSlash(filepath.Clean(f))
 			if f == "" || filepath.IsAbs(f) || clean == ".." || strings.HasPrefix(clean, "../") {
 				return fmt.Errorf("gate: stale manifest: golang-anything.json has unsafe file path %q — re-record", f)
 			}
+			if seen[f] {
+				return fmt.Errorf("gate: stale manifest: golang-anything.json repeats file %q — re-record", f)
+			}
+			seen[f] = true
 			if f == m.Unit {
 				listed = true
 			}
