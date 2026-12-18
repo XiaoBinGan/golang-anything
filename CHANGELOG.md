@@ -187,6 +187,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **补 scaffold 默认 crate path 的测试**：新增 `TestScaffoldDefaultsCrateToModulePath`，在带 `module example.com/m` 的 go.mod 下 scaffold `src/lib.ts`，断言 manifest.crate 为 `example.com/m/go-ports/u`。
 - **PARITY 命令矩阵同步**：旧表只有 10 列且写 fuzz 仅 TS/JS、enable 仅 TS/Python/Ruby、PHP enable 缺失；改为按覆盖范围列出 analyze 16、record/gate/check 14、bench 14、fuzz 14、shadow TS/JS、enable 12，并更新下方说明与 smoke 示例。
 - **绝对路径 node/python 等解释器不再误判为原生 sample workload**：`isNativeWorkload` 只检查可执行文件路径，传入 `/opt/homebrew/bin/node` 这类绝对路径时会走 sample 分支而不是 Node cpuprofile；现按 basename 排除 node/nodejs/deno/bun/python/python3/ruby/php/java/dotnet/pwsh/bash/sh/zsh/lua/luajit/elixir/scala；新增 `TestNativeWorkloadRejectsInterpreterBasenames`。
 - **manual 修正原生 sample profile 的 C++ 声明**：实测 `sample` 对 clang++ `-g -O0` 的 C++ 可执行文件只给出 `hot(long)` 符号、没有 `hot.cpp:line` 源位置，`profile` 对 C++ 会报 `Nothing in the repository ran`；能力表将该格改为“C 可执行文件需 `-g`；C++ 目前只显示符号，不计入 Hot”，不改变代码行为。

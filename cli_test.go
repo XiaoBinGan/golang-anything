@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
@@ -833,5 +834,35 @@ func TestCheckManifestFreshRejectsCrateModuleMismatch(t *testing.T) {
 	}
 	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "does not match module path") {
 		t.Errorf("crate/module mismatch err = %v, want module path mismatch", err)
+	}
+}
+
+func TestScaffoldDefaultsCrateToModulePath(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "lib.ts"), []byte("export function twice(n: number) { return n * 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crate := filepath.Join(root, "go-ports", "u")
+	if err := runScaffold([]string{"--unit", "src/lib.ts", crate}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Crate string `json:"crate"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Crate != "example.com/m/go-ports/u" {
+		t.Fatalf("scaffold crate = %q, want module path example.com/m/go-ports/u", m.Crate)
 	}
 }
