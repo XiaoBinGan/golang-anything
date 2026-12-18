@@ -25,6 +25,16 @@ type Options struct {
 	Exports  []string
 }
 
+// CSharpSource is the generated Port.cs template with one static wrapper per export.
+func CSharpSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf("    public static object? %s(params object?[] args) => Call(%q, args);\n",
+			strings.ToUpper(name[:1])+name[1:], name))
+	}
+	return fmt.Sprintf(cs, strings.Join(wrappers, ""))
+}
+
 // PHPSource is the generated port.php template with one static method per export.
 func PHPSource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -376,13 +386,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	csWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		csWrappers = append(csWrappers, fmt.Sprintf("    public static object? %s(params object?[] args) => Call(%q, args);\n",
-			strings.ToUpper(name[:1])+name[1:], name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "Port.cs"),
-		[]byte(fmt.Sprintf(cs, strings.Join(csWrappers, ""))), 0o644); err != nil {
+		[]byte(CSharpSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 Port.cs 模板**：`bridge.CSharpSource(exports)` 抽取 C# wrapper 模板，`Run` 复用它；gate 新增 `checkCSharpFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: Port.cs does not match the bridge template — run bridge`；新增 `TestCheckCSharpFreshRejectsChangedCSharp`；docs/manual.md 更新。
 - **gate 核对 port.php 模板**：`bridge.PHPSource(exports)` 抽取 PHP wrapper 模板，`Run` 复用它；gate 新增 `checkPHPFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: port.php does not match the bridge template — run bridge`；新增 `TestCheckPHPFreshRejectsChangedPHP`；docs/manual.md 更新。
 - **gate 核对 port.lua 模板**：`bridge.LuaSource()` 暴露 Lua wrapper 模板，`Run` 复用它；gate 新增 `checkLuaFresh`，port.lua 与模板不一致报 `gate: stale generated file: port.lua does not match the bridge template — run bridge`；新增 `TestCheckLuaFreshRejectsChangedLuaWrapper`；docs/manual.md 更新。
 - **gate 核对 port.sh 模板**：`bridge.BashSource()` 暴露 Bash wrapper 模板，`Run` 复用它；gate 新增 `checkBashFresh`，port.sh 与模板不一致报 `gate: stale generated file: port.sh does not match the bridge template — run bridge`；新增 `TestCheckBashFreshRejectsChangedShellWrapper`；docs/manual.md 更新。
