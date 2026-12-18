@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（345 条）
+## 四、让检查本身可信（346 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify the manifest unit in record**
+  - gate 深度续：上一轮 `manifestMatchesUnit` 只比较 exports 名称；在 record 前修改 manifest.unit 可以让 manifest 指向另一个单元，同时保留 exports 名称，从而绕过导出检查（coverage 的 unit 定位也随之偏移）。
+  - 修复：`internal/record/record.go` 的 `manifestMatchesUnit` 解析 manifest 的 `unit`，非空且不等于 `unit.ID` 时返回 `golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold`；缺失 `unit` 保持兼容。
+  - 测试：`internal/record/manifest_check_test.go` `TestManifestMatchesUnit` 增加 unit 不匹配断言（匹配、unit 错、export 多出 hidden 三例）。
+  - 文档：`docs/manual.md` record 行改为 unit/exports 一致性；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject a manifest that disagrees with the analyzed unit**
   - gate 深度续：manifest 的 `manifest_sha256` 是 record 时写入的；如果在 record 前改 manifest 删掉导出，record 会把修改后的 manifest 哈希一起记下，gate 仍信任被删的导出列表。
   - 修复：`internal/record/record.go` 的 `Run` 在 typePlan 前调用新增 `manifestMatchesUnit(crateDir, unit)`，读 manifest.exports 名称集合与 `analyze.Unit.Exports` 比较，manifest-only / unit-only 差异报 `golang-anything.json does not match the analyzed unit exports (manifest-only: …; unit-only: …) — re-scaffold`；manifest 不存在时保持旧行为（测试临时目录兼容）。

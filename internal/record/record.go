@@ -1574,12 +1574,16 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		return err
 	}
 	var m struct {
+		Unit    string `json:"unit"`
 		Exports []struct {
 			Name string `json:"name"`
 		} `json:"exports"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return fmt.Errorf("golang-anything.json: %w", err)
+	}
+	if m.Unit != "" && m.Unit != unit.ID {
+		return fmt.Errorf("golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold", m.Unit, unit.ID)
 	}
 	have := map[string]bool{}
 	for _, e := range unit.Exports {
