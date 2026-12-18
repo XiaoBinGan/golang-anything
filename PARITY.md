@@ -88,6 +88,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 | **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译）；覆盖率 swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov` ✅；`profile` 走 macOS `sample`（需 `-g` 符号，解析 call graph 定位与 top-of-stack 自耗时）✅；`enable`（顶层函数与单个类型内 static/class func）✅ |
 | **Rust** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（`rustc`/`cargo` 生成的 harness）；覆盖率 rustc `-C instrument-coverage` + rustup `llvm-tools` ✅；`enable`（顶层函数，Display 参数）✅ |
 | Bash | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Bash xtrace/BASH_XTRACEFD ✅；`enable` ✅ |
+| Lua | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Lua debug hook ✅；`enable` ✅ |
 
 ### 每种语言的实测（本机，`make smoke` 每次都会重跑）
 

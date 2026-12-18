@@ -79,6 +79,8 @@ func takeover(unit string) (string, bool) {
 		return "rust", true
 	case ".sh", ".bash":
 		return "bash", true
+	case ".lua":
+		return "lua", true
 	}
 	return "", false
 }
@@ -118,7 +120,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift), Rust (.rs) and Bash (.sh .bash) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift), Rust (.rs), Bash (.sh .bash) and Lua (.lua) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -167,6 +169,10 @@ func Enable(opts Options) (string, error) {
 		needed = []string{"port.sh", "portctl"}
 		how = "golang-anything build"
 	}
+	if kind == "lua" {
+		needed = []string{"port.lua", "portctl"}
+		how = "golang-anything build"
+	}
 	for _, file := range needed {
 		if _, err := os.Stat(filepath.Join(opts.CrateDir, file)); err != nil {
 			return "", fmt.Errorf("run `golang-anything bridge %s` and `%s %s` first: %s is missing",
@@ -188,7 +194,8 @@ func Enable(opts Options) (string, error) {
 	}
 	text := string(raw)
 	name := filepath.Base(crateDir)
-	if strings.Contains(text, markOpen(name)) || strings.Contains(text, "# >>> golang-anything: "+name) {
+	if strings.Contains(text, markOpen(name)) || strings.Contains(text, "# >>> golang-anything: "+name) ||
+		strings.Contains(text, "-- >>> golang-anything: "+name) {
 		// Already on: enabling twice must not add a second block.
 		return path, nil
 	}
@@ -379,7 +386,8 @@ func IsOn(crateDir, unit, crate string) (bool, error) {
 		return false, err
 	}
 	text := string(raw)
-	return strings.Contains(text, markOpen(crateName)) || strings.Contains(text, "# >>> golang-anything: "+crateName), nil
+	return strings.Contains(text, markOpen(crateName)) || strings.Contains(text, "# >>> golang-anything: "+crateName) ||
+		strings.Contains(text, "-- >>> golang-anything: "+crateName), nil
 }
 
 // render builds the block. Everything it needs comes from the caller, so the block is the same on every
@@ -405,6 +413,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderRust(opts, names, rel, original, name)
 	} else if kind == "bash" {
 		return renderBash(opts, names, rel, name)
+	} else if kind == "lua" {
+		return renderLua(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -457,9 +467,13 @@ func removeChecked(text, crate string) (string, bool, bool) {
 	open := markOpen(crate)
 	close := markClose(crate)
 	if strings.Contains(text, "# >>> golang-anything: "+crate) {
-		// The Ruby block says the same thing in that language's comment.
+		// The Ruby/Bash blocks say the same thing in that language's comment.
 		open = "# >>> golang-anything: " + crate
 		close = "# <<< golang-anything: " + crate
+	}
+	if strings.Contains(text, "-- >>> golang-anything: "+crate) {
+		open = "-- >>> golang-anything: " + crate
+		close = "-- <<< golang-anything: " + crate
 	}
 	start := strings.Index(text, open)
 	if start < 0 {
@@ -971,5 +985,21 @@ func renderBash(opts Options, names []string, rel, name string) string {
 		fmt.Fprintf(&b, "%s() { _go_port_call %q \"$@\"; }\n", fn, fn)
 	}
 	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// renderLua rebinds functions at the end of the chunk: Lua assignments resolve to the local when one is
+// in scope and to the global otherwise, so both `local function` and `function` exports are replaced.
+func renderLua(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "-- >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	b.WriteString("-- The original above is unchanged; every call now goes to the Go port over the stdio bridge.\n")
+	fmt.Fprintf(&b, "dofile(%q)\n", filepath.ToSlash(rel)+"/port.lua")
+	sort.Strings(names)
+	for _, fn := range names {
+		fmt.Fprintf(&b, "local __go_anything_original_%s = %s\n", fn, fn)
+		fmt.Fprintf(&b, "function %s(...)\n  return _go_port_call(%q, ...)\nend\n", fn, fn)
+	}
+	fmt.Fprintf(&b, "-- <<< golang-anything: %s\n", name)
 	return b.String()
 }

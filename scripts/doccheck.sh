@@ -342,7 +342,7 @@ src = open('internal/switched/switched.go', encoding='utf-8').read()
 body = src[src.index('func takeover('):]
 body = body[:body.index('\n}')]
 kinds = len(re.findall(r'return "([a-z]+)", true', body))
-zh = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十一': 11}
+zh = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十一': 11, '十二': 12}
 bad = []
 for path in ['README.md', 'ROADMAP.md', 'CHANGELOG.md'] + glob.glob('docs/*.md'):
     text = open(path, encoding='utf-8').read()

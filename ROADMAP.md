@@ -50,11 +50,12 @@
 | Swift | **重命名原声明**再定义同名包装（顶层函数与单个类型内的 static/class func） | `Port.swift` + `portctl`（tab 协议） |
 | Rust | **重命名原声明**再定义同名顶层函数；块内自带 `std` 版 tab 协议模块 | `portctl`（tab 协议） |
 | Bash | **重新定义同名函数**（后者生效，所以不需要改名） | `port.sh` + `portctl`（tab 协议） |
+| Lua | 在 chunk 末尾重新赋值（local 或全局都替换）；`disable` 移除块 | `port.lua` + `portctl`（tab 协议） |
 
 其余语言**直接拒绝**，报 `enable has no takeover for …`，不写任何字节（对照 22）。在这之前它会把 JS 块写进 `.rs`
 文件并报成功——那个文件只是不再能编译。
 
-**除 C/C++ 外都有块**（C 的函数名链接期绑定，重定义即编译错误，也没有可重绑的模块属性；只能改调用方，而那不是 `enable` 的模型）：十一种语言都有块，且**顶层与容器内**两种形态都验过（PHP 的顶层函数、Java 的类、Kotlin 的 `object`）。
+**除 C/C++ 外都有块**（C 的函数名链接期绑定，重定义即编译错误，也没有可重绑的模块属性；只能改调用方，而那不是 `enable` 的模型）：十二种语言都有块，且**顶层与容器内**两种形态都验过（PHP 的顶层函数、Java 的类、Kotlin 的 `object`）。
 除 Ruby/Python 用各自的重绑定手法外，其余四门都是 PHP 那一招（重命名原声明 + 同名转发），而**真正的门槛是线的格式**：
 
 `portctl` 说的是 JSON（`{"name": …, "args": […]}` 进、`{"ok": …}` 出）。Python/Ruby/PHP 的标准库自带 JSON，

@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**All sixteen languages on this tool's roadmap are wired in parse**: fourteen record; Scala and Elixir are analyze only; Lua and Bash have no takeover yet. The first table is the roadmap; the second is the eleven that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**All sixteen languages on this tool's roadmap are wired in parse**: fourteen record; Scala and Elixir are analyze only; Lua and Bash have no takeover yet. The first table is the roadmap; the second is the twelve that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |

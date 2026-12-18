@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（342 条）
+## 四、让检查本身可信（343 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add Lua enable/disable takeover**
+  - 运行时缺口：Lua 已能 record/fuzz/bench/profile/coverage，但 `enable` 没有 `.lua` 块；takeover 拒绝 Lua。
+  - 实现：`internal/switched/switched.go` 的 `takeover` 识别 `.lua`，`needed` 要求 `port.lua`+`portctl`，`renderLua` 输出 `-- >>>` 块（`dofile("<rel>/port.lua")` + 保存原函数并 `function name(...) return _go_port_call("name", ...) end`），`removeChecked` 识别 `-- >>>`；`internal/bridge/bridge.go` 写 `port.lua`（`io.popen` 调 `portctl --tab`，shell quote 参数，解析 `ok\t`/`err\t`）并加入返回 files。
+  - 测试：`internal/switched/lua_test.go` `TestLuaEnableAndDisableAreByteIdentical`；bridge test 加入 port.lua 与 tab 断言；smoke 新增 Lua 接管链（答案 7 与 disable 字节一致，smoke 断言 239→240）。
+  - 文档：docs/enable.md、ROADMAP.md、docs/readme/README_zh.md、PARITY.md 接管表/计数改为十二种；README.md 改 twelve；doccheck 中文数字加“十二”；CHANGELOG 新增 +1。
 - **feat: add Bash enable/disable takeover**
   - 运行时缺口：Bash 已能 record/fuzz/bench/profile/coverage，但 `enable` 没有 `.sh`/`.bash` 块；`takeover` 拒绝 Bash。
   - 实现：`internal/switched/switched.go` 的 `takeover` 识别 `.sh`/`.bash`，`needed` 要求 `port.sh`+`portctl`，`renderBash` 生成 `# >>>` 块（`source "<rel>/port.sh"` + 每个导出的 `name() { _go_port_call "name" "$@"; }`）；`internal/bridge/bridge.go` 写 `port.sh`（`_GO_PORTCTL` 解析 env 或同目录 portctl，`_go_port_call` 用 tab 协议，解析 `ok\t`/`err\t`）并把 port.sh 加入返回 files。
