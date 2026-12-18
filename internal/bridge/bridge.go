@@ -25,6 +25,16 @@ type Options struct {
 	Exports  []string
 }
 
+// JavaSource is the generated Port.java template with one static wrapper per export.
+func JavaSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf(
+			"    public static String %s(Object... args) throws Exception { return call(\"%s\", args); }\n", name, name))
+	}
+	return fmt.Sprintf(javaWrapper, strings.Join(wrappers, ""))
+}
+
 // CSharpSource is the generated Port.cs template with one static wrapper per export.
 func CSharpSource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -376,13 +386,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	javaWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		javaWrappers = append(javaWrappers, fmt.Sprintf(
-			"    public static String %s(Object... args) throws Exception { return call(\"%s\", args); }\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "Port.java"),
-		[]byte(fmt.Sprintf(javaWrapper, strings.Join(javaWrappers, ""))), 0o644); err != nil {
+		[]byte(JavaSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 
