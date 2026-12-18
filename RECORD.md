@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（320 条）
+## 四、让检查本身可信（321 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: benchmark Lua units with a generated harness**
+  - Lua runtime 缺口：`bench` 的 original runner 没有 `.lua`，会落入 node；Lua 也没有直接 JSON 库可读 cases。
+  - 实现：`internal/record/lua_bench.go` 新增 `LuaBenchSource(unitPath, []cases.Case, minMS, repeat)`：在 Go 侧把 cases 转为 Lua 字面量分组，生成 loader（appended return）与 `os.clock` 计时循环（warm-up、repeat、最少 minMS 或 10000 轮），输出 bench 的 JSON 行数组；`internal/bench/bench.go` 增加 `.lua` 分支，读 cases.jsonl 生成 `work/bench.lua`，`luajit` 优先/`lua` 回退执行写 `origOut`。
+  - 测试：`internal/record/lua_recorder_test.go` 新增 `TestLuaBenchSourceTimesRecordedCalls`（luajit 存在时验证 rows 为 `twice`、2 cases、ns>0）。
+  - 文档：README（英/中）Lua 行补 bench；CHANGELOG 新增 +1。
 - **feat: add Lua to the fuzz runner**
   - Lua fuzz 缺口：`fuzz` 的 original runner 分支没有 `.lua`，会落入默认 node，无法在 fresh calls 上询问原式。
   - 修复：`internal/record/lua_recorder.go` 抽出 `LuaAnswersSource(unitPath, []LuaCall)` 与 `luaRecorderSource(..., includePlan bool, ...)`，fuzz 用只跑给定 calls 的 harness（保留 appended return 以访问 local 函数）；`internal/fuzz/fuzz.go` 增加 `.lua` 分支：按 manifest export 参数类型构造 `record.LuaCall`，写 `work/fuzz-original.lua`，`luajit` 优先/`lua` 回退执行输出 stderr/stdout 的 `origOut`。

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Lua bench harness**：`record.LuaBenchSource(unitPath, cases, minMS, repeat)` 生成 Lua 计时脚本（`os.clock`、warm-up、repeat 循环、输出 bench JSON 行）；`bench` 增加 `.lua` 分支读取 cases.jsonl 生成 `work/bench.lua`，`luajit`/`lua` 运行写 `origOut`；新增 `TestLuaBenchSourceTimesRecordedCalls`；README 中/英 Lua 行注明 bench。
 - **Lua fuzz runner**：`record.LuaAnswersSource(unitPath, []LuaCall)` 生成只运行给定调用的 Lua harness（复用 appended return 加载 local 函数）；`fuzz` 增加 `.lua` 分支，把 fuzz calls 按 manifest 参数类型转成 `[]record.LuaCall`，用 `luajit`（回退 `lua`）运行写 `fuzz-original.jsonl`；新增 `TestLuaAnswersSourceRunsSuppliedCalls`。
 - **Lua recorder（generated luajit harness）**：`internal/record/lua_recorder.go` 生成调用脚本：读取 unit 源并把计划函数名追加到 chunk 末尾的 `return`（因此 `local function` 也可调用），调用参数用 Lua literal，`--inputs` 内联，`pcall` 捕获错误并输出 JSONL（NaN/Infinity/-0 marker）；`record` 的 `runtimeFor` 接 `.lua`，优先 `luajit`、回退 `lua`。新增 `TestLuaRecorderRunsGlobalAndLocalFunctions`（luajit 存在时跑，录到 global/local 两函数 + `--inputs` 的 `hi Ada`）；README（英/中）把 Lua 升为 **Tested**（仍无 bench/takeover），ROADMAP 注明 record 已接。
 - **Lua analyze-only 接线**：`LangOf` 识别 `.lua`，tree-sitter `lua` grammar 进入 `language()` 与 `ParseSource`；`luaExports` 提取顶层 `function name(...)`/`local function name(...)`（参数类型 `any`，跳过 `M.mul` 与 `:method`）；planned 列表移除 `.lua`；新增 `TestLuaExportsReadsTopLevelFunctions`；smoke 的 planned 夹具改用 `.scala` 并更新 roadmap 输出断言；README/ROADMAP 更新（Lua 为 analyze only，剩余候选 Scala/Bash/Elixir）；站点重建。

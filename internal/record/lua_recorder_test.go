@@ -1,6 +1,7 @@
 package record
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,5 +78,37 @@ func TestLuaAnswersSourceRunsSuppliedCalls(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Fn != "twice" || list[0].Err != "" {
 		t.Fatalf("answers = %+v", list)
+	}
+}
+
+func TestLuaBenchSourceTimesRecordedCalls(t *testing.T) {
+	if _, err := exec.LookPath("luajit"); err != nil {
+		t.Skip("luajit is not installed")
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "text.lua")
+	if err := os.WriteFile(unit, []byte("local function twice(n) return n * 2 end\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "rows.json")
+	script := filepath.Join(dir, "bench.lua")
+	list := []cases.Case{{Fn: "twice", Args: []any{float64(2)}}, {Fn: "twice", Args: []any{float64(3)}}}
+	if err := os.WriteFile(script, []byte(LuaBenchSource(unit, list, 5, 2)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("luajit", script, out).CombinedOutput(); err != nil {
+		t.Fatalf("luajit: %v\n%s", err, b)
+	}
+	var rows []struct {
+		Name  string  `json:"name"`
+		Cases int     `json:"cases"`
+		NS    float64 `json:"ns"`
+	}
+	raw, _ := os.ReadFile(out)
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("rows JSON: %v: %s", err, raw)
+	}
+	if len(rows) != 1 || rows[0].Name != "twice" || rows[0].Cases != 2 || rows[0].NS <= 0 {
+		t.Fatalf("rows = %+v", rows)
 	}
 }

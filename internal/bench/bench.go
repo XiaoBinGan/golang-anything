@@ -504,6 +504,22 @@ func Run(opts Options) (Result, error) {
 		}
 		handled = true
 	}
+	if !handled && strings.HasSuffix(m.Unit, ".lua") {
+		list, err := cases.Read(casesPath)
+		if err != nil {
+			return Result{}, err
+		}
+		script := filepath.Join(work, "bench.lua")
+		if err := os.WriteFile(script, []byte(record.LuaBenchSource(unitPath, list, minMS, repeat)), 0o644); err != nil {
+			return Result{}, err
+		}
+		interp := "luajit"
+		if _, lookErr := exec.LookPath(interp); lookErr != nil {
+			interp = "lua"
+		}
+		cmd = exec.Command(interp, script, origOut)
+		handled = true
+	}
 	if !handled && strings.HasSuffix(m.Unit, ".php") {
 		script := filepath.Join(work, "bench.php")
 		if err := os.WriteFile(script, []byte(phpDriver), 0o644); err != nil {
