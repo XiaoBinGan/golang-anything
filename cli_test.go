@@ -923,3 +923,13 @@ func TestCheckManifestFreshRejectsUnsafeUnit(t *testing.T) {
 		t.Errorf("unsafe unit err = %v, want unsafe unit path", err)
 	}
 }
+
+func TestCheckRecordingFreshRejectsUnsafeUnit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(`{"sha256":"abc","unit":"../u.ts"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRecordingFresh(dir); err == nil || !strings.Contains(err.Error(), "unit path") || !strings.Contains(err.Error(), "not relative") {
+		t.Errorf("unsafe recorded unit err = %v, want unit path not relative", err)
+	}
+}

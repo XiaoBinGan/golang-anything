@@ -2738,23 +2738,23 @@ func checkRecordingFresh(crateDir string) error {
 	if unit == "" {
 		return fmt.Errorf("gate: stale recording: recorded-from.json has no unit — re-record")
 	}
+	cleanUnit := filepath.ToSlash(filepath.Clean(unit))
+	if filepath.IsAbs(unit) || cleanUnit == ".." || strings.HasPrefix(cleanUnit, "../") {
+		return fmt.Errorf("gate: stale recording: recorded-from.json unit path %q is not relative — re-record", unit)
+	}
 	var unitPath string
-	if filepath.IsAbs(unit) {
-		unitPath = unit
-	} else {
-		dir := crateDir
-		for i := 0; i < 10; i++ {
-			cand := filepath.Join(dir, filepath.FromSlash(unit))
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				unitPath = cand
-				break
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
+	dir := crateDir
+	for i := 0; i < 10; i++ {
+		cand := filepath.Join(dir, filepath.FromSlash(unit))
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			unitPath = cand
+			break
 		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
 	}
 	if unitPath == "" {
 		return fmt.Errorf("gate: stale recording: cannot locate recorded unit %s — re-record", unit)
