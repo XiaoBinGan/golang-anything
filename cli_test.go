@@ -494,3 +494,24 @@ func TestCheckWasmWrapperFreshRejectsChangedWrapper(t *testing.T) {
 		t.Errorf("changed wasm wrapper err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckIndexFreshRejectsChangedIndex(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := bridge.IndexSource([]string{"twice"})
+	file := filepath.Join(dir, "index.cjs")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkIndexFresh(dir); err != nil {
+		t.Errorf("generated index.cjs rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkIndexFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed index.cjs err = %v, want stale generated file", err)
+	}
+}

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 index.cjs 模板**：`bridge.IndexSource(exports)` 抽取 Node 入口模板，`Run` 复用它；gate 新增 `checkIndexFresh`，按 manifest 导出名重建期望并比较，不一致报 `gate: stale generated file: index.cjs does not match the bridge template — run bridge`；新增 `TestCheckIndexFreshRejectsChangedIndex`；docs/manual.md 更新。
 - **gate 核对 index.wasm.mjs 模板**：`wasmbridge.WrapperSource(crateDir, names, exports)` 组装 wasm JS wrapper，`Run` 复用它；gate 新增 `checkWasmWrapperFresh`，按 manifest 的导出名和 typed exports 比较，不一致报 `gate: stale generated file: index.wasm.mjs does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmWrapperFreshRejectsChangedWrapper`；docs/manual.md 更新。
 - **gate 核对 cmd/portwasm/main.go 模板**：`wasmbridge.ModuleSource(crateDir, crate, exports)` 组装 module 模板与 direct entries，`Run` 复用它写 wasm 模块；gate 新增 `checkWasmMainFresh`，按 manifest crate/typed exports 比较，不一致报 `gate: stale generated file: cmd/portwasm/main.go does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmMainFreshRejectsChangedModule`；docs/manual.md 更新。
 - **gate 核对 wasm_support.go 模板**：`wasmbridge` 导出 `SupportSource(exports)` 并由 `Run` 复用；gate 新增 `checkWasmSupportFresh`，当 `wasm_support.go` 存在时用 manifest 的 typed exports 生成期望内容并比较，不一致报 `gate: stale generated file: wasm_support.go does not match the wasmbridge template — run wasm`；新增 `TestCheckWasmSupportFreshRejectsChangedSupport`；docs/manual.md 更新。

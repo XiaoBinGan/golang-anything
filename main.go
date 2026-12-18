@@ -627,6 +627,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkWasmWrapperFresh(crate); err != nil {
 		return err
 	}
+	if err := checkIndexFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2959,6 +2962,42 @@ func checkWasmWrapperFresh(crateDir string) error {
 	}
 	if string(raw) != wasmbridge.WrapperSource(crateDir, names, typed) {
 		return fmt.Errorf("gate: stale generated file: index.wasm.mjs does not match the wasmbridge template — run wasm")
+	}
+	return nil
+}
+
+// checkIndexFresh compares index.cjs with the bridge template and the manifest export names.
+func checkIndexFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "index.cjs")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Exports []struct {
+			Name    string `json:"name"`
+			Blocked string `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		names = append(names, e.Name)
+	}
+	if string(raw) != bridge.IndexSource(names) {
+		return fmt.Errorf("gate: stale generated file: index.cjs does not match the bridge template — run bridge")
 	}
 	return nil
 }

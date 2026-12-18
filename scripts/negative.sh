@@ -87,17 +87,15 @@ printf '{"fn":"jsonPointerTokens","args":["/a/b"],"ok":["wrong"]}\n' >> "$crate/
 expect_fail "evidence notices a case that does not hold" $?
 cp ${NEG}/negative-cases.jsonl "$crate/cases.jsonl"
 
-# 4. the bridge's encode: a wrapper that drops -0 must fail check while the driver still passes. If both
-#    fail, the two paths are one path and one of them is decoration.
+# 4. the bridge's encode: a wrapper that drops -0 must fail check while gate rejects it as a stale
+#    generated file (gate no longer trusts an edited index.cjs even though gate itself uses the driver).
 crate=testdata/markers/go-ports/markers-go
 cp "$crate/index.cjs" ${NEG}/negative-index.cjs
 sed -i '' "s|if (Object.is(v, -0)) return { \$number: '-0' }||" "$crate/index.cjs"
-if "$GO" gate "$crate" >/dev/null 2>&1; then
-  printf 'ok    gate still passes with a broken bridge (it does not use the wrapper)\n'
-else
-  printf 'FAIL  gate failed too, so it cannot tell the bridge from the driver\n'
-  failures=$((failures + 1))
-fi
+"$GO" gate "$crate" >${NEG}/negative-index-gate.err 2>&1
+expect_fail "gate rejects a modified index.cjs as a stale generated file" $?
+grep -q 'stale generated file' ${NEG}/negative-index-gate.err ||
+  { printf 'FAIL  gate did not name stale index.cjs: %s\n' "$(tail -1 ${NEG}/negative-index-gate.err)"; failures=$((failures + 1)); }
 "$GO" check "$crate" >/dev/null 2>&1
 expect_fail "check notices a bridge that drops -0" $?
 cp ${NEG}/negative-index.cjs "$crate/index.cjs"
