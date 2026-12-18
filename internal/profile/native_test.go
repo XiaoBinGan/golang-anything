@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -104,5 +105,19 @@ func TestNativeProfilerFindsCXXHotFunction(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("profile did not map C++ hot to hot.cpp: %+v", rep.Hot)
+	}
+}
+
+func TestNativeWorkloadRejectsInterpreterBasenames(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("native sample profiling is darwin only")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "node")
+	if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if isNativeWorkload([]string{file}) {
+		t.Fatalf("absolute node path was treated as a native workload")
 	}
 }

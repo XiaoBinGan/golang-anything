@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（357 条）
+## 四、让检查本身可信（358 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: keep absolute interpreter commands on their profile paths**
+  - 运行时 bug：native profile 的 `isNativeWorkload` 只看命令路径是否为可执行文件，`/opt/homebrew/bin/node` 等绝对路径解释器会被当作 native 可执行文件走 `sample`，绕过 Node 的 cpuprofile 路径。
+  - 修复：`internal/profile/swift.go` 的 `isNativeWorkload` 按 `filepath.Base(path)` 排除 node/nodejs/deno/bun/python/python3/ruby/php/java/dotnet/pwsh/bash/sh/zsh/lua/luajit/elixir/scala。
+  - 测试：`internal/profile/native_test.go` 新增 `TestNativeWorkloadRejectsInterpreterBasenames`（darwin 下临时可执行 node 必须返回 false）。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: verify cmd/portwasm/main.go against the wasmbridge template**
   - gate 深度续：`wasm_support.go` 模板检查已加，但 `cmd/portwasm/main.go` 仍由 wasmbridge 生成且未核对；它决定 wasm 模块的 typed direct entries，改写可绕过 wasm 调用路径。
   - 修复：`internal/wasmbridge/wasmbridge.go` 导出 `ModuleSource(crateDir, crate, exports)`（detectPortStyle + module 占位替换 + directEntries），`Run` 用它写 cmd/portwasm/main.go；`main.go` 新增 `checkWasmMainFresh` 并从 manifest 重建 typed exports，`runGate` 在 wasm_support 检查后调用，不一致报 `gate: stale generated file: cmd/portwasm/main.go does not match the wasmbridge template — run wasm`。

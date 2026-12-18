@@ -170,5 +170,10 @@ func isNativeWorkload(command []string) bool {
 	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
 		return false
 	}
+	switch filepath.Base(path) {
+	case "node", "nodejs", "deno", "bun", "python", "python3", "ruby", "php", "java", "dotnet",
+		"pwsh", "bash", "sh", "zsh", "lua", "luajit", "elixir", "scala":
+		return false
+	}
 	return true
 }
