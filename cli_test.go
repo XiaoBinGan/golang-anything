@@ -407,3 +407,19 @@ func TestCheckControlFreshRejectsChangedPortctl(t *testing.T) {
 		t.Errorf("changed portctl err = %v, want stale generated file", err)
 	}
 }
+
+func TestGateRejectsEmptyManifestCrate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"u.ts","exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "godriver"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "godriver", "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "has no crate") {
+		t.Errorf("empty crate err = %v, want has no crate", err)
+	}
+}

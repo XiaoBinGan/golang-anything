@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 拒绝空 manifest crate**：`checkDriverFresh` 与 `checkControlFresh` 在 manifest 存在但 `crate` 为空时原先会跳过模板校验；现在两者都报 `gate: stale manifest: golang-anything.json has no crate — re-scaffold`；新增 `TestGateRejectsEmptyManifestCrate`；docs/manual.md 更新。
 - **原生 Rust 可执行文件 profile**：`isNativeWorkload` 已覆盖 Rust 二进制，`.rs` 源定位正则支持 Rust 符号（名称保留 mangled）；新增 `TestNativeProfilerFindsRustHotFunction`（rustc -g -C opt-level=0 编译 `hot.rs`，sample 后验证 Hot 含 hot.rs 且函数名含 hot）；manual Rust 行与 README 中/英补 profile 说明。
 - **record 核对 manifest files**：`manifestMatchesUnit` 新增 `files` 集合与 `analyze.Unit.Files` 比较，多出/缺少时报 `golang-anything.json files do not match the analyzed unit (manifest-only: …; unit-only: …) — re-scaffold`；新增 `TestManifestMatchesUnitChecksFiles`；现有 manifest 测试补 files；docs/manual.md 更新。
 - **原生可执行文件 profile（macOS sample）**：`profile` 识别直接执行的本机 Mach-O 可执行文件（`isNativeWorkload`），与 Swift 共用 `sample` 包装和 `summariseSwiftSample`；源码定位正则扩展到 `.c/.cc/.cpp/.cxx/.rs/.h/.hpp`；新增 `TestNativeProfilerFindsCHotFunction`；manual C/C++ 行与 README 中/英补 profile 说明。

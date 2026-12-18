@@ -2749,8 +2749,13 @@ func checkDriverFresh(crateDir string) error {
 			var m struct {
 				Crate string `json:"crate"`
 			}
-			if json.Unmarshal(manifestRaw, &m) == nil && m.Crate != "" && string(driverRaw) != scaffold.DriverSource(m.Crate) {
-				return fmt.Errorf("gate: stale driver: cmd/godriver/main.go does not match the generated driver — re-scaffold")
+			if json.Unmarshal(manifestRaw, &m) == nil {
+				if m.Crate == "" {
+					return fmt.Errorf("gate: stale manifest: golang-anything.json has no crate — re-scaffold")
+				}
+				if string(driverRaw) != scaffold.DriverSource(m.Crate) {
+					return fmt.Errorf("gate: stale driver: cmd/godriver/main.go does not match the generated driver — re-scaffold")
+				}
 			}
 		}
 	}
@@ -2817,8 +2822,11 @@ func checkControlFresh(crateDir string) error {
 	var m struct {
 		Crate string `json:"crate"`
 	}
-	if json.Unmarshal(manifestRaw, &m) != nil || m.Crate == "" {
+	if json.Unmarshal(manifestRaw, &m) != nil {
 		return nil
+	}
+	if m.Crate == "" {
+		return fmt.Errorf("gate: stale manifest: golang-anything.json has no crate — re-scaffold")
 	}
 	if string(raw) != bridge.ControlSource(m.Crate) {
 		return fmt.Errorf("gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge")
