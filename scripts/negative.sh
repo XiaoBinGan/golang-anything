@@ -289,12 +289,12 @@ python3 - internal/analyze/planned.go <<'PYR'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-open(p, 'w').write(s.replace('"Elixir"', '"ElixirX"'))
+open(p, 'w').write(s.replace('var planned = map[string]string{', 'var planned = map[string]stringX{'))
 PYR
 ./scripts/doccheck.sh >${NEG}/negative-planned.txt 2>&1
 expect_fail "doccheck notices a roadmap language removed from the code only" $?
-grep -q "ROADMAP §6 says" ${NEG}/negative-planned.txt ||
-  { printf 'FAIL  the refusal does not compare both lists: %s\n' "$(grep -m1 FAIL ${NEG}/negative-planned.txt)"; failures=$((failures + 1)); }
+grep -q "the map was not found" ${NEG}/negative-planned.txt ||
+  { printf 'FAIL  the refusal does not compare the planned map: %s\n' "$(grep -m1 FAIL ${NEG}/negative-planned.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-planned.go internal/analyze/planned.go
 
 # 8g. Rule 37 ties README's wired-language rows to what `LangOf` accepts. The control removes one row from the roadmap

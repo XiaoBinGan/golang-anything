@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（328 条）
+## 四、让检查本身可信（329 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire Elixir analyze-only into the parser**
+  - roadmap §6 收尾：Elixir grammar 已在依赖中；本轮只做 analyze（`defmodule` 公开 `def` 提取），不写 recorder/takeover。
+  - 实现：`internal/ts/types.go` 新增 `Elixir Lang`，`LangOf` 识别 `.ex`/`.exs`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/elixir`、`language()` 返回 `elixir.GetLanguage()`、`ParseSource` 调 `elixirExports`。`elixirExports` 找 `defmodule`（alias 作 Receiver）、其 do_block 中 `def`（跳过 `defp`），从函数调用的 identifier 取名字与参数（type any），parse error Blocked。新增 `internal/ts/elixir_test.go`。
+  - 文档/夹具：`planned.go` 清空 map；ReadableExtensions 加 `.ex`/`.exs`，unsupported 删除它们；`empty_test.go` 改用 `.pl`；`ROADMAP.md` 写明无剩余候选；README（英/中）移除 Elixir Planned 行、加 Elixir analyze only 行并更新为 16 种全部 parse 接线；smoke planned fixture 断言改为无 planned 语言；`doccheck.sh` rule36 允许空 planned map（检查 map 存在），`negative.sh` roadmap 对照改为破坏 planned map 声明；站点重建。
+  - 测试：Elixir 新测试 + 既有 analyze/ts 测试（见提交）。
 - **feat: require recorded-from.json when gating a recorded crate**
   - gate 深度续：`checkRecordingFresh`/`checkCasesFresh`/`checkManifestFresh` 在 `recorded-from.json` 缺失时都静默返回 nil；删掉这个文件就能绕过三项新鲜度检查。
   - 修复：`main.go` runGate 在 `cases.jsonl` 存在而 `recorded-from.json` 缺失时返回 `gate: missing recorded-from.json — run record before gate`（没有 cases 的 crate 仍按原路径报缺用例，不改变旧流程）。

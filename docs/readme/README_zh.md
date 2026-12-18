@@ -168,7 +168,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**十六种语言在这个工具的路线图上**：十五种已在 parse 接线（十四种能 record；Scala 仅 analyze，Lua、Bash 还没有 takeover），一种 grammar 已在依赖里、接线未做。
+**路线图上的十六种语言已全部在 parse 接线**：十四种能 record；Scala、Elixir 仅 analyze；Lua、Bash 还没有 takeover。
 下面第一张表是路线图，第二张表是**已经能接管调用方**的那十种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
@@ -188,7 +188,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Lua | Tested | 顶层 `function` / `local function` 导出提取；本仓 fixture：`luajit` 下 `record` 两个函数 68 例（local 通过 appended return 加载），`fuzz` 走生成的 `LuaAnswersSource` runner，`bench` 用 `LuaBenchSource` 计时；暂无 takeover |
 | Scala | analyze only | `object` 方法与 Scala 3 顶层 `def`；类实例方法、record/takeover 未接 |
 | Bash | Tested | 顶层 `name() {}` / `function name {}` 提取；位置参数 `$1..$9` 推断为 `argN`；本仓 fixture：`record` 用生成 Bash harness 录 `twice` 19 例，`fuzz` 走 `BashAnswersSource`，`bench` 用 `BashBenchSource`；暂无 takeover |
-| Elixir | Planned | 同上 |
+| Elixir | analyze only | `defmodule` 的公开 `def`；私有 `defp` 跳过；record/takeover 未接 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
 **analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
@@ -278,8 +278,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
 `go install` 与原式需要的包管理器。
 
-**支持哪些语言？** 十五种已接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash；Scala 仅 analyze），
-另有一种 grammar 已在依赖里、接线未做（Elixir），见 [语言](#语言)。
+**支持哪些语言？** 路线图上的十六种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir；Scala、Elixir 仅 analyze），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
 逐项对照见 [PARITY.md](../../PARITY.md)。

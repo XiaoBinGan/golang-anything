@@ -128,6 +128,9 @@ const (
 	// Bash is wired for `analyze` only: shell function definitions are extracted; record and takeover are not
 	// written yet.
 	Bash Lang = "bash"
+	// Elixir is wired for `analyze` only: `defmodule` public `def` functions are extracted; record and takeover
+	// are not written yet.
+	Elixir Lang = "elixir"
 )
 
 // LangOf picks a grammar from a file name, and reports whether it knows the language.
@@ -168,6 +171,8 @@ func LangOf(path string) (Lang, bool) {
 		return Scala, true
 	case strings.HasSuffix(path, ".sh"), strings.HasSuffix(path, ".bash"):
 		return Bash, true
+	case strings.HasSuffix(path, ".ex"), strings.HasSuffix(path, ".exs"):
+		return Elixir, true
 	}
 	return "", false
 }

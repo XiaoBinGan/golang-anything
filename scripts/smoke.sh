@@ -907,18 +907,18 @@ printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > "$WORK/planned/src/lib
 printf 'f() { echo hi; }\n' > "$WORK/planned/src/run.sh"
 printf 'defmodule Calc do\n  def twice(n), do: n * 2\nend\n' > "$WORK/planned/src/calc.ex"
 printf 'module planned\n\ngo 1.24\n' > "$WORK/planned/go.mod"
-try "analyze and map name the languages on the roadmap" bash -c "
+try "analyze and map have no planned languages left" bash -c "
   set -e
   cd '$WORK/planned'
   out=\$($GO analyze . 2>&1)
-  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Elixir'
-  printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
+  ! printf '%s' \"\$out\" | grep -q 'on the roadmap'
+  ! printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
   # The same fact has to reach an agent that reads --json, not only a person reading the text.
-  $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
-  $GO analyze --json . 2>/dev/null | grep -q '\"Elixir\"'
+  ! $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
+  true
   # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
   ! $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
-  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Elixir'
+  ! $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser'
   # The note explains a hole; it must not become the plan. A repository with one readable and one unread source file has
   # to print both the note and the unit it can carry.
   rm -rf '$WORK/mixed' && mkdir -p '$WORK/mixed/src'

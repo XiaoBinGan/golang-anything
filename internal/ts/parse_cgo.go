@@ -16,6 +16,7 @@ import (
 	"github.com/smacker/go-tree-sitter/c"
 	"github.com/smacker/go-tree-sitter/cpp"
 	"github.com/smacker/go-tree-sitter/csharp"
+	"github.com/smacker/go-tree-sitter/elixir"
 	"github.com/smacker/go-tree-sitter/java"
 	"github.com/smacker/go-tree-sitter/javascript"
 	"github.com/smacker/go-tree-sitter/kotlin"
@@ -67,6 +68,9 @@ func language(l Lang) *sitter.Language {
 	case Bash:
 		// Grammar only: analyze extracts shell function definitions; no recorder yet.
 		return bash.GetLanguage()
+	case Elixir:
+		// Grammar only: analyze extracts defmodule public functions; no recorder yet.
+		return elixir.GetLanguage()
 	case PowerShell:
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
@@ -153,6 +157,10 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 	}
 	if lang == Bash {
 		out.Fns = append(out.Fns, bashExports(root, src, text)...)
+		return out, nil
+	}
+	if lang == Elixir {
+		out.Fns = append(out.Fns, elixirExports(root, text)...)
 		return out, nil
 	}
 	if lang == Swift {
@@ -1967,5 +1975,104 @@ func bashExports(root *sitter.Node, src []byte, text func(*sitter.Node) string) 
 		out = append(out, fn)
 	}
 	_ = src
+	return out
+}
+
+// elixirExports reads `defmodule M do ... def name(args), do: ... end` public functions. Private `defp`
+// and macros are left out; Elixir has no static types, so parameter types are any.
+func elixirExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
+	var out []Fn
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		call := root.NamedChild(i)
+		if call.Type() != "call" {
+			continue
+		}
+		head := ""
+		for j := 0; j < int(call.NamedChildCount()); j++ {
+			if c := call.NamedChild(j); c.Type() == "identifier" {
+				head = text(c)
+				break
+			}
+		}
+		if head != "defmodule" {
+			continue
+		}
+		mod := ""
+		var body *sitter.Node
+		for j := 0; j < int(call.NamedChildCount()); j++ {
+			switch c := call.NamedChild(j); c.Type() {
+			case "arguments":
+				for k := 0; k < int(c.NamedChildCount()); k++ {
+					if a := c.NamedChild(k); a.Type() == "alias" && mod == "" {
+						mod = text(a)
+					}
+				}
+			case "do_block":
+				body = c
+			}
+		}
+		if mod == "" || body == nil {
+			continue
+		}
+		for j := 0; j < int(body.NamedChildCount()); j++ {
+			d := body.NamedChild(j)
+			if d.Type() != "call" {
+				continue
+			}
+			kind := ""
+			for k := 0; k < int(d.NamedChildCount()); k++ {
+				if c := d.NamedChild(k); c.Type() == "identifier" {
+					kind = text(c)
+					break
+				}
+			}
+			if kind != "def" {
+				continue
+			}
+			fn := Fn{Name: "", Line: int(d.StartPoint().Row) + 1, EndLine: int(d.EndPoint().Row) + 1, Method: true, Receiver: mod, Params: []Param{}}
+			var arguments *sitter.Node
+			for k := 0; k < int(d.NamedChildCount()); k++ {
+				if c := d.NamedChild(k); c.Type() == "arguments" {
+					arguments = c
+					break
+				}
+			}
+			if arguments == nil {
+				continue
+			}
+			var headCall *sitter.Node
+			for k := 0; k < int(arguments.NamedChildCount()); k++ {
+				if c := arguments.NamedChild(k); c.Type() == "call" {
+					headCall = c
+					break
+				}
+			}
+			if headCall == nil {
+				continue
+			}
+			for k := 0; k < int(headCall.NamedChildCount()); k++ {
+				c := headCall.NamedChild(k)
+				switch c.Type() {
+				case "identifier":
+					if fn.Name == "" {
+						fn.Name = text(c)
+					}
+				case "arguments":
+					for m := 0; m < int(c.NamedChildCount()); m++ {
+						if p := c.NamedChild(m); p.Type() == "identifier" {
+							fn.Params = append(fn.Params, Param{Name: text(p), Type: "any"})
+						}
+					}
+				}
+			}
+			if fn.Name == "" || strings.HasPrefix(fn.Name, "_") {
+				continue
+			}
+			if d.HasError() {
+				fn.Blocked = "sits inside a parse error: the parser recovered around it, so its signature is a guess"
+			}
+			out = append(out, fn)
+		}
+	}
 	return out
 }

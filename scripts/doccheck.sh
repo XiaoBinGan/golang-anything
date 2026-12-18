@@ -801,20 +801,28 @@ fi
 planned_bad=$(python3 - <<'PYX'
 import re
 src = open('internal/analyze/planned.go', encoding='utf-8').read()
-body = src[src.index('var planned = map[string]string{'):]
-body = body[:body.index('\n}')]
-code = sorted({name for name in re.findall(r'"[^"]+"\s*:\s*"([^"]+)"', body)})
-road = open('ROADMAP.md', encoding='utf-8').read()
-m = re.search(r'候选是([^。]+)。', road[road.index('## 六、'):])
+start = src.find('var planned = map[string]string{')
 bad = []
-if not code:
+if start < 0:
     bad.append('internal/analyze/planned.go: the map was not found')
-if not m:
-    bad.append('ROADMAP.md: section 六 does not name the candidate languages')
-if not bad:
-    road_names = sorted({n.strip() for n in m.group(1).split('、') if n.strip()})
-    if code != road_names:
-        bad.append('planned.go has %s, ROADMAP §6 says %s' % (', '.join(code), ', '.join(road_names)))
+else:
+    body = src[start:]
+    end = body.find('}')
+    if end < 0:
+        bad.append('internal/analyze/planned.go: the map has no closing brace')
+        body = ''
+    else:
+        body = body[:end]
+    code = sorted({name for name in re.findall(r'"[^"]+"\s*:\s*"([^"]+)"', body)})
+    if code:
+        road = open('ROADMAP.md', encoding='utf-8').read()
+        m = re.search(r'候选是([^。]+)。', road[road.index('## 六、'):])
+        if not m:
+            bad.append('ROADMAP.md: section 六 does not name the candidate languages')
+        else:
+            road_names = sorted({n.strip() for n in m.group(1).split('、') if n.strip()})
+            if code != road_names:
+                bad.append('planned.go has %s, ROADMAP §6 says %s' % (', '.join(code), ', '.join(road_names)))
     text = open('README.md', encoding='utf-8').read()
     rows = len(re.findall(r'^\| [^|]+ \| Planned \|', text, flags=re.M))
     if rows != len(code):

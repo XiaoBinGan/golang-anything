@@ -8,10 +8,7 @@ import "sort"
 //
 // This list is the roadmap in ROADMAP.md §6 and nothing else keeps the two in step. That is deliberate: wiring one of
 // these means deleting its line here in the same commit, and the analyze output stops calling it "on the roadmap".
-var planned = map[string]string{
-	".ex":  "Elixir",
-	".exs": "Elixir",
-}
+var planned = map[string]string{}
 
 // Planned names the languages behind these extensions that are on the roadmap rather than out of reach, in a stable
 // order so the same repository prints the same sentence twice.
