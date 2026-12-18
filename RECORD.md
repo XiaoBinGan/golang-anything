@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（335 条）
+## 四、让检查本身可信（336 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify the generated driver against its template**
+  - gate 深度续：`driver_sha256` 是 record 时写入的；如果 driver 在 record 之前就被修改，哈希会把修改一起接受，单靠哈希无法证明它仍是生成文件。
+  - 修复：`internal/scaffold/scaffold.go` 抽出模板为导出函数 `DriverSource(crate string)`（`driver := DriverSource(opts.Crate)`）；`main.go` 的 `checkDriverFresh` 先读 manifest 的 `crate`，用 `scaffold.DriverSource(crate)` 生成 expected 与 `cmd/godriver/main.go` 比较，不一致报 `gate: stale driver: cmd/godriver/main.go does not match the generated driver — re-scaffold`，然后保留 `driver_sha256` 校验。
+  - 测试：新增 `internal/scaffold/driver_source_test.go` `TestDriverSourceUsesCrateModulePath` 与 `cli_test.go` `TestCheckDriverFreshRejectsDriverEditedBeforeManifestCheck`（manifest+crate 模板匹配通过，追加注释报 stale driver）。
+  - 文档：`docs/manual.md` gate 行补模板校验说明；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **fix: always compile the diff driver from source**
   - gate 深度续：上一轮只哈希了 `cmd/godriver/main.go`，但 `driverCommand` 在 `work/godriver` 比源码新时会直接执行该预编译二进制；替换它或其 mtime 就能绕过源码哈希。
   - 修复：`internal/diff/diff.go` 的 `driverCommand` 不再查找 `work/godriver`，始终返回 `go run ./cmd/godriver`（`built=false`），由 Go build cache 保持开销；`sourcesNewerThan` 仍保留供已有测试/工具使用。

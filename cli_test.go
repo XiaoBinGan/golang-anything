@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
+	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"io"
 	"os"
 	"path/filepath"
@@ -319,5 +320,30 @@ func TestCheckDriverFreshRejectsChangedDriver(t *testing.T) {
 	}
 	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "stale driver") {
 		t.Errorf("changed driver err = %v, want stale driver", err)
+	}
+}
+
+func TestCheckDriverFreshRejectsDriverEditedBeforeManifestCheck(t *testing.T) {
+	dir := t.TempDir()
+	driverDir := filepath.Join(dir, "cmd", "godriver")
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	driver := filepath.Join(driverDir, "main.go")
+	src := scaffold.DriverSource("example.com/mod/go-ports/u")
+	if err := os.WriteFile(driver, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"crate":"example.com/mod/go-ports/u"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDriverFresh(dir); err != nil {
+		t.Errorf("generated driver rejected: %v", err)
+	}
+	if err := os.WriteFile(driver, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "stale driver") {
+		t.Errorf("edited driver err = %v, want stale driver", err)
 	}
 }

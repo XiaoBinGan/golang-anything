@@ -2734,6 +2734,17 @@ func checkManifestFresh(crateDir string) error {
 // The driver reads the cases and calls the port; editing it could bypass the port without tripping the
 // cheat guard, which intentionally skips generated cmd drivers.
 func checkDriverFresh(crateDir string) error {
+	driverPath := filepath.Join(crateDir, "cmd", "godriver", "main.go")
+	if driverRaw, err := os.ReadFile(driverPath); err == nil {
+		if manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json")); err == nil {
+			var m struct {
+				Crate string `json:"crate"`
+			}
+			if json.Unmarshal(manifestRaw, &m) == nil && m.Crate != "" && string(driverRaw) != scaffold.DriverSource(m.Crate) {
+				return fmt.Errorf("gate: stale driver: cmd/godriver/main.go does not match the generated driver — re-scaffold")
+			}
+		}
+	}
 	raw, err := os.ReadFile(filepath.Join(crateDir, "recorded-from.json"))
 	if err != nil {
 		return nil
@@ -2744,7 +2755,6 @@ func checkDriverFresh(crateDir string) error {
 	if json.Unmarshal(raw, &meta) != nil || meta.DriverSHA256 == "" {
 		return nil
 	}
-	driverPath := filepath.Join(crateDir, "cmd", "godriver", "main.go")
 	got, err := record.FingerprintOf(driverPath)
 	if err != nil {
 		return fmt.Errorf("gate: stale driver: cannot read cmd/godriver/main.go to verify the recording: %w", err)
