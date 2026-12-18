@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（330 条）
+## 四、让检查本身可信（331 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: measure Bash line coverage while recording**
+  - Bash runtime 缺口：Bash record 写 cases 但没有 coverage.json；gate 不显示 original coverage。
+  - 实现：`internal/record/bash_recorder.go` 在有 `arg[2]` 时 `exec 3>"$2"; BASH_XTRACEFD=3; PS4='@${BASH_SOURCE[0]}:${LINENO}@ '; set -x`，结束时 `set +x` 并关闭 fd 3；`internal/record/coverage.go` 新增 `writeBashCoverage(path, unitPath, crateDir)`，从 trace 行里提取 `@<unit>:line@` 的 unit 行号，用 `writeCoverageJSON` 写带 sha256 的 coverage.json；`record.go` Bash 分支传 `work/bash-trace.log` 并在运行后调用。
+  - 测试：`internal/record/bash_recorder_test.go` 新增 `TestBashRecorderWritesLineCoverage`（Bash 支持 BASH_XTRACEFD 时跑，验证 measured=true 且 covered>0）。
+  - 文档：README（英/中）Bash 行补 coverage；CHANGELOG 新增 +1。
 - **feat: measure Lua line coverage while recording**
   - Lua runtime 缺口：Lua record 已能写 cases，但没有 coverage.json；gate 不会打印 original coverage。
   - 实现：`internal/record/lua_recorder.go` 在有 `arg[2]` 时安装 `debug.sethook(..., "l")`，用 `debug.getinfo(2,"S").source == "@"..unitPath` 只记 unit chunk 行号，结束后写 `{"lines":[...]}` 到 `arg[2]`；`record.go` 的 Lua 分支传 `work/lua-lines.json`，复用 `writeTracerCoverage` 生成带 sha256 的 coverage.json。

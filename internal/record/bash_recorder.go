@@ -49,6 +49,12 @@ func bashRecorderSource(plan map[string]planEntry, unitPath string, only map[str
 	b.WriteString("set -u\n")
 	b.WriteString("if [ $# -lt 1 ]; then echo 'usage: recorder.sh OUT' >&2; exit 2; fi\n")
 	b.WriteString("exec > \"$1\"\n")
+	b.WriteString("if [ $# -ge 2 ]; then\n")
+	b.WriteString("  exec 3>\"$2\"\n")
+	b.WriteString("  BASH_XTRACEFD=3\n")
+	b.WriteString("  PS4='@${BASH_SOURCE[0]}:${LINENO}@ '\n")
+	b.WriteString("  set -x\n")
+	b.WriteString("fi\n")
 	b.WriteString("jesc() {\n")
 	b.WriteString("  local s=$1\n")
 	b.WriteString("  s=${s//\\\\/\\\\\\\\}\n")
@@ -98,6 +104,7 @@ func bashRecorderSource(plan map[string]planEntry, unitPath string, only map[str
 			addCall(c.Fn, c.Args, entry.Types)
 		}
 	}
+	b.WriteString("if [ $# -ge 2 ]; then set +x; exec 3>&-; fi\n")
 	return b.String()
 }
 

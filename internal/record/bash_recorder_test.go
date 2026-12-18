@@ -103,3 +103,42 @@ func TestBashBenchSourceTimesRecordedCalls(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+func TestBashRecorderWritesLineCoverage(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not installed")
+	}
+	if b, err := exec.Command("bash", "-c", `[ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }`).CombinedOutput(); err != nil {
+		t.Skipf("bash lacks BASH_XTRACEFD support: %s", b)
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "text.sh")
+	if err := os.WriteFile(unit, []byte("twice() {\n  echo $(( $1 * 2 ))\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.jsonl")
+	trace := filepath.Join(dir, "trace.log")
+	plan := map[string]planEntry{"twice": {Types: []string{"any"}}}
+	script := filepath.Join(dir, "record.sh")
+	if err := os.WriteFile(script, []byte(bashRecorder(plan, unit, nil)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("bash", script, out, trace).CombinedOutput(); err != nil {
+		t.Fatalf("bash: %v\n%s", err, b)
+	}
+	writeBashCoverage(trace, unit, dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov struct {
+		Measured bool `json:"measured"`
+		Covered  int  `json:"covered"`
+	}
+	if err := json.Unmarshal(raw, &cov); err != nil {
+		t.Fatal(err)
+	}
+	if !cov.Measured || cov.Covered == 0 {
+		t.Fatalf("coverage = %+v (%s)", cov, raw)
+	}
+}

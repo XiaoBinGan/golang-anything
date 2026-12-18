@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -181,6 +182,47 @@ func writePythonCoverage(path, unitPath, crateDir string) {
 // writeRubyCoverage does the same for the Ruby TracePoint wrapper: both tracers write {"lines": [...]}.
 func writeRubyCoverage(path, unitPath, crateDir string) {
 	writeTracerCoverage(path, unitPath, crateDir)
+}
+
+// writeBashCoverage parses a Bash xtrace file (PS4 emits @unitPath:line@) into executed unit lines and
+// writes coverage.json. Bash 4.1+ BASH_XTRACEFD points the trace at this file.
+func writeBashCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	set := map[int]bool{}
+	needle := "@" + unitPath + ":"
+	for _, line := range strings.Split(string(raw), "\n") {
+		i := strings.Index(line, needle)
+		if i < 0 {
+			continue
+		}
+		rest := line[i+len(needle):]
+		j := strings.IndexByte(rest, '@')
+		if j <= 0 {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(rest[:j]))
+		if err == nil && n > 0 {
+			set[n] = true
+		}
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if set[i+1] {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
 }
 
 // writeTracerCoverage turns the tracer's executed line numbers into coverage.json over the unit's non-blank

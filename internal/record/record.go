@@ -343,6 +343,7 @@ func Run(opts Options) (Summary, error) {
 	var phpCovPath string
 	var psCovPath string
 	var luaCovPath string
+	var bashCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -425,7 +426,8 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(recorder, []byte(bashRecorder(plan, unitPath, onlySet(opts.Only), bashExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "bash", recorder, staged)
+		bashCovPath = filepath.Join(work, "bash-trace.log")
+		cmd = exec.CommandContext(ctx, "bash", recorder, staged, bashCovPath)
 	case "lua":
 		var luaExtras []inputCall
 		if extra != "" {
@@ -862,6 +864,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if luaCovPath != "" {
 		writeTracerCoverage(luaCovPath, unitPath, opts.CrateDir)
+	}
+	if bashCovPath != "" {
+		writeBashCoverage(bashCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {
