@@ -124,3 +124,13 @@ func TestManifestMatchesUnitRequiresUnitInFiles(t *testing.T) {
 		t.Errorf("unit-in-files err = %v, want unit-in-files mismatch", err)
 	}
 }
+
+func TestManifestMatchesUnitRejectsUnsafeUnit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"../u.ts","crate":"example.com/u","files":["u.ts"],"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifestMatchesUnit(dir, analyze.Unit{ID: "../u.ts", Files: []string{"u.ts"}}); err == nil || !strings.Contains(err.Error(), "is not relative") {
+		t.Errorf("unsafe unit err = %v, want not relative", err)
+	}
+}

@@ -1593,6 +1593,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	if m.Unit == "" {
 		return fmt.Errorf("golang-anything.json has no unit — re-scaffold")
 	}
+	if clean := filepath.ToSlash(filepath.Clean(m.Unit)); filepath.IsAbs(m.Unit) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("golang-anything.json unit path %q is not relative — re-scaffold", m.Unit)
+	}
 	if m.Unit != unit.ID {
 		return fmt.Errorf("golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold", m.Unit, unit.ID)
 	}

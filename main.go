@@ -2794,6 +2794,11 @@ func checkManifestFresh(crateDir string) error {
 		Files []string `json:"files"`
 	}
 	manifestParsed := json.Unmarshal(manifestRaw, &m) == nil
+	if manifestParsed && m.Unit != "" {
+		if clean := filepath.ToSlash(filepath.Clean(m.Unit)); filepath.IsAbs(m.Unit) || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("gate: stale manifest: golang-anything.json has unsafe unit path %q — re-record", m.Unit)
+		}
+	}
 	if meta.Unit != "" && manifestParsed && m.Unit != "" && m.Unit != meta.Unit {
 		return fmt.Errorf("gate: stale manifest: golang-anything.json unit %q does not match recorded-from unit %q — re-record", m.Unit, meta.Unit)
 	}
