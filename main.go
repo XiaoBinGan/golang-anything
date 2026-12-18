@@ -2800,9 +2800,12 @@ func checkManifestFresh(crateDir string) error {
 	if manifestParsed && m.Unit != "" {
 		listed := false
 		for _, f := range m.Files {
+			clean := filepath.ToSlash(filepath.Clean(f))
+			if f == "" || filepath.IsAbs(f) || clean == ".." || strings.HasPrefix(clean, "../") {
+				return fmt.Errorf("gate: stale manifest: golang-anything.json has unsafe file path %q — re-record", f)
+			}
 			if f == m.Unit {
 				listed = true
-				break
 			}
 		}
 		if !listed {

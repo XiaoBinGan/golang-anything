@@ -885,3 +885,22 @@ func TestCheckManifestFreshRejectsUnitMissingFromFiles(t *testing.T) {
 		t.Errorf("unit-not-in-files err = %v, want files do not include its unit", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsUnsafeFile(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/u","files":["../u.ts"],"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"u.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "unsafe file path") {
+		t.Errorf("unsafe file err = %v, want unsafe file path", err)
+	}
+}
