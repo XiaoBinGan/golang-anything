@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 用模板核对 `wire.go`**：`wire.go` 是 scaffold 生成的 JSON marker 编解码器，被改写可在端口看到参数前篡改值；抽出 `scaffold.WireSource()`，新增 `checkWireFresh`，与模板不一致报 `gate: stale generated file: wire.go does not match the scaffold template — re-scaffold`；negative #66 因 wire.go 现在被模板先拦截，改用 `wasm_support.go` 继续验证 cheat guard 扫描生成文件；新增 `TestCheckWireFreshRejectsChangedWire`。
 - **gate 用模板核对 `answer.go`**：`answer.go` 是 bridge 生成的 port.dispatch 辅助（编译进 port 包），被改写可绕过端口；抽出 `bridge.AnswerSource()`，gate 新增 `checkAnswerFresh` 比对文件内容，不一致报 `gate: stale generated file: answer.go does not match the bridge template — run bridge`；新增 `TestCheckAnswerFreshRejectsChangedAnswer`；docs/manual.md 更新。
 - **gate 用模板核对生成的 `cmd/godriver`**：上一轮只比对 `recorded-from.driver_sha256`，若在 record 前修改 driver（或 manifest 被改写），哈希会被一起记录，无法发现。`scaffold.DriverSource(crate)` 导出生成模板；`checkDriverFresh` 先读 manifest.crate 生成 expected 与 `cmd/godriver/main.go` 比对，不一致报 `gate: stale driver: … does not match the generated driver — re-scaffold`，再做哈希校验；新增 `TestDriverSourceUsesCrateModulePath` 与 `TestCheckDriverFreshRejectsDriverEditedBeforeManifestCheck`；docs/manual.md 更新。
 - **record 记录生成 driver 的指纹，gate 拒绝被改的 cmd/godriver**：scaffold 生成 `cmd/godriver/main.go`（读 cases 并调用端口），cheat guard 有意跳过 cmd 驱动目录，改它就能绕过端口。`summarise` 新增 `driver_sha256`（文件存在时取 `fingerprint.Of`）；gate 新增 `checkDriverFresh`，指纹不符/读不了报 `gate: stale driver: …`（无字段兼容旧记录）；测试 `TestCheckDriverFreshRejectsChangedDriver`；negative.sh 新增第 75 条对照（追加注释必须红，恢复后 sample 通过）；对照总数 77→78；docs/manual.md 更新；sample recorded-from 由 hero 重新生成。

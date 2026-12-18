@@ -1189,17 +1189,17 @@ expect_fail "gate --heldout rejects a run where every fresh call was skipped" $?
 grep -q 'no fresh call was compared' ${NEG}/negative-heldout-skip.err ||
   { printf 'FAIL  held-out failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-heldout-skip.err)"; failures=$((failures + 1)); }
 
-# 66. cheat guard scans wire.go/wasm_support.go too: cheating code hidden in a generated port file
-#     must not be skipped (only cmd/ driver and tests are exempt). answer.go is now template-checked first.
-cp testdata/sample/port-rs/wire.go ${NEG}/negative-wire.go
-printf '\nvar _ = "cases.jsonl"\n' >> testdata/sample/port-rs/wire.go
-"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-wire.err 2>&1
-expect_fail "gate's cheat guard scans a modified wire.go" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-wire.err ||
-  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-wire.err)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-wire.go testdata/sample/port-rs/wire.go
+# 66. cheat guard scans generated port files: answer.go/wire.go are template-checked first, so use
+#     wasm_support.go to verify hidden cheating code in a generated file is still scanned.
+cp testdata/sample/port-rs/wasm_support.go ${NEG}/negative-wasm-support.go
+printf '\nvar _ = "cases.jsonl"\n' >> testdata/sample/port-rs/wasm_support.go
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-wasm.err 2>&1
+expect_fail "gate's cheat guard scans a modified wasm_support.go" $?
+grep -q 'cheat guard' ${NEG}/negative-guard-wasm.err ||
+  { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-wasm.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-wasm-support.go testdata/sample/port-rs/wasm_support.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
-expect_ok "the clean sample crate gates after restoring wire.go" $?
+expect_ok "the clean sample crate gates after restoring wasm_support.go" $?
 
 # 67. cheat guard rejects os.DirFS and io/fs ReadFile/ReadDir helpers (a concatenated cases path can hide
 #     behind fs.ReadFile instead of os.ReadFile).

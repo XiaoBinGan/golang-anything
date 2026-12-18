@@ -365,3 +365,20 @@ func TestCheckAnswerFreshRejectsChangedAnswer(t *testing.T) {
 		t.Errorf("changed answer err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckWireFreshRejectsChangedWire(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wire.go")
+	if err := os.WriteFile(path, []byte(scaffold.WireSource()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWireFresh(dir); err != nil {
+		t.Errorf("generated wire rejected: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(scaffold.WireSource()+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWireFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed wire err = %v, want stale generated file", err)
+	}
+}

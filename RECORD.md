@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（337 条）
+## 四、让检查本身可信（338 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify wire.go against the scaffold template**
+  - gate 深度续：`wire.go` 是 scaffold 生成的编解码器（NaN/Infinity/-0/undefined/UTF-16 marker）；gate 的产物扫描能查 API 但不能阻止改写逻辑，之前没有模板比对。
+  - 修复：`internal/scaffold/scaffold.go` 抽出并导出 `WireSource()`（scaffold.Run 用它写 wire.go）；`main.go` 新增 `checkWireFresh(crate)`，若 `wire.go` 存在且内容不等于 `scaffold.WireSource()` 报 `gate: stale generated file: wire.go does not match the scaffold template — re-scaffold`，runGate 在 diff 前调用（answer 检查之后）。
+  - 测试/负向对照：`cli_test.go` 新增 `TestCheckWireFreshRejectsChangedWire`；negative #66 改为改坏 `wasm_support.go`（answer.go/wire.go 已被模板检查拦截），继续验证 cheat guard 扫描生成端口文件；对照总数仍 78。
+  - 文档：`docs/manual.md` gate 行补 wire.go 模板规则；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify answer.go against the bridge template**
   - gate 深度续：`answer.go` 由 bridge 生成并编译进 port 包（`Call`/`invoke`/`safeCall`），cheat guard 虽扫描 API 但无法阻止改写 dispatch；之前没有模板比对。
   - 修复：`internal/bridge/bridge.go` 抽出并导出 `AnswerSource()`（bridge.Run 用它写 answer.go）；`main.go` 新增 `checkAnswerFresh(crate)`，若 `answer.go` 存在且内容不等于 `bridge.AnswerSource()` 报 `gate: stale generated file: answer.go does not match the bridge template — run bridge`，runGate 在 diff 前调用（位于 driver 检查之后）。

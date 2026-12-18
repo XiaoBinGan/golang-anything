@@ -612,6 +612,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkAnswerFresh(crate); err != nil {
 		return err
 	}
+	if err := checkWireFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2778,6 +2781,20 @@ func checkAnswerFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.AnswerSource() {
 		return fmt.Errorf("gate: stale generated file: answer.go does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkWireFresh compares wire.go with the scaffold template. The codec marks NaN/Infinity/-0/undefined
+// and UTF-16; an edited copy can rewrite recorded arguments or answers before the port sees them.
+func checkWireFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "wire.go")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	if string(raw) != scaffold.WireSource() {
+		return fmt.Errorf("gate: stale generated file: wire.go does not match the scaffold template — re-scaffold")
 	}
 	return nil
 }
