@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（344 条）
+## 四、让检查本身可信（345 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject a manifest that disagrees with the analyzed unit**
+  - gate 深度续：manifest 的 `manifest_sha256` 是 record 时写入的；如果在 record 前改 manifest 删掉导出，record 会把修改后的 manifest 哈希一起记下，gate 仍信任被删的导出列表。
+  - 修复：`internal/record/record.go` 的 `Run` 在 typePlan 前调用新增 `manifestMatchesUnit(crateDir, unit)`，读 manifest.exports 名称集合与 `analyze.Unit.Exports` 比较，manifest-only / unit-only 差异报 `golang-anything.json does not match the analyzed unit exports (manifest-only: …; unit-only: …) — re-scaffold`；manifest 不存在时保持旧行为（测试临时目录兼容）。
+  - 测试：新增 `internal/record/manifest_check_test.go` `TestManifestMatchesUnit`（匹配通过，多出 hidden 报 manifest-only）。
+  - 文档：`docs/manual.md` record 行补 manifest/unit 一致性；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **docs: update roadmap and parity for all sixteen wired languages**
   - 文档准确性：ROADMAP §6 标题仍写“从十二种到十六种，还剩四种要接线”；PARITY 语言节仍写十二种已接线、四种在路线图上、enable 十种、fuzz 十一种。
   - 更新：ROADMAP §6 标题改为“十六种语言已全部接线”；PARITY 语言节改为十六种全部 parse 接线、十四种 record、十二种 enable、十四种 fuzz，并注明 Scala/Elixir 仅 analyze、C/C++/Scala/Elixir 无 takeover；不改变代码行为。

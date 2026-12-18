@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record 拒绝与当前 unit 不一致的 manifest**：在 record 前编辑 `golang-anything.json` 可删掉导出，`manifest_sha256` 随后会把编辑后的文件哈希记下来，gate 不再要求被删的导出。`record` 现在调用 `manifestMatchesUnit`，对比 manifest exports 集合与 `analyze.Unit.Exports`，多出/缺少时返回 `golang-anything.json does not match the analyzed unit exports (manifest-only: …; unit-only: …) — re-scaffold`；新增 `TestManifestMatchesUnit`；docs/manual.md 更新。
 - **Lua takeover（enable/disable）**：`switched.takeover` 识别 `.lua`，`renderLua` 在 chunk 末尾保存原函数并重新赋值（local/global 均可），`removeChecked` 识别 `-- >>>`；`bridge` 新增 `port.lua`（`io.popen` 调 `portctl --tab`，`ok\t`/`err\t` 解析）；`Enable` 要求 `port.lua`+`portctl`；新增 `TestLuaEnableAndDisableAreByteIdentical` 与 bridge wrapper 断言；smoke 新增 Lua 接管链（答案 7 + 字节一致）；docs/enable、ROADMAP、README 中/英、PARITY 接管表加 Lua（十二种接管），doccheck 中文数字支持十二。
 - **Bash takeover（enable/disable）**：`switched.takeover` 识别 `.sh`/`.bash`，`renderBash` 在文件末尾重新定义同名函数调用 `_go_port_call`；`bridge` 新增 `port.sh`（`portctl --tab`，每调用一次子进程，`ok\t`/`err\t` 解析）；`Enable` 要求 `port.sh` + `portctl`；新增 `TestBashEnableAndDisableAreByteIdentical` 与 bridge wrapper 断言；docs/enable、ROADMAP、README 中/英、PARITY 接管表加 Bash（十一种接管）。
 - **gate 用模板核对 `cmd/portctl/main.go`**：`check` 的包装调用 portctl，改写它可以报告端口没算出的答案；抽出 `bridge.ControlSource()`，新增 `checkControlFresh`，与模板不一致报 `gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge`；negative.sh 新增第 76 条对照（修改 portctl 必须红，恢复后通过）；对照总数 78→79；新增 `TestCheckControlFreshRejectsChangedPortctl`。

@@ -279,6 +279,9 @@ func Run(opts Options) (Summary, error) {
 		return Summary{}, err
 	}
 
+	if err := manifestMatchesUnit(opts.CrateDir, opts.Unit); err != nil {
+		return Summary{}, err
+	}
 	plan, throws := typePlan(opts.Unit)
 	if len(opts.Only) > 0 {
 		// `--only clamp` against a unit whose export is named `tpClamp` recorded **0 cases and said nothing**.
@@ -1557,4 +1560,51 @@ func csharpClassForUnit(files []string, exports []analyze.Export) string {
 		}
 	}
 	return name
+}
+
+// manifestMatchesUnit checks that golang-anything.json lists exactly the exports of the analyzed unit.
+// A manifest edited before record could otherwise drop an export from gate's required set, and the
+// manifest_sha256 written by summarise would then bless the edited file.
+func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var m struct {
+		Exports []struct {
+			Name string `json:"name"`
+		} `json:"exports"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("golang-anything.json: %w", err)
+	}
+	have := map[string]bool{}
+	for _, e := range unit.Exports {
+		have[e.Name] = true
+	}
+	want := map[string]bool{}
+	for _, e := range m.Exports {
+		want[e.Name] = true
+	}
+	var extra, missing []string
+	for n := range want {
+		if !have[n] {
+			extra = append(extra, n)
+		}
+	}
+	for n := range have {
+		if !want[n] {
+			missing = append(missing, n)
+		}
+	}
+	if len(extra) > 0 || len(missing) > 0 {
+		sort.Strings(extra)
+		sort.Strings(missing)
+		return fmt.Errorf("golang-anything.json does not match the analyzed unit exports (manifest-only: %s; unit-only: %s) — re-scaffold",
+			strings.Join(extra, ", "), strings.Join(missing, ", "))
+	}
+	return nil
 }
