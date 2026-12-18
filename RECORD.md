@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（332 条）
+## 四、让检查本身可信（333 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: cover Lua and Bash recording in smoke**
+  - Lua/Bash recorder 已有单元测试，但 `record` 的 CLI 分支和 `coverage.json` 生成只在手动验证里；smoke 没覆盖。
+  - 新增：`scripts/smoke.sh` 在 record 段创建 `$WORK/luarec` 与 `$WORK/bashrec` 两个临时模块（`go.mod` + `src/text.{lua,sh}` 的 `twice(){ echo $(( $1 * 2 )); }`），各自 `scaffold --unit` 后执行 CLI `record --unit`，断言输出含 `Recorded` 且 `coverage.json` 非空；smoke 断言 234→238。
+  - 文档：CHANGELOG 新增 +1。
 - **docs: list Lua and Bash coverage in the manual**
   - 文档准确性：`docs/manual.md` 的“各语言运行时能力一览”原只列到 Swift，没有 Lua/Bash/Scala/Elixir；gate 行的覆盖说明也没有 Lua/Bash。
   - 更新：表内新增 Lua（record/fuzz/bench + `debug.sethook` 覆盖）、Bash（record/fuzz/bench + `BASH_XTRACEFD` 覆盖）、Scala/Elixir（仅 analyze）；gate 行覆盖语言说明补 Lua/Bash 的实现细节。

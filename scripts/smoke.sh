@@ -274,6 +274,17 @@ try "record --only"              "$GO" record --unit "$UNIT" --only count "$CRAT
 try "record --inputs"           bash -c "printf '{\"fn\":\"count\",\"args\":[\"a b\"]}\n' > $WORK/in.jsonl && $GO record --unit $UNIT --inputs $WORK/in.jsonl $CRATE"
 try "record --test-coverage"    bash -c "$GO record --unit $UNIT --test-coverage 'true' $CRATE"
 try "record writes a fingerprint" test -s "$CRATE/recorded-from.json"
+mkdir -p "$WORK/luarec/src" "$WORK/bashrec/src"
+printf 'module luarec\n\ngo 1.24\n' > "$WORK/luarec/go.mod"
+printf 'function twice(n)\n  return n * 2\nend\n' > "$WORK/luarec/src/text.lua"
+"$GO" scaffold --unit src/text.lua "$WORK/luarec/go-ports/lua" >/dev/null 2>&1
+try "Lua record through the CLI" bash -c "cd '$WORK/luarec' && $GO record --unit src/text.lua go-ports/lua 2>&1 | grep -q Recorded"
+try "Lua record writes coverage" test -s "$WORK/luarec/go-ports/lua/coverage.json"
+printf 'module bashrec\n\ngo 1.24\n' > "$WORK/bashrec/go.mod"
+printf 'twice() {\n  echo $(( $1 * 2 ))\n}\n' > "$WORK/bashrec/src/text.sh"
+"$GO" scaffold --unit src/text.sh "$WORK/bashrec/go-ports/bash" >/dev/null 2>&1
+try "Bash record through the CLI" bash -c "cd '$WORK/bashrec' && $GO record --unit src/text.sh go-ports/bash 2>&1 | grep -q Recorded"
+try "Bash record writes coverage" test -s "$WORK/bashrec/go-ports/bash/coverage.json"
 
 echo
 echo "== the port: stubs, driver, wrappers =="

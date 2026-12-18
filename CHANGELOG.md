@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **smoke 覆盖 Lua/Bash CLI record 与 coverage**：`scripts/smoke.sh` 在 record 段新增两个临时 fixture：Lua 与 Bash 各 scaffold + CLI `record --unit`，断言输出 `Recorded` 且写 `coverage.json`（smoke 断言 234→238）。
 - **Bash recorder 收集行覆盖**：`bashRecorderSource` 在有第二个参数时把 `BASH_XTRACEFD=3` 指向 trace 文件、`PS4='@${BASH_SOURCE[0]}:${LINENO}@ '` 并 `set -x`，结束后关闭；`writeBashCoverage` 解析 trace 中 unit 路径的行号写 `coverage.json`（复用 `writeCoverageJSON` 带 sha256）；`record` Bash 分支传 `work/bash-trace.log`；新增 `TestBashRecorderWritesLineCoverage`；README 中/英 Bash 行注明 coverage。
 - **Lua recorder 收集行覆盖**：`luaRecorderSource` 在给出第二个参数时用 `debug.sethook`（line event + `debug.getinfo(2,"S").source` 过滤 unit chunk）收集行号并写 `{"lines":[...]}`；`record` 的 Lua 分支传 `work/lua-lines.json`，用 `writeTracerCoverage` 写 `coverage.json`；新增 `TestLuaRecorderWritesLineCoverage`；README 中/英 Lua 行注明 coverage。
 - **Elixir analyze-only 接线**：`LangOf` 识别 `.ex`/`.exs`，tree-sitter `elixir` grammar 进入 `language()`/`ParseSource`；`elixirExports` 提取 `defmodule` 的公开 `def`（跳过 `defp`），参数为 identifier（type any），Receiver 为模块别名，parse error Blocked；planned 清空；新增 `TestElixirExportsReadsDefmoduleFunctions`；README 中/英移除 Planned 行并更新为 16 种全部 parse 接线；ROADMAP 注明无剩余候选；smoke planned 断言改为“无 planned 语言”；doccheck rule36 允许空 planned map，negative.sh roadmap 对照改为破坏 planned map；站点重建。
