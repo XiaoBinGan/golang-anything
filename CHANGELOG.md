@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 核对 port.sh 模板**：`bridge.BashSource()` 暴露 Bash wrapper 模板，`Run` 复用它；gate 新增 `checkBashFresh`，port.sh 与模板不一致报 `gate: stale generated file: port.sh does not match the bridge template — run bridge`；新增 `TestCheckBashFreshRejectsChangedShellWrapper`；docs/manual.md 更新。
 - **gate 核对 port.rb 模板**：`bridge.RubySource(exports)` 抽取 Ruby stdio wrapper 模板，`Run` 复用它；gate 新增 `checkRubyFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: port.rb does not match the bridge template — run bridge`；新增 `TestCheckRubyFreshRejectsChangedRuby`；docs/manual.md 更新。
 - **gate 核对 port.py 模板**：`bridge.PythonSource(exports)` 抽取 Python stdio wrapper 模板，`Run` 复用它；gate 新增 `checkPythonFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: port.py does not match the bridge template — run bridge`；新增 `TestCheckPythonFreshRejectsChangedPython`；docs/manual.md 更新。
 - **gate 核对 index.cjs 模板**：`bridge.IndexSource(exports)` 抽取 Node 入口模板，`Run` 复用它；gate 新增 `checkIndexFresh`，按 manifest 导出名重建期望并比较，不一致报 `gate: stale generated file: index.cjs does not match the bridge template — run bridge`；新增 `TestCheckIndexFreshRejectsChangedIndex`；docs/manual.md 更新。

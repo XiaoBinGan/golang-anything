@@ -636,6 +636,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkRubyFresh(crate); err != nil {
 		return err
 	}
+	if err := checkBashFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -3076,6 +3079,22 @@ func checkRubyFresh(crateDir string) error {
 	}
 	if string(raw) != bridge.RubySource(names) {
 		return fmt.Errorf("gate: stale generated file: port.rb does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkBashFresh compares port.sh with the bridge Bash template.
+func checkBashFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "port.sh")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if string(raw) != bridge.BashSource() {
+		return fmt.Errorf("gate: stale generated file: port.sh does not match the bridge template — run bridge")
 	}
 	return nil
 }

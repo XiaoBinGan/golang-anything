@@ -25,6 +25,9 @@ type Options struct {
 	Exports  []string
 }
 
+// BashSource is the generated port.sh template with the tab-protocol _go_port_call helper.
+func BashSource() string { return bashWrapper }
+
 // RubySource is the generated port.rb template with one module method per export.
 func RubySource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -380,7 +383,7 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.sh"), []byte(bashWrapper), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.sh"), []byte(BashSource()), 0o644); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.lua"), []byte(luaWrapper), 0o644); err != nil {

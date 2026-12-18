@@ -557,3 +557,21 @@ func TestCheckRubyFreshRejectsChangedRuby(t *testing.T) {
 		t.Errorf("changed port.rb err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckBashFreshRejectsChangedShellWrapper(t *testing.T) {
+	dir := t.TempDir()
+	src := bridge.BashSource()
+	file := filepath.Join(dir, "port.sh")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBashFresh(dir); err != nil {
+		t.Errorf("generated port.sh rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n# changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBashFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed port.sh err = %v, want stale generated file", err)
+	}
+}
