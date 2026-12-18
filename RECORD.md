@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（348 条）
+## 四、让检查本身可信（349 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile native binaries with macOS sample**
+  - 运行时缺口：`profile` 对 C/C++ 原生可执行文件会落到 node 分支；`sample` 路径只识别 `.swift` 源码位置。
+  - 实现：`internal/profile/swift.go` 新增 `isNativeWorkload`（darwin 下按路径存在的可执行普通文件），源码定位正则支持 `.c/.cc/.cpp/.cxx/.rs/.h/.hpp`；`profile.Run` 将 native 与 Swift 共用 `sample` 包装及 `summariseSwiftSample`。
+  - 测试：`internal/profile/native_test.go` 新增 `TestNativeProfilerFindsCHotFunction`（clang -g -O0 编 `hotc.c`，sample 后验证 Hot 含 hot + hotc.c）。
+  - 文档：`docs/manual.md` C/C++ profile 行、README 中/英 C 行补说明；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: require a manifest crate in record**
   - gate 深度续：`manifestMatchesUnit` 未检查 manifest 的 `crate`；crate 为空时，`checkDriverFresh`/`checkControlFresh` 的模板校验会跳过（二者只在 `m.Crate != ""` 时比较），而 record 仍会把该 manifest 哈希记下。
   - 修复：`manifestMatchesUnit` 解析 `crate`，为空时返回 `golang-anything.json has no crate — re-scaffold`；现有 manifest/unit 元数据测试补 crate；新增 `TestManifestMatchesUnitRequiresCrate`。

@@ -87,9 +87,11 @@ func Run(opts Options) (Report, error) {
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
 	isSwift := isSwiftWorkload(opts.Command)
-	if isSwift {
+	isNative := !isPy && !isRb && !isLua && !isBash && !isJava && !isDotnet && !isPhp && !isSwift &&
+		isNativeWorkload(opts.Command)
+	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
-			return Report{}, fmt.Errorf("profiling a Swift executable needs macOS `sample`: %w", err)
+			return Report{}, fmt.Errorf("profiling a native or Swift executable needs macOS `sample`: %w", err)
 		}
 	}
 	if isPhp {
@@ -118,7 +120,7 @@ func Run(opts Options) (Report, error) {
 		args := append([]string{scriptPath}, bashArgs...)
 		cmd = exec.Command("bash", args...)
 		cmd.Env = append(os.Environ(), "BASH_ENV="+initPath)
-	} else if isSwift {
+	} else if isSwift || isNative {
 		swiftSamplePath = filepath.Join(profDir, "swift-sample.txt")
 		script := `"$@" & pid=$!; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid`
 		args := append([]string{"-c", script, "sh"}, opts.Command...)
@@ -218,7 +220,7 @@ func Run(opts Options) (Report, error) {
 	} else if isBash {
 		path = bashTracePath
 		hot, samples = summariseBash(path, repo)
-	} else if isSwift {
+	} else if isSwift || isNative {
 		path = swiftSamplePath
 		raw, err := os.ReadFile(path)
 		if err != nil {

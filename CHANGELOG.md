@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **原生可执行文件 profile（macOS sample）**：`profile` 识别直接执行的本机 Mach-O 可执行文件（`isNativeWorkload`），与 Swift 共用 `sample` 包装和 `summariseSwiftSample`；源码定位正则扩展到 `.c/.cc/.cpp/.cxx/.rs/.h/.hpp`；新增 `TestNativeProfilerFindsCHotFunction`；manual C/C++ 行与 README 中/英补 profile 说明。
 - **record 要求 manifest 有 crate**：manifest.crate 为空时，gate 的 driver/portctl 模板校验都会跳过；`manifestMatchesUnit` 现在拒绝空 crate（`golang-anything.json has no crate — re-scaffold`）；`TestManifestMatchesUnit` 的临时 manifest 补 crate，新增 `TestManifestMatchesUnitRequiresCrate`；docs/manual.md 更新。
 - **record 核对 manifest export 元数据**：`manifestMatchesUnit` 原来只比较 name；现比较 params 类型序列、returns、blocked、receiver、extension、throw_lines，与当前 `analyze.Unit.Exports` 不一致时返回 `golang-anything.json export %q does not match the analyzed unit — re-scaffold`；新增 `TestManifestMatchesUnitChecksMetadata`（匹配通过，params 改为 string 报 export mismatch）；docs/manual.md 更新。
 - **record 同时核对 manifest 的 unit 路径**：在 record 前把 manifest.unit 改到另一个同名/相似单元可以绕开 `manifestMatchesUnit` 的导出检查（以及 coverage 定位）；新增检查 `m.Unit != "" && m.Unit != unit.ID` 时报 `golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold`；`TestManifestMatchesUnit` 增加 unit 不匹配断言；docs/manual.md 更新。

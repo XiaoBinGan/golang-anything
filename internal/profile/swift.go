@@ -2,6 +2,7 @@ package profile
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -33,7 +34,8 @@ func isSwiftWorkload(command []string) bool {
 
 var (
 	swiftCallFrame = regexp.MustCompile(`^[\s+!:|]*(\d+)\s+(.*?)  \(in ([^)]+)\)`)
-	swiftLocation  = regexp.MustCompile(`([^\s]+\.swift):(\d+)`)
+	// Native C/C++/Rust binaries sampled by macOS `sample` carry source locations the same way Swift does.
+	swiftLocation = regexp.MustCompile(`([^\s]+\.(?:swift|c|cc|cpp|cxx|rs|h|hpp)):(\d+)`)
 )
 
 // summariseSwiftSample reads macOS `sample` output: call-graph frames give a Swift symbol's source
@@ -139,4 +141,21 @@ func summariseSwiftSample(raw []byte, repo string) ([]Hot, int, error) {
 	}
 	sortHot(out)
 	return out, total, nil
+}
+
+// isNativeWorkload recognizes a directly executed Mach-O executable, which macOS `sample` can inspect.
+// Script interpreters (node/python/ruby/php/bash) are excluded by requiring a path that is a regular file.
+func isNativeWorkload(command []string) bool {
+	if len(command) == 0 || runtime.GOOS != "darwin" {
+		return false
+	}
+	path := command[0]
+	if !strings.Contains(path, "/") {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return false
+	}
+	return true
 }
