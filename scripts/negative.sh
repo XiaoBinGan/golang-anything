@@ -1292,6 +1292,18 @@ cp ${NEG}/negative-unit.ts testdata/sample/src/text.ts
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the sample crate gates after restoring the original unit" $?
 
+# 73. manifest integrity: a changed golang-anything.json (even harmless whitespace) must not silently
+#     drop exports from the gate's required set; gate checks the recorded manifest_sha256.
+cp testdata/sample/port-rs/golang-anything.json ${NEG}/negative-manifest.json
+printf '\n' >> testdata/sample/port-rs/golang-anything.json
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-manifest.err 2>&1
+expect_fail "gate rejects a golang-anything.json changed after record" $?
+grep -q 'stale manifest' ${NEG}/negative-manifest.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-manifest.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-manifest.json testdata/sample/port-rs/golang-anything.json
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring golang-anything.json" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

@@ -598,6 +598,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkCasesFresh(crate); err != nil {
 		return err
 	}
+	if err := checkManifestFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2691,6 +2694,30 @@ func checkRecordingFresh(crateDir string) error {
 	}
 	if got != meta.SHA256 {
 		return fmt.Errorf("gate: stale recording: %s changed since record (fingerprint mismatch) — re-record", unit)
+	}
+	return nil
+}
+
+// checkManifestFresh verifies that golang-anything.json still matches the manifest_sha256 written by the
+// last record. Editing the manifest can drop exports from the gate's required set.
+func checkManifestFresh(crateDir string) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "recorded-from.json"))
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		ManifestSHA256 string `json:"manifest_sha256"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || meta.ManifestSHA256 == "" {
+		return nil
+	}
+	manifestPath := filepath.Join(crateDir, "golang-anything.json")
+	got, err := record.FingerprintOf(manifestPath)
+	if err != nil {
+		return fmt.Errorf("gate: stale manifest: cannot read golang-anything.json to verify the recording: %w", err)
+	}
+	if got != meta.ManifestSHA256 {
+		return fmt.Errorf("gate: stale manifest: golang-anything.json changed since record (fingerprint mismatch) — re-record")
 	}
 	return nil
 }

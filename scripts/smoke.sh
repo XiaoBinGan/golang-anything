@@ -822,9 +822,9 @@ function Boom ($a) {
 PS
 printf 'module ps3\n\ngo 1.24\n' > "$WORK/ps3/go.mod"
 ( cd "$WORK/ps3" && "$GO" scaffold --unit src/boom.ps1 go-ports/boom-ps >/dev/null &&
-  "$GO" record --unit src/boom.ps1 go-ports/boom-ps >/dev/null 2>&1 &&
   sed -i.bak 's|example.com/boom-ps|ps3/go-ports/boom-ps|g' go-ports/boom-ps/*.go go-ports/boom-ps/golang-anything.json go-ports/boom-ps/cmd/*/main.go &&
-  rm -f go-ports/boom-ps/*.bak go-ports/boom-ps/cmd/*/*.bak )
+  rm -f go-ports/boom-ps/*.bak go-ports/boom-ps/cmd/*/*.bak &&
+  "$GO" record --unit src/boom.ps1 go-ports/boom-ps >/dev/null 2>&1 )
 python3 - "$WORK/ps3/go-ports/boom-ps/port.go" <<'PYFIX'
 import sys
 p = sys.argv[1]

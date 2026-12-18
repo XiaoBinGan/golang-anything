@@ -1,5 +1,6 @@
 {
   "cases_sha256": "8d79d44379165dd1",
+  "manifest_sha256": "2b1a4ee633be1f90",
   "sha256": "bbf9da2b11e3a136",
   "throws": 1,
   "unit": "src/text.ts"

@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（325 条）
+## 四、让检查本身可信（326 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record and verify the manifest hash**
+  - gate 深度续：`golang-anything.json` 是 gate 的导出/Blocked 清单；之前没有任何完整性核对，改写它（例如删掉 export）就能让 gate 不再要求对应用例。
+  - 修复：`internal/record/record.go` 的 `summarise` 新增 `manifest_sha256`（`golang-anything.json` 的 `fingerprint.Of`）；`main.go` 新增 `checkManifestFresh(crate)`（无字段兼容旧记录；manifest 读不了/指纹不符报 `gate: stale manifest: …`），runGate 在 diff 前调用，位于 `checkRecordingFresh`/`checkCasesFresh` 之后。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsChangedManifest`（fresh 通过，追加空格改指纹后报 stale manifest）。
+  - 负向对照：`scripts/negative.sh` 新增第 73 条（备份 sample manifest，追加换行后 gate 必须失败且 stderr 含 `stale manifest`；恢复后干净 sample 通过）；控制总数 75→76。
+  - 文档：`docs/manual.md` gate 行补 manifest 指纹与 `stale manifest`；站点重建（docs/manual.html）；CHANGELOG 新增 +1；sample recorded-from 由 hero 重新生成（含 manifest_sha256）。
 - **feat: add Bash to the fuzz runner**
   - Bash fuzz 缺口：`fuzz` original runner 没有 `.sh`/`.bash`，会落入 node，无法询问原式 fresh calls。
   - 修复：`internal/record/bash_recorder.go` 抽出 `BashAnswersSource(unitPath, []BashCall)` 与 `bashRecorderSource(..., includePlan bool, ...)`；`internal/fuzz/fuzz.go` 增加 `.sh`/`.bash` 分支，按 manifest export 参数类型构造 `record.BashCall`，生成 `work/fuzz-original.sh` 并用 `bash` 执行写 `origOut`。

@@ -267,3 +267,28 @@ func TestCheckRecordingFreshRejectsChangedUnit(t *testing.T) {
 		t.Errorf("changed unit err = %v, want stale recording", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsChangedManifest(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := fmt.Sprintf(`{"unit":"u.ts","sha256":"x","throws":0,"manifest_sha256":"%s"}`, sha)
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err != nil {
+		t.Errorf("fresh manifest rejected: %v", err)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"exports":[]} `), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "stale manifest") {
+		t.Errorf("changed manifest err = %v, want stale manifest", err)
+	}
+}
