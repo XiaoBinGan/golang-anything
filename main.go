@@ -544,6 +544,9 @@ func runScaffold(args []string) error {
 	path := *crate
 	if path == "" {
 		path = "example.com/" + filepath.Base(dir)
+		if modulePath, ok := record.CratePathFromModule(dir); ok {
+			path = modulePath
+		}
 	}
 	var onlyList []string
 	if *only != "" {

@@ -1599,7 +1599,7 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	if m.Crate == "" {
 		return fmt.Errorf("golang-anything.json has no crate — re-scaffold")
 	}
-	if want, ok := expectedCrateFromModule(crateDir); ok && m.Crate != want {
+	if want, ok := CratePathFromModule(crateDir); ok && m.Crate != want {
 		return fmt.Errorf("golang-anything.json crate %q does not match module path %q — re-scaffold", m.Crate, want)
 	}
 	haveFiles := map[string]bool{}
@@ -1667,8 +1667,8 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	return nil
 }
 
-// expectedCrateFromModule computes the import path of crateDir from the nearest go.mod module line.
-func expectedCrateFromModule(crateDir string) (string, bool) {
+// CratePathFromModule computes the import path of crateDir from the nearest go.mod module line.
+func CratePathFromModule(crateDir string) (string, bool) {
 	abs, err := filepath.Abs(crateDir)
 	if err != nil {
 		return "", false
