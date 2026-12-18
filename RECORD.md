@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（349 条）
+## 四、让检查本身可信（350 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: check manifest files in record**
+  - gate 深度续：`manifestMatchesUnit` 只核对 unit/crate/exports 元数据，未核对 manifest.files；在 record 前删/改 files（例如指向别的 unit 文件列表）仍可被接受。
+  - 修复：`manifestMatchesUnit` 解析 `files`，按集合与 `analyze.Unit.Files` 比较，差异报 `golang-anything.json files do not match the analyzed unit (manifest-only: …; unit-only: …) — re-scaffold`。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitChecksFiles`，并给现有 manifest fixture 补 files。
+  - 文档：`docs/manual.md` record 行补 files；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: profile native binaries with macOS sample**
   - 运行时缺口：`profile` 对 C/C++ 原生可执行文件会落到 node 分支；`sample` 路径只识别 `.swift` 源码位置。
   - 实现：`internal/profile/swift.go` 新增 `isNativeWorkload`（darwin 下按路径存在的可执行普通文件），源码定位正则支持 `.c/.cc/.cpp/.cxx/.rs/.h/.hpp`；`profile.Run` 将 native 与 Swift 共用 `sample` 包装及 `summariseSwiftSample`。

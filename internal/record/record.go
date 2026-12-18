@@ -1574,8 +1574,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		return err
 	}
 	var m struct {
-		Unit    string `json:"unit"`
-		Crate   string `json:"crate"`
+		Unit    string   `json:"unit"`
+		Crate   string   `json:"crate"`
+		Files   []string `json:"files"`
 		Exports []struct {
 			Name       string   `json:"name"`
 			Params     []string `json:"params"`
@@ -1594,6 +1595,31 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	}
 	if m.Crate == "" {
 		return fmt.Errorf("golang-anything.json has no crate — re-scaffold")
+	}
+	haveFiles := map[string]bool{}
+	for _, f := range unit.Files {
+		haveFiles[f] = true
+	}
+	wantFiles := map[string]bool{}
+	for _, f := range m.Files {
+		wantFiles[f] = true
+	}
+	var fileExtra, fileMissing []string
+	for f := range wantFiles {
+		if !haveFiles[f] {
+			fileExtra = append(fileExtra, f)
+		}
+	}
+	for f := range haveFiles {
+		if !wantFiles[f] {
+			fileMissing = append(fileMissing, f)
+		}
+	}
+	if len(fileExtra) > 0 || len(fileMissing) > 0 {
+		sort.Strings(fileExtra)
+		sort.Strings(fileMissing)
+		return fmt.Errorf("golang-anything.json files do not match the analyzed unit (manifest-only: %s; unit-only: %s) — re-scaffold",
+			strings.Join(fileExtra, ", "), strings.Join(fileMissing, ", "))
 	}
 	have := map[string]analyze.Export{}
 	for _, e := range unit.Exports {
