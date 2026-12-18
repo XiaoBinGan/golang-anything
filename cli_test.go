@@ -656,3 +656,24 @@ func TestCheckJavaFreshRejectsChangedJava(t *testing.T) {
 		t.Errorf("changed Port.java err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckKotlinFreshRejectsChangedKotlin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := bridge.KotlinSource([]string{"twice"})
+	file := filepath.Join(dir, "Port.kt")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkKotlinFresh(dir); err != nil {
+		t.Errorf("generated Port.kt rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkKotlinFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed Port.kt err = %v, want stale generated file", err)
+	}
+}

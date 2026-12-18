@@ -25,6 +25,16 @@ type Options struct {
 	Exports  []string
 }
 
+// KotlinSource is the generated Port.kt template with one wrapper per export.
+func KotlinSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf(
+			"    fun %s(vararg args: Any?): String = call(\"%s\", *args)\n", name, name))
+	}
+	return fmt.Sprintf(ktWrapper, strings.Join(wrappers, ""))
+}
+
 // JavaSource is the generated Port.java template with one static wrapper per export.
 func JavaSource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -357,13 +367,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	ktWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		ktWrappers = append(ktWrappers, fmt.Sprintf(
-			"    fun %s(vararg args: Any?): String = call(\"%s\", *args)\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "Port.kt"),
-		[]byte(fmt.Sprintf(ktWrapper, strings.Join(ktWrappers, ""))), 0o644); err != nil {
+		[]byte(KotlinSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 
