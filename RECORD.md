@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（386 条）
+## 四、让检查本身可信（387 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: cover explicit scaffold crate override**
+  - 新默认值可能遮蔽显式 `--crate`：`runScaffold` 现在优先从 go.mod 推导，需要确认显式参数仍生效。
+  - 测试：`cli_test.go` 新增 `TestScaffoldExplicitCrateBeatsModulePath`，在带 go.mod 的临时目录传 `--crate example.com/custom`，断言 manifest.crate 为显式值。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: reject unsafe manifest file paths in record**
   - gate 深度续：gate 已拒绝 manifest.files 的空/绝对/越界路径，但 record 的 `manifestMatchesUnit` 仍可在 files 集合比较前接受这些路径（虽然正常 unit.Files 是相对的）。
   - 修复：`manifestMatchesUnit` 在遍历 wantFiles 时 clean 后检查空串、绝对路径、`..`/`../`，命中报 `golang-anything.json files contain unsafe path %q — re-scaffold`。

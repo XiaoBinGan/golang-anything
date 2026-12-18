@@ -933,3 +933,33 @@ func TestCheckRecordingFreshRejectsUnsafeUnit(t *testing.T) {
 		t.Errorf("unsafe recorded unit err = %v, want unit path not relative", err)
 	}
 }
+
+func TestScaffoldExplicitCrateBeatsModulePath(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "lib.ts"), []byte("export function twice(n: number) { return n * 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crate := filepath.Join(root, "go-ports", "u")
+	if err := runScaffold([]string{"--unit", "src/lib.ts", "--crate", "example.com/custom", crate}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Crate string `json:"crate"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Crate != "example.com/custom" {
+		t.Fatalf("explicit crate = %q, want example.com/custom", m.Crate)
+	}
+}
