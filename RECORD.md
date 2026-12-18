@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（341 条）
+## 四、让检查本身可信（342 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add Bash enable/disable takeover**
+  - 运行时缺口：Bash 已能 record/fuzz/bench/profile/coverage，但 `enable` 没有 `.sh`/`.bash` 块；`takeover` 拒绝 Bash。
+  - 实现：`internal/switched/switched.go` 的 `takeover` 识别 `.sh`/`.bash`，`needed` 要求 `port.sh`+`portctl`，`renderBash` 生成 `# >>>` 块（`source "<rel>/port.sh"` + 每个导出的 `name() { _go_port_call "name" "$@"; }`）；`internal/bridge/bridge.go` 写 `port.sh`（`_GO_PORTCTL` 解析 env 或同目录 portctl，`_go_port_call` 用 tab 协议，解析 `ok\t`/`err\t`）并把 port.sh 加入返回 files。
+  - 测试：`internal/switched/bash_test.go` `TestBashEnableAndDisableAreByteIdentical`（块含 `_go_port_call`/`port.sh`，disable 字节还原）；bridge test 加入 port.sh 与 tab 断言。
+  - 文档：docs/enable.md、ROADMAP.md、docs/readme/README_zh.md 与 PARITY.md 的接管表/计数改为十一种；README.md 改 eleven；CHANGELOG 新增 +1。
 - **feat: verify cmd/portctl against the bridge template**
   - gate 深度续：`cmd/portctl/main.go` 是 `check` 包装调用的 stdio 控制进程，改写它可以报告端口没算出的答案；gate 不直接使用 portctl，但 `check` 的证明链依赖生成模板。
   - 修复：`internal/bridge/bridge.go` 抽出并导出 `ControlSource()`（bridge.Run 用它写 portctl）；`main.go` 新增 `checkControlFresh(crate)`，portctl 存在且内容不等于 `bridge.ControlSource()` 报 `gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge`，runGate 在 wire 检查之后调用。

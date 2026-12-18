@@ -328,6 +328,26 @@ try "a Python unit takes over through its own block" bash -c "
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.py m.py.before
 "
+# Bash takeover: the block redefines the function at the end of the file; the distinguishing answer 7 proves
+# the call went through port.sh/portctl, and disabling is byte-identical.
+mkdir -p "$WORK/bashtake"
+printf 'twice() {\n  echo $(( $1 * 2 ))\n}\n' > "$WORK/bashtake/m.sh"
+printf 'module smoke-bashtake\n\ngo 1.24\n' > "$WORK/bashtake/go.mod"
+try "a Bash function takes over through its own block" bash -c "
+  set -e
+  cd '$WORK/bashtake'
+  $GO scaffold --unit m.sh go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|example.com/p-go|smoke-bashtake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go 2>/dev/null || sed -i 's|example.com/p-go|smoke-bashtake/go-ports/p-go|g' go-ports/p-go/*.go go-ports/p-go/golang-anything.json go-ports/p-go/cmd/*/main.go
+  $GO record --unit m.sh go-ports/p-go >/dev/null 2>&1
+  sed -i '' 's|return nil, fmt.Errorf(\"not implemented: port twice\")|var n int; p := new(int); fmt.Sscanf(fmt.Sprint(args[0]), \"%d\", p); n = *p; return n*2 + 1, nil|' go-ports/p-go/port.go
+  cp m.sh m.sh.before
+  $GO bridge go-ports/p-go >/dev/null 2>&1
+  $GO build go-ports/p-go >/dev/null 2>&1
+  $GO enable go-ports/p-go >/dev/null 2>&1
+  test \"\$(bash -c 'source m.sh; twice 3')\" = 7
+  $GO disable go-ports/p-go >/dev/null 2>&1
+  cmp -s m.sh m.sh.before
+"
 # `bridge` also writes port.php for any crate; a PHP caller needs it to reach the stdio bridge. The answer 7 is the distinguishing
 # one: a wrapper that silently returned the original's 6 would pass an equality check.
 mkdir -p "$WORK/phpport"

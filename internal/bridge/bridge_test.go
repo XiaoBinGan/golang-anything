@@ -16,7 +16,7 @@ func TestRunWritesEveryWrapperAndTheWireEachSpeaks(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	// `portctl` itself is compiled by `build`; what `bridge` writes is its source, `cmd/portctl/main.go`.
-	for _, want := range []string{"index.cjs", "port.py", "port.rb", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "Port.swift", "answer.go"} {
+	for _, want := range []string{"index.cjs", "port.py", "port.rb", "port.sh", "port.php", "Port.cs", "Port.java", "Port.kt", "port.ps1", "Port.swift", "answer.go"} {
 		found := false
 		for _, f := range files {
 			if filepath.Base(f) == want {
@@ -30,7 +30,7 @@ func TestRunWritesEveryWrapperAndTheWireEachSpeaks(t *testing.T) {
 			t.Errorf("%s was reported but is not on disk: %v", want, err)
 		}
 	}
-	tab := map[string]bool{"Port.java": true, "Port.kt": true, "port.ps1": true, "Port.swift": true}
+	tab := map[string]bool{"Port.java": true, "Port.kt": true, "port.ps1": true, "Port.swift": true, "port.sh": true}
 	for name := range tab {
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

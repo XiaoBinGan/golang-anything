@@ -77,6 +77,8 @@ func takeover(unit string) (string, bool) {
 		return "swift", true
 	case ".rs":
 		return "rust", true
+	case ".sh", ".bash":
+		return "bash", true
 	}
 	return "", false
 }
@@ -116,7 +118,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift) and Rust (.rs) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift), Rust (.rs) and Bash (.sh .bash) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -159,6 +161,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "rust" {
 		needed = []string{"portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "bash" {
+		needed = []string{"port.sh", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -397,6 +403,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderSwift(opts, names, rel, original, name)
 	} else if kind == "rust" {
 		return renderRust(opts, names, rel, original, name)
+	} else if kind == "bash" {
+		return renderBash(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -949,4 +957,19 @@ func sortedKeys(m map[string][]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// renderBash rebinds shell functions at the end of the file: Bash keeps the last definition, so the
+// original functions stay where they are and the block replaces them with calls into port.sh.
+func renderBash(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	b.WriteString("# The original below is unchanged; every call now goes to the Go port over the stdio bridge.\n")
+	fmt.Fprintf(&b, "source %q\n", filepath.ToSlash(rel)+"/port.sh")
+	sort.Strings(names)
+	for _, fn := range names {
+		fmt.Fprintf(&b, "%s() { _go_port_call %q \"$@\"; }\n", fn, fn)
+	}
+	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
+	return b.String()
 }

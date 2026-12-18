@@ -1,7 +1,7 @@
 # `enable`：把调用切到 Go，再按字节切回来
 
 `enable` 在单元文件里写一段**块**，把原来的函数/方法接到 Go 端口上；`disable` 按标记删掉块，文件**逐字节**回到原样。
-十种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
+十一种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
 
 | 语言 | 动作 | 谁在帮忙 |
 | --- | --- | --- |
@@ -15,9 +15,10 @@
 | PowerShell | **重新定义同名函数**（后定义的生效，所以不需要改名） | `port.ps1` + `portctl`（tab） |
 | Swift | **重命名原声明**再定义同名包装（顶层函数与单个类型内的 static/class func；默认参数拒绝） | `Port.swift` + `portctl`（tab） |
 | Rust | **重命名原声明**再定义同名顶层函数（块内自带 `std` 版 tab 协议模块） | `portctl`（tab） |
+| Bash | **重新定义同名函数**（后者生效，所以不需要改名） | `port.sh` + `portctl`（tab） |
 
-Java / Kotlin / PowerShell / Swift 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：前三门的标准库没有 JSON 解析器，PowerShell 用同一条线是
-为了让这四个包装共用一套实现（它本来有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余五种（TS/JS、Python、Ruby、PHP、C#）走 JSON。
+Java / Kotlin / PowerShell / Swift / Bash 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
+是为了让包装共用一套实现（PowerShell 本有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余五种（TS/JS、Python、Ruby、PHP、C#）走 JSON。
 
 ## 为什么「重命名」这条对六种语言都成立
 
@@ -37,7 +38,7 @@ Java / Kotlin / PowerShell / Swift 走 **tab 协议**（`name\targ` 进、`ok\tv
 ./scripts/smoke.sh | grep -E '^ok +enable|^ok +disable \(byte for byte\)'
 ```
 
-合起来覆盖全部十种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust）。
+合起来覆盖全部十一种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash）。
 
 每条链都证明**可区分的答案**，而不是「两边都等于 6」：
 

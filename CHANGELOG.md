@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Bash takeover（enable/disable）**：`switched.takeover` 识别 `.sh`/`.bash`，`renderBash` 在文件末尾重新定义同名函数调用 `_go_port_call`；`bridge` 新增 `port.sh`（`portctl --tab`，每调用一次子进程，`ok\t`/`err\t` 解析）；`Enable` 要求 `port.sh` + `portctl`；新增 `TestBashEnableAndDisableAreByteIdentical` 与 bridge wrapper 断言；docs/enable、ROADMAP、README 中/英、PARITY 接管表加 Bash（十一种接管）。
 - **gate 用模板核对 `cmd/portctl/main.go`**：`check` 的包装调用 portctl，改写它可以报告端口没算出的答案；抽出 `bridge.ControlSource()`，新增 `checkControlFresh`，与模板不一致报 `gate: stale generated file: cmd/portctl/main.go does not match the bridge template — run bridge`；negative.sh 新增第 76 条对照（修改 portctl 必须红，恢复后通过）；对照总数 78→79；新增 `TestCheckControlFreshRejectsChangedPortctl`。
 - **Bash profile**：`internal/profile/bash.go` 新增 `isBashWorkload`、`bashProfileInit`（`BASH_ENV` 打开 fd 3、`BASH_XTRACEFD=3`、PS4 带 `EPOCHREALTIME`/源文件/函数/行号、`set -x`）与 `summariseBash`（相邻 trace 时间差归因到前一命令，输出 hot 行）；`profile.Run` 识别 bash workload 并复用 Python profile 行格式；新增 `TestBashProfilerFindsHotFunction`；README 中/英 Bash 行与 manual 表补 profile。
 - **Lua profile**：`internal/profile/lua.go` 的 `luaProfiler` 在 LuaJIT/Lua debug call/return hook 上维护调用栈和 `os.clock` self 时间，输出与 Python profile 相同的 rows；`profile.Run` 识别 `luajit`/`lua` workload（或裸 `.lua`），运行 `lua-profile.json` 并用 `summarisePython` 映射 hot 函数；新增 `TestLuaProfilerFindsHotFunction`；README 中/英 Lua 行与 manual 表补 profile。
