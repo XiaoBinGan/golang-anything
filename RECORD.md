@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（331 条）
+## 四、让检查本身可信（332 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: list Lua and Bash coverage in the manual**
+  - 文档准确性：`docs/manual.md` 的“各语言运行时能力一览”原只列到 Swift，没有 Lua/Bash/Scala/Elixir；gate 行的覆盖说明也没有 Lua/Bash。
+  - 更新：表内新增 Lua（record/fuzz/bench + `debug.sethook` 覆盖）、Bash（record/fuzz/bench + `BASH_XTRACEFD` 覆盖）、Scala/Elixir（仅 analyze）；gate 行覆盖语言说明补 Lua/Bash 的实现细节。
+  - 文档：站点重建（docs/manual.html）；CHANGELOG 修掉 +1。
 - **feat: measure Bash line coverage while recording**
   - Bash runtime 缺口：Bash record 写 cases 但没有 coverage.json；gate 不显示 original coverage。
   - 实现：`internal/record/bash_recorder.go` 在有 `arg[2]` 时 `exec 3>"$2"; BASH_XTRACEFD=3; PS4='@${BASH_SOURCE[0]}:${LINENO}@ '; set -x`，结束时 `set +x` 并关闭 fd 3；`internal/record/coverage.go` 新增 `writeBashCoverage(path, unitPath, crateDir)`，从 trace 行里提取 `@<unit>:line@` 的 unit 行号，用 `writeCoverageJSON` 写带 sha256 的 coverage.json；`record.go` Bash 分支传 `work/bash-trace.log` 并在运行后调用。
