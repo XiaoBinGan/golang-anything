@@ -126,7 +126,7 @@ var ReadableExtensions = []string{
 	".ts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts",
 	".py", ".pyi", ".rb", ".rake", ".php", ".java", ".kt", ".kts", ".cs", ".ps1", ".psm1",
 	".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh",
-	".rs", ".swift", ".lua", ".scala", ".sc",
+	".rs", ".swift", ".lua", ".scala", ".sc", ".sh", ".bash",
 }
 
 // unsupported names the extensions that mark a source file this tool cannot read. They are counted so the
@@ -137,7 +137,7 @@ var ReadableExtensions = []string{
 var unsupported = map[string]bool{
 	".h": true, ".go": true,
 	".m": true, ".mm": true, ".ex": true, ".exs": true,
-	".pl": true, ".sh": true, ".bash": true, ".zsh": true, ".sql": true,
+	".pl": true, ".zsh": true, ".sql": true,
 }
 
 // Run analyzes root.

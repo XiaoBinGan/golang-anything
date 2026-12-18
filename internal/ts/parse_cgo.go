@@ -7,10 +7,12 @@ package ts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 
 	sitter "github.com/smacker/go-tree-sitter"
+	"github.com/smacker/go-tree-sitter/bash"
 	"github.com/smacker/go-tree-sitter/c"
 	"github.com/smacker/go-tree-sitter/cpp"
 	"github.com/smacker/go-tree-sitter/csharp"
@@ -62,6 +64,9 @@ func language(l Lang) *sitter.Language {
 	case Scala:
 		// Grammar only: analyze extracts object methods and top-level defs; no recorder yet.
 		return scala.GetLanguage()
+	case Bash:
+		// Grammar only: analyze extracts shell function definitions; no recorder yet.
+		return bash.GetLanguage()
 	case PowerShell:
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
@@ -144,6 +149,10 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 	}
 	if lang == Scala {
 		out.Fns = append(out.Fns, scalaExports(root, text)...)
+		return out, nil
+	}
+	if lang == Bash {
+		out.Fns = append(out.Fns, bashExports(root, src, text)...)
 		return out, nil
 	}
 	if lang == Swift {
@@ -1903,5 +1912,60 @@ func scalaExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 			}
 		}
 	}
+	return out
+}
+
+// bashExports reads top-level shell function definitions and infers positional parameters from `$1`,
+// `${2}` and similar expansions in the body. Shell has no declared types or return annotations.
+func bashExports(root *sitter.Node, src []byte, text func(*sitter.Node) string) []Fn {
+	var out []Fn
+	var walkParams func(n *sitter.Node, seen map[int]bool)
+	walkParams = func(n *sitter.Node, seen map[int]bool) {
+		if n == nil {
+			return
+		}
+		if n.Type() == "variable_name" {
+			name := text(n)
+			if len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
+				seen[int(name[0]-'0')] = true
+			}
+		}
+		for i := 0; i < int(n.NamedChildCount()); i++ {
+			walkParams(n.NamedChild(i), seen)
+		}
+	}
+	for i := 0; i < int(root.NamedChildCount()); i++ {
+		n := root.NamedChild(i)
+		if n.Type() != "function_definition" {
+			continue
+		}
+		name := ""
+		for j := 0; j < int(n.NamedChildCount()); j++ {
+			if c := n.NamedChild(j); c.Type() == "word" {
+				name = text(c)
+				break
+			}
+		}
+		if name == "" || strings.HasPrefix(name, "_") {
+			continue
+		}
+		fn := Fn{Name: name, Line: int(n.StartPoint().Row) + 1, EndLine: int(n.EndPoint().Row) + 1, Params: []Param{}}
+		seen := map[int]bool{}
+		walkParams(n, seen)
+		max := 0
+		for idx := range seen {
+			if idx > max {
+				max = idx
+			}
+		}
+		for idx := 1; idx <= max; idx++ {
+			fn.Params = append(fn.Params, Param{Name: "arg" + fmt.Sprint(idx), Type: "any"})
+		}
+		if n.HasError() {
+			fn.Blocked = "sits inside a parse error: the parser recovered around it, so its signature is a guess"
+		}
+		out = append(out, fn)
+	}
+	_ = src
 	return out
 }

@@ -125,6 +125,9 @@ const (
 	// Scala is wired for `analyze` only: object methods and top-level defs are extracted; record and takeover
 	// are not written yet.
 	Scala Lang = "scala"
+	// Bash is wired for `analyze` only: shell function definitions are extracted; record and takeover are not
+	// written yet.
+	Bash Lang = "bash"
 )
 
 // LangOf picks a grammar from a file name, and reports whether it knows the language.
@@ -163,6 +166,8 @@ func LangOf(path string) (Lang, bool) {
 		return Lua, true
 	case strings.HasSuffix(path, ".scala"), strings.HasSuffix(path, ".sc"):
 		return Scala, true
+	case strings.HasSuffix(path, ".sh"), strings.HasSuffix(path, ".bash"):
+		return Bash, true
 	}
 	return "", false
 }

@@ -911,14 +911,14 @@ try "analyze and map name the languages on the roadmap" bash -c "
   set -e
   cd '$WORK/planned'
   out=\$($GO analyze . 2>&1)
-  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Bash, Elixir'
+  printf '%s' \"\$out\" | grep -q 'on the roadmap, grammar already in the parser: Elixir'
   printf '%s' \"\$out\" | grep -q 'ROADMAP 第六节'
   # The same fact has to reach an agent that reads --json, not only a person reading the text.
   $GO analyze --json . 2>/dev/null | grep -q '\"planned\"'
   $GO analyze --json . 2>/dev/null | grep -q '\"Elixir\"'
   # The map is the page a reader keeps: an empty table with no explanation is the answer "there is nothing here".
   ! $GO map --dry-run . 2>/dev/null | grep -q 'this build reads nothing for: .swift'
-  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Bash, Elixir'
+  $GO map --dry-run . 2>/dev/null | grep -q 'grammar already in the parser: Elixir'
   # The note explains a hole; it must not become the plan. A repository with one readable and one unread source file has
   # to print both the note and the unit it can carry.
   rm -rf '$WORK/mixed' && mkdir -p '$WORK/mixed/src'

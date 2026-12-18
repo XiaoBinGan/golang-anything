@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（322 条）
+## 四、让检查本身可信（323 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire Bash analyze-only into the parser**
+  - roadmap §6 续：Bash grammar 已在 parser 依赖中；本轮只做 analyze（顶层 shell function 提取），不写 recorder/takeover。
+  - 实现：`internal/ts/types.go` 新增 `Bash Lang`，`LangOf` 识别 `.sh`/`.bash`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/bash`、`language()` 返回 `bash.GetLanguage()`、`ParseSource` 调 `bashExports`。`bashExports` 只读顶层 `function_definition`，取第一个 `word` 作名字，递归 body 的 `variable_name` 中 `$1..$9` 推断 `argN` 参数（type any），跳过 `_` 开头与 parse error（Blocked）。新增 `internal/ts/bash_test.go` `TestBashExportsReadsFunctionsAndPositionalArgs`。
+  - 文档/夹具：`internal/analyze/planned.go` 删除 `.sh`/`.bash`；ReadableExtensions 加 `.sh`/`.bash`，unsupported 删除它们但保留 `.zsh`；`ROADMAP.md` 候选改为唯一 Elixir 并注明 Bash analyze-only；README（英/中）加 Bash analyze only 行、移除 Planned 的 Bash、更新计数为 15/1；smoke planned 断言改为只有 `Elixir`；`empty_test.go` 改用 `.ex`；`negative.sh` 的 roadmap 移除对照改为删除所有 Elixir 计划条目；站点重建。
+  - 测试：Bash 新测试 + 既有 analyze/ts 测试（见提交）。
 - **feat: wire Scala analyze-only into the parser**
   - roadmap §6 续：Scala grammar 已在 parser 依赖中；本轮只做 analyze（`object` 方法与顶层 def 提取），不写 recorder/takeover。
   - 实现：`internal/ts/types.go` 新增 `Scala Lang`，`LangOf` 识别 `.scala`/`.sc`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/scala`、`language()` 返回 `scala.GetLanguage()`、`ParseSource` 调 `scalaExports`。`scalaExports` 下钻 `object_definition` 的 `template_body` 取 `function_definition`（Method/Receiver、参数名与类型、返回类型、parse error Blocked），也读顶层 `function_definition`；class 实例方法暂不提取。新增 `internal/ts/scala_test.go` `TestScalaExportsReadsObjectMethods`。

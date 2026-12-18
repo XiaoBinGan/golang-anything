@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Bash analyze-only 接线**：`LangOf` 识别 `.sh`/`.bash`，tree-sitter `bash` grammar 进入 `language()`/`ParseSource`；`bashExports` 提取顶层 shell `function_definition`（`name() {` / `function name {`），从 body 的 `$1..$9` 推断 `argN` 参数（type any），跳过 `_` 开头函数；planned 移除 `.sh`/`.bash`；新增 `TestBashExportsReadsFunctionsAndPositionalArgs`；smoke planned 断言改为仅 `Elixir`；README 中/英更新为 Bash analyze only、计划语言只剩 Elixir；站点重建。
 - **Scala analyze-only 接线**：`LangOf` 识别 `.scala`/`.sc`，tree-sitter `scala` grammar 进入 `language()`/`ParseSource`；`scalaExports` 提取 `object` 定义里的方法（Method/Receiver、参数名与类型、返回类型）和顶层 `def`，跳过 class 实例方法；planned 移除 `.scala`/`.sc`；新增 `TestScalaExportsReadsObjectMethods`；smoke planned 夹具改用 `.sh`，断言改为 `Bash, Elixir`；README 中/英更新为 Scala analyze only、计划语言剩 Bash/Elixir；站点重建。
 - **Lua bench harness**：`record.LuaBenchSource(unitPath, cases, minMS, repeat)` 生成 Lua 计时脚本（`os.clock`、warm-up、repeat 循环、输出 bench JSON 行）；`bench` 增加 `.lua` 分支读取 cases.jsonl 生成 `work/bench.lua`，`luajit`/`lua` 运行写 `origOut`；新增 `TestLuaBenchSourceTimesRecordedCalls`；README 中/英 Lua 行注明 bench。
 - **Lua fuzz runner**：`record.LuaAnswersSource(unitPath, []LuaCall)` 生成只运行给定调用的 Lua harness（复用 appended return 加载 local 函数）；`fuzz` 增加 `.lua` 分支，把 fuzz calls 按 manifest 参数类型转成 `[]record.LuaCall`，用 `luajit`（回退 `lua`）运行写 `fuzz-original.jsonl`；新增 `TestLuaAnswersSourceRunsSuppliedCalls`。
