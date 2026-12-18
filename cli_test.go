@@ -698,3 +698,24 @@ func TestCheckPowerShellFreshRejectsChangedPowerShell(t *testing.T) {
 		t.Errorf("changed port.ps1 err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckSwiftFreshRejectsChangedSwift(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := bridge.SwiftSource([]string{"twice"})
+	file := filepath.Join(dir, "Port.swift")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSwiftFresh(dir); err != nil {
+		t.Errorf("generated Port.swift rejected: %v", err)
+	}
+	if err := os.WriteFile(file, []byte(src+"\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSwiftFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file") {
+		t.Errorf("changed Port.swift err = %v, want stale generated file", err)
+	}
+}

@@ -25,6 +25,16 @@ type Options struct {
 	Exports  []string
 }
 
+// SwiftSource is the generated Port.swift template with one static wrapper per export.
+func SwiftSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf(
+			"    static func %s(_ args: Any?...) -> String { return call(%q, args) }\n", name, name))
+	}
+	return fmt.Sprintf(swiftWrapper, strings.Join(wrappers, ""))
+}
+
 // PowerShellSource is the generated port.ps1 template with one function wrapper per export.
 func PowerShellSource(exports []string) string {
 	wrappers := make([]string, 0, len(exports))
@@ -381,13 +391,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	swiftWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		swiftWrappers = append(swiftWrappers, fmt.Sprintf(
-			"    static func %s(_ args: Any?...) -> String { return call(%q, args) }\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "Port.swift"),
-		[]byte(fmt.Sprintf(swiftWrapper, strings.Join(swiftWrappers, ""))), 0o644); err != nil {
+		[]byte(SwiftSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 
