@@ -1316,6 +1316,18 @@ cp ${NEG}/negative-recorded-from.json testdata/sample/port-rs/recorded-from.json
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
 expect_ok "the sample crate gates after restoring recorded-from.json" $?
 
+# 75. driver integrity: editing cmd/godriver/main.go could bypass the port; gate must check the
+#     driver_sha256 written by record.
+cp testdata/sample/port-rs/cmd/godriver/main.go ${NEG}/negative-godriver.go
+printf '\n// changed after record\n' >> testdata/sample/port-rs/cmd/godriver/main.go
+"$GO" gate testdata/sample/port-rs >${NEG}/negative-driver.err 2>&1
+expect_fail "gate rejects a changed cmd/godriver/main.go" $?
+grep -q 'stale driver' ${NEG}/negative-driver.err ||
+  { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-driver.err)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-godriver.go testdata/sample/port-rs/cmd/godriver/main.go
+"$GO" gate testdata/sample/port-rs >/dev/null 2>&1
+expect_ok "the sample crate gates after restoring cmd/godriver/main.go" $?
+
 # 56. known-diffs: a wrong port fails gate; listing its mismatch in known-diffs.json (with a why) lets the gate
 #     pass and prints how many were accepted; fixing the port makes that entry stale and gate must fail again.
 mkdir -p ${NEG}/negative-knowndiff && cd ${NEG}/negative-knowndiff

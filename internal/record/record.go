@@ -892,8 +892,12 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if manifestRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "golang-anything.json")); err == nil {
 		manifestSHA = fingerprint.Of(manifestRaw)
 	}
+	driverSHA := ""
+	if driverRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cmd", "godriver", "main.go")); err == nil {
+		driverSHA = fingerprint.Of(driverRaw)
+	}
 	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
-		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA}
+		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta), 0o644); err != nil {
 		return Summary{}, err
 	}

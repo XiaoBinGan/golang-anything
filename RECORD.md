@@ -507,9 +507,15 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（333 条）
+## 四、让检查本身可信（334 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record and verify the generated driver hash**
+  - gate 深度续：`cmd/godriver/main.go` 读取 cases 并调用 port，cheat guard 为了允许驱动读 cases 而跳过了整个 `cmd/`；改写 driver 就能绕过端口，gate 之前没有核对。
+  - 修复：`internal/record/record.go` 的 `summarise` 在文件存在时把 `cmd/godriver/main.go` 的 `fingerprint.Of` 写为 `recorded-from.json` 的 `driver_sha256`；`main.go` 新增 `checkDriverFresh(crate)`，driver 读不了/指纹不符报 `gate: stale driver: …`（无字段兼容旧记录），runGate 在 diff 前调用（位于 manifest 检查之后）。
+  - 测试：`cli_test.go` 新增 `TestCheckDriverFreshRejectsChangedDriver`（fresh 通过，追加注释后报 stale driver）。
+  - 负向对照：`scripts/negative.sh` 新增第 75 条（备份 sample `cmd/godriver/main.go`，追加注释后 gate 必须失败且 stderr 含 `stale driver`；恢复后干净 sample 通过）；控制总数 77→78。
+  - 文档：`docs/manual.md` gate 行补 `stale driver`；站点重建（docs/manual.html）；CHANGELOG 新增 +1；sample recorded-from 由 hero 重新生成（含 driver_sha256）。
 - **test: cover Lua and Bash recording in smoke**
   - Lua/Bash recorder 已有单元测试，但 `record` 的 CLI 分支和 `coverage.json` 生成只在手动验证里；smoke 没覆盖。
   - 新增：`scripts/smoke.sh` 在 record 段创建 `$WORK/luarec` 与 `$WORK/bashrec` 两个临时模块（`go.mod` + `src/text.{lua,sh}` 的 `twice(){ echo $(( $1 * 2 )); }`），各自 `scaffold --unit` 后执行 CLI `record --unit`，断言输出含 `Recorded` 且 `coverage.json` 非空；smoke 断言 234→238。

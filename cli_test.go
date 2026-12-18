@@ -292,3 +292,32 @@ func TestCheckManifestFreshRejectsChangedManifest(t *testing.T) {
 		t.Errorf("changed manifest err = %v, want stale manifest", err)
 	}
 }
+
+func TestCheckDriverFreshRejectsChangedDriver(t *testing.T) {
+	dir := t.TempDir()
+	driverDir := filepath.Join(dir, "cmd", "godriver")
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	driver := filepath.Join(driverDir, "main.go")
+	if err := os.WriteFile(driver, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := record.FingerprintOf(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := fmt.Sprintf(`{"unit":"u.ts","sha256":"x","throws":0,"driver_sha256":"%s"}`, sha)
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDriverFresh(dir); err != nil {
+		t.Errorf("fresh driver rejected: %v", err)
+	}
+	if err := os.WriteFile(driver, []byte("package main\n// changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDriverFresh(dir); err == nil || !strings.Contains(err.Error(), "stale driver") {
+		t.Errorf("changed driver err = %v, want stale driver", err)
+	}
+}

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record 记录生成 driver 的指纹，gate 拒绝被改的 cmd/godriver**：scaffold 生成 `cmd/godriver/main.go`（读 cases 并调用端口），cheat guard 有意跳过 cmd 驱动目录，改它就能绕过端口。`summarise` 新增 `driver_sha256`（文件存在时取 `fingerprint.Of`）；gate 新增 `checkDriverFresh`，指纹不符/读不了报 `gate: stale driver: …`（无字段兼容旧记录）；测试 `TestCheckDriverFreshRejectsChangedDriver`；negative.sh 新增第 75 条对照（追加注释必须红，恢复后 sample 通过）；对照总数 77→78；docs/manual.md 更新；sample recorded-from 由 hero 重新生成。
 - **smoke 覆盖 Lua/Bash CLI record 与 coverage**：`scripts/smoke.sh` 在 record 段新增两个临时 fixture：Lua 与 Bash 各 scaffold + CLI `record --unit`，断言输出 `Recorded` 且写 `coverage.json`（smoke 断言 234→238）。
 - **Bash recorder 收集行覆盖**：`bashRecorderSource` 在有第二个参数时把 `BASH_XTRACEFD=3` 指向 trace 文件、`PS4='@${BASH_SOURCE[0]}:${LINENO}@ '` 并 `set -x`，结束后关闭；`writeBashCoverage` 解析 trace 中 unit 路径的行号写 `coverage.json`（复用 `writeCoverageJSON` 带 sha256）；`record` Bash 分支传 `work/bash-trace.log`；新增 `TestBashRecorderWritesLineCoverage`；README 中/英 Bash 行注明 coverage。
 - **Lua recorder 收集行覆盖**：`luaRecorderSource` 在给出第二个参数时用 `debug.sethook`（line event + `debug.getinfo(2,"S").source` 过滤 unit chunk）收集行号并写 `{"lines":[...]}`；`record` 的 Lua 分支传 `work/lua-lines.json`，用 `writeTracerCoverage` 写 `coverage.json`；新增 `TestLuaRecorderWritesLineCoverage`；README 中/英 Lua 行注明 coverage。

@@ -606,6 +606,9 @@ func runDiff(args []string, gate bool) error {
 	if err := checkManifestFresh(crate); err != nil {
 		return err
 	}
+	if err := checkDriverFresh(crate); err != nil {
+		return err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
 	if err != nil {
 		return err
@@ -2723,6 +2726,31 @@ func checkManifestFresh(crateDir string) error {
 	}
 	if got != meta.ManifestSHA256 {
 		return fmt.Errorf("gate: stale manifest: golang-anything.json changed since record (fingerprint mismatch) — re-record")
+	}
+	return nil
+}
+
+// checkDriverFresh verifies the generated cmd/godriver/main.go against the driver_sha256 stored by record.
+// The driver reads the cases and calls the port; editing it could bypass the port without tripping the
+// cheat guard, which intentionally skips generated cmd drivers.
+func checkDriverFresh(crateDir string) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "recorded-from.json"))
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		DriverSHA256 string `json:"driver_sha256"`
+	}
+	if json.Unmarshal(raw, &meta) != nil || meta.DriverSHA256 == "" {
+		return nil
+	}
+	driverPath := filepath.Join(crateDir, "cmd", "godriver", "main.go")
+	got, err := record.FingerprintOf(driverPath)
+	if err != nil {
+		return fmt.Errorf("gate: stale driver: cannot read cmd/godriver/main.go to verify the recording: %w", err)
+	}
+	if got != meta.DriverSHA256 {
+		return fmt.Errorf("gate: stale driver: cmd/godriver/main.go changed since record (fingerprint mismatch) — re-record")
 	}
 	return nil
 }
