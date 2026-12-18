@@ -424,24 +424,11 @@ func goHint(err error) string {
 	return ""
 }
 
-// driverCommand is the prebuilt driver when it is newer than every source file, and a fresh build when
-// it is not.
-//
-// The staleness check is not a nicety: a prebuilt driver from an earlier `build` answered an old port, so
-// `gate` passed on a crate that no longer compiled. A green gate has to mean the code in front of you.
+// driverCommand always compiles the generated cmd/godriver from source through `go run`. A prebuilt
+// work/godriver binary could be replaced or simply predate the checked source, and gate's driver hash only
+// covers cmd/godriver/main.go; compiling from source removes that stale-binary path. Go's build cache keeps
+// the repeated cost small.
 func driverCommand(crateDir string) (*exec.Cmd, bool) {
-	for _, name := range []string{"godriver", "godriver.exe"} {
-		path := filepath.Join(crateDir, "work", name)
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		if stale, _ := sourcesNewerThan(crateDir, info.ModTime()); stale {
-			// Rebuild in place: the same path, so the next call runs the new binary.
-			return exec.Command(toolchain.Go(), "build", "-o", path, "./cmd/godriver"), true
-		}
-		return exec.Command(path), false
-	}
 	return exec.Command(toolchain.Go(), "run", "./cmd/godriver"), false
 }
 

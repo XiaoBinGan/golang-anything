@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（334 条）
+## 四、让检查本身可信（335 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: always compile the diff driver from source**
+  - gate 深度续：上一轮只哈希了 `cmd/godriver/main.go`，但 `driverCommand` 在 `work/godriver` 比源码新时会直接执行该预编译二进制；替换它或其 mtime 就能绕过源码哈希。
+  - 修复：`internal/diff/diff.go` 的 `driverCommand` 不再查找 `work/godriver`，始终返回 `go run ./cmd/godriver`（`built=false`），由 Go build cache 保持开销；`sourcesNewerThan` 仍保留供已有测试/工具使用。
+  - 测试：`internal/diff/stale_test.go` 新增 `TestDriverCommandAlwaysRunsFromSource`（伪造 prebuilt 后命令仍为 `go run ./cmd/godriver`）。
+  - 文档：`docs/manual.md` gate 行补“始终从源码 go run 驱动”；站点重建（docs/manual.html）；CHANGELOG 修掉 +1。
 - **feat: record and verify the generated driver hash**
   - gate 深度续：`cmd/godriver/main.go` 读取 cases 并调用 port，cheat guard 为了允许驱动读 cases 而跳过了整个 `cmd/`；改写 driver 就能绕过端口，gate 之前没有核对。
   - 修复：`internal/record/record.go` 的 `summarise` 在文件存在时把 `cmd/godriver/main.go` 的 `fingerprint.Of` 写为 `recorded-from.json` 的 `driver_sha256`；`main.go` 新增 `checkDriverFresh(crate)`，driver 读不了/指纹不符报 `gate: stale driver: …`（无字段兼容旧记录），runGate 在 diff 前调用（位于 manifest 检查之后）。

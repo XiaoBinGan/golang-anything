@@ -66,3 +66,22 @@ func TestTheWorkFolderIsNotASource(t *testing.T) {
 		t.Error("a file under work/ is not a source")
 	}
 }
+
+func TestDriverCommandAlwaysRunsFromSource(t *testing.T) {
+	dir := t.TempDir()
+	work := filepath.Join(dir, "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A fake prebuilt binary must not be executed; the command must be `go run ./cmd/godriver`.
+	if err := os.WriteFile(filepath.Join(work, "godriver"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd, built := driverCommand(dir)
+	if built {
+		t.Fatal("driverCommand still reports a prebuilt driver")
+	}
+	if len(cmd.Args) < 3 || cmd.Args[1] != "run" || cmd.Args[2] != "./cmd/godriver" {
+		t.Fatalf("driverCommand args = %v, want go run ./cmd/godriver", cmd.Args)
+	}
+}

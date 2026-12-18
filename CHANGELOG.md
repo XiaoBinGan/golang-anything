@@ -148,6 +148,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **gate 不再信任 `work/godriver` 预编译二进制**：`driverCommand` 原来在本机 time 比源码新时直接运行 `work/godriver`；伪造/替换该二进制或它的 mtime 可绕过由 `cmd/godriver/main.go` 哈希保护的源码。现在 `driverCommand` 始终用 `go run ./cmd/godriver` 从源码编译（Go build cache 降低开销）；测试 `TestDriverCommandAlwaysRunsFromSource`；docs/manual.md 更新。
 - **manual 语言能力表补 Lua/Bash/Scala/Elixir 与 Lua/Bash 覆盖说明**：docs/manual.md 的运行时能力表原只列到 Swift；补 Lua（record/fuzz/bench/debug hook 覆盖）、Bash（record/fuzz/bench/xtrace 覆盖）、Scala/Elixir（仅 analyze）；gate 行的覆盖语言说明补 Lua/Bash；站点重建。
 - **`--inputs` flag 帮助与 README 还在说 Java/C# 未接线**：`main.go` 的 record `--inputs` 帮助仍写“java and c# warn that they are not wired yet”，README/中文 README 也说“`--inputs` 未接线的语言”是未证明项；实际所有已接线录制器都读 `--inputs`（docs/manual 已写）。改成“every wired recorder reads it (drivers at run time, generated-source languages inline the calls)”/“返回对象的单元、标了 Blocked 的导出及原因”；同时把 README 换行处仍残留的“every throw path”改成“every function with a throw path”。站点重建。
 - **文档/gate 输出把“每条抛错路径”改成“每个含抛错路径的函数”**：`diff.Check` 实际按函数检查 `HasErrorCase(fn)`（任意一条抛错用例即可），并没有逐行记录哪条 throw line 被执行；`main.go` 的成功文案和 README/manual/zh/docs/rounds 的说法改为“every function with a throw path has a failing case / 每个含抛错路径的函数至少有一条失败用例”，不再把函数级检查说成逐条 throw path 证明；站点重建。
