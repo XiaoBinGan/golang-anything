@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Bash profile**：`internal/profile/bash.go` 新增 `isBashWorkload`、`bashProfileInit`（`BASH_ENV` 打开 fd 3、`BASH_XTRACEFD=3`、PS4 带 `EPOCHREALTIME`/源文件/函数/行号、`set -x`）与 `summariseBash`（相邻 trace 时间差归因到前一命令，输出 hot 行）；`profile.Run` 识别 bash workload 并复用 Python profile 行格式；新增 `TestBashProfilerFindsHotFunction`；README 中/英 Bash 行与 manual 表补 profile。
 - **Lua profile**：`internal/profile/lua.go` 的 `luaProfiler` 在 LuaJIT/Lua debug call/return hook 上维护调用栈和 `os.clock` self 时间，输出与 Python profile 相同的 rows；`profile.Run` 识别 `luajit`/`lua` workload（或裸 `.lua`），运行 `lua-profile.json` 并用 `summarisePython` 映射 hot 函数；新增 `TestLuaProfilerFindsHotFunction`；README 中/英 Lua 行与 manual 表补 profile。
 - **gate 用模板核对 `wire.go`**：`wire.go` 是 scaffold 生成的 JSON marker 编解码器，被改写可在端口看到参数前篡改值；抽出 `scaffold.WireSource()`，新增 `checkWireFresh`，与模板不一致报 `gate: stale generated file: wire.go does not match the scaffold template — re-scaffold`；negative #66 因 wire.go 现在被模板先拦截，改用 `wasm_support.go` 继续验证 cheat guard 扫描生成文件；新增 `TestCheckWireFreshRejectsChangedWire`。
 - **gate 用模板核对 `answer.go`**：`answer.go` 是 bridge 生成的 port.dispatch 辅助（编译进 port 包），被改写可绕过端口；抽出 `bridge.AnswerSource()`，gate 新增 `checkAnswerFresh` 比对文件内容，不一致报 `gate: stale generated file: answer.go does not match the bridge template — run bridge`；新增 `TestCheckAnswerFreshRejectsChangedAnswer`；docs/manual.md 更新。

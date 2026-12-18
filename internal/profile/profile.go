@@ -81,6 +81,7 @@ func Run(opts Options) (Report, error) {
 
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	luaScript, luaArgs, isLua := isLuaWorkload(opts.Command)
+	bashScript, bashArgs, isBash := isBashWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
@@ -102,8 +103,22 @@ func Run(opts Options) (Report, error) {
 	var jfrPath string
 	var speedPath string
 	var swiftSamplePath string
+	var bashTracePath string
 	var cmd *exec.Cmd
-	if isSwift {
+	if isBash {
+		bashTracePath = filepath.Join(profDir, "bash-profile.trace")
+		initPath := filepath.Join(profDir, "bash_profile.sh")
+		if err := os.WriteFile(initPath, []byte(bashProfileInit(bashTracePath)), 0o644); err != nil {
+			return Report{}, err
+		}
+		scriptPath := bashScript
+		if !filepath.IsAbs(scriptPath) {
+			scriptPath = filepath.Join(repo, scriptPath)
+		}
+		args := append([]string{scriptPath}, bashArgs...)
+		cmd = exec.Command("bash", args...)
+		cmd.Env = append(os.Environ(), "BASH_ENV="+initPath)
+	} else if isSwift {
 		swiftSamplePath = filepath.Join(profDir, "swift-sample.txt")
 		script := `"$@" & pid=$!; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid`
 		args := append([]string{"-c", script, "sh"}, opts.Command...)
@@ -200,6 +215,9 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+	} else if isBash {
+		path = bashTracePath
+		hot, samples = summariseBash(path, repo)
 	} else if isSwift {
 		path = swiftSamplePath
 		raw, err := os.ReadFile(path)

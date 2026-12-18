@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（339 条）
+## 四、让检查本身可信（340 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile Bash workloads with xtrace timestamps**
+  - Bash runtime 缺口：`profile` 对 `bash script.sh` 会落入 node 分支；Bash 没有内置采样器。
+  - 实现：`internal/profile/bash.go` 新增 `isBashWorkload`、`bashProfileInit`（通过 `BASH_ENV` 在启动前打开 fd 3、设置 `BASH_XTRACEFD=3`、`PS4='@${EPOCHREALTIME}@${BASH_SOURCE[0]}@${FUNCNAME[0]:-main}@${LINENO}@ '`、`set -x`）和 `summariseBash`（解析 trace 相邻时间戳，把 delta 归因到前一事件的 function/file/line，再复用 `summarisePython`）；`profile.Run` 识别 Bash workload，构造 `bash script args` 并设置 BASH_ENV。
+  - 测试：`internal/profile/bash_test.go` 新增 `TestBashProfilerFindsHotFunction`（`hot.sh` 循环函数，验证 Hot 含 hot + file=hot.sh）。
+  - 文档：README（英/中）Bash 行与 docs/manual.md 表补 profile；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: profile Lua workloads with a debug hook**
   - Lua runtime 缺口：`profile` 对 Lua 工作量会落到 node 分支；Lua 没有内置采样器。
   - 实现：`internal/profile/lua.go` 新增 `luaProfiler`（`debug.sethook(..., "cr")`，call/return 维护栈并用 `os.clock` 算 self 时间，输出 file/line/function/calls/self_s rows）与 `isLuaWorkload`（`luajit`/`lua` 脚本或裸 `.lua`）；`profile.Run` 在 Lua workload 时写 `lua_profile.lua`，执行 `luajit`（无则 `lua`）生成 `lua-profile.json`，复用 `readPythonProfile`/`summarisePython` 得到 Hot。
