@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（353 条）
+## 四、让检查本身可信（354 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: require a manifest unit in record**
+  - gate 深度续：`manifestMatchesUnit` 的 unit 检查写成 `m.Unit != "" && m.Unit != unit.ID`，空 unit 被放行；空 unit 会让 coverage 的 unit 定位/新鲜度检查退化。
+  - 修复：`manifestMatchesUnit` 先要求 `m.Unit != ""`，否则返回 `golang-anything.json has no unit — re-scaffold`；再比较 unit.ID。
+  - 测试：新增 `TestManifestMatchesUnitRequiresUnit`。
+  - 文档：`docs/manual.md` record 行补 unit 非空；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject an empty manifest crate in gate**
   - gate 深度续：`record` 已要求 manifest crate 非空，但旧记录或直接运行的 crate 仍可能 manifest.crate 为空；`checkDriverFresh`/`checkControlFresh` 的模板校验只在 crate 非空时比较，会跳过检查。
   - 修复：`checkDriverFresh` 在 manifest JSON 成功解析但 crate 为空时返回 `gate: stale manifest: golang-anything.json has no crate — re-scaffold`；`checkControlFresh` 同样将空 crate 从跳过改为报错。

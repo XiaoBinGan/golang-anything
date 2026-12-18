@@ -76,3 +76,13 @@ func TestManifestMatchesUnitChecksFiles(t *testing.T) {
 		t.Errorf("files mismatch err = %v, want files mismatch", err)
 	}
 }
+
+func TestManifestMatchesUnitRequiresUnit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"crate":"example.com/u","exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifestMatchesUnit(dir, analyze.Unit{ID: "src/unit.lua"}); err == nil || !strings.Contains(err.Error(), "has no unit") {
+		t.Errorf("no-unit err = %v, want has no unit", err)
+	}
+}

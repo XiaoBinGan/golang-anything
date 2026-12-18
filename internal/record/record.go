@@ -1590,7 +1590,10 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return fmt.Errorf("golang-anything.json: %w", err)
 	}
-	if m.Unit != "" && m.Unit != unit.ID {
+	if m.Unit == "" {
+		return fmt.Errorf("golang-anything.json has no unit — re-scaffold")
+	}
+	if m.Unit != unit.ID {
 		return fmt.Errorf("golang-anything.json unit %q does not match the analyzed unit %q — re-scaffold", m.Unit, unit.ID)
 	}
 	if m.Crate == "" {
