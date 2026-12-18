@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +37,40 @@ func TestNativeProfilerFindsCHotFunction(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("profile did not report hot in hotc.c: %+v", rep.Hot)
+	}
+}
+
+func TestNativeProfilerFindsRustHotFunction(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sample"); err != nil {
+		t.Skip("macOS sample is not available")
+	}
+	rustc, err := exec.LookPath("rustc")
+	if err != nil {
+		t.Skip("rustc is not installed")
+	}
+	dir := t.TempDir()
+	src := `#[inline(never)]
+fn hot(n: u64) -> u64 { let mut s: u64 = 0; for i in 0..n { s = s.wrapping_add(i); } s }
+fn main() { let mut s = 0u64; for _ in 0..5000000 { s = s.wrapping_add(hot(100)); } println!("{}", s); }
+`
+	if err := os.WriteFile(filepath.Join(dir, "hot.rs"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "hotr")
+	if b, err := exec.Command(rustc, "-g", "-C", "opt-level=0", "-o", bin, filepath.Join(dir, "hot.rs")).CombinedOutput(); err != nil {
+		t.Fatalf("rustc: %v\n%s", err, b)
+	}
+	rep, err := Run(Options{Repo: dir, Command: []string{bin}, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, h := range rep.Hot {
+		if h.File == "hot.rs" && strings.Contains(h.Function, "hot") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("profile did not report a Rust hot frame in hot.rs: %+v", rep.Hot)
 	}
 }

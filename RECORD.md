@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（351 条）
+## 四、让检查本身可信（352 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile native Rust binaries with sample**
+  - 运行时缺口：native profile 已能看 `.rs` 源码，但 Rust 未声明/测试；Rust 二进制由 `sample` 产出的符号是 mangled 名，但有 `hot.rs:line` 源位置。
+  - 验证：新增 `TestNativeProfilerFindsRustHotFunction`（rustc -g -C opt-level=0 编译 `hot.rs`，sample 后断言 Hot 含 File=hot.rs 且 Function 含 hot）；`isNativeWorkload` 与 `.rs` 源定位已在前一轮实现，无需改代码。
+  - 文档：`docs/manual.md` Rust profile 格改为 macOS `sample`（原生 `-g`；符号为 mangled）；README（英/中）Rust 行补 profile；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **docs: limit native sample profile claim to C**
   - 实测发现：`sample` 对 `clang++ -g -fstandalone-debug -O0` 的 C++ 可执行文件只给出 `hot(long)` 符号，没有 `hot.cpp:line` 源位置，`profile` 报告 `Nothing in the repository ran`；C 可执行文件（clang -g）可以定位源行。
   - 修复：`docs/manual.md` 的 C/C++ 行 profile 格改为“macOS `sample`（C 可执行文件需 `-g` 调试信息；C++ 目前只显示符号，不计入 Hot）”；不改变代码行为。
