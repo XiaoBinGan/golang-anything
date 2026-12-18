@@ -110,19 +110,18 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 ### 每种语言现在支持哪些命令
 
-| 命令 | TS/JS | Python | Ruby | Java | C | C++ | PHP | Kotlin | C# | PowerShell |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| analyze / map / scaffold | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| record / diff / gate / check | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| bench | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| report / package | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| fuzz | ✅ | — | ✅ | — | — | — | — | — | — | — |
-| shadow / shadow-report | ✅ | — | — | — | — | — | — | — | — | — |
-| enable / disable | ✅ | ✅ | ✅ | — | — | — | — | — | — | — |
+| 命令 | 覆盖 |
+| --- | --- |
+| analyze / map / scaffold | 全部 16 种（Scala/Elixir 仅 analyze） |
+| record / diff / gate / check | 14 种（不含 Scala/Elixir） |
+| bench | 14 种（不含 Scala/Elixir） |
+| fuzz | 14 种（TS/JS 共用 node；Scala/Elixir 无） |
+| shadow / shadow-report | TS/JS |
+| enable / disable | 12 种（C/C++/Scala/Elixir 无） |
 
-`fuzz` 与 `shadow` 只对 TS/JS 有：它们要把**原式**在 node 里跑起来并注入包装，那是 JavaScript 的机制。
-`enable` 现在覆盖 TS/JS、Python、**Ruby**：Ruby 可以重开模块/类并重定义方法，块放在文件末尾，`disable`
-按字节移除。实测（`make smoke` 里每次重跑）：
+`fuzz` 与 `shadow` 需要把**原式**跑起来并注入包装；TS/JS 走 node，其它有 fuzz 的语言各用自己的
+runner。`enable` 现在覆盖 TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash、Lua
+共十二种，`C/C++` 与 Scala/Elixir 没有 takeover。实测（`make smoke` 里每次重跑）：
 
 ```
 $ golang-anything enable go-ports/u-go && ruby -I. -e 'require "util"; puts Util.double(21)'
@@ -130,8 +129,8 @@ $ golang-anything enable go-ports/u-go && ruby -I. -e 'require "util"; puts Util
 $ golang-anything disable go-ports/u-go && cmp util.rb util.before   # 字节一致
 ```
 
-PHP 的 `enable` 仍缺：PHP 不能重定义已声明的函数，接管必须改类体内部，那不是「末尾插块」能做的。
-缺的那些**会明确拒绝并说明**，不是 node 的报错。
+没有 takeover 的语言会明确拒绝并说明，不是 node 的报错。
+
 
 一条命令验证全部十种语言的 bench：`./scripts/bench-all-languages.sh`。
 

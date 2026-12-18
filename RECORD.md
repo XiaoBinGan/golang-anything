@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（373 条）
+## 四、让检查本身可信（374 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: update the parity command matrix**
+  - 文档准确性：PARITY 的命令矩阵仍是 10 列旧表，写 fuzz 仅 TS/JS、enable 只有 TS/Python/Ruby，且下方仍称 PHP enable 缺失；与当前 16 种语言、12 种 enable 不符。
+  - 更新：改为“命令 -> 覆盖范围”表：analyze/map/scaffold 16、record/diff/gate/check 14、bench 14、fuzz 14、shadow TS/JS、enable 12；同步下方说明与 smoke 示例（Ruby），不改变代码行为。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: verify cmd/portlib against the fastbridge template**
   - gate 深度续：`cmd/portlib/main.go` 是 fastbridge 生成的 c-shared 库入口（JSON in/out），gate 之前未按模板核对。
   - 修复：`internal/fastbridge/fastbridge.go` 导出 `LibSource(crate)`，`Run` 复用它写 cmd/portlib/main.go；`main.go` 新增 `checkPortlibFresh`，按 manifest crate 重建期望并比较，不一致报 `gate: stale generated file: cmd/portlib/main.go does not match the fastbridge template — run build --fast`。

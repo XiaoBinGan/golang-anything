@@ -183,6 +183,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **PARITY 命令矩阵同步**：旧表只有 10 列且写 fuzz 仅 TS/JS、enable 仅 TS/Python/Ruby、PHP enable 缺失；改为按覆盖范围列出 analyze 16、record/gate/check 14、bench 14、fuzz 14、shadow TS/JS、enable 12，并更新下方说明与 smoke 示例。
 - **绝对路径 node/python 等解释器不再误判为原生 sample workload**：`isNativeWorkload` 只检查可执行文件路径，传入 `/opt/homebrew/bin/node` 这类绝对路径时会走 sample 分支而不是 Node cpuprofile；现按 basename 排除 node/nodejs/deno/bun/python/python3/ruby/php/java/dotnet/pwsh/bash/sh/zsh/lua/luajit/elixir/scala；新增 `TestNativeWorkloadRejectsInterpreterBasenames`。
 - **manual 修正原生 sample profile 的 C++ 声明**：实测 `sample` 对 clang++ `-g -O0` 的 C++ 可执行文件只给出 `hot(long)` 符号、没有 `hot.cpp:line` 源位置，`profile` 对 C++ 会报 `Nothing in the repository ran`；能力表将该格改为“C 可执行文件需 `-g`；C++ 目前只显示符号，不计入 Hot”，不改变代码行为。
 - **ROADMAP/PARITY 语言状态同步**：ROADMAP §6 标题从“从十二种到十六种，还剩四种要接线”改为“十六种语言已全部接线”；PARITY 语言节从“十二种已接线、四种在路线图上”更新为十六种全部 parse 接线、十四种 record、十二种 enable、十四种 fuzz，并注明 Scala/Elixir 仍仅 analyze。
