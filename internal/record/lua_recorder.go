@@ -109,6 +109,15 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 	b.WriteString("if not rets[1] then io.stderr:write(tostring(rets[2]), '\\n'); os.exit(1) end\n")
 	b.WriteString("local fns = {}\n")
 	b.WriteString("for i, n in ipairs(names) do fns[n] = rets[i+1] end\n")
+	b.WriteString("local covPath = arg[2]\n")
+	b.WriteString("local covLines = {}\n")
+	b.WriteString("local covTarget = '@' .. " + luaString(unitPath) + "\n")
+	b.WriteString("if covPath then debug.sethook(function(event, line)\n")
+	b.WriteString("  if event == 'line' then\n")
+	b.WriteString("    local info = debug.getinfo(2, 'S')\n")
+	b.WriteString("    if info and info.source == covTarget then covLines[line] = true end\n")
+	b.WriteString("  end\n")
+	b.WriteString("end, 'l') end\n")
 	b.WriteString("local unpack = unpack or table.unpack\n")
 	b.WriteString("local function call(name, args, argsjson)\n")
 	b.WriteString("  local f = fns[name]\n")
@@ -146,6 +155,12 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 			addCall(c.Fn, c.Args, entry.Types)
 		}
 	}
+	b.WriteString("if covPath then\n")
+	b.WriteString("  debug.sethook()\n")
+	b.WriteString("  local keys = {}\n  for l in pairs(covLines) do keys[#keys+1] = l end\n  table.sort(keys)\n")
+	b.WriteString("  local parts = {}; for i, l in ipairs(keys) do parts[i] = tostring(l) end\n")
+	b.WriteString("  local cf = assert(io.open(covPath, 'wb')); cf:write('{\"lines\":[' .. table.concat(parts, ',') .. ']}'); cf:close()\n")
+	b.WriteString("end\n")
 	b.WriteString("out:close()\n")
 	return b.String()
 }

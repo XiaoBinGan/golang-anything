@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（329 条）
+## 四、让检查本身可信（330 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: measure Lua line coverage while recording**
+  - Lua runtime 缺口：Lua record 已能写 cases，但没有 coverage.json；gate 不会打印 original coverage。
+  - 实现：`internal/record/lua_recorder.go` 在有 `arg[2]` 时安装 `debug.sethook(..., "l")`，用 `debug.getinfo(2,"S").source == "@"..unitPath` 只记 unit chunk 行号，结束后写 `{"lines":[...]}` 到 `arg[2]`；`record.go` 的 Lua 分支传 `work/lua-lines.json`，复用 `writeTracerCoverage` 生成带 sha256 的 coverage.json。
+  - 测试：`lua_recorder_test.go` 新增 `TestLuaRecorderWritesLineCoverage`（luajit 存在时验证 lines JSON 含第 2 行）。
+  - 文档：README（英/中）Lua 行补 coverage；CHANGELOG 新增 +1。
 - **feat: wire Elixir analyze-only into the parser**
   - roadmap §6 收尾：Elixir grammar 已在依赖中；本轮只做 analyze（`defmodule` 公开 `def` 提取），不写 recorder/takeover。
   - 实现：`internal/ts/types.go` 新增 `Elixir Lang`，`LangOf` 识别 `.ex`/`.exs`；`parse_cgo.go` 导入 `github.com/smacker/go-tree-sitter/elixir`、`language()` 返回 `elixir.GetLanguage()`、`ParseSource` 调 `elixirExports`。`elixirExports` 找 `defmodule`（alias 作 Receiver）、其 do_block 中 `def`（跳过 `defp`），从函数调用的 identifier 取名字与参数（type any），parse error Blocked。新增 `internal/ts/elixir_test.go`。

@@ -342,6 +342,7 @@ func Run(opts Options) (Summary, error) {
 	var rbCovPath string
 	var phpCovPath string
 	var psCovPath string
+	var luaCovPath string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -441,7 +442,8 @@ func Run(opts Options) (Summary, error) {
 		if _, lookErr := exec.LookPath(interp); lookErr != nil {
 			interp = "lua"
 		}
-		cmd = exec.CommandContext(ctx, interp, recorder, staged)
+		luaCovPath = filepath.Join(work, "lua-lines.json")
+		cmd = exec.CommandContext(ctx, interp, recorder, staged, luaCovPath)
 	case "c", "cpp":
 		// A C or C++ unit cannot be handed JSON either: the program that calls it is generated and compiled
 		// together with it, so the compiler checks every literal.
@@ -857,6 +859,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if psCovPath != "" {
 		writePowerShellCoverage(psCovPath, unitPath, opts.CrateDir)
+	}
+	if luaCovPath != "" {
+		writeTracerCoverage(luaCovPath, unitPath, opts.CrateDir)
 	}
 	list, err := cases.Read(out)
 	if err != nil {

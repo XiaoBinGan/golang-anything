@@ -112,3 +112,31 @@ func TestLuaBenchSourceTimesRecordedCalls(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+func TestLuaRecorderWritesLineCoverage(t *testing.T) {
+	if _, err := exec.LookPath("luajit"); err != nil {
+		t.Skip("luajit is not installed")
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "text.lua")
+	if err := os.WriteFile(unit, []byte("local function twice(n)\n  return n * 2\nend\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.jsonl")
+	cov := filepath.Join(dir, "lines.json")
+	script := filepath.Join(dir, "record.lua")
+	plan := map[string]planEntry{"twice": {Types: []string{"any"}}}
+	if err := os.WriteFile(script, []byte(luaRecorder(plan, unit, nil)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("luajit", script, out, cov).CombinedOutput(); err != nil {
+		t.Fatalf("luajit: %v\n%s", err, b)
+	}
+	raw, err := os.ReadFile(cov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"lines":`) || !strings.Contains(string(raw), "2") {
+		t.Fatalf("coverage = %s", raw)
+	}
+}
