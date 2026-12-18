@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（370 条）
+## 四、让检查本身可信（371 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: check manifest unit against recorded-from unit in gate**
+  - gate 深度续：`checkManifestFresh` 只核对 manifest hash，未核对 manifest.unit 与 recorded-from.unit；record 已校验，但旧记录/手工记录的元数据可能不一致。
+  - 修复：`main.go` 的 `checkManifestFresh` 解析 manifest unit，若 recorded-from.unit 非空且 manifest.unit 非空且不同，返回 `gate: stale manifest: golang-anything.json unit %q does not match recorded-from unit %q — re-record`。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsUnitMismatch`。
+  - 文档：`docs/manual.md` gate 行补 unit/recorded-from 一致性；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: verify Port.swift against the bridge template**
   - gate 深度续：`Port.swift` 是 bridge 生成的 Swift stdio wrapper，包含每个导出 `static func` 与 tab 协议；此前未按模板核对。
   - 修复：`internal/bridge/bridge.go` 导出 `SwiftSource(exports)`（抽取 swiftWrapper 模板并生成 wrappers），`Run` 复用它写 Port.swift；`main.go` 新增 `checkSwiftFresh`，按 manifest 非 blocked 导出名重建期望并比较，不一致报 `gate: stale generated file: Port.swift does not match the bridge template — run bridge`。

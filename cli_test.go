@@ -719,3 +719,21 @@ func TestCheckSwiftFreshRejectsChangedSwift(t *testing.T) {
 		t.Errorf("changed Port.swift err = %v, want stale generated file", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsUnitMismatch(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"src/other.ts","crate":"example.com/u","exports":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(filepath.Join(dir, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"src/unit.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "does not match recorded-from unit") {
+		t.Errorf("unit mismatch err = %v, want recorded-from unit mismatch", err)
+	}
+}

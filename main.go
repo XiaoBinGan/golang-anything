@@ -2766,11 +2766,24 @@ func checkManifestFresh(crateDir string) error {
 	}
 	var meta struct {
 		ManifestSHA256 string `json:"manifest_sha256"`
+		Unit           string `json:"unit"`
 	}
 	if json.Unmarshal(raw, &meta) != nil || meta.ManifestSHA256 == "" {
 		return nil
 	}
 	manifestPath := filepath.Join(crateDir, "golang-anything.json")
+	manifestRaw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return fmt.Errorf("gate: stale manifest: cannot read golang-anything.json to verify the recording: %w", err)
+	}
+	if meta.Unit != "" {
+		var m struct {
+			Unit string `json:"unit"`
+		}
+		if json.Unmarshal(manifestRaw, &m) == nil && m.Unit != "" && m.Unit != meta.Unit {
+			return fmt.Errorf("gate: stale manifest: golang-anything.json unit %q does not match recorded-from unit %q — re-record", m.Unit, meta.Unit)
+		}
+	}
 	got, err := record.FingerprintOf(manifestPath)
 	if err != nil {
 		return fmt.Errorf("gate: stale manifest: cannot read golang-anything.json to verify the recording: %w", err)
