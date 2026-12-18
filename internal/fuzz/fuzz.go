@@ -558,6 +558,28 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
+	case strings.HasSuffix(m.Unit, ".lua"):
+		types := map[string][]string{}
+		for _, e := range m.Exports {
+			types[e.Name] = e.Params
+		}
+		var lcalls []record.LuaCall
+		for _, c := range calls {
+			p, ok := types[c.Fn]
+			if !ok {
+				continue
+			}
+			lcalls = append(lcalls, record.LuaCall{Fn: c.Fn, Args: c.Args, Types: p})
+		}
+		script := filepath.Join(work, "fuzz-original.lua")
+		if err := os.WriteFile(script, []byte(record.LuaAnswersSource(filepath.Join(root, m.Unit), lcalls)), 0o644); err != nil {
+			return Result{}, err
+		}
+		interp := "luajit"
+		if _, lookErr := exec.LookPath(interp); lookErr != nil {
+			interp = "lua"
+		}
+		cmd = exec.Command(interp, script, origOut)
 	default:
 		script := filepath.Join(work, "fuzz-original.mjs")
 		if err := os.WriteFile(script, []byte(originalScript), 0o644); err != nil {

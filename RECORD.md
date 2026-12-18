@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（319 条）
+## 四、让检查本身可信（320 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add Lua to the fuzz runner**
+  - Lua fuzz 缺口：`fuzz` 的 original runner 分支没有 `.lua`，会落入默认 node，无法在 fresh calls 上询问原式。
+  - 修复：`internal/record/lua_recorder.go` 抽出 `LuaAnswersSource(unitPath, []LuaCall)` 与 `luaRecorderSource(..., includePlan bool, ...)`，fuzz 用只跑给定 calls 的 harness（保留 appended return 以访问 local 函数）；`internal/fuzz/fuzz.go` 增加 `.lua` 分支：按 manifest export 参数类型构造 `record.LuaCall`，写 `work/fuzz-original.lua`，`luajit` 优先/`lua` 回退执行输出 stderr/stdout 的 `origOut`。
+  - 测试：`internal/record/lua_recorder_test.go` 新增 `TestLuaAnswersSourceRunsSuppliedCalls`（luajit 存在时跑 local `twice(21)` 得到 1 条无错误答案）；原 Lua recorder 测试继续通过。
+  - 文档：README（英/中）Lua 行补 `fuzz` runner；CHANGELOG 新增 +1。
 - **feat: record Lua units with a generated harness**
   - Lua analyze 之后补 recorder：`internal/record/lua_recorder.go` 生成 Lua harness；读取 unit 源并在 chunk 末尾追加 `return <planned names>`，使 `local function` 也能被取到；调用参数用 `luaLiteral`，`--inputs` 的调用在生成时内联，结果用 `pcall` 捕获并输出 JSONL（字符串/数组/对象/NaN/Infinity/-0 marker）。
   - `record.go`：`runtimeFor` 识别 `.lua`；新增 `case "lua"` 生成 `work/recorder.lua`，执行 `luajit recorder.lua <staged>`，找不到 `luajit` 时回退 `lua`；错误信息语言列表加入 Lua。

@@ -52,3 +52,30 @@ func TestLuaRecorderRunsGlobalAndLocalFunctions(t *testing.T) {
 		t.Errorf("input call was not recorded: %s", raw)
 	}
 }
+
+func TestLuaAnswersSourceRunsSuppliedCalls(t *testing.T) {
+	if _, err := exec.LookPath("luajit"); err != nil {
+		t.Skip("luajit is not installed")
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "text.lua")
+	if err := os.WriteFile(unit, []byte("local function twice(n) return n * 2 end\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "answers.jsonl")
+	script := filepath.Join(dir, "answers.lua")
+	src := LuaAnswersSource(unit, []LuaCall{{Fn: "twice", Args: []any{float64(21)}, Types: []string{"any"}}})
+	if err := os.WriteFile(script, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("luajit", script, out).CombinedOutput(); err != nil {
+		t.Fatalf("luajit: %v\n%s", err, b)
+	}
+	list, err := cases.Read(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Fn != "twice" || list[0].Err != "" {
+		t.Fatalf("answers = %+v", list)
+	}
+}

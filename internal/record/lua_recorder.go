@@ -12,6 +12,30 @@ import (
 // list, so local functions are visible), calls every planned function with literal arguments, and prints the
 // same JSONL shape as the other generated recorders.
 func luaRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, extras ...[]inputCall) string {
+	return luaRecorderSource(plan, unitPath, only, true, extras...)
+}
+
+// LuaCall is one call for LuaAnswersSource: the fuzz runner supplies its own call list rather than
+// letting the recorder also generate the default literal grid.
+type LuaCall struct {
+	Fn    string
+	Args  []any
+	Types []string
+}
+
+// LuaAnswersSource returns a harness that calls exactly the given calls and writes their answers to
+// arg[1] as JSONL. The loader appends the planned names to the unit's return so local functions work too.
+func LuaAnswersSource(unitPath string, calls []LuaCall) string {
+	plan := map[string]planEntry{}
+	var extras []inputCall
+	for _, c := range calls {
+		plan[c.Fn] = planEntry{Types: c.Types}
+		extras = append(extras, inputCall{Fn: c.Fn, Args: c.Args})
+	}
+	return luaRecorderSource(plan, unitPath, nil, false, extras)
+}
+
+func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[string]bool, includePlan bool, extras ...[]inputCall) string {
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		if len(only) > 0 && !only[name] {
@@ -105,10 +129,12 @@ func luaRecorder(plan map[string]planEntry, unitPath string, only map[string]boo
 		argsJSON := "[" + strings.Join(parts, ",") + "]"
 		b.WriteString("call(" + luaString(name) + ", {" + strings.Join(lits, ", ") + "}, " + luaString(argsJSON) + ")\n")
 	}
-	for _, name := range names {
-		entry := plan[name]
-		for _, args := range planCalls(entry.Types) {
-			addCall(name, args, entry.Types)
+	if includePlan {
+		for _, name := range names {
+			entry := plan[name]
+			for _, args := range planCalls(entry.Types) {
+				addCall(name, args, entry.Types)
+			}
 		}
 	}
 	for _, list := range extras {
