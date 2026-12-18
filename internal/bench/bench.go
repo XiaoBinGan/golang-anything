@@ -504,6 +504,18 @@ func Run(opts Options) (Result, error) {
 		}
 		handled = true
 	}
+	if !handled && (strings.HasSuffix(m.Unit, ".sh") || strings.HasSuffix(m.Unit, ".bash")) {
+		list, err := cases.Read(casesPath)
+		if err != nil {
+			return Result{}, err
+		}
+		script := filepath.Join(work, "bench.sh")
+		if err := os.WriteFile(script, []byte(record.BashBenchSource(unitPath, list, minMS, repeat)), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("bash", script, origOut)
+		handled = true
+	}
 	if !handled && strings.HasSuffix(m.Unit, ".lua") {
 		list, err := cases.Read(casesPath)
 		if err != nil {

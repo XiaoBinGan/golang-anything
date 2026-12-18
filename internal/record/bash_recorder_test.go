@@ -1,6 +1,7 @@
 package record
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,5 +66,40 @@ func TestBashAnswersSourceRunsSuppliedCalls(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Fn != "twice" || list[0].Ok != "42" {
 		t.Fatalf("answers = %+v", list)
+	}
+}
+
+func TestBashBenchSourceTimesRecordedCalls(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not installed")
+	}
+	if b, err := exec.Command("bash", "-c", `test -n "$EPOCHREALTIME"`).CombinedOutput(); err != nil {
+		t.Skipf("bash lacks EPOCHREALTIME: %s", b)
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "text.sh")
+	if err := os.WriteFile(unit, []byte("twice() { echo $(( $1 * 2 )); }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "rows.json")
+	script := filepath.Join(dir, "bench.sh")
+	list := []cases.Case{{Fn: "twice", Args: []any{float64(2)}}, {Fn: "twice", Args: []any{float64(3)}}}
+	if err := os.WriteFile(script, []byte(BashBenchSource(unit, list, 5, 2)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("bash", script, out).CombinedOutput(); err != nil {
+		t.Fatalf("bash: %v\n%s", err, b)
+	}
+	var rows []struct {
+		Name  string  `json:"name"`
+		Cases int     `json:"cases"`
+		NS    float64 `json:"ns"`
+	}
+	raw, _ := os.ReadFile(out)
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("rows JSON: %v: %s", err, raw)
+	}
+	if len(rows) != 1 || rows[0].Name != "twice" || rows[0].Cases != 2 || rows[0].NS < 0 {
+		t.Fatalf("rows = %+v", rows)
 	}
 }

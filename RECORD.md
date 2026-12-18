@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（326 条）
+## 四、让检查本身可信（327 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: benchmark Bash units with a generated harness**
+  - Bash runtime 缺口：`bench` original runner 没有 `.sh`/`.bash`，会落入 node；Bash 也读不了 JSON cases。
+  - 实现：`internal/record/bash_bench.go` 新增 `BashBenchSource(unitPath, []cases.Case, minMS, repeat)`：在 Go 侧把 cases 转成单引号参数、函数名→参数行映射，生成 Bash 计时脚本（`source`、`declare -F`、`EPOCHREALTIME` 纳秒计时/`python3` 回退、warm-up、repeat、最少 minMS 或 10000 轮、JSON rows）；`internal/bench/bench.go` 增加 `.sh`/`.bash` 分支读 cases 生成 `work/bench.sh`，`bash` 执行写 `origOut`。
+  - 测试：`internal/record/bash_recorder_test.go` 新增 `TestBashBenchSourceTimesRecordedCalls`（bash 有 EPOCHREALTIME 时跑 `twice` 2 cases、ns>=0）；原 Bash recorder/fuzz 测试继续通过。
+  - 文档：README（英/中）Bash 行补 bench；CHANGELOG 新增 +1。
 - **feat: record and verify the manifest hash**
   - gate 深度续：`golang-anything.json` 是 gate 的导出/Blocked 清单；之前没有任何完整性核对，改写它（例如删掉 export）就能让 gate 不再要求对应用例。
   - 修复：`internal/record/record.go` 的 `summarise` 新增 `manifest_sha256`（`golang-anything.json` 的 `fingerprint.Of`）；`main.go` 新增 `checkManifestFresh(crate)`（无字段兼容旧记录；manifest 读不了/指纹不符报 `gate: stale manifest: …`），runGate 在 diff 前调用，位于 `checkRecordingFresh`/`checkCasesFresh` 之后。
