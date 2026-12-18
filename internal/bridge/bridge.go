@@ -25,6 +25,15 @@ type Options struct {
 	Exports  []string
 }
 
+// PHPSource is the generated port.php template with one static method per export.
+func PHPSource(exports []string) string {
+	wrappers := make([]string, 0, len(exports))
+	for _, name := range exports {
+		wrappers = append(wrappers, fmt.Sprintf("    public static function %s(...$args)\n    {\n        return self::call(%q, $args);\n    }\n", name, name))
+	}
+	return fmt.Sprintf(php, strings.Join(wrappers, ""))
+}
+
 // LuaSource is the generated port.lua template with the tab-protocol _go_port_call helper.
 func LuaSource() string { return luaWrapper }
 
@@ -377,12 +386,8 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	phpWrappers := make([]string, 0, len(opts.Exports))
-	for _, name := range opts.Exports {
-		phpWrappers = append(phpWrappers, fmt.Sprintf("    public static function %s(...$args)\n    {\n        return self::call(%q, $args);\n    }\n", name, name))
-	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.php"),
-		[]byte(fmt.Sprintf(php, strings.Join(phpWrappers, ""))), 0o644); err != nil {
+		[]byte(PHPSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
 
