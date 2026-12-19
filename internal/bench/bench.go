@@ -547,6 +547,26 @@ func Run(opts Options) (Result, error) {
 		cmd = exec.Command("elixir", script, origOut)
 		handled = true
 	}
+	if !handled && (strings.HasSuffix(m.Unit, ".scala") || strings.HasSuffix(m.Unit, ".sc")) {
+		list, err := cases.Read(casesPath)
+		if err != nil {
+			return Result{}, err
+		}
+		paths := map[string]string{}
+		for _, e := range m.Exports {
+			paths[e.Name] = e.Name
+			if e.Receiver != "" {
+				paths[e.Name] = e.Receiver + "." + e.Name
+			}
+		}
+		script := filepath.Join(work, "bench.scala")
+		if err := os.WriteFile(script, []byte(record.ScalaBenchSource(list, minMS, repeat, paths)), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("scala-cli", "run", "--server=false", script, unitPath, "--", origOut)
+		cmd.Env = append(os.Environ(), record.ScalaEnv()...)
+		handled = true
+	}
 	if !handled && strings.HasSuffix(m.Unit, ".lua") {
 		list, err := cases.Read(casesPath)
 		if err != nil {

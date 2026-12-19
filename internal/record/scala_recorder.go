@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
 )
 
 // scalaRecorder writes a Scala 3 harness that calls every planned export with literal arguments and
@@ -160,4 +162,62 @@ func ScalaEnv() []string {
 		}
 	}
 	return nil
+}
+
+// ScalaBenchSource builds a Scala 3 timing harness for the recorded calls. It warms each function, times
+// repeated calls with System.nanoTime, and writes the bench JSON array to arg[0].
+func ScalaBenchSource(list []cases.Case, minMS, repeat int, paths map[string]string) string {
+	byFn := map[string][][]any{}
+	for _, c := range list {
+		if c.Fn == "" {
+			continue
+		}
+		byFn[c.Fn] = append(byFn[c.Fn], c.Args)
+	}
+	names := make([]string, 0, len(byFn))
+	for n := range byFn {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString(`object Bench {
+  def measure(name: String, cases: Array[() => Any], minMS: Int, repeat: Int, out: java.io.PrintWriter): Unit = {
+    cases.foreach(f => try f() catch { case _: Throwable => () })
+    val start = System.nanoTime()
+    var rounds = 0
+    while (rounds == 0 || System.nanoTime() - start < minMS.toLong * 1000000L) {
+      var r = 0
+      while (r < repeat) {
+        cases.foreach(f => try f() catch { case _: Throwable => () })
+        r += 1
+      }
+      rounds += 1
+      if (rounds >= 10000) { /* cap */ }
+    }
+    val elapsed = System.nanoTime() - start
+    val ns = elapsed.toDouble / (rounds.toDouble * repeat.toDouble * cases.length.toDouble)
+    val q = "\""
+    out.println("{" + q + "name" + q + ":" + q + name.replace(q, "\\" + q) + q + "," + q + "cases" + q + ":" + cases.length + "," + q + "ns" + q + ":" + ns + "}")
+  }
+  def main(args: Array[String]): Unit = {
+    val out = new java.io.PrintWriter(new java.io.File(args(0)), "UTF-8")
+    try {
+`)
+	for _, name := range names {
+		path := paths[name]
+		if path == "" {
+			path = name
+		}
+		items := make([]string, 0, len(byFn[name]))
+		for _, args := range byFn[name] {
+			lits := make([]string, len(args))
+			for i, v := range args {
+				lits[i] = scalaLiteral(v, "any")
+			}
+			items = append(items, "() => "+path+"("+strings.Join(lits, ", ")+")")
+		}
+		b.WriteString("      Bench.measure(" + strconv.Quote(name) + ", Array(" + strings.Join(items, ", ") + "), " + strconv.Itoa(minMS) + ", " + strconv.Itoa(repeat) + ", out)\n")
+	}
+	b.WriteString("    } finally { out.close() }\n  }\n}\n")
+	return b.String()
 }
