@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（413 条）
+## 四、让检查本身可信（414 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: add negative controls for Elixir and Scala bridge**
+  - gate 已有 `checkElixirBridgeFresh`/`checkScalaBridgeFresh`，但 negative.sh 没有改模板必须红的对照。
+  - 测试：`scripts/negative.sh` 新增第 81/82 条，复制 sample、跑 `bridge` 后修改 `port.exs`/`Port.scala`，断言 gate 报 `stale generated file`；对照总数 80→82。
+  - 文档：CHANGELOG 新增 +1。
 - **docs: correct Lua and Bash takeover status**
   - 文档残留：README 中/英语言表仍写 Lua/Bash “no takeover yet”，manual 的 takeover 列为 `—`，与 `switched` 已有 Lua/Bash 块及 docs/enable 矛盾。
   - 修复：README 中/英 Lua/Bash 行改为说明 `enable` 的重定义机制；manual Lua/Bash takeover 列补 `有（chunk 末尾重定义）`/`有（重定义同名函数）`。

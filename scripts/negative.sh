@@ -1430,6 +1430,26 @@ grep -q 'known-diffs.json' ${NEG}/negative-knowndiff/dupkey.err ||
 cd "$ROOT"
 rm -rf ${NEG}/negative-knowndiff
 
+# 81/82. Elixir/Scala bridge wrappers are template-checked by gate; a changed port.exs/Port.scala must fail.
+tmp=$(mktemp -d)
+cp -R "$ROOT/testdata/sample" "$tmp/sample"
+crate="$tmp/sample/port-rs"
+"$GO" bridge "$crate" >/dev/null 2>&1
+cp "$crate/port.exs" "$tmp/port.exs.orig"
+printf '\n// changed after bridge\n' >> "$crate/port.exs"
+"$GO" gate "$crate" >"$tmp/elixir.err" 2>&1
+expect_fail "gate rejects a modified port.exs against the bridge template" $?
+grep -q 'stale generated file: port.exs' "$tmp/elixir.err" ||
+  { printf 'FAIL  port.exs was not rejected as stale: %s\n' "$(tail -1 "$tmp/elixir.err")"; failures=$((failures + 1)); }
+cp "$tmp/port.exs.orig" "$crate/port.exs"
+cp "$crate/Port.scala" "$tmp/Port.scala.orig"
+printf '\n// changed after bridge\n' >> "$crate/Port.scala"
+"$GO" gate "$crate" >"$tmp/scala.err" 2>&1
+expect_fail "gate rejects a modified Port.scala against the bridge template" $?
+grep -q 'stale generated file: Port.scala' "$tmp/scala.err" ||
+  { printf 'FAIL  Port.scala was not rejected as stale: %s\n' "$(tail -1 "$tmp/scala.err")"; failures=$((failures + 1)); }
+rm -rf "$tmp"
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what
