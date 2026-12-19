@@ -82,12 +82,13 @@ func Run(opts Options) (Report, error) {
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	luaScript, luaArgs, isLua := isLuaWorkload(opts.Command)
 	bashScript, bashArgs, isBash := isBashWorkload(opts.Command)
+	psScript, psArgs, isPS := isPowerShellWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
 	isSwift := isSwiftWorkload(opts.Command)
-	isNative := !isPy && !isRb && !isLua && !isBash && !isJava && !isDotnet && !isPhp && !isSwift &&
+	isNative := !isPy && !isRb && !isLua && !isBash && !isPS && !isJava && !isDotnet && !isPhp && !isSwift &&
 		isNativeWorkload(opts.Command)
 	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
@@ -106,8 +107,25 @@ func Run(opts Options) (Report, error) {
 	var speedPath string
 	var swiftSamplePath string
 	var bashTracePath string
+	var psTracePath string
 	var cmd *exec.Cmd
-	if isBash {
+	if isPS {
+		scriptPath := psScript
+		if !filepath.IsAbs(scriptPath) {
+			scriptPath = filepath.Join(repo, scriptPath)
+		}
+		fns := powershellFunctions(scriptPath)
+		if len(fns) == 0 {
+			return Report{}, fmt.Errorf("no PowerShell functions found in %s", psScript)
+		}
+		psTracePath = filepath.Join(profDir, "powershell-profile.log")
+		wrapper := filepath.Join(profDir, "powershell-profile.ps1")
+		if err := os.WriteFile(wrapper, []byte(powershellProfileWrapper(scriptPath, psTracePath, fns)), 0o644); err != nil {
+			return Report{}, err
+		}
+		args := append([]string{"-NoLogo", "-File", wrapper}, psArgs...)
+		cmd = exec.Command(opts.Command[0], args...)
+	} else if isBash {
 		bashTracePath = filepath.Join(profDir, "bash-profile.trace")
 		initPath := filepath.Join(profDir, "bash_profile.sh")
 		if err := os.WriteFile(initPath, []byte(bashProfileInit(bashTracePath)), 0o644); err != nil {
@@ -217,6 +235,9 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+	} else if isPS {
+		path = psTracePath
+		hot, samples = summarisePowerShell(path)
 	} else if isBash {
 		path = bashTracePath
 		hot, samples = summariseBash(path, repo)
