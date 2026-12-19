@@ -39,6 +39,13 @@ func TestElixirRecorderRunsModuleFunction(t *testing.T) {
 	if !strings.Contains(string(raw), `"fn":"twice"`) || !strings.Contains(string(raw), `"ok":`) {
 		t.Fatalf("unexpected cases: %s", raw)
 	}
+	cov, err := os.ReadFile(filepath.Join(dir, "coverage.json"))
+	if err != nil {
+		t.Fatalf("coverage: %v", err)
+	}
+	if !strings.Contains(string(cov), `"measured": true`) {
+		t.Fatalf("unexpected coverage: %s", cov)
+	}
 }
 
 func TestElixirAnswersSourceRunsSuppliedCalls(t *testing.T) {

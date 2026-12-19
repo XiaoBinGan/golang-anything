@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（415 条）
+## 四、让检查本身可信（416 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record Elixir line coverage**
+  - 覆盖率缺口：Elixir 能 record 但不写 `coverage.json`，manual 覆盖率列为 `—`。
+  - 实现：`record` 的 Elixir 分支先用 `elixirc -o work/elixir-ebin` 编译 unit，生成 recorder 时 `Code.append_path` + `:cover.compile_beam(Module)`，调用结束后 `:cover.analyse(Module, :calls, :line)` 写 `elixir-lines.txt`；新增 `writeElixirCoverage` 统计非空行并写 `coverage.json`（带 sha256）。
+  - 测试：`TestElixirRecorderRunsModuleFunction` 断言 coverage.json 含 `"measured": true`。
+  - 文档：README 中/英、manual、ROADMAP 更新 Elixir `:cover` 行覆盖；站点重建；CHANGELOG 新增 +1。
 - **gate: check all tab-protocol bridge wrappers in docs**
   - doccheck 深度：rule30 只检查 Java/Kotlin/PowerShell/Swift 四个 `--tab` 模板，Bash/Lua/Scala 的 tab wrapper 即使被文档漏写也不报。
   - 修复：`scripts/doccheck.sh` 的 rule30 加入 `bashWrapper`/`luaWrapper`，并读取 `internal/bridge/scala.go` 的 `scalaPort`，检查它们都出现在 docs/enable 的 tab 协议句子里。

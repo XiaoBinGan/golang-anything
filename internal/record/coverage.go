@@ -617,3 +617,39 @@ func unitSHA256(unitPath string) string {
 func stampCoverage(cov *recordedCoverage, unitPath string) {
 	cov.SHA256 = unitSHA256(unitPath)
 }
+
+// writeElixirCoverage reads :cover's "line\tcalls" rows and writes coverage.json.
+func writeElixirCoverage(path, unitPath, crateDir string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	lines := map[int]int{}
+	for _, row := range strings.Split(string(raw), "\n") {
+		parts := strings.SplitN(row, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		line, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+		calls, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+		if err1 != nil || err2 != nil || line <= 0 {
+			continue
+		}
+		lines[line] = calls
+	}
+	src, err := os.ReadFile(unitPath)
+	if err != nil {
+		return
+	}
+	total, covered := 0, 0
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		if lines[i+1] > 0 {
+			covered++
+		}
+	}
+	writeCoverageJSON(covered, total, len(lines) > 0, "Elixir :cover line counts", crateDir, unitPath)
+}

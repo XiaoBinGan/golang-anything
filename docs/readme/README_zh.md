@@ -188,7 +188,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Lua | Tested | 顶层 `function` / `local function` 导出提取；本仓 fixture：`luajit` 下 `record` 两个函数 68 例（local 通过 appended return 加载），`fuzz` 走生成的 `LuaAnswersSource` runner，`bench` 用 `LuaBenchSource` 计时，record 通过 debug hook 收集 Lua 行覆盖，`profile` 用 Lua debug call/return hook；`enable` 在 chunk 末尾重定义函数（`port.lua` + `portctl`） |
 | Scala | Tested | `object` 方法与 Scala 3 顶层 `def`；生成 Scala recorder 通过 scala-cli 录模块/顶层函数；`fuzz` 用 ScalaAnswersSource，`bench` 用 ScalaBenchSource，`profile` 用 JFR；`enable` 重命名 `def` 并用 `GoPort` 包装（`Port.scala` + `portctl`） |
 | Bash | Tested | 顶层 `name() {}` / `function name {}` 提取；位置参数 `$1..$9` 推断为 `argN`；本仓 fixture：`record` 用生成 Bash harness 录 `twice` 19 例，`fuzz` 走 `BashAnswersSource`，`bench` 用 `BashBenchSource`，record 通过 Bash xtrace/BASH_XTRACEFD 收集行覆盖，`profile` 解析带时间戳的 xtrace；`enable` 重定义函数（`port.sh` + `portctl`） |
-| Elixir | Tested | `defmodule` 的公开 `def`；生成 Elixir recorder 录模块函数；`fuzz` 用 ElixirAnswersSource，`bench` 用 ElixirBenchSource，`profile` 用 Erlang eprof；`enable` 用 `defoverridable` + `GoPort`（`port.exs` + `portctl`） |
+| Elixir | Tested | `defmodule` 的公开 `def`；生成 Elixir recorder 录模块函数；`fuzz` 用 ElixirAnswersSource，`bench` 用 ElixirBenchSource，`profile` 用 Erlang eprof，`record` 用 `:cover` 收集行覆盖；`enable` 用 `defoverridable` + `GoPort`（`port.exs` + `portctl`） |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
 **analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。

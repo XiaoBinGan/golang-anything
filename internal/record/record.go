@@ -346,6 +346,7 @@ func Run(opts Options) (Summary, error) {
 	var phpCovPath string
 	var psCovPath string
 	var luaCovPath string
+	var elixirCovPath string
 	var bashCovPath string
 	switch runtime {
 	case "python":
@@ -453,11 +454,21 @@ func Run(opts Options) (Summary, error) {
 				return Summary{}, err
 			}
 		}
-		recorder := filepath.Join(work, "recorder.exs")
-		if err := os.WriteFile(recorder, []byte(elixirRecorder(plan, unitPath, onlySet(opts.Only), elixirExtras)), 0o644); err != nil {
+		ebin := filepath.Join(work, "elixir-ebin")
+		if err := os.MkdirAll(ebin, 0o755); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "elixir", recorder, staged)
+		compile := exec.CommandContext(ctx, "elixirc", "-o", ebin, unitPath)
+		compile.Stderr = os.Stderr
+		if err := compile.Run(); err != nil {
+			return Summary{}, fmt.Errorf("compiling the Elixir unit for coverage: %w", err)
+		}
+		elixirCovPath = filepath.Join(work, "elixir-lines.txt")
+		recorder := filepath.Join(work, "recorder.exs")
+		if err := os.WriteFile(recorder, []byte(elixirCoverageRecorder(plan, unitPath, onlySet(opts.Only), ebin, elixirCovPath, elixirExtras)), 0o644); err != nil {
+			return Summary{}, err
+		}
+		cmd = exec.CommandContext(ctx, "elixir", recorder, staged, elixirCovPath)
 	case "lua":
 		var luaExtras []inputCall
 		if extra != "" {
@@ -894,6 +905,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if luaCovPath != "" {
 		writeTracerCoverage(luaCovPath, unitPath, opts.CrateDir)
+	}
+	if elixirCovPath != "" {
+		writeElixirCoverage(elixirCovPath, unitPath, opts.CrateDir)
 	}
 	if bashCovPath != "" {
 		writeBashCoverage(bashCovPath, unitPath, opts.CrateDir)

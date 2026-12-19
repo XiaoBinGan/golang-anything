@@ -12,7 +12,7 @@ import (
 // elixirRecorder writes an Elixir script that requires the unit, calls every planned export with literal
 // arguments, and writes the same JSONL shape as the other generated recorders.
 func elixirRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, extras ...[]inputCall) string {
-	return elixirRecorderSource(plan, unitPath, only, true, extras...)
+	return elixirRecorderSource(plan, unitPath, only, true, "", "", extras...)
 }
 
 // ElixirCall is one supplied call for the Elixir fuzz/answer runner.
@@ -35,10 +35,10 @@ func ElixirAnswersSource(unitPath string, calls []ElixirCall) string {
 		plan[c.Fn] = planEntry{Path: path, Types: c.Types}
 		extras = append(extras, inputCall{Fn: c.Fn, Args: c.Args})
 	}
-	return elixirRecorderSource(plan, unitPath, nil, false, extras)
+	return elixirRecorderSource(plan, unitPath, nil, false, "", "", extras)
 }
 
-func elixirRecorderSource(plan map[string]planEntry, unitPath string, only map[string]bool, includePlan bool, extras ...[]inputCall) string {
+func elixirRecorderSource(plan map[string]planEntry, unitPath string, only map[string]bool, includePlan bool, ebin, covPath string, extras ...[]inputCall) string {
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		if len(only) > 0 && !only[name] {
@@ -85,7 +85,31 @@ end
 out = File.open!(System.argv() |> hd(), [:write])
 `)
 	// Elixir's Code.require_file executes the unit at runtime; the unit may define modules.
-	b.WriteString("Code.require_file(" + elixirString(unitPath) + ")\n")
+	if ebin == "" {
+		b.WriteString("Code.require_file(" + elixirString(unitPath) + ")\n")
+	} else {
+		b.WriteString("Code.append_path(" + elixirString(ebin) + ")\n:cover.start()\n")
+		mods := map[string]bool{}
+		for _, name := range names {
+			path := plan[name].Path
+			if i := strings.LastIndex(path, "."); i > 0 {
+				mods[path[:i]] = true
+			}
+		}
+		modList := make([]string, 0, len(mods))
+		for m := range mods {
+			modList = append(modList, m)
+		}
+		sort.Strings(modList)
+		for _, m := range modList {
+			parts := strings.Split(m, ".")
+			quoted := make([]string, 0, len(parts))
+			for _, part := range parts {
+				quoted = append(quoted, elixirString(part))
+			}
+			b.WriteString(":cover.compile_beam(Module.concat([" + strings.Join(quoted, ", ") + "]))\n")
+		}
+	}
 	addCall := func(name string, args []any, types []string) {
 		lits := make([]string, len(args))
 		for i, v := range args {
@@ -124,6 +148,34 @@ out = File.open!(System.argv() |> hd(), [:write])
 			}
 			addCall(c.Fn, c.Args, entry.Types)
 		}
+	}
+	if covPath != "" {
+		mods := map[string]bool{}
+		for _, name := range names {
+			path := plan[name].Path
+			if i := strings.LastIndex(path, "."); i > 0 {
+				mods[path[:i]] = true
+			}
+		}
+		modList := make([]string, 0, len(mods))
+		for m := range mods {
+			modList = append(modList, m)
+		}
+		sort.Strings(modList)
+		exprs := make([]string, 0, len(modList))
+		for _, m := range modList {
+			parts := strings.Split(m, ".")
+			quoted := make([]string, 0, len(parts))
+			for _, part := range parts {
+				quoted = append(quoted, elixirString(part))
+			}
+			exprs = append(exprs, "Module.concat(["+strings.Join(quoted, ", ")+"])")
+		}
+		b.WriteString("rows = Enum.flat_map([" + strings.Join(exprs, ", ") + "], fn mod ->\n")
+		b.WriteString("  try do\n    case :cover.analyse(mod, :calls, :line) do\n")
+		b.WriteString("      {:ok, rs} -> Enum.map(rs, fn {{_, line}, calls} -> \"#{line}\\t#{calls}\" end)\n")
+		b.WriteString("      _ -> []\n    end\n  rescue _ -> []\n  end\nend)\n")
+		b.WriteString(":cover.stop()\nFile.write!(" + elixirString(covPath) + ", Enum.join(rows, \"\n\"))\n")
 	}
 	b.WriteString("File.close(out)\n")
 	return b.String()
@@ -234,4 +286,9 @@ Code.require_file(`)
 		b.WriteString("GABench.measure(" + elixirString(name) + ", " + elixirString(path) + ", [" + strings.Join(argslist, ", ") + "], " + strconv.Itoa(minMS) + ", " + strconv.Itoa(repeat) + ", out)\n")
 	}
 	return b.String()
+}
+
+// elixirCoverageRecorder compiles the unit to a beam directory and records line coverage through :cover.
+func elixirCoverageRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, ebin, covPath string, extras ...[]inputCall) string {
+	return elixirRecorderSource(plan, unitPath, only, true, ebin, covPath, extras...)
 }
