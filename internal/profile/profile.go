@@ -368,6 +368,19 @@ func Run(opts Options) (Report, error) {
 		if e, ok := byExport[rep.Hot[i].Function]; ok {
 			rep.Hot[i].File = e.unit.ID
 			rep.Hot[i].Line = e.line
+		} else {
+			// Rust sample symbols are mangled: the export name appears inside the mangled symbol.
+			best := ""
+			for name := range byExport {
+				if strings.Contains(rep.Hot[i].Function, name) && len(name) > len(best) {
+					best = name
+				}
+			}
+			if best != "" {
+				e := byExport[best]
+				rep.Hot[i].File = e.unit.ID
+				rep.Hot[i].Line = e.line
+			}
 		}
 	}
 	// Java frames name a class, not a file: match "<Class>.java" against the unit whose file has that base name.

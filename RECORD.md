@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（405 条）
+## 四、让检查本身可信（406 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: map mangled Rust sample symbols to units**
+  - gate 偶发 `TestNativeProfilerFindsRustHotFunction` 空 Hot：`sample` 有时只给 mangled Rust 函数符号、没有 `.rs` 源行，`byExport` 精确 key 找不到。
+  - 修复：`internal/profile/profile.go` 的 `byExport` 回退为在 mangled symbol 内找最长匹配的 export 名，回填 File/Line；原有 Swift/C++/Elixir 精确匹配不变。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: bench Scala module functions**
   - 运行时缺口：Scala 已能 record/fuzz，但 bench 没有 `.scala/.sc` 分支，会落到 node。
   - 实现：`internal/record/scala_recorder.go` 新增 `ScalaBenchSource(list, minMS, repeat, paths)` 生成 `bench.scala`（System.nanoTime、warmup、minMS/repeat、JSONL 行）；`internal/bench` 新增 Scala 分支，按 manifest Receiver+name 拼 path，执行 `scala-cli run --server=false script unit -- origOut`。
