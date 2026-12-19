@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（414 条）
+## 四、让检查本身可信（415 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **gate: check all tab-protocol bridge wrappers in docs**
+  - doccheck 深度：rule30 只检查 Java/Kotlin/PowerShell/Swift 四个 `--tab` 模板，Bash/Lua/Scala 的 tab wrapper 即使被文档漏写也不报。
+  - 修复：`scripts/doccheck.sh` 的 rule30 加入 `bashWrapper`/`luaWrapper`，并读取 `internal/bridge/scala.go` 的 `scalaPort`，检查它们都出现在 docs/enable 的 tab 协议句子里。
+  - 文档：CHANGELOG 新增 +1。
 - **test: add negative controls for Elixir and Scala bridge**
   - gate 已有 `checkElixirBridgeFresh`/`checkScalaBridgeFresh`，但 negative.sh 没有改模板必须红的对照。
   - 测试：`scripts/negative.sh` 新增第 81/82 条，复制 sample、跑 `bridge` 后修改 `port.exs`/`Port.scala`，断言 gate 报 `stale generated file`；对照总数 80→82。

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **doccheck rule30 覆盖全部 tab wrapper**：tab 协议句子检查从 Java/Kotlin/PowerShell/Swift 扩到 Bash/Lua/Scala（读取 `bridge.go` 的 `bashWrapper`/`luaWrapper` 与 `scala.go` 的 `scalaPort`）。
 - **negative 对照覆盖 Elixir/Scala bridge**：`negative.sh` 新增第 81/82 条，修改 `port.exs`/`Port.scala` 必须被 gate 以 `stale generated file` 拒绝；对照总数 80→82。
 - **gate 校验 Elixir/Scala bridge**：`checkElixirBridgeFresh` 与 `checkScalaBridgeFresh` 在 gate 中核对 `port.exs`/`Port.scala` 与 manifest 非 blocked exports 及 bridge 模板；新增对应 `cli_test`，manual 的 gate 文件清单补两项。
 - **Scala enable/takeover**：`switched` 识别 `.scala/.sc`，`renderScala` 重命名原 `def` 并在 object/顶层生成调用 `GoPort` 的同名包装（`Int/Long/Double/Boolean/String` 转换）；`Enable` 要求 `Port.scala`+`portctl`；新增 `TestScalaTakeoverWrapsAndRestores`；README 中/英、manual、enable、ROADMAP、PARITY 更新 takeover 语言数 13→14。

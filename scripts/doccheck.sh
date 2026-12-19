@@ -652,9 +652,12 @@ fi
 tab_bad=$(python3 - <<'PYW'
 import re
 src = open('internal/bridge/bridge.go', encoding='utf-8').read()
-files = {'javaWrapper': 'Java', 'ktWrapper': 'Kotlin', 'ps1Wrapper': 'PowerShell', 'swiftWrapper': 'Swift'}
+files = {'javaWrapper': 'Java', 'ktWrapper': 'Kotlin', 'ps1Wrapper': 'PowerShell', 'swiftWrapper': 'Swift', 'bashWrapper': 'Bash', 'luaWrapper': 'Lua'}
 on_tab = {lang for name, lang in files.items()
           if 'const %s = ' % name in src and '--tab' in src.split('const %s = ' % name, 1)[1][:4000]}
+scala_src = open('internal/bridge/scala.go', encoding='utf-8').read()
+if 'const scalaPort = ' in scala_src and '--tab' in scala_src.split('const scalaPort = ', 1)[1][:4000]:
+    on_tab.add('Scala')
 doc = open('docs/enable.md', encoding='utf-8').read()
 # The sentence wraps over two lines in the markdown source, so the whole paragraph is what has to be read — searching the first matching line made the rule pass while the
 # language it was looking for sat on the next one.
