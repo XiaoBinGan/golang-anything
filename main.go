@@ -2808,7 +2808,10 @@ func checkManifestFresh(crateDir string) error {
 	if manifestParsed {
 		seenExports := map[string]bool{}
 		for _, e := range m.Exports {
-			if e.Name != "" && seenExports[e.Name] {
+			if e.Name == "" {
+				return fmt.Errorf("gate: stale manifest: golang-anything.json has an empty export name — re-record")
+			}
+			if seenExports[e.Name] {
 				return fmt.Errorf("gate: stale manifest: golang-anything.json repeats export %q — re-record", e.Name)
 			}
 			seenExports[e.Name] = true

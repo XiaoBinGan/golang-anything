@@ -1001,3 +1001,22 @@ func TestCheckManifestFreshRejectsDuplicateExport(t *testing.T) {
 		t.Errorf("duplicate export err = %v, want repeats export", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsEmptyExportName(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/u","files":["u.ts"],"exports":[{"name":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"u.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "empty export name") {
+		t.Errorf("empty export err = %v, want empty export name", err)
+	}
+}

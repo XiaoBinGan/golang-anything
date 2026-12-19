@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（392 条）
+## 四、让检查本身可信（393 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject empty manifest export names in gate**
+  - gate 深度续：`checkManifestFresh` 只检查 export 名重复，未拒绝空字符串名称；手工 manifest 可留下空 export 条目。
+  - 修复：遍历 exports 时 `e.Name == ""` 返回 `gate: stale manifest: golang-anything.json has an empty export name — re-record`。
+  - 测试：`cli_test.go` 新增 `TestCheckManifestFreshRejectsEmptyExportName`。
+  - 文档：`docs/manual.md` gate 行补空 export 名；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: reject duplicate manifest export names**
   - gate 深度续：`manifestMatchesUnit` 与 `checkManifestFresh` 均未检查 manifest.exports 名称重复；集合/map 比较会吞掉重复项，手工 manifest 可能生成重复 wrapper。
   - 修复：record 的 `manifestMatchesUnit` 建 want map 时检测重复，报 `golang-anything.json exports contain duplicate %q — re-scaffold`；gate 的 `checkManifestFresh` 解析 exports 并检测重复，报 `gate: stale manifest: golang-anything.json repeats export %q — re-record`。
