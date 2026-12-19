@@ -61,7 +61,6 @@ func powershellProfileWrapper(unit, logPath string, fns []string) string {
 	b.WriteString("$ErrorActionPreference = 'Stop'\n")
 	b.WriteString("$global:__gaProfileLog = " + psQuote(logPath) + "\n")
 	b.WriteString("$unitPath = (Resolve-Path " + psQuote(unit) + ").Path\n")
-	b.WriteString(". $unitPath\n")
 	for _, fn := range fns {
 		b.WriteString("Set-PSBreakpoint -Command " + psQuote(fn) + " -Action { [IO.File]::AppendAllText($global:__gaProfileLog, \"$([DateTime]::UtcNow.Ticks)`t" + fn + "`n\") }.GetNewClosure() | Out-Null\n")
 	}
