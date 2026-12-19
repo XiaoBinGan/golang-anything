@@ -1,0 +1,132 @@
+package record
+
+import (
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// elixirRecorder writes an Elixir script that requires the unit, calls every planned export with literal
+// arguments, and writes the same JSONL shape as the other generated recorders.
+func elixirRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, extras ...[]inputCall) string {
+	names := make([]string, 0, len(plan))
+	for name := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var b strings.Builder
+	b.WriteString(`defmodule GAJson do
+  def esc(s), do: s |> to_string() |> String.replace("\\", "\\\\") |> String.replace("\"", "\\\"") |> String.replace("\n", "\\n") |> String.replace("\r", "\\r") |> String.replace("\t", "\\t")
+  def json(nil), do: "null"
+  def json(true), do: "true"
+  def json(false), do: "false"
+  def json(v) when is_integer(v), do: Integer.to_string(v)
+  def json(v) when is_float(v) do
+    cond do
+      v != v -> "{\"$number\":\"NaN\"}"
+      v == :math.pow(10, 400) -> "{\"$number\":\"Infinity\"}"
+      v == -:math.pow(10, 400) -> "{\"$number\":\"-Infinity\"}"
+      true -> :erlang.float_to_binary(v, [:short])
+    end
+  end
+  def json(v) when is_binary(v), do: "\"" <> esc(v) <> "\""
+  def json(v) when is_list(v), do: "[" <> Enum.map_join(v, ",", &json/1) <> "]"
+  def json(v), do: "\"" <> esc(inspect(v)) <> "\""
+end
+
+defmodule GACall do
+  def invoke(path, args, argsjson, out) do
+    parts = String.split(path, ".")
+    {modparts, [fun]} = Enum.split(parts, length(parts) - 1)
+    module = Module.concat(modparts)
+    try do
+      value = apply(module, String.to_atom(fun), args)
+      IO.write(out, "{\"fn\":\"#{GAJson.esc(fun)}\",\"args\":#{argsjson},\"ok\":#{GAJson.json(value)}}\n")
+    rescue
+      e -> IO.write(out, "{\"fn\":\"#{GAJson.esc(fun)}\",\"args\":#{argsjson},\"error\":\"#{GAJson.esc(Exception.message(e))}\"}\n")
+    end
+  end
+end
+
+out = File.open!(System.argv() |> hd(), [:write])
+`)
+	// Elixir's Code.require_file executes the unit at runtime; the unit may define modules.
+	b.WriteString("Code.require_file(" + elixirString(unitPath) + ")\n")
+	addCall := func(name string, args []any, types []string) {
+		lits := make([]string, len(args))
+		for i, v := range args {
+			lits[i] = elixirLiteral(v, types[i])
+		}
+		parts := make([]string, len(args))
+		for i, v := range args {
+			parts[i] = wireJSON(v, types[i])
+		}
+		argsJSON := "[" + strings.Join(parts, ",") + "]"
+		b.WriteString("GACall.invoke(" + elixirString(plan[name].Path) + ", [" + strings.Join(lits, ", ") + "], " + elixirString(argsJSON) + ", out)\n")
+	}
+	for _, name := range names {
+		entry := plan[name]
+		if entry.Path == "" {
+			entry.Path = name
+		}
+		for _, args := range planCalls(entry.Types) {
+			addCall(name, args, entry.Types)
+		}
+	}
+	for _, list := range extras {
+		for _, c := range list {
+			entry, ok := plan[c.Fn]
+			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+				continue
+			}
+			if entry.Path == "" {
+				entry.Path = c.Fn
+			}
+			addCall(c.Fn, c.Args, entry.Types)
+		}
+	}
+	b.WriteString("File.close(out)\n")
+	return b.String()
+}
+
+func elixirString(s string) string {
+	return strconv.Quote(s)
+}
+
+func elixirLiteral(v any, dialect string) string {
+	switch x := v.(type) {
+	case nil:
+		return "nil"
+	case bool:
+		if x {
+			return "true"
+		}
+		return "false"
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case float64:
+		switch {
+		case math.IsNaN(x):
+			return "0.0/0.0"
+		case math.IsInf(x, 1):
+			return "1.0/0.0"
+		case math.IsInf(x, -1):
+			return "-1.0/0.0"
+		case x == 0 && math.Signbit(x):
+			return "-0.0"
+		default:
+			return strconv.FormatFloat(x, 'g', -1, 64)
+		}
+	case string:
+		return elixirString(x)
+	default:
+		return "nil"
+	}
+}

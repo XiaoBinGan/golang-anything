@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**All sixteen languages on this tool's roadmap are wired in parse**: fourteen record; Scala and Elixir are analyze only; Lua and Bash have no takeover yet. The first table is the roadmap; the second is the twelve that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**All sixteen languages on this tool's roadmap are wired in parse**: fifteen record; Scala is analyze only; Elixir has record only (no fuzz/bench/profile/takeover); Lua and Bash have no takeover yet. The first table is the roadmap; the second is the twelve that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Lua | Tested | top-level `function` / `local function` extraction; this repository's fixture: `record` 68 cases for 2 functions with `luajit` (locals loaded by an appended return), `fuzz` uses the generated `LuaAnswersSource` runner, `bench` times recorded calls with `LuaBenchSource`, record collects Lua line coverage via a debug hook, and `profile` uses Lua debug call/return hooks; no takeover yet |
 | Scala | analyze only | `object` methods and Scala 3 top-level `def`s; class instance methods and record/takeover not wired |
 | Bash | Tested | top-level `name() {}` / `function name {}` extraction; positional `$1..$9` infer `argN` parameters; this repository's fixture: `record` 19 cases for `twice` via generated Bash harness, `fuzz` uses `BashAnswersSource`, `bench` uses `BashBenchSource`, record collects line coverage through Bash xtrace/BASH_XTRACEFD, and `profile` parses a timestamped xtrace; no takeover yet |
-| Elixir | analyze only | `defmodule` public `def` functions; private `defp` skipped; record/takeover not wired |
+| Elixir | Tested | `defmodule` public `def` functions; generated Elixir recorder records module functions; fuzz/bench/profile/takeover not wired |
 
 **Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
@@ -236,7 +236,7 @@ function with a throw path has a failing case, every export left in the original
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
-**Which languages?** All sixteen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir; Scala and Elixir are analyze only) — see [Languages](#languages).
+**Which languages?** All sixteen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir; Scala is analyze only; Elixir has record only) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
 answers differently, item by item in [PARITY.md](PARITY.md).

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Elixir recorder**：`record` 识别 `.ex/.exs`，生成 `work/recorder.exs`（`GAJson` JSON 编码、`GACall.invoke` 通过 `apply(Module, fun, args)` 调用、`Code.require_file` 加载 unit），支持 `planCalls` 与 `--inputs`；新增 `TestElixirRecorderRunsModuleFunction`；`runtimeFor` 报错列表加 Elixir；README 中/英、manual、ROADMAP、PARITY 的 Elixir 状态更新为 record（无 fuzz/bench/profile/takeover）。
 - **record/gate 拒绝 export 名首尾空白**：`manifestMatchesUnit` 报 `golang-anything.json export name %q has surrounding whitespace — re-scaffold`；`checkManifestFresh` 报 `gate: stale manifest: golang-anything.json export name %q has surrounding whitespace — re-record`；新增对应测试；docs/manual.md 更新。
 - **record 拒绝空 export 名**：`manifestMatchesUnit` 遍历 exports 时 `Name == ""` 报 `golang-anything.json exports contain an empty name — re-scaffold`；新增 `TestManifestMatchesUnitRejectsEmptyExportName`；docs/manual.md 更新。
 - **PowerShell profile 识别 filter 与 global: 函数**：`powershellFunctions` 正则支持 `filter` 与 `function global:` 前缀；新增 `TestPowerShellFunctionsFindsFilterAndGlobal`。

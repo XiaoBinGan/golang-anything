@@ -431,6 +431,19 @@ func Run(opts Options) (Summary, error) {
 		}
 		bashCovPath = filepath.Join(work, "bash-trace.log")
 		cmd = exec.CommandContext(ctx, "bash", recorder, staged, bashCovPath)
+	case "elixir":
+		var elixirExtras []inputCall
+		if extra != "" {
+			elixirExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		recorder := filepath.Join(work, "recorder.exs")
+		if err := os.WriteFile(recorder, []byte(elixirRecorder(plan, unitPath, onlySet(opts.Only), elixirExtras)), 0o644); err != nil {
+			return Summary{}, err
+		}
+		cmd = exec.CommandContext(ctx, "elixir", recorder, staged)
 	case "lua":
 		var luaExtras []inputCall
 		if extra != "" {
@@ -1329,6 +1342,8 @@ func runtimeFor(file string) (string, error) {
 		return "lua", nil
 	case strings.HasSuffix(file, ".sh"), strings.HasSuffix(file, ".bash"):
 		return "bash", nil
+	case strings.HasSuffix(file, ".ex"), strings.HasSuffix(file, ".exs"):
+		return "elixir", nil
 	case strings.HasSuffix(file, ".c"):
 		return "c", nil
 	case strings.HasSuffix(file, ".cc"), strings.HasSuffix(file, ".cpp"), strings.HasSuffix(file, ".cxx"),
@@ -1342,7 +1357,7 @@ func runtimeFor(file string) (string, error) {
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
 		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
 		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
-		"Swift (.swift), Lua (.lua) and Bash (.sh .bash). analyze reads more than it can record, which is why the plan says which languages it found", file)
+		"Swift (.swift), Lua (.lua), Bash (.sh .bash) and Elixir (.ex .exs). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
 
 // javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the
