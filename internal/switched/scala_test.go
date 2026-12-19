@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 )
 
 func TestScalaTakeoverWrapsAndRestores(t *testing.T) {
@@ -18,10 +20,10 @@ func TestScalaTakeoverWrapsAndRestores(t *testing.T) {
 	if err := os.WriteFile(unit, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Port.scala"), []byte("object GoPort { def twice(args: Any*): String = \"16\" }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Port.scala"), []byte(bridge.ScalaSource([]string{"twice"})), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "portctl"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "portctl"), []byte("#!/bin/sh\nread line\nprintf 'ok\\t16\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	opts := Options{CrateDir: dir, Unit: "Calc.scala", Crate: "example.com/calc", Exports: []string{"twice"}, Params: map[string][]string{"twice": {"Int"}}, Returns: map[string]string{"twice": "Int"}}

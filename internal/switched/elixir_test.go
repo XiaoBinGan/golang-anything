@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 )
 
 func TestElixirTakeoverWrapsAndRestores(t *testing.T) {
@@ -15,10 +17,10 @@ func TestElixirTakeoverWrapsAndRestores(t *testing.T) {
 	if err := os.WriteFile(unit, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "port.exs"), []byte("defmodule GoPort do\n  def twice(n), do: n * 2 + 10\nend\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "port.exs"), []byte(bridge.ElixirSource([]string{"twice"})), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "portctl"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "portctl"), []byte("#!/bin/sh\nread line\nprintf '{\"ok\":16}\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	opts := Options{CrateDir: dir, Unit: "calc.ex", Crate: "example.com/calc", Exports: []string{"twice"}, Params: map[string][]string{"twice": {"number"}}}
