@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（416 条）
+## 四、让检查本身可信（417 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: wait for native workloads before sampling**
+  - gate 中 C/C++/Rust native profile 测试同时失败、Hot 为空：`sample` 仍可能采到 dyld 启动阶段；0.5s 等待在高负载下不够。
+  - 修复：`internal/profile/profile.go` 的 sample wrapper 改为 `sleep 1; sample "$pid" 1 -wait -file ...`。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: record Elixir line coverage**
   - 覆盖率缺口：Elixir 能 record 但不写 `coverage.json`，manual 覆盖率列为 `—`。
   - 实现：`record` 的 Elixir 分支先用 `elixirc -o work/elixir-ebin` 编译 unit，生成 recorder 时 `Code.append_path` + `:cover.compile_beam(Module)`，调用结束后 `:cover.analyse(Module, :calls, :line)` 写 `elixir-lines.txt`；新增 `writeElixirCoverage` 统计非空行并写 `coverage.json`（带 sha256）。
