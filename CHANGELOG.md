@@ -215,6 +215,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **修正 Lua/Bash takeover 状态文档**：README 中/英语言表去掉 “no takeover yet”，manual 的 takeover 列补上 Lua/Bash 的 enable 机制。
 - **native profile 映射 mangled Rust 符号**：`sample` 偶尔不给 Rust 帧源行时，`byExport` 按 export 名在 mangled 符号内做最长匹配，回填 unit 文件/行号，避免 Rust profile test 偶发空 Hot。
 - **稳定 macOS sample 启动竞态**：`sample` 启动前补 `sleep 0.5`，避免采到 dyld 启动阶段（Swift/C++ profile 偶发空结果）；native profile 测试 workload 延长（C/C++ 20M→50M，Rust 5M→8M）。
 - **补 PowerShell workload 检测测试**：新增 `TestIsPowerShellWorkload`，覆盖 `pwsh -File`、`powershell script.ps1`、非 PowerShell 与 `-Command` 负例。

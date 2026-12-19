@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（412 条）
+## 四、让检查本身可信（413 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: correct Lua and Bash takeover status**
+  - 文档残留：README 中/英语言表仍写 Lua/Bash “no takeover yet”，manual 的 takeover 列为 `—`，与 `switched` 已有 Lua/Bash 块及 docs/enable 矛盾。
+  - 修复：README 中/英 Lua/Bash 行改为说明 `enable` 的重定义机制；manual Lua/Bash takeover 列补 `有（chunk 末尾重定义）`/`有（重定义同名函数）`。
+  - 文档：站点重建；CHANGELOG 修掉 +1。
 - **feat: check Elixir and Scala bridge freshness in gate**
   - gate 深度：Elixir/Scala 的 `port.exs`/`Port.scala` 由 bridge 生成，但 `runGate` 没有对应模板校验。
   - 实现：`main.go` 新增 `checkElixirBridgeFresh`/`checkScalaBridgeFresh`（读 manifest 非 blocked exports，与 `bridge.ElixirSource`/`bridge.ScalaSource` 比对）；`bridgeManifestNames` 共用 manifest 解析；`runGate` 接入两项检查。

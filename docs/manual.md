@@ -110,8 +110,8 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | C / C++ | 有 | 有（clang/clang++） | 有 | `-fprofile-instr-generate -fcoverage-mapping` + `llvm-profdata`/`llvm-cov` | macOS `sample`（需 `-g`；C++ 无源码行时按函数名回退到 unit） | — |
 | Rust | 有（含 cargo crate） | 有（rustc/cargo） | 有（需 Cargo.toml） | rustc `-C instrument-coverage` + rustup `llvm-tools`（与 rustc 的 LLVM 版本匹配） | macOS `sample`（原生 `-g` 可执行文件；Rust 符号为 mangled） | 有（顶层函数，Display 参数） |
 | Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | `sample`（macOS：call graph 定位 + Sort by top of stack 自耗时，仅 `(in app)` 的仓库内帧） | 有（顶层函数与单个类型内 static/class func） |
-| Lua | 有（generated harness） | 有（LuaAnswersSource） | 有（LuaBenchSource） | `debug.sethook` line event（按 unit chunk 过滤） | Lua `debug.sethook` call/return hook 计时 | — |
-| Bash | 有（generated harness） | 有（BashAnswersSource） | 有（BashBenchSource） | Bash xtrace/BASH_XTRACEFD（`PS4` 带源文件与行号） | 带 `EPOCHREALTIME` 的 xtrace 时间差归因到函数 | — |
+| Lua | 有（generated harness） | 有（LuaAnswersSource） | 有（LuaBenchSource） | `debug.sethook` line event（按 unit chunk 过滤） | Lua `debug.sethook` call/return hook 计时 | 有（chunk 末尾重定义） |
+| Bash | 有（generated harness） | 有（BashAnswersSource） | 有（BashBenchSource） | Bash xtrace/BASH_XTRACEFD（`PS4` 带源文件与行号） | 带 `EPOCHREALTIME` 的 xtrace 时间差归因到函数 | 有（重定义同名函数） |
 | Scala | 有（generated harness，scala-cli） | 有（ScalaAnswersSource） | 有（ScalaBenchSource） | — | JFR（scala-cli --java-opt -Xint） | 有（重命名 + `GoPort`） |
 | Elixir | 有（generated harness，elixir） | 有（ElixirAnswersSource） | 有（ElixirBenchSource） | — | Erlang `eprof` | 有（`defoverridable` + `GoPort`） |
 
