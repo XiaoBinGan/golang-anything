@@ -112,7 +112,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | Swift | 有 | 有（swiftc） | 有 | swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov export -format=lcov` | `sample`（macOS：call graph 定位 + Sort by top of stack 自耗时，仅 `(in app)` 的仓库内帧） | 有（顶层函数与单个类型内 static/class func） |
 | Lua | 有（generated harness） | 有（LuaAnswersSource） | 有（LuaBenchSource） | `debug.sethook` line event（按 unit chunk 过滤） | Lua `debug.sethook` call/return hook 计时 | — |
 | Bash | 有（generated harness） | 有（BashAnswersSource） | 有（BashBenchSource） | Bash xtrace/BASH_XTRACEFD（`PS4` 带源文件与行号） | 带 `EPOCHREALTIME` 的 xtrace 时间差归因到函数 | — |
-| Scala | 仅 analyze（object/顶层 def） | — | — | — | — | — |
+| Scala | 有（generated harness，scala-cli） | — | — | — | — | — |
 | Elixir | 有（generated harness，elixir） | 有（ElixirAnswersSource） | 有（ElixirBenchSource） | — | Erlang `eprof` | — |
 
 **覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace、xhprof、`sample`）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet、coverlet）都在本机检查，缺失时命令给出安装提示或跳过测量。

@@ -417,6 +417,20 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		return summarise(list, unitPath, opts, work, throws)
+	case "scala":
+		var scalaExtras []inputCall
+		if extra != "" {
+			scalaExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		recorder := filepath.Join(work, "Recorder.scala")
+		if err := os.WriteFile(recorder, []byte(scalaRecorder(plan, onlySet(opts.Only), scalaExtras)), 0o644); err != nil {
+			return Summary{}, err
+		}
+		cmd = exec.CommandContext(ctx, "scala-cli", "run", "--server=false", recorder, unitPath, "--", staged)
+		cmd.Env = append(os.Environ(), scalaEnv()...)
 	case "bash":
 		var bashExtras []inputCall
 		if extra != "" {
@@ -1071,6 +1085,14 @@ func dialectType(t string) string {
 		return "bytes"
 	case "bool":
 		return "boolean"
+	case "Int":
+		return "int"
+	case "Long":
+		return "long"
+	case "Boolean":
+		return "boolean"
+	case "Double":
+		return "float"
 	case "i8", "i16", "i32", "u8", "u16", "u32", "isize", "usize":
 		return "int"
 	case "i64", "u64":
@@ -1342,6 +1364,8 @@ func runtimeFor(file string) (string, error) {
 		return "lua", nil
 	case strings.HasSuffix(file, ".sh"), strings.HasSuffix(file, ".bash"):
 		return "bash", nil
+	case strings.HasSuffix(file, ".scala"), strings.HasSuffix(file, ".sc"):
+		return "scala", nil
 	case strings.HasSuffix(file, ".ex"), strings.HasSuffix(file, ".exs"):
 		return "elixir", nil
 	case strings.HasSuffix(file, ".c"):
@@ -1357,7 +1381,7 @@ func runtimeFor(file string) (string, error) {
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
 		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
 		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
-		"Swift (.swift), Lua (.lua), Bash (.sh .bash) and Elixir (.ex .exs). analyze reads more than it can record, which is why the plan says which languages it found", file)
+		"Swift (.swift), Lua (.lua), Bash (.sh .bash) and Elixir (.ex .exs), Scala (.scala .sc). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
 
 // javaSourceRoot answers the directory javac should look in for the unit's own package, or "" when the

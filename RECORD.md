@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（402 条）
+## 四、让检查本身可信（403 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record Scala module functions**
+  - 运行时缺口：Scala 只接了 analyze；`runtimeFor` 无 `.scala/.sc` 分支，`record` 拒绝 Scala；`dialectType` 不识别 Scala 的 `Int` 等大写原始类型。
+  - 实现：`internal/record/scala_recorder.go` 生成 `Recorder.scala`，通过 `scala-cli run --server=false` 编译 unit+harness，`Recorder.main` 调用 `Module.function`/顶层 def 并输出 JSONL；`dialectType` 加 `Int/Long/Boolean/Double`；`record.go` 加 `case "scala"` 与 `runtimeFor` `.scala/.sc`。
+  - 测试：`internal/record/scala_recorder_test.go` 新增 `TestScalaRecorderRunsObjectMethod`（scala-cli 缺失时 skip；验证 cases 含 fn twice 与 ok）。
+  - 文档：README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 record（仍无 fuzz/bench/profile/takeover）；站点重建；CHANGELOG 新增 +1。
 - **feat: profile Elixir workloads**
   - 运行时缺口：Elixir 已能 record/fuzz/bench，但没有 profile 分支，会落到 node cpuprofile；profile Top 截断发生在 unit 过滤之前，eprof 的编译帧会挤掉目标函数。
   - 实现：`internal/profile/elixir.go` 新增 `isElixirWorkload`（`elixir script.exs`）、`elixirProfileWrapper`（`:eprof.start_profiling([self()])`、`Code.require_file`、`:eprof.analyze(:total)`）、`summariseElixir`（解析 eprof 表、按 byExport 映射 unit）；`profile.Run` 捕获 eprof stdout 到 trace 文件并从 native 判定排除 isElixir；Top 截断移到 unit 过滤之后。
