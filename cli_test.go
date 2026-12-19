@@ -982,3 +982,22 @@ func TestCheckManifestFreshRejectsDuplicateFile(t *testing.T) {
 		t.Errorf("duplicate file err = %v, want repeats file", err)
 	}
 }
+
+func TestCheckManifestFreshRejectsDuplicateExport(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "golang-anything.json")
+	if err := os.WriteFile(manifest, []byte(`{"unit":"u.ts","crate":"example.com/u","files":["u.ts"],"exports":[{"name":"twice"},{"name":"twice"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := record.FingerprintOf(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"manifest_sha256":"` + sum + `","unit":"u.ts"}`
+	if err := os.WriteFile(filepath.Join(dir, "recorded-from.json"), []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkManifestFresh(dir); err == nil || !strings.Contains(err.Error(), "repeats export") {
+		t.Errorf("duplicate export err = %v, want repeats export", err)
+	}
+}

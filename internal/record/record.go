@@ -1654,6 +1654,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 	}
 	want := map[string]bool{}
 	for _, e := range m.Exports {
+		if want[e.Name] {
+			return fmt.Errorf("golang-anything.json exports contain duplicate %q — re-scaffold", e.Name)
+		}
 		want[e.Name] = true
 	}
 	var extra, missing []string

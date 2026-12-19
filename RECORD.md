@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（391 条）
+## 四、让检查本身可信（392 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject duplicate manifest export names**
+  - gate 深度续：`manifestMatchesUnit` 与 `checkManifestFresh` 均未检查 manifest.exports 名称重复；集合/map 比较会吞掉重复项，手工 manifest 可能生成重复 wrapper。
+  - 修复：record 的 `manifestMatchesUnit` 建 want map 时检测重复，报 `golang-anything.json exports contain duplicate %q — re-scaffold`；gate 的 `checkManifestFresh` 解析 exports 并检测重复，报 `gate: stale manifest: golang-anything.json repeats export %q — re-record`。
+  - 测试：新增 `TestManifestMatchesUnitRejectsDuplicateExport` 与 `TestCheckManifestFreshRejectsDuplicateExport`。
+  - 文档：`docs/manual.md` record/gate 行补 exports 重复；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **fix: run PowerShell profile workloads once**
   - 上一轮 wrapper 为了注册函数先 dot-source unit，再执行原脚本，导致 workload 执行两次；实测直接先设置 `Set-PSBreakpoint -Command` 再 `& $unitPath` 仍能动态绑定函数。
   - 修复：`powershellProfileWrapper` 去掉 `. $unitPath` 预处理；workload 只运行一次，测试仍找到 hot.ps1。

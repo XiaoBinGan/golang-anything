@@ -167,3 +167,13 @@ func TestManifestMatchesUnitRejectsDuplicateFile(t *testing.T) {
 		t.Errorf("duplicate file err = %v, want duplicates", err)
 	}
 }
+
+func TestManifestMatchesUnitRejectsDuplicateExport(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"u.ts","crate":"example.com/u","files":["u.ts"],"exports":[{"name":"twice"},{"name":"twice"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifestMatchesUnit(dir, analyze.Unit{ID: "u.ts", Files: []string{"u.ts"}}); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Errorf("duplicate export err = %v, want duplicate", err)
+	}
+}
