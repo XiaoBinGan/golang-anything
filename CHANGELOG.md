@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Elixir enable/takeover**：`switched` 识别 `.ex/.exs`，`renderElixir` 在 `defmodule` 末尾插入 `Code.require_file(.../port.exs)`、`defoverridable` 与调用 `GoPort` 的同名包装；`enable` 要求 `port.exs`+`portctl`；新增 `TestElixirTakeoverWrapsAndRestores`（启用答 16、disable 恢复字节）；README 中/英、manual、enable、ROADMAP、PARITY 更新 takeover 语言数 12→13。
 - **Elixir bridge wrapper**：`bridge.Run` 生成 `port.exs`（`GoPort.call` 通过 sh 把 JSON 请求喂给 `portctl`，Elixir `JSON` 编解码，支持 0..8 元 wrapper）；`internal/bridge/bridge_test.go` 纳入 port.exs；新增 `TestElixirPortWrapperCallsPortctl`。
 - **Scala profile**：`internal/profile` 识别 `scala-cli run ... .scala/.sc`，用 `--jvm system --java-opt=-Xint --java-opt=-XX:StartFlightRecording=...` 运行，解析 JFR（复用 `summariseJava`）；`byBase` 去掉 Scala object 类名的 `$` 并回填 unit File；新增 `TestScalaProfilerFindsHotFunction`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 profile。
 - **Scala bench**：`record.ScalaBenchSource` 生成 System.nanoTime 计时的 Scala bench harness（warmup、minMS/repeat、JSONL 行）；`internal/bench` 新增 `.scala/.sc` 分支，按 manifest Receiver+name 拼 path 并执行 `scala-cli run --server=false bench unit -- origOut`；新增 `TestScalaBenchSourceTimesCalls`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 bench，bench 覆盖 16 种。

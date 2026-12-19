@@ -152,7 +152,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## Languages
 
-**All sixteen languages on this tool's roadmap are wired in parse**: all sixteen record; Scala has record, fuzz, bench and profile (no takeover); Elixir has record, fuzz, bench and profile (no takeover); Lua and Bash have no takeover yet. The first table is the roadmap; the second is the twelve that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**All sixteen languages on this tool's roadmap are wired in parse**: all sixteen record; Scala has record, fuzz, bench and profile (no takeover); Elixir has record, fuzz, bench, profile and takeover; Lua and Bash have no takeover yet. The first table is the roadmap; the second is the thirteen that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Lua | Tested | top-level `function` / `local function` extraction; this repository's fixture: `record` 68 cases for 2 functions with `luajit` (locals loaded by an appended return), `fuzz` uses the generated `LuaAnswersSource` runner, `bench` times recorded calls with `LuaBenchSource`, record collects Lua line coverage via a debug hook, and `profile` uses Lua debug call/return hooks; no takeover yet |
 | Scala | Tested | `object` methods and Scala 3 top-level `def`s; generated Scala recorder records module/top-level functions via scala-cli; `fuzz` uses ScalaAnswersSource, `bench` uses ScalaBenchSource and `profile` uses JFR; takeover not wired |
 | Bash | Tested | top-level `name() {}` / `function name {}` extraction; positional `$1..$9` infer `argN` parameters; this repository's fixture: `record` 19 cases for `twice` via generated Bash harness, `fuzz` uses `BashAnswersSource`, `bench` uses `BashBenchSource`, record collects line coverage through Bash xtrace/BASH_XTRACEFD, and `profile` parses a timestamped xtrace; no takeover yet |
-| Elixir | Tested | `defmodule` public `def` functions; generated Elixir recorder records module functions; `fuzz` uses ElixirAnswersSource, `bench` uses ElixirBenchSource and `profile` uses Erlang eprof; takeover not wired |
+| Elixir | Tested | `defmodule` public `def` functions; generated Elixir recorder records module functions; `fuzz` uses ElixirAnswersSource, `bench` uses ElixirBenchSource, `profile` uses Erlang eprof; `enable` uses `defoverridable` + `GoPort` (`port.exs` + `portctl`) |
 
 **Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
@@ -236,7 +236,7 @@ function with a throw path has a failing case, every export left in the original
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
-**Which languages?** All sixteen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir; Scala has record, fuzz, bench and profile; Elixir has record, fuzz, bench and profile) — see [Languages](#languages).
+**Which languages?** All sixteen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir; Scala has record, fuzz, bench and profile; Elixir has record, fuzz, bench, profile and takeover) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
 answers differently, item by item in [PARITY.md](PARITY.md).

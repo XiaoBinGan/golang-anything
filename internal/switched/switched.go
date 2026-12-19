@@ -81,6 +81,8 @@ func takeover(unit string) (string, bool) {
 		return "bash", true
 	case ".lua":
 		return "lua", true
+	case ".ex", ".exs":
+		return "elixir", true
 	}
 	return "", false
 }
@@ -171,6 +173,10 @@ func Enable(opts Options) (string, error) {
 	}
 	if kind == "lua" {
 		needed = []string{"port.lua", "portctl"}
+		how = "golang-anything build"
+	}
+	if kind == "elixir" {
+		needed = []string{"port.exs", "portctl"}
 		how = "golang-anything build"
 	}
 	for _, file := range needed {
@@ -273,6 +279,13 @@ func Enable(opts Options) (string, error) {
 				"where `disable` does not look. Put the closing brace on its own line and try again", opts.Unit)
 		}
 		on = insertBeforeLastBrace(text, block)
+	}
+	if kind == "elixir" {
+		if i := strings.LastIndex(text, "end"); i < 0 {
+			return "", fmt.Errorf("enable cannot find the module's closing end in %s", opts.Unit)
+		} else {
+			on = text[:i] + block + text[i:]
+		}
 	}
 	if kind == "java" {
 		on = insertBeforeLastBrace(text, block)
@@ -415,6 +428,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderBash(opts, names, rel, name)
 	} else if kind == "lua" {
 		return renderLua(opts, names, rel, name)
+	} else if kind == "elixir" {
+		return renderElixir(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -1001,5 +1016,34 @@ func renderLua(opts Options, names []string, rel, name string) string {
 		fmt.Fprintf(&b, "function %s(...)\n  return _go_port_call(%q, ...)\nend\n", fn, fn)
 	}
 	fmt.Fprintf(&b, "-- <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// renderElixir inserts defoverridable + wrappers inside the unit's defmodule; GoPort is loaded at compile time.
+func renderElixir(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	fmt.Fprintf(&b, "  Code.require_file(Path.join(__DIR__, %q))\n", filepath.ToSlash(rel)+"/port.exs")
+	overrides := make([]string, 0, len(names))
+	for _, fn := range sortedCopy(names) {
+		arity := len(opts.Params[fn])
+		overrides = append(overrides, fmt.Sprintf("%s: %d", fn, arity))
+	}
+	if len(overrides) > 0 {
+		fmt.Fprintf(&b, "  defoverridable %s\n", strings.Join(overrides, ", "))
+	}
+	for _, fn := range sortedCopy(names) {
+		arity := len(opts.Params[fn])
+		args := make([]string, 0, arity)
+		for i := 1; i <= arity; i++ {
+			args = append(args, fmt.Sprintf("a%d", i))
+		}
+		if arity == 0 {
+			fmt.Fprintf(&b, "  def %s() do\n    GoPort.%s()\n  end\n", fn, fn)
+		} else {
+			fmt.Fprintf(&b, "  def %s(%s) do\n    GoPort.%s(%s)\n  end\n", fn, strings.Join(args, ", "), fn, strings.Join(args, ", "))
+		}
+	}
+	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
 	return b.String()
 }

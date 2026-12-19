@@ -168,8 +168,8 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**路线图上的十六种语言已全部在 parse 接线**：十六种都能 record；Scala 已补 record、fuzz、bench 与 profile（无 takeover）；Elixir 已补 record、fuzz、bench 与 profile（无 takeover）；Lua、Bash 还没有 takeover。
-下面第一张表是路线图，第二张表是**已经能接管调用方**的那十二种——`enable` 会改动原式，那张表的每一行都能被代码核对。
+**路线图上的十六种语言已全部在 parse 接线**：十六种都能 record；Scala 已补 record、fuzz、bench 与 profile（无 takeover）；Elixir 已补 record、fuzz、bench、profile 与 takeover；Lua、Bash 还没有 takeover。
+下面第一张表是路线图，第二张表是**已经能接管调用方**的那十三种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
 | --- | --- | --- |
@@ -188,12 +188,12 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Lua | Tested | 顶层 `function` / `local function` 导出提取；本仓 fixture：`luajit` 下 `record` 两个函数 68 例（local 通过 appended return 加载），`fuzz` 走生成的 `LuaAnswersSource` runner，`bench` 用 `LuaBenchSource` 计时，record 通过 debug hook 收集 Lua 行覆盖，`profile` 用 Lua debug call/return hook；暂无 takeover |
 | Scala | Tested | `object` 方法与 Scala 3 顶层 `def`；生成 Scala recorder 通过 scala-cli 录模块/顶层函数；`fuzz` 用 ScalaAnswersSource，`bench` 用 ScalaBenchSource，`profile` 用 JFR；takeover 未接 |
 | Bash | Tested | 顶层 `name() {}` / `function name {}` 提取；位置参数 `$1..$9` 推断为 `argN`；本仓 fixture：`record` 用生成 Bash harness 录 `twice` 19 例，`fuzz` 走 `BashAnswersSource`，`bench` 用 `BashBenchSource`，record 通过 Bash xtrace/BASH_XTRACEFD 收集行覆盖，`profile` 解析带时间戳的 xtrace；暂无 takeover |
-| Elixir | Tested | `defmodule` 的公开 `def`；生成 Elixir recorder 录模块函数；`fuzz` 用 ElixirAnswersSource，`bench` 用 ElixirBenchSource，`profile` 用 Erlang eprof；takeover 未接 |
+| Elixir | Tested | `defmodule` 的公开 `def`；生成 Elixir recorder 录模块函数；`fuzz` 用 ElixirAnswersSource，`bench` 用 ElixirBenchSource，`profile` 用 Erlang eprof；`enable` 用 `defoverridable` + `GoPort`（`port.exs` + `portctl`） |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
 **analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
 
-### 已经能接管调用方的十二种
+### 已经能接管调用方的十三种
 
 | 语言 | 状态 | 接管（`enable`） | 核对方式 |
 | --- | --- | --- | --- |
@@ -210,6 +210,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Rust | Tested | 有（顶层函数；内联 tab 协议模块） | 本仓 fixture；`enable` 后 `rustc` 编译调用 Go 端口答 7、`disable` 字节一致 |
 | Bash | Tested | 有（重定义函数） | 本仓 fixture；`port.sh` + `portctl`（tab）；`enable` 后调用走 Go、`disable` 字节一致 |
 | Lua | Tested | 有（chunk 末尾重新赋值） | 本仓 fixture；`port.lua` + `portctl`（tab）；`enable` 后调用走 Go、`disable` 字节一致 |
+| Elixir | Tested | 有（`defoverridable` + `GoPort`） | 本仓 fixture；`port.exs` + `portctl`（JSON）；`enable` 后调用走 Go、`disable` 字节一致 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖。
 每一种语言的块长什么样、为什么那六种要先重命名、各自的限制：[docs/enable.md](../enable.md)。
@@ -280,7 +281,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
 `go install` 与原式需要的包管理器。
 
-**支持哪些语言？** 路线图上的十六种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir；Scala 有 record、fuzz、bench 与 profile；Elixir 有 record、fuzz、bench 与 profile），见 [语言](#语言)。
+**支持哪些语言？** 路线图上的十六种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir；Scala 有 record、fuzz、bench 与 profile；Elixir 有 record、fuzz、bench、profile 与 takeover），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
 逐项对照见 [PARITY.md](../../PARITY.md)。
