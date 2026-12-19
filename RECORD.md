@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（389 条）
+## 四、让检查本身可信（390 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: reject duplicate manifest file entries in record**
+  - gate 深度续：gate 已拒绝 manifest.files 重复项，但 record 的 `manifestMatchesUnit` 用集合比较，重复项会被吞掉。
+  - 修复：在 files 安全检查后比较 `len(m.Files)` 与 `len(wantFiles)`，不等报 `golang-anything.json files contain duplicates — re-scaffold`。
+  - 测试：`internal/record/manifest_check_test.go` 新增 `TestManifestMatchesUnitRejectsDuplicateFile`。
+  - 文档：`docs/manual.md` record 行补 files 重复；站点重建（docs/manual.html）；CHANGELOG 新增 +1。
 - **feat: profile PowerShell workloads**
   - 运行时缺口：`profile` 对 PowerShell 没有识别分支，会落到 node cpuprofile 路径；manual 表的 profile 格为 —。
   - 实现：`internal/profile/powershell.go` 新增 `isPowerShellWorkload`（识别 `pwsh`/`powershell -File *.ps1`）、`powershellFunctions`（从脚本函数定义提取名字）、`powershellProfileWrapper`（先 dot-source unit 注册函数，再给函数设置 `Set-PSBreakpoint -Command` 入口 action，记录 `DateTime.UtcNow.Ticks`+函数名，然后 `& $unitPath @Rest` 运行原脚本；workload 会执行两次）、`summarisePowerShell`（按相邻入口时间差归因 self-time）。

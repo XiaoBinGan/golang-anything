@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record 拒绝 manifest.files 重复项**：`manifestMatchesUnit` 用 map 长度与 m.Files 长度比较，重复报 `golang-anything.json files contain duplicates — re-scaffold`；新增 `TestManifestMatchesUnitRejectsDuplicateFile`；docs/manual.md 更新。
 - **PowerShell profile**：`profile` 识别 `pwsh/powershell -File script.ps1`，用 `Set-PSBreakpoint -Command` 给脚本函数加入口时间戳 breakpoint，wrapper 先 dot-source 注册函数 breakpoint 再运行原脚本（workload 执行两次），`summarisePowerShell` 按相邻时间差归因 self-time；新增 `TestPowerShellProfilerFindsHotFunction`；manual PowerShell profile 格与 README 中/英补说明。
 - **gate 拒绝 manifest.files 重复项**：`checkManifestFresh` 用 seen 集合检查 files，重复报 `gate: stale manifest: golang-anything.json repeats file %q — re-record`；新增 `TestCheckManifestFreshRejectsDuplicateFile`；docs/manual.md 更新。
 - **record 拒绝 manifest.files 的绝对/越界路径**：`manifestMatchesUnit` 遍历 files，空串、绝对路径、`..`/`../` 前缀报 `golang-anything.json files contain unsafe path %q — re-scaffold`；新增 `TestManifestMatchesUnitRejectsUnsafeFile`；docs/manual.md 更新。

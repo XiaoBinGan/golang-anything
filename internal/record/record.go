@@ -1625,11 +1625,19 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 			fileMissing = append(fileMissing, f)
 		}
 	}
+	seenFiles := map[string]bool{}
 	for f := range wantFiles {
 		clean := filepath.ToSlash(filepath.Clean(f))
 		if f == "" || filepath.IsAbs(f) || clean == ".." || strings.HasPrefix(clean, "../") {
 			return fmt.Errorf("golang-anything.json files contain unsafe path %q — re-scaffold", f)
 		}
+		if seenFiles[f] {
+			continue
+		}
+		seenFiles[f] = true
+	}
+	if len(m.Files) != len(wantFiles) {
+		return fmt.Errorf("golang-anything.json files contain duplicates — re-scaffold")
 	}
 	if len(fileExtra) > 0 || len(fileMissing) > 0 {
 		sort.Strings(fileExtra)
