@@ -663,6 +663,12 @@ func runDiff(args []string, gate bool) error {
 	if err := checkSwiftFresh(crate); err != nil {
 		return err
 	}
+	if err := checkElixirBridgeFresh(crate); err != nil {
+		return err
+	}
+	if err := checkScalaBridgeFresh(crate); err != nil {
+		return err
+	}
 	if err := checkGobenchFresh(crate); err != nil {
 		return err
 	}
@@ -3192,6 +3198,71 @@ func checkBashFresh(crateDir string) error {
 		return fmt.Errorf("gate: stale generated file: port.sh does not match the bridge template — run bridge")
 	}
 	return nil
+}
+
+// checkElixirBridgeFresh compares port.exs with the bridge template and manifest exports.
+func checkElixirBridgeFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "port.exs")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	names, ok := bridgeManifestNames(crateDir)
+	if !ok {
+		return nil
+	}
+	if string(raw) != bridge.ElixirSource(names) {
+		return fmt.Errorf("gate: stale generated file: port.exs does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// checkScalaBridgeFresh compares Port.scala with the bridge template and manifest exports.
+func checkScalaBridgeFresh(crateDir string) error {
+	path := filepath.Join(crateDir, "Port.scala")
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	names, ok := bridgeManifestNames(crateDir)
+	if !ok {
+		return nil
+	}
+	if string(raw) != bridge.ScalaSource(names) {
+		return fmt.Errorf("gate: stale generated file: Port.scala does not match the bridge template — run bridge")
+	}
+	return nil
+}
+
+// bridgeManifestNames lists non-blocked manifest exports for generated wrapper checks.
+func bridgeManifestNames(crateDir string) ([]string, bool) {
+	manifestRaw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return nil, false
+	}
+	var m struct {
+		Exports []struct {
+			Name    string `json:"name"`
+			Blocked string `json:"blocked"`
+		} `json:"exports"`
+	}
+	if json.Unmarshal(manifestRaw, &m) != nil {
+		return nil, false
+	}
+	names := make([]string, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		names = append(names, e.Name)
+	}
+	return names, true
 }
 
 // checkLuaFresh compares port.lua with the bridge Lua template.

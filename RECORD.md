@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（411 条）
+## 四、让检查本身可信（412 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: check Elixir and Scala bridge freshness in gate**
+  - gate 深度：Elixir/Scala 的 `port.exs`/`Port.scala` 由 bridge 生成，但 `runGate` 没有对应模板校验。
+  - 实现：`main.go` 新增 `checkElixirBridgeFresh`/`checkScalaBridgeFresh`（读 manifest 非 blocked exports，与 `bridge.ElixirSource`/`bridge.ScalaSource` 比对）；`bridgeManifestNames` 共用 manifest 解析；`runGate` 接入两项检查。
+  - 测试：`cli_test.go` 新增两条 stale bridge 测试；`docs/manual.md` gate 文件清单补 `port.exs`/`Port.scala`。
+  - 文档：站点重建；CHANGELOG 新增 +1。
 - **feat: enable Scala takeover**
   - 运行时缺口：`switched` 没有 Scala 块；`enable` 拒绝 `.scala/.sc`。
   - 实现：`takeover` 加 Scala；`renderScala` 重命名原 `def`，在 object/顶层生成调用 `GoPort` 的同名包装（`Int/Long/Double/Boolean/String` 转换）；`Enable` 把块插在 object 最后一个 `}` 前（顶层块追加），`needed` 要求 `Port.scala`+`portctl`。

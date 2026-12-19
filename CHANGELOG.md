@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate 校验 Elixir/Scala bridge**：`checkElixirBridgeFresh` 与 `checkScalaBridgeFresh` 在 gate 中核对 `port.exs`/`Port.scala` 与 manifest 非 blocked exports 及 bridge 模板；新增对应 `cli_test`，manual 的 gate 文件清单补两项。
 - **Scala enable/takeover**：`switched` 识别 `.scala/.sc`，`renderScala` 重命名原 `def` 并在 object/顶层生成调用 `GoPort` 的同名包装（`Int/Long/Double/Boolean/String` 转换）；`Enable` 要求 `Port.scala`+`portctl`；新增 `TestScalaTakeoverWrapsAndRestores`；README 中/英、manual、enable、ROADMAP、PARITY 更新 takeover 语言数 13→14。
 - **Scala bridge wrapper**：`bridge.Run` 生成 `Port.scala`（`GoPort.call` 通过 tab 协议调用 `portctl`，每个 export 生成 vararg wrapper）；`bridge_test` 纳入 Port.scala；新增 `TestScalaPortWrapperCallsPortctl`。
 - **Elixir enable/takeover**：`switched` 识别 `.ex/.exs`，`renderElixir` 在 `defmodule` 末尾插入 `Code.require_file(.../port.exs)`、`defoverridable` 与调用 `GoPort` 的同名包装；`enable` 要求 `port.exs`+`portctl`；新增 `TestElixirTakeoverWrapsAndRestores`（启用答 16、disable 恢复字节）；README 中/英、manual、enable、ROADMAP、PARITY 更新 takeover 语言数 12→13。

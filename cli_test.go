@@ -1039,3 +1039,29 @@ func TestCheckManifestFreshRejectsWhitespaceExportName(t *testing.T) {
 		t.Errorf("whitespace export err = %v, want surrounding whitespace", err)
 	}
 }
+
+func TestCheckElixirBridgeFreshRejectsStale(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "port.exs"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkElixirBridgeFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file: port.exs") {
+		t.Errorf("elixir bridge err = %v", err)
+	}
+}
+
+func TestCheckScalaBridgeFreshRejectsStale(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Port.scala"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScalaBridgeFresh(dir); err == nil || !strings.Contains(err.Error(), "stale generated file: Port.scala") {
+		t.Errorf("scala bridge err = %v", err)
+	}
+}
