@@ -347,6 +347,7 @@ func Run(opts Options) (Summary, error) {
 	var psCovPath string
 	var luaCovPath string
 	var elixirCovPath string
+	var scalaCovPath string
 	var bashCovPath string
 	switch runtime {
 	case "python":
@@ -430,7 +431,13 @@ func Run(opts Options) (Summary, error) {
 		if err := os.WriteFile(recorder, []byte(scalaRecorder(plan, onlySet(opts.Only), scalaExtras)), 0o644); err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "scala-cli", "run", "--server=false", recorder, unitPath, "--", staged)
+		args := []string{"run", "--server=false"}
+		if jar := scalaCoverageAgentJar(work); jar != "" {
+			scalaCovPath = filepath.Join(work, "java-lines.txt")
+			args = append(args, "--java-opt=-javaagent:"+jar+"="+scalaCovPath)
+		}
+		args = append(args, recorder, unitPath, "--", staged)
+		cmd = exec.CommandContext(ctx, "scala-cli", args...)
 		cmd.Env = append(os.Environ(), ScalaEnv()...)
 	case "bash":
 		var bashExtras []inputCall
@@ -908,6 +915,9 @@ func Run(opts Options) (Summary, error) {
 	}
 	if elixirCovPath != "" {
 		writeElixirCoverage(elixirCovPath, unitPath, opts.CrateDir)
+	}
+	if scalaCovPath != "" {
+		writeJavaCoverage(scalaCovPath, unitPath, opts.CrateDir)
 	}
 	if bashCovPath != "" {
 		writeBashCoverage(bashCovPath, unitPath, opts.CrateDir)

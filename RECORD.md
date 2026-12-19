@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（417 条）
+## 四、让检查本身可信（418 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: record Scala line coverage**
+  - 覆盖率缺口：Scala 能 record 但不写 `coverage.json`；OpenJDK 27 已没有 `jdk.internal.org.objectweb.asm`，原 Java agent 不可用。
+  - 实现：`internal/record/java_coverage.go` 新增 `scalaCoverageAgentJar`，用 Scala 安装内的外部 ASM jar 编译并打包 `GaCoverageAgent`（OpenJDK 27 javac/jar）；Scala branch 通过 `--java-opt=-javaagent:...` 注入，结束后 `writeJavaCoverage` 写 coverage.json；测试断言 measured: true。
+  - 测试：`TestScalaRecorderRunsObjectMethod` 增加 coverage 断言；`docs/manual`/README/ROADMAP 更新 Scala coverage。
+  - 文档：站点重建；CHANGELOG 新增 +1。
 - **fix: wait for native workloads before sampling**
   - gate 中 C/C++/Rust native profile 测试同时失败、Hot 为空：`sample` 仍可能采到 dyld 启动阶段；0.5s 等待在高负载下不够。
   - 修复：`internal/profile/profile.go` 的 sample wrapper 改为 `sleep 1; sample "$pid" 1 -wait -file ...`。

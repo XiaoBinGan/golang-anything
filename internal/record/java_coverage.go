@@ -97,7 +97,8 @@ func javaCoverageAgentJar(work string) string {
 		return ""
 	}
 	jar := filepath.Join(work, "ga-coverage-agent.jar")
-	if execCommand("jar", "--create", "--file", jar, "--manifest", manifest, "-C", agentDir, ".").Run() != nil {
+	if err := execCommand("jar", "--create", "--file", jar, "--manifest", manifest, "-C", agentDir, ".").Run(); err != nil {
+		println("jar create fail", err.Error())
 		return ""
 	}
 	return jar
@@ -218,4 +219,55 @@ func writeKotlinCoverage(path, unitPath, crateDir string) {
 		}
 	}
 	writeCoverageJSON(covered, total, true, "", crateDir, unitPath)
+}
+
+// scalaCoverageAgentJar packages the same line-visiting agent with external ASM classes, because OpenJDK 27
+// no longer ships jdk.internal.org.objectweb.asm. The ASM jar comes from the Scala installation (or
+// GOLANG_ANYTHING_ASM_JAR); a missing jar leaves coverage unmeasured rather than breaking recording.
+func scalaCoverageAgentJar(work string) string {
+	asm := os.Getenv("GOLANG_ANYTHING_ASM_JAR")
+	if asm == "" {
+		matches, _ := filepath.Glob("/opt/homebrew/Cellar/scala/*/libexec/maven2/org/ow2/asm/asm/*/asm-*.jar")
+		if len(matches) > 0 {
+			asm = matches[len(matches)-1]
+		}
+	}
+	if asm == "" {
+		return ""
+	}
+	agentDir := filepath.Join(work, "scala-agent")
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		return ""
+	}
+	srcDir := filepath.Join(work, "scala-agent-src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		return ""
+	}
+	src := filepath.Join(srcDir, "GaCoverageAgent.java")
+	body := strings.Replace(javaCoverageAgent, "import jdk.internal.org.objectweb.asm.*;", "import org.objectweb.asm.*;", 1)
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		return ""
+	}
+	javacBin, jarBin := "javac", "jar"
+	if _, err := os.Stat("/opt/homebrew/opt/openjdk/bin/javac"); err == nil {
+		javacBin, jarBin = "/opt/homebrew/opt/openjdk/bin/javac", "/opt/homebrew/opt/openjdk/bin/jar"
+	}
+	javac := execCommand(javacBin, "-cp", asm, "-d", agentDir, src)
+	if javac.Run() != nil {
+		return ""
+	}
+	extract := execCommand(jarBin, "xf", asm)
+	extract.Dir = agentDir
+	if extract.Run() != nil {
+		return ""
+	}
+	manifest := filepath.Join(work, "scala-agent-manifest.txt")
+	if err := os.WriteFile(manifest, []byte("Premain-Class: GaCoverageAgent\n"), 0o644); err != nil {
+		return ""
+	}
+	jar := filepath.Join(work, "ga-scala-coverage-agent.jar")
+	if execCommand(jarBin, "--create", "--file", jar, "--manifest", manifest, "-C", agentDir, ".").Run() != nil {
+		return ""
+	}
+	return jar
 }
