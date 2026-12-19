@@ -82,13 +82,14 @@ func Run(opts Options) (Report, error) {
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	luaScript, luaArgs, isLua := isLuaWorkload(opts.Command)
 	bashScript, bashArgs, isBash := isBashWorkload(opts.Command)
+	elixirScript, elixirArgs, isElixir := isElixirWorkload(opts.Command)
 	psScript, psArgs, isPS := isPowerShellWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
 	isSwift := isSwiftWorkload(opts.Command)
-	isNative := !isPy && !isRb && !isLua && !isBash && !isPS && !isJava && !isDotnet && !isPhp && !isSwift &&
+	isNative := !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isDotnet && !isPhp && !isSwift &&
 		isNativeWorkload(opts.Command)
 	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
@@ -108,8 +109,21 @@ func Run(opts Options) (Report, error) {
 	var swiftSamplePath string
 	var bashTracePath string
 	var psTracePath string
+	var elixirTracePath string
 	var cmd *exec.Cmd
-	if isPS {
+	if isElixir {
+		scriptPath := elixirScript
+		if !filepath.IsAbs(scriptPath) {
+			scriptPath = filepath.Join(repo, scriptPath)
+		}
+		elixirTracePath = filepath.Join(profDir, "elixir-eprof.txt")
+		wrapper := filepath.Join(profDir, "elixir-profile.exs")
+		if err := os.WriteFile(wrapper, []byte(elixirProfileWrapper()), 0o644); err != nil {
+			return Report{}, err
+		}
+		args := append([]string{wrapper, scriptPath}, elixirArgs...)
+		cmd = exec.Command("elixir", args...)
+	} else if isPS {
 		scriptPath := psScript
 		if !filepath.IsAbs(scriptPath) {
 			scriptPath = filepath.Join(repo, scriptPath)
@@ -204,7 +218,16 @@ func Run(opts Options) (Report, error) {
 		cmd = exec.Command("node", args...)
 	}
 	cmd.Dir = repo
-	cmd.Stdout = os.Stderr
+	if isElixir {
+		out, err := os.Create(elixirTracePath)
+		if err != nil {
+			return Report{}, err
+		}
+		defer out.Close()
+		cmd.Stdout = out
+	} else {
+		cmd.Stdout = os.Stderr
+	}
 	cmd.Stderr = os.Stderr
 	started := time.Now()
 	if err := runWithTimeout(cmd, timeout); err != nil {
@@ -235,6 +258,9 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
+	} else if isElixir {
+		path = elixirTracePath
+		hot, samples = summariseElixir(path)
 	} else if isPS {
 		path = psTracePath
 		hot, samples = summarisePowerShell(path)
@@ -297,9 +323,6 @@ func Run(opts Options) (Report, error) {
 		hot, samples = summarise(prof, repo)
 	}
 	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path}
-	if opts.Top > 0 && len(rep.Hot) > opts.Top {
-		rep.Hot = rep.Hot[:opts.Top]
-	}
 	plan, err := analyze.Run(repo)
 	if err != nil {
 		rep.Notes = append(rep.Notes, "could not read the plan: "+err.Error())
@@ -395,6 +418,9 @@ func Run(opts Options) (Report, error) {
 		}
 	}
 	rep.Hot = kept
+	if opts.Top > 0 && len(rep.Hot) > opts.Top {
+		rep.Hot = rep.Hot[:opts.Top]
+	}
 	return rep, nil
 }
 

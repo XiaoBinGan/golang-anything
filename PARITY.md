@@ -67,7 +67,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 ## 语言：十六种已全部接线，一种「完整」
 
-十六种路线图语言都已经在 `analyze` 接线：十五种能 `record → gate → check`，Scala 目前仅 analyze；Elixir 有 record/fuzz/bench（无 profile/takeover）；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)），Scala/Elixir 也还没有 takeover。当前 `enable` 覆盖十二种，`fuzz` 覆盖十五种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
+十六种路线图语言都已经在 `analyze` 接线：十五种能 `record → gate → check`，Scala 目前仅 analyze；Elixir 有 record/fuzz/bench/profile（无 takeover）；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)），Scala/Elixir 也还没有 takeover。当前 `enable` 覆盖十二种，`fuzz` 覆盖十五种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |

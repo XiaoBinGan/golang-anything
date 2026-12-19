@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Elixir profile**：`internal/profile` 识别 `elixir script.exs`，生成 wrapper 用 Erlang `:eprof` 启动 profiling、`Code.require_file` 运行脚本、`eprof.analyze(:total)` 结果写入 stdout 捕获文件；`summariseElixir` 解析 eprof 表并按 `byExport` 映射 unit；`profile` 的 Top 截断移到 unit 过滤之后；新增 `TestElixirProfilerFindsHotFunction`；README 中/英、manual、ROADMAP、PARITY 更新 Elixir 有 profile。
 - **Elixir bench**：`record.ElixirBenchSource` 生成使用单调时钟的 Elixir bench harness（按 Module.function path 调用、warmup、repeat/minMS、输出 JSONL）；`internal/bench` 新增 `.ex/.exs` 分支并按 manifest Receiver 拼 path；新增 `TestElixirBenchSourceTimesCalls`；README 中/英、manual、ROADMAP、PARITY 更新 Elixir 有 record/fuzz/bench，bench 覆盖 15 种。
 - **Elixir fuzz**：`internal/fuzz` 识别 `.ex/.exs`，用 `record.ElixirAnswersSource` 生成只调用给定 calls 的 Elixir 脚本；fuzz manifest 的 Receiver 拼出 `Module.function` path；新增 `TestElixirAnswersSourceRunsSuppliedCalls`；README 中/英、manual、ROADMAP、PARITY 更新 Elixir 具备 fuzz（仍无 bench/profile/takeover）。
 - **Elixir recorder**：`record` 识别 `.ex/.exs`，生成 `work/recorder.exs`（`GAJson` JSON 编码、`GACall.invoke` 通过 `apply(Module, fun, args)` 调用、`Code.require_file` 加载 unit），支持 `planCalls` 与 `--inputs`；新增 `TestElixirRecorderRunsModuleFunction`；`runtimeFor` 报错列表加 Elixir；README 中/英、manual、ROADMAP、PARITY 的 Elixir 状态更新为 record（无 fuzz/bench/profile/takeover）。

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（401 条）
+## 四、让检查本身可信（402 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile Elixir workloads**
+  - 运行时缺口：Elixir 已能 record/fuzz/bench，但没有 profile 分支，会落到 node cpuprofile；profile Top 截断发生在 unit 过滤之前，eprof 的编译帧会挤掉目标函数。
+  - 实现：`internal/profile/elixir.go` 新增 `isElixirWorkload`（`elixir script.exs`）、`elixirProfileWrapper`（`:eprof.start_profiling([self()])`、`Code.require_file`、`:eprof.analyze(:total)`）、`summariseElixir`（解析 eprof 表、按 byExport 映射 unit）；`profile.Run` 捕获 eprof stdout 到 trace 文件并从 native 判定排除 isElixir；Top 截断移到 unit 过滤之后。
+  - 测试：`internal/profile/elixir_test.go` 新增 `TestElixirProfilerFindsHotFunction`（跳过无 elixir；断言 Hot 含 twice + hot.exs）。
+  - 文档：README 中/英、manual、ROADMAP、PARITY 更新 Elixir 有 profile；站点重建；CHANGELOG 新增 +1。
 - **feat: bench Elixir module functions**
   - 运行时缺口：Elixir 已能 record/fuzz，但 bench 没有 `.ex/.exs` 分支，会落到 node。
   - 实现：`internal/record/elixir_recorder.go` 新增 `ElixirBenchSource(unitPath, list, minMS, repeat, paths)` 生成 `work/bench.exs`（单调时钟、warmup、repeat/minMS、JSONL 行）；`internal/bench` 新增 `.ex/.exs` 分支，按 manifest Receiver+name 构造 Module.function path 并执行 `elixir bench.exs origOut`。
