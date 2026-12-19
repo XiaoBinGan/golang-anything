@@ -10,6 +10,33 @@ import (
 // elixirRecorder writes an Elixir script that requires the unit, calls every planned export with literal
 // arguments, and writes the same JSONL shape as the other generated recorders.
 func elixirRecorder(plan map[string]planEntry, unitPath string, only map[string]bool, extras ...[]inputCall) string {
+	return elixirRecorderSource(plan, unitPath, only, true, extras...)
+}
+
+// ElixirCall is one supplied call for the Elixir fuzz/answer runner.
+type ElixirCall struct {
+	Fn    string
+	Path  string
+	Args  []any
+	Types []string
+}
+
+// ElixirAnswersSource returns a harness that calls exactly the supplied calls and writes JSONL answers to arg1.
+func ElixirAnswersSource(unitPath string, calls []ElixirCall) string {
+	plan := map[string]planEntry{}
+	var extras []inputCall
+	for _, c := range calls {
+		path := c.Path
+		if path == "" {
+			path = c.Fn
+		}
+		plan[c.Fn] = planEntry{Path: path, Types: c.Types}
+		extras = append(extras, inputCall{Fn: c.Fn, Args: c.Args})
+	}
+	return elixirRecorderSource(plan, unitPath, nil, false, extras)
+}
+
+func elixirRecorderSource(plan map[string]planEntry, unitPath string, only map[string]bool, includePlan bool, extras ...[]inputCall) string {
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		if len(only) > 0 && !only[name] {
@@ -67,15 +94,21 @@ out = File.open!(System.argv() |> hd(), [:write])
 			parts[i] = wireJSON(v, types[i])
 		}
 		argsJSON := "[" + strings.Join(parts, ",") + "]"
-		b.WriteString("GACall.invoke(" + elixirString(plan[name].Path) + ", [" + strings.Join(lits, ", ") + "], " + elixirString(argsJSON) + ", out)\n")
-	}
-	for _, name := range names {
-		entry := plan[name]
-		if entry.Path == "" {
-			entry.Path = name
+		path := plan[name].Path
+		if path == "" {
+			path = name
 		}
-		for _, args := range planCalls(entry.Types) {
-			addCall(name, args, entry.Types)
+		b.WriteString("GACall.invoke(" + elixirString(path) + ", [" + strings.Join(lits, ", ") + "], " + elixirString(argsJSON) + ", out)\n")
+	}
+	if includePlan {
+		for _, name := range names {
+			entry := plan[name]
+			if entry.Path == "" {
+				entry.Path = name
+			}
+			for _, args := range planCalls(entry.Types) {
+				addCall(name, args, entry.Types)
+			}
 		}
 	}
 	for _, list := range extras {

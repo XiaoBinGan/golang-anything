@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（399 条）
+## 四、让检查本身可信（400 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: fuzz Elixir module functions**
+  - 运行时缺口：Elixir 已能 record，但 `fuzz` 的 runner 分支仍会落到 node；没有只调用给定 calls 的 Elixir harness。
+  - 实现：`internal/record/elixir_recorder.go` 拆出 `elixirRecorderSource(plan, unit, only, includePlan, extras...)`；新增 `ElixirCall`/`ElixirAnswersSource`（设置 plan.Path，只跑 supplied calls）；`internal/fuzz/fuzz.go` 新增 `.ex/.exs` 分支，按 manifest Receiver+name 拼 `Module.function` 并执行 `elixir fuzz-original.exs out`。
+  - 测试：`internal/record/elixir_recorder_test.go` 新增 `TestElixirAnswersSourceRunsSuppliedCalls`（twice(3) -> ok:6）。
+  - 文档：README 中/英、manual、ROADMAP、PARITY 更新 Elixir 有 record+fuzz；站点重建；CHANGELOG 新增 +1。
 - **feat: record Elixir module functions**
   - 运行时缺口：Elixir 只接了 analyze；`runtimeFor` 无 `.ex/.exs` 分支，`record` 拒绝 Elixir。
   - 实现：`internal/record/elixir_recorder.go` 生成 `work/recorder.exs`：`GAJson` 编码 JSON，`GACall.invoke` 用 `Module.concat` + `apply` 调用 `Module.function`，`Code.require_file` 载入 unit；支持 `planCalls` 与 `--inputs`；`record.go` 加 `case "elixir"` 与 `runtimeFor` `.ex/.exs`。

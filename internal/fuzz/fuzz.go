@@ -576,6 +576,29 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("bash", script, origOut)
+	case strings.HasSuffix(m.Unit, ".ex"), strings.HasSuffix(m.Unit, ".exs"):
+		types := map[string][]string{}
+		paths := map[string]string{}
+		for _, e := range m.Exports {
+			types[e.Name] = e.Params
+			paths[e.Name] = e.Name
+			if e.Receiver != "" {
+				paths[e.Name] = e.Receiver + "." + e.Name
+			}
+		}
+		var ecalls []record.ElixirCall
+		for _, c := range calls {
+			p, ok := types[c.Fn]
+			if !ok {
+				continue
+			}
+			ecalls = append(ecalls, record.ElixirCall{Fn: c.Fn, Path: paths[c.Fn], Args: c.Args, Types: p})
+		}
+		script := filepath.Join(work, "fuzz-original.exs")
+		if err := os.WriteFile(script, []byte(record.ElixirAnswersSource(filepath.Join(root, m.Unit), ecalls)), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("elixir", script, origOut)
 	case strings.HasSuffix(m.Unit, ".lua"):
 		types := map[string][]string{}
 		for _, e := range m.Exports {

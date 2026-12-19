@@ -40,3 +40,27 @@ func TestElixirRecorderRunsModuleFunction(t *testing.T) {
 		t.Fatalf("unexpected cases: %s", raw)
 	}
 }
+
+func TestElixirAnswersSourceRunsSuppliedCalls(t *testing.T) {
+	if _, err := exec.LookPath("elixir"); err != nil {
+		t.Skip("elixir is not installed")
+	}
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "calc.ex")
+	if err := os.WriteFile(unit, []byte("defmodule Calc do\n  def twice(n), do: n * 2\nend\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.jsonl")
+	script := filepath.Join(dir, "answers.exs")
+	src := ElixirAnswersSource(unit, []ElixirCall{{Fn: "twice", Path: "Calc.twice", Args: []any{float64(3)}, Types: []string{"number"}}})
+	if err := os.WriteFile(script, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("elixir", script, out).CombinedOutput(); err != nil {
+		t.Fatalf("elixir: %v\n%s", err, b)
+	}
+	raw, _ := os.ReadFile(out)
+	if !strings.Contains(string(raw), `"ok":6`) {
+		t.Fatalf("answers = %s", raw)
+	}
+}
