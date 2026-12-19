@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（397 条）
+## 四、让检查本身可信（398 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: let sampled workloads leave startup before sampling**
+  - gate 偶发 `swift: profile maps lib.swift frames` 失败，采样文件只有 `_dyld_start`；原因是 `sample` 可能在子进程 exec/dyld 启动完成前附加。
+  - 修复：`profile` 的 sample wrapper 在 `sample` 前 `sleep 0.5`；native profile 测试 workload 延长（C/C++ 20M→50M，Rust 5M→8M），减少短 workload 在采样窗口结束前的竞态。
+  - 文档：CHANGELOG 修掉 +1。
 - **test: cover PowerShell workload detection**
   - PowerShell profile 的入口检测缺少直接单元测试：`isPowerShellWorkload` 处理 `-File`、裸 `.ps1` 和负例。
   - 测试：`internal/profile/powershell_test.go` 新增 `TestIsPowerShellWorkload`（pwsh -File、powershell script.ps1、node、pwsh -Command）。

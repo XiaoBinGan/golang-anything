@@ -140,7 +140,7 @@ func Run(opts Options) (Report, error) {
 		cmd.Env = append(os.Environ(), "BASH_ENV="+initPath)
 	} else if isSwift || isNative {
 		swiftSamplePath = filepath.Join(profDir, "swift-sample.txt")
-		script := `"$@" & pid=$!; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid`
+		script := `"$@" & pid=$!; sleep 0.5; sample "$pid" 1 -file "$SAMPLE_OUT"; wait $pid`
 		args := append([]string{"-c", script, "sh"}, opts.Command...)
 		cmd = exec.Command("sh", args...)
 		cmd.Env = append(os.Environ(), "SAMPLE_OUT="+swiftSamplePath)
