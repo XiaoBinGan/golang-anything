@@ -31,7 +31,7 @@ func isPowerShellWorkload(command []string) (script string, args []string, ok bo
 	return "", nil, false
 }
 
-var psFunctionLine = regexp.MustCompile(`(?mi)^\s*function\s+([A-Za-z_][A-Za-z0-9_-]*)`)
+var psFunctionLine = regexp.MustCompile(`(?mi)^\s*(?:function|filter)\s+(?:global:)?([A-Za-z_][A-Za-z0-9_-]*)`)
 
 func powershellFunctions(path string) []string {
 	raw, err := os.ReadFile(path)

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（393 条）
+## 四、让检查本身可信（394 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: recognize PowerShell filter and global functions in profile**
+  - 运行时缺口：`powershellFunctions` 只匹配 `function`，PowerShell 的 `filter` 和 `function global:name` 定义不会被设置入口 breakpoint。
+  - 修复：正则改为 `(?:function|filter)\s+(?:global:)?([A-Za-z_][A-Za-z0-9_-]*)`。
+  - 测试：`internal/profile/powershell_test.go` 新增 `TestPowerShellFunctionsFindsFilterAndGlobal`。
+  - 文档：CHANGELOG 新增 +1。
 - **feat: reject empty manifest export names in gate**
   - gate 深度续：`checkManifestFresh` 只检查 export 名重复，未拒绝空字符串名称；手工 manifest 可留下空 export 条目。
   - 修复：遍历 exports 时 `e.Name == ""` 返回 `gate: stale manifest: golang-anything.json has an empty export name — re-record`。

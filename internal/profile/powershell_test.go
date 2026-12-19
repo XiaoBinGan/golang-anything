@@ -29,3 +29,19 @@ func TestPowerShellProfilerFindsHotFunction(t *testing.T) {
 	}
 	t.Fatalf("profile did not report hot in hot.ps1: %+v", rep.Hot)
 }
+
+func TestPowerShellFunctionsFindsFilterAndGlobal(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "f.ps1")
+	if err := os.WriteFile(script, []byte("filter Double($n) { $n * 2 }\nfunction global:Hot($n) { $n }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := powershellFunctions(script)
+	want := map[string]bool{"Double": true, "Hot": true}
+	for _, n := range got {
+		delete(want, n)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing PowerShell functions: %v (got %v)", want, got)
+	}
+}

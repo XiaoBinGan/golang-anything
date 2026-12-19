@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **PowerShell profile 识别 filter 与 global: 函数**：`powershellFunctions` 正则支持 `filter` 与 `function global:` 前缀；新增 `TestPowerShellFunctionsFindsFilterAndGlobal`。
 - **gate 拒绝空 export 名**：`checkManifestFresh` 遍历 exports 时 `Name == ""` 报 `gate: stale manifest: golang-anything.json has an empty export name — re-record`；新增 `TestCheckManifestFreshRejectsEmptyExportName`；docs/manual.md 更新。
 - **record/gate 拒绝 manifest.exports 重复名称**：`manifestMatchesUnit` 报 `golang-anything.json exports contain duplicate %q — re-scaffold`；`checkManifestFresh` 报 `gate: stale manifest: golang-anything.json repeats export %q — re-record`；新增 `TestManifestMatchesUnitRejectsDuplicateExport` 与 `TestCheckManifestFreshRejectsDuplicateExport`；docs/manual.md 更新。
 - **record 拒绝 manifest.files 重复项**：`manifestMatchesUnit` 用 map 长度与 m.Files 长度比较，重复报 `golang-anything.json files contain duplicates — re-scaffold`；新增 `TestManifestMatchesUnitRejectsDuplicateFile`；docs/manual.md 更新。
