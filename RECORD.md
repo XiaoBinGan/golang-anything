@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（420 条）
+## 四、让检查本身可信（421 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: accept fresh Elixir and Scala bridge templates**
+  - 负向测试已有，但 gate 模板校验的正例没有覆盖，模板生成变化时容易把正常文件误判。
+  - 测试：`cli_test.go` 新增 `TestCheckElixirBridgeFreshAcceptsTemplate` 与 `TestCheckScalaBridgeFreshAcceptsTemplate`（`bridge.ElixirSource`/`ScalaSource` 写出的文件必须通过检查）。
+  - 文档：CHANGELOG 新增 +1。
 - **docs: update enable language counts**
   - 文档残留：`docs/enable.md` 开头仍写“十二种语言各有各的写法”，重命名段落写“六种语言”，已落后于 14 种 enable。
   - 修复：改为“十四种语言”和“七种语言”（包含 Scala）。

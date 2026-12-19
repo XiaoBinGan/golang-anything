@@ -1065,3 +1065,29 @@ func TestCheckScalaBridgeFreshRejectsStale(t *testing.T) {
 		t.Errorf("scala bridge err = %v", err)
 	}
 }
+
+func TestCheckElixirBridgeFreshAcceptsTemplate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "port.exs"), []byte(bridge.ElixirSource([]string{"twice"})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkElixirBridgeFresh(dir); err != nil {
+		t.Errorf("fresh elixir bridge rejected: %v", err)
+	}
+}
+
+func TestCheckScalaBridgeFreshAcceptsTemplate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"twice","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Port.scala"), []byte(bridge.ScalaSource([]string{"twice"})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScalaBridgeFresh(dir); err != nil {
+		t.Errorf("fresh scala bridge rejected: %v", err)
+	}
+}
