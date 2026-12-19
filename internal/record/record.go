@@ -430,7 +430,7 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		cmd = exec.CommandContext(ctx, "scala-cli", "run", "--server=false", recorder, unitPath, "--", staged)
-		cmd.Env = append(os.Environ(), scalaEnv()...)
+		cmd.Env = append(os.Environ(), ScalaEnv()...)
 	case "bash":
 		var bashExtras []inputCall
 		if extra != "" {

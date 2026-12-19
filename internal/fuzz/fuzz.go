@@ -599,6 +599,30 @@ func Run(opts Options) (Result, error) {
 			return Result{}, err
 		}
 		cmd = exec.Command("elixir", script, origOut)
+	case strings.HasSuffix(m.Unit, ".scala"), strings.HasSuffix(m.Unit, ".sc"):
+		types := map[string][]string{}
+		paths := map[string]string{}
+		for _, e := range m.Exports {
+			types[e.Name] = e.Params
+			paths[e.Name] = e.Name
+			if e.Receiver != "" {
+				paths[e.Name] = e.Receiver + "." + e.Name
+			}
+		}
+		var scalls []record.ScalaCall
+		for _, c := range calls {
+			p, ok := types[c.Fn]
+			if !ok {
+				continue
+			}
+			scalls = append(scalls, record.ScalaCall{Fn: c.Fn, Path: paths[c.Fn], Args: c.Args, Types: p})
+		}
+		script := filepath.Join(work, "fuzz-original.scala")
+		if err := os.WriteFile(script, []byte(record.ScalaAnswersSource(scalls)), 0o644); err != nil {
+			return Result{}, err
+		}
+		cmd = exec.Command("scala-cli", "run", "--server=false", script, filepath.Join(root, m.Unit), "--", origOut)
+		cmd.Env = append(os.Environ(), record.ScalaEnv()...)
 	case strings.HasSuffix(m.Unit, ".lua"):
 		types := map[string][]string{}
 		for _, e := range m.Exports {

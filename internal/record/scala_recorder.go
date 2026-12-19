@@ -12,6 +12,33 @@ import (
 // prints the same JSONL shape as the other generated recorders. scala-cli compiles the unit and harness
 // together (no package split needed for the current analyzer).
 func scalaRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]inputCall) string {
+	return scalaRecorderSource(plan, only, true, extras...)
+}
+
+// ScalaCall is one supplied call for the Scala fuzz/answer runner.
+type ScalaCall struct {
+	Fn    string
+	Path  string
+	Args  []any
+	Types []string
+}
+
+// ScalaAnswersSource returns a Scala harness that calls exactly the supplied calls and writes JSONL to arg0.
+func ScalaAnswersSource(calls []ScalaCall) string {
+	plan := map[string]planEntry{}
+	var extras []inputCall
+	for _, c := range calls {
+		path := c.Path
+		if path == "" {
+			path = c.Fn
+		}
+		plan[c.Fn] = planEntry{Path: path, Types: c.Types}
+		extras = append(extras, inputCall{Fn: c.Fn, Args: c.Args})
+	}
+	return scalaRecorderSource(plan, nil, false, extras)
+}
+
+func scalaRecorderSource(plan map[string]planEntry, only map[string]bool, includePlan bool, extras ...[]inputCall) string {
 	names := make([]string, 0, len(plan))
 	for name := range plan {
 		if len(only) > 0 && !only[name] {
@@ -66,13 +93,15 @@ object Recorder {
 		line := `      try { val r = ` + path + `(` + strings.Join(lits, ", ") + `); out.println("{\"fn\":\"` + name + `\",\"args\":` + argsJSON + `,\"ok\":" + json(r) + "}") } catch { case NonFatal(e) => out.println("{\"fn\":\"` + name + `\",\"args\":` + argsJSON + `,\"error\":\"" + esc(e.toString) + "\"}") }` + "\n"
 		b.WriteString(line)
 	}
-	for _, name := range names {
-		entry := plan[name]
-		if entry.Path == "" {
-			entry.Path = name
-		}
-		for _, args := range planCalls(entry.Types) {
-			addCall(name, args, entry.Types)
+	if includePlan {
+		for _, name := range names {
+			entry := plan[name]
+			if entry.Path == "" {
+				entry.Path = name
+			}
+			for _, args := range planCalls(entry.Types) {
+				addCall(name, args, entry.Types)
+			}
 		}
 	}
 	for _, list := range extras {
@@ -121,7 +150,7 @@ func scalaLiteral(v any, dialect string) string {
 
 // scalaEnv prefers Homebrew's current OpenJDK when JAVA_HOME is unset; Scala 3 compiler class files need
 // Java 17+ even though the repository's Java recorder runs on Java 11.
-func scalaEnv() []string {
+func ScalaEnv() []string {
 	if os.Getenv("JAVA_HOME") != "" {
 		return nil
 	}
