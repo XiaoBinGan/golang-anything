@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（422 条）
+## 四、让检查本身可信（423 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: update real-projects language count**
+  - 文档残留：`docs/real-projects.md` 标题仍写“八门语言”，当前 README 已覆盖十六种语言。
+  - 修复：标题改为“十六门语言”。
+  - 文档：CHANGELOG 修掉 +1。
 - **test: run Elixir and Scala takeover through real bridge**
   - 测试缺口：Elixir/Scala takeover 测试手写假 `GoPort`，bridge 与 enable 接口一旦漂移不会被发现。
   - 测试：`internal/switched/elixir_test.go`/`scala_test.go` 改用 `bridge.ElixirSource`/`bridge.ScalaSource` 生成 wrapper，配 fake `portctl`（JSON/tab）端到端返回 16，仍断言 `disable` 字节一致。

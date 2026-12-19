@@ -221,6 +221,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **docs/real-projects 标题更新**：从八门语言改为十六门语言，匹配当前语言覆盖。
 - **docs/enable 语言数更新**：从“十二种语言”改为“十四种语言”，重命名段落从“六种”改为“七种”（加入 Scala）。
 - **ROADMAP 语言状态清理**：更新 Lua/Bash/Scala/Elixir 的已完成能力（record/fuzz/bench/profile/coverage/enable），注明仅 C/C++ 无 takeover。
 - **native profile 采样前等待更稳**：`sample` 前等待从 0.5s 增到 1s，并加 `-wait`，避免高负载下 sample 仍落在 dyld 启动阶段导致 C/C++/Rust profile 测试空 Hot。
