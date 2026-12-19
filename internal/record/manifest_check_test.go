@@ -187,3 +187,13 @@ func TestManifestMatchesUnitRejectsEmptyExportName(t *testing.T) {
 		t.Errorf("empty export err = %v, want empty name", err)
 	}
 }
+
+func TestManifestMatchesUnitRejectsWhitespaceExportName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"u.ts","crate":"example.com/u","files":["u.ts"],"exports":[{"name":" twice "}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifestMatchesUnit(dir, analyze.Unit{ID: "u.ts", Files: []string{"u.ts"}}); err == nil || !strings.Contains(err.Error(), "surrounding whitespace") {
+		t.Errorf("whitespace export err = %v, want surrounding whitespace", err)
+	}
+}

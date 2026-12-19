@@ -1657,6 +1657,9 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		if e.Name == "" {
 			return fmt.Errorf("golang-anything.json exports contain an empty name — re-scaffold")
 		}
+		if e.Name != strings.TrimSpace(e.Name) {
+			return fmt.Errorf("golang-anything.json export name %q has surrounding whitespace — re-scaffold", e.Name)
+		}
 		if want[e.Name] {
 			return fmt.Errorf("golang-anything.json exports contain duplicate %q — re-scaffold", e.Name)
 		}

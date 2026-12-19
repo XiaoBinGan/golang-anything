@@ -2811,6 +2811,9 @@ func checkManifestFresh(crateDir string) error {
 			if e.Name == "" {
 				return fmt.Errorf("gate: stale manifest: golang-anything.json has an empty export name — re-record")
 			}
+			if e.Name != strings.TrimSpace(e.Name) {
+				return fmt.Errorf("gate: stale manifest: golang-anything.json export name %q has surrounding whitespace — re-record", e.Name)
+			}
 			if seenExports[e.Name] {
 				return fmt.Errorf("gate: stale manifest: golang-anything.json repeats export %q — re-record", e.Name)
 			}
