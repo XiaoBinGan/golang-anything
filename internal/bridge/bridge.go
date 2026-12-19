@@ -425,6 +425,9 @@ func Run(opts Options) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "port.exs"), []byte(ElixirSource(opts.Exports)), 0o644); err != nil {
 		return nil, err
 	}
+	if err := os.WriteFile(filepath.Join(opts.CrateDir, "Port.scala"), []byte(ScalaSource(opts.Exports)), 0o644); err != nil {
+		return nil, err
+	}
 
 	return []string{
 		filepath.Join(dir, "main.go"),
@@ -435,6 +438,7 @@ func Run(opts Options) ([]string, error) {
 		filepath.Join(opts.CrateDir, "port.sh"),
 		filepath.Join(opts.CrateDir, "port.lua"),
 		filepath.Join(opts.CrateDir, "port.exs"),
+		filepath.Join(opts.CrateDir, "Port.scala"),
 		filepath.Join(opts.CrateDir, "port.php"),
 		filepath.Join(opts.CrateDir, "Port.cs"),
 		filepath.Join(opts.CrateDir, "Port.java"),

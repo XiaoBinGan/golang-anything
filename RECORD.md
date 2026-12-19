@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（409 条）
+## 四、让检查本身可信（410 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: generate Scala port bridge wrapper**
+  - 运行时缺口：Scala 已能 record/fuzz/bench/profile，但 `bridge` 还不生成 `Port.scala`，无法做 takeover。
+  - 实现：`internal/bridge/scala.go` 新增 `ScalaSource`（tab 协议的 `GoPort.call`，每 export 一个 vararg wrapper，Scala 3 用 `args*` 语法）；`bridge.Run` 写 `Port.scala` 并纳入返回列表。
+  - 测试：`bridge_test` 纳入 Port.scala（tab 协议、命名 export）；新增 `TestScalaPortWrapperCallsPortctl`（fake portctl 答 6）。
+  - 文档：CHANGELOG 新增 +1。
 - **feat: enable Elixir takeover**
   - 运行时缺口：`switched` 没有 Elixir 块；`enable` 拒绝 `.ex/.exs`，无法让原模块调用 Go port。
   - 实现：`takeover` 加 Elixir；`renderElixir` 在 `defmodule` 末尾插入 `Code.require_file(.../port.exs)`、`defoverridable name: arity` 与调用 `GoPort.name(...)` 的同名包装；`Enable` 把块插在最后一个 `end` 前；`needed` 要求 `port.exs`+`portctl`。

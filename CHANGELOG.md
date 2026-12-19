@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Scala bridge wrapper**：`bridge.Run` 生成 `Port.scala`（`GoPort.call` 通过 tab 协议调用 `portctl`，每个 export 生成 vararg wrapper）；`bridge_test` 纳入 Port.scala；新增 `TestScalaPortWrapperCallsPortctl`。
 - **Elixir enable/takeover**：`switched` 识别 `.ex/.exs`，`renderElixir` 在 `defmodule` 末尾插入 `Code.require_file(.../port.exs)`、`defoverridable` 与调用 `GoPort` 的同名包装；`enable` 要求 `port.exs`+`portctl`；新增 `TestElixirTakeoverWrapsAndRestores`（启用答 16、disable 恢复字节）；README 中/英、manual、enable、ROADMAP、PARITY 更新 takeover 语言数 12→13。
 - **Elixir bridge wrapper**：`bridge.Run` 生成 `port.exs`（`GoPort.call` 通过 sh 把 JSON 请求喂给 `portctl`，Elixir `JSON` 编解码，支持 0..8 元 wrapper）；`internal/bridge/bridge_test.go` 纳入 port.exs；新增 `TestElixirPortWrapperCallsPortctl`。
 - **Scala profile**：`internal/profile` 识别 `scala-cli run ... .scala/.sc`，用 `--jvm system --java-opt=-Xint --java-opt=-XX:StartFlightRecording=...` 运行，解析 JFR（复用 `summariseJava`）；`byBase` 去掉 Scala object 类名的 `$` 并回填 unit File；新增 `TestScalaProfilerFindsHotFunction`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 profile。
