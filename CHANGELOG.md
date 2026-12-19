@@ -202,6 +202,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **补 PowerShell workload 检测测试**：新增 `TestIsPowerShellWorkload`，覆盖 `pwsh -File`、`powershell script.ps1`、非 PowerShell 与 `-Command` 负例。
 - **PowerShell profile 不再执行两次 workload**：wrapper 去掉 dot-source 预处理，直接在运行原脚本前设置 `Set-PSBreakpoint -Command`（breakpoint 动态绑定函数），workload 只执行一次；修正 manual 说明并与 CHANGELOG 前条同步。
 - **稳定 Swift profile smoke**：`swift: profile maps lib.swift frames` 的 workload 从 100 次 fib(31) 增至 300 次，避免 `sample` 捕获不到帧导致 gate 偶发失败。
 - **补 scaffold 显式 --crate 覆盖默认值的测试**：新增 `TestScaffoldExplicitCrateBeatsModulePath`，在 go.mod 存在时传 `--crate example.com/custom`，断言 manifest.crate 保持显式值。

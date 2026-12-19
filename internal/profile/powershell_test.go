@@ -45,3 +45,22 @@ func TestPowerShellFunctionsFindsFilterAndGlobal(t *testing.T) {
 		t.Fatalf("missing PowerShell functions: %v (got %v)", want, got)
 	}
 }
+
+func TestIsPowerShellWorkload(t *testing.T) {
+	cases := []struct {
+		cmd  []string
+		ok   bool
+		file string
+	}{
+		{[]string{"pwsh", "-NoLogo", "-File", "x.ps1", "a"}, true, "x.ps1"},
+		{[]string{"powershell", "x.ps1", "a"}, true, "x.ps1"},
+		{[]string{"node", "x.ps1"}, false, ""},
+		{[]string{"pwsh", "-Command", "1"}, false, ""},
+	}
+	for _, c := range cases {
+		file, _, ok := isPowerShellWorkload(c.cmd)
+		if ok != c.ok || file != c.file {
+			t.Errorf("isPowerShellWorkload(%v) = (%q, %v), want (%q, %v)", c.cmd, file, ok, c.file, c.ok)
+		}
+	}
+}

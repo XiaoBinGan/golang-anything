@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（396 条）
+## 四、让检查本身可信（397 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **test: cover PowerShell workload detection**
+  - PowerShell profile 的入口检测缺少直接单元测试：`isPowerShellWorkload` 处理 `-File`、裸 `.ps1` 和负例。
+  - 测试：`internal/profile/powershell_test.go` 新增 `TestIsPowerShellWorkload`（pwsh -File、powershell script.ps1、node、pwsh -Command）。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: reject export names with surrounding whitespace**
   - gate 深度续：record/gate 已拒绝空 export 名，但未拒绝带首尾空白的名称；manifest 名称与 wrapper/调用名会不一致。
   - 修复：`manifestMatchesUnit` 报 `golang-anything.json export name %q has surrounding whitespace — re-scaffold`；`checkManifestFresh` 报 `gate: stale manifest: golang-anything.json export name %q has surrounding whitespace — re-record`。
