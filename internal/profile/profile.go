@@ -86,10 +86,11 @@ func Run(opts Options) (Report, error) {
 	psScript, psArgs, isPS := isPowerShellWorkload(opts.Command)
 	rbScript, rbArgs, isRb := isRubyWorkload(opts.Command)
 	isJava := isJavaWorkload(opts.Command)
+	isScala := isScalaWorkload(opts.Command)
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
 	isSwift := isSwiftWorkload(opts.Command)
-	isNative := !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isDotnet && !isPhp && !isSwift &&
+	isNative := !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isScala && !isDotnet && !isPhp && !isSwift &&
 		isNativeWorkload(opts.Command)
 	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
@@ -183,6 +184,10 @@ func Run(opts Options) (Report, error) {
 		jfrPath = filepath.Join(profDir, "workload.jfr")
 		jargs := append([]string{"-XX:StartFlightRecording=filename=" + jfrPath + ",settings=profile"}, opts.Command[1:]...)
 		cmd = exec.Command(opts.Command[0], jargs...)
+	} else if isScala {
+		jfrPath = filepath.Join(profDir, "workload.jfr")
+		cmd = exec.Command(opts.Command[0], scalaProfileArgs(opts.Command, jfrPath)...)
+		cmd.Env = append(os.Environ(), record.ScalaEnv()...)
 	} else if isRb {
 		wrapper := filepath.Join(profDir, "ruby_profile.rb")
 		if err := os.WriteFile(wrapper, []byte(rubyProfiler), 0o644); err != nil {
@@ -238,7 +243,7 @@ func Run(opts Options) (Report, error) {
 	var hot []Hot
 	var samples int
 	var path string
-	if isJava {
+	if isJava || isScala {
 		path = jfrPath
 		jraw, err := exec.Command("jfr", "print", "--json", "--events", "jdk.ExecutionSample", jfrPath).Output()
 		if err != nil {
@@ -393,7 +398,9 @@ func Run(opts Options) (Report, error) {
 			continue
 		}
 		base := strings.TrimSuffix(filepath.Base(rep.Hot[i].File), filepath.Ext(rep.Hot[i].File))
+		base = strings.TrimSuffix(base, "$")
 		if unit, ok := byBase[base]; ok {
+			rep.Hot[i].File = unit.ID
 			rep.Hot[i].Unit = unit.ID
 			if unit.Status == "keep" {
 				rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")

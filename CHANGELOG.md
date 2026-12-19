@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Scala profile**：`internal/profile` 识别 `scala-cli run ... .scala/.sc`，用 `--jvm system --java-opt=-Xint --java-opt=-XX:StartFlightRecording=...` 运行，解析 JFR（复用 `summariseJava`）；`byBase` 去掉 Scala object 类名的 `$` 并回填 unit File；新增 `TestScalaProfilerFindsHotFunction`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 profile。
 - **Scala bench**：`record.ScalaBenchSource` 生成 System.nanoTime 计时的 Scala bench harness（warmup、minMS/repeat、JSONL 行）；`internal/bench` 新增 `.scala/.sc` 分支，按 manifest Receiver+name 拼 path 并执行 `scala-cli run --server=false bench unit -- origOut`；新增 `TestScalaBenchSourceTimesCalls`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 bench，bench 覆盖 16 种。
 - **Scala fuzz**：`record.ScalaAnswersSource` 生成只调用 supplied calls 的 Scala harness（`ScalaCall` path/args/types）；`internal/fuzz` 新增 `.scala/.sc` 分支，按 manifest Receiver+name 拼 path，执行 `scala-cli run --server=false` 并写 origOut；新增 `TestScalaAnswersSourceRunsSuppliedCalls`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 fuzz，fuzz 覆盖 16 种。
 - **Scala recorder**：`record` 识别 `.scala/.sc`，生成 `Recorder.scala`（`scala-cli run --server=false` 编译 unit+harness；`Recorder` 输出 JSONL），`typePlan` 映射 `Int/Long/Boolean/Double`，`runtimeFor` 加 Scala；新增 `TestScalaRecorderRunsObjectMethod`；README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 record。

@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（406 条）
+## 四、让检查本身可信（407 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: profile Scala workloads**
+  - 运行时缺口：Scala 已能 record/fuzz/bench，但 profile 没有分支；JVM 直接 `sample` 看不到 Scala 源码帧，JIT 还会内联短方法。
+  - 实现：`internal/profile/scala.go` 新增 `isScalaWorkload`（`scala-cli run *.scala/.sc`）与 `scalaProfileArgs`（`--jvm system --java-opt=-Xint --java-opt=-XX:StartFlightRecording=...`）；`profile.Run` 走 JFR 并复用 `summariseJava`；`byBase` 去掉 Scala object 类名末尾 `$` 并把 File 回填为 unit ID。
+  - 测试：`internal/profile/scala_test.go` 新增 `TestScalaProfilerFindsHotFunction`（scala-cli 缺失时 skip；断言 Hot 含 hot + Hot.scala）。
+  - 文档：README 中/英、manual、ROADMAP、PARITY 更新 Scala 有 profile（仍无 takeover）；站点重建；CHANGELOG 新增 +1。
 - **fix: map mangled Rust sample symbols to units**
   - gate 偶发 `TestNativeProfilerFindsRustHotFunction` 空 Hot：`sample` 有时只给 mangled Rust 函数符号、没有 `.rs` 源行，`byExport` 精确 key 找不到。
   - 修复：`internal/profile/profile.go` 的 `byExport` 回退为在 mangled symbol 内找最长匹配的 export 名，回填 File/Line；原有 Swift/C++/Elixir 精确匹配不变。

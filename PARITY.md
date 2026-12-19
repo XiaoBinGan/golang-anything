@@ -67,7 +67,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 ## 语言：十六种已全部接线，一种「完整」
 
-十六种路线图语言都已经在 `analyze` 接线：十六种都能 `record → gate → check`，Scala 有 record/fuzz/bench（无 profile/takeover）；Elixir 有 record/fuzz/bench/profile（无 takeover）；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)），Scala/Elixir 也还没有 takeover。当前 `enable` 覆盖十二种，`fuzz` 覆盖十五种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
+十六种路线图语言都已经在 `analyze` 接线：十六种都能 `record → gate → check`，Scala 有 record/fuzz/bench/profile（无 takeover）；Elixir 有 record/fuzz/bench/profile（无 takeover）；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)），Scala/Elixir 也还没有 takeover。当前 `enable` 覆盖十二种，`fuzz` 覆盖十五种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 | **PowerShell** | ✅ | 🟡 analyze / record / gate / check / bench ✅（record 用 `pwsh` 的 splatting）；`fuzz`（pwsh）✅；覆盖率 `Set-PSBreakpoint` 逐行断点 ✅；`enable` ✅ |
 | **Swift** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（record/bench/fuzz 都生成 `main.swift`，`swiftc` 编译）；覆盖率 swiftc `-profile-generate -profile-coverage-mapping` + `xcrun llvm-profdata`/`llvm-cov` ✅；`profile` 走 macOS `sample`（需 `-g` 符号，解析 call graph 定位与 top-of-stack 自耗时）✅；`enable`（顶层函数与单个类型内 static/class func）✅ |
 | **Rust** | ✅ | 🟡 analyze / record / gate / check / bench / fuzz ✅（`rustc`/`cargo` 生成的 harness）；覆盖率 rustc `-C instrument-coverage` + rustup `llvm-tools` ✅；`enable`（顶层函数，Display 参数）✅ |
-| **Scala** | ✅ | 🟡 analyze / record / gate / check / fuzz / bench ✅（generated Scala harness，需 scala-cli）；profile/takeover 未接 |
+| **Scala** | ✅ | 🟡 analyze / record / gate / check / fuzz / bench / profile ✅（generated Scala harness，需 scala-cli）；takeover 未接 |
 | **Elixir** | ✅ | 🟡 analyze / record / gate / check / fuzz ✅（generated Elixir harness，需 `elixir`）；bench/profile/takeover 未接 |
 | Bash | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Bash xtrace/BASH_XTRACEFD ✅；`enable` ✅ |
 | Lua | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Lua debug hook ✅；`enable` ✅ |
