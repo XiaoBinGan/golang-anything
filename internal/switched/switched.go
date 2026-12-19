@@ -83,6 +83,8 @@ func takeover(unit string) (string, bool) {
 		return "lua", true
 	case ".ex", ".exs":
 		return "elixir", true
+	case ".scala", ".sc":
+		return "scala", true
 	}
 	return "", false
 }
@@ -179,6 +181,10 @@ func Enable(opts Options) (string, error) {
 		needed = []string{"port.exs", "portctl"}
 		how = "golang-anything build"
 	}
+	if kind == "scala" {
+		needed = []string{"Port.scala", "portctl"}
+		how = "golang-anything build"
+	}
 	for _, file := range needed {
 		if _, err := os.Stat(filepath.Join(opts.CrateDir, file)); err != nil {
 			return "", fmt.Errorf("run `golang-anything bridge %s` and `%s %s` first: %s is missing",
@@ -245,6 +251,11 @@ func Enable(opts Options) (string, error) {
 			text = strings.Replace(text, "fn "+fn+"(", "fn __go_anything_original_"+fn+"(", 1)
 		}
 	}
+	if kind == "scala" {
+		for _, fn := range scalaWrappable(opts, names) {
+			text = strings.Replace(text, "def "+fn+"(", "def __go_anything_original_"+fn+"(", 1)
+		}
+	}
 	if kind == "swift" {
 		for _, fn := range javaWrappable(opts, names) {
 			if err := swiftCheck(text, fn); err != nil {
@@ -283,6 +294,13 @@ func Enable(opts Options) (string, error) {
 	if kind == "elixir" {
 		if i := strings.LastIndex(text, "end"); i < 0 {
 			return "", fmt.Errorf("enable cannot find the module's closing end in %s", opts.Unit)
+		} else {
+			on = text[:i] + block + text[i:]
+		}
+	}
+	if kind == "scala" && strings.Contains(text, "object ") {
+		if i := strings.LastIndex(text, "}"); i < 0 {
+			return "", fmt.Errorf("enable cannot find the object's closing brace in %s", opts.Unit)
 		} else {
 			on = text[:i] + block + text[i:]
 		}
@@ -361,7 +379,7 @@ func Disable(crateDir, unit, crate string) (string, bool, error) {
 	// The rename-based blocks list the declarations they renamed; read the list before the block goes. A block without that line
 	// was edited by hand, and reverting it would leave `__go_anything_original_*` behind while reporting success.
 	renamed := renamedFrom(string(raw))
-	if kind, _ := takeover(unit); (kind == "php" || kind == "csharp" || kind == "java" || kind == "kotlin") &&
+	if kind, _ := takeover(unit); (kind == "php" || kind == "csharp" || kind == "java" || kind == "kotlin" || kind == "scala") &&
 		strings.Contains(string(raw), markOpen(filepath.Base(crateDir))) && len(renamed) == 0 {
 		return "", false, fmt.Errorf("%s has the block for %s but not its `golang-anything renamed:` line: "+
 			"the block was edited by hand, so nothing was removed", path, crateName)
@@ -430,6 +448,8 @@ func render(opts Options, names []string, rel string, original string, name stri
 		return renderLua(opts, names, rel, name)
 	} else if kind == "elixir" {
 		return renderElixir(opts, names, rel, name)
+	} else if kind == "scala" {
+		return renderScala(opts, names, rel, name)
 	}
 	var b strings.Builder
 	// The marker names the crate folder, not its import path: short enough to read in a diff.
@@ -1045,5 +1065,73 @@ func renderElixir(opts Options, names []string, rel, name string) string {
 		}
 	}
 	fmt.Fprintf(&b, "# <<< golang-anything: %s\n", name)
+	return b.String()
+}
+
+// scalaWrappable lists exports whose return type maps to a GoPort text conversion.
+func scalaWrappable(opts Options, names []string) []string {
+	var out []string
+	for _, fn := range names {
+		if scalaConvert(opts.Returns[fn]) != "" {
+			out = append(out, fn)
+		}
+	}
+	return out
+}
+
+func scalaConvert(returns string) string {
+	switch strings.TrimSpace(returns) {
+	case "Int", "int", "int32", "Integer":
+		return ".toInt"
+	case "Long", "long", "int64":
+		return ".toLong"
+	case "Double", "double", "float64":
+		return ".toDouble"
+	case "Float", "float", "float32":
+		return ".toFloat"
+	case "Boolean", "bool", "boolean":
+		return ".toBoolean"
+	case "String", "string", "char":
+		return ""
+	}
+	return ""
+}
+
+func scalaParamType(t string) string {
+	switch strings.TrimSpace(t) {
+	case "Int", "int", "int32", "Integer":
+		return "Int"
+	case "Long", "long", "int64":
+		return "Long"
+	case "Double", "double", "float64":
+		return "Double"
+	case "Float", "float", "float32":
+		return "Float"
+	case "Boolean", "bool", "boolean":
+		return "Boolean"
+	case "String", "string", "char":
+		return "String"
+	}
+	return "Any"
+}
+
+// renderScala renames object methods/top-level defs and defines forwarding members inside the object.
+func renderScala(opts Options, names []string, rel, name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
+	wrap := scalaWrappable(opts, names)
+	fmt.Fprintf(&b, "// golang-anything renamed: %s\n", strings.Join(sortedCopy(wrap), " "))
+	for _, fn := range sortedCopy(wrap) {
+		params := opts.Params[fn]
+		decls := make([]string, 0, len(params))
+		args := make([]string, 0, len(params))
+		for i, p := range params {
+			an := fmt.Sprintf("a%d", i)
+			decls = append(decls, an+": "+scalaParamType(p))
+			args = append(args, an)
+		}
+		fmt.Fprintf(&b, "def %s(%s): %s = GoPort.%s(%s)%s\n", fn, strings.Join(decls, ", "), strings.TrimSpace(opts.Returns[fn]), fn, strings.Join(args, ", "), scalaConvert(opts.Returns[fn]))
+	}
+	fmt.Fprintf(&b, "// <<< golang-anything: %s\n", name)
 	return b.String()
 }

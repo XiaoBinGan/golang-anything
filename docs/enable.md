@@ -18,8 +18,9 @@
 | Bash | **重新定义同名函数**（后者生效，所以不需要改名） | `port.sh` + `portctl`（tab） |
 | Lua | 在 chunk 末尾重新赋值（local/global 都替换） | `port.lua` + `portctl`（tab） |
 | Elixir | 在 `defmodule` 末尾插 `defoverridable` + 同名包装 | `port.exs` + `portctl`（JSON） |
+| Scala | 重命名 `def` 后在 object/顶层同名包装 | `Port.scala` + `portctl`（tab） |
 
-Java / Kotlin / PowerShell / Swift / Bash / Lua 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
+Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
 是为了让包装共用一套实现（PowerShell 本有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余六种（TS/JS、Python、Ruby、PHP、C#、Elixir）走 JSON。
 
 ## 为什么「重命名」这条对六种语言都成立

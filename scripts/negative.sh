@@ -395,19 +395,20 @@ cp ${NEG}/negative-gitignore .gitignore
 
 # 8l. Rule 30 compares the tab-protocol sentence with the wrappers; the control takes one language out of that paragraph.
 cp docs/enable.md ${NEG}/negative-enable.md
-python3 - docs/enable.md <<'PYV'
+cp docs/enable.html ${NEG}/negative-enable.html
+python3 - docs/enable.md docs/enable.html <<'PYV'
 import sys
-p = sys.argv[1]
-s = open(p).read()
-s = s.replace('Java / Kotlin / PowerShell / Swift / Bash / Lua 走 **tab 协议**', 'Java / Kotlin / PowerShell / Bash / Lua 走 **tab 协议**', 1)
-s = s.replace('PowerShell 用同一条线是', '用同一条线是', 1)
-open(p, 'w').write(s)
+for p in sys.argv[1:]:
+    s = open(p).read()
+    s = s.replace('Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走', 'Java / Kotlin / PowerShell / Bash / Lua / Scala 走', 1)
+    open(p, 'w').write(s)
 PYV
 ./scripts/doccheck.sh >${NEG}/negative-tab.txt 2>&1
 expect_fail "doccheck notices a tab language missing from the sentence" $?
 grep -q "speaks tab but the sentence does not say so" ${NEG}/negative-tab.txt ||
   { printf 'FAIL  the refusal does not name the language: %s\n' "$(grep -m1 FAIL ${NEG}/negative-tab.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-enable.md docs/enable.md
+cp ${NEG}/negative-enable.html docs/enable.html
 
 # 8m. Rule 31 keeps the gate offline; the control puts a fetch into one of the five scripts it runs.
 cp scripts/env.sh /tmp/negative-env.sh
