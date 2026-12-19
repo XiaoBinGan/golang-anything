@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
 )
 
 // elixirRecorder writes an Elixir script that requires the unit, calls every planned export with literal
@@ -162,4 +164,74 @@ func elixirLiteral(v any, dialect string) string {
 	default:
 		return "nil"
 	}
+}
+
+// ElixirBenchSource builds an Elixir timing harness for the recorded calls. It uses the monotonic clock,
+// warms each function, and writes the bench JSON array to arg[1].
+func ElixirBenchSource(unitPath string, list []cases.Case, minMS, repeat int, paths map[string]string) string {
+	byFn := map[string][][]any{}
+	for _, c := range list {
+		if c.Fn == "" {
+			continue
+		}
+		byFn[c.Fn] = append(byFn[c.Fn], c.Args)
+	}
+	names := make([]string, 0, len(byFn))
+	for n := range byFn {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString(`defmodule GABench do
+  def invoke(path, args) do
+    parts = String.split(path, ".")
+    {modparts, [fun]} = Enum.split(parts, length(parts) - 1)
+    apply(Module.concat(modparts), String.to_atom(fun), args)
+  end
+
+  def run_round(path, argsets, repeat) do
+    Enum.each(1..repeat, fn _ ->
+      Enum.each(argsets, fn args -> try do invoke(path, args) rescue _ -> :ok end end)
+    end)
+  end
+
+  def loop(path, argsets, min_ms, repeat, start, rounds) do
+    run_round(path, argsets, repeat)
+    elapsed = System.monotonic_time(:nanosecond) - start
+    if elapsed >= min_ms * 1_000_000 or rounds + 1 >= 10000 do
+      {rounds + 1, elapsed}
+    else
+      loop(path, argsets, min_ms, repeat, start, rounds + 1)
+    end
+  end
+
+  def measure(name, path, argsets, min_ms, repeat, out) do
+    Enum.each(argsets, fn args -> try do invoke(path, args) rescue _ -> :ok end end)
+    start = System.monotonic_time(:nanosecond)
+    {rounds, elapsed} = loop(path, argsets, min_ms, repeat, start, 0)
+    ns = elapsed / (rounds * repeat * length(argsets))
+    File.write(out, "{\"name\":\"#{String.replace(name, "\"", "\\\"")}\",\"cases\":#{length(argsets)},\"ns\":#{ns}}\n", [:append])
+  end
+end
+
+out = System.argv() |> hd()
+Code.require_file(`)
+	b.WriteString(elixirString(unitPath))
+	b.WriteString(")\n")
+	for _, name := range names {
+		path := paths[name]
+		if path == "" {
+			path = name
+		}
+		argslist := make([]string, 0, len(byFn[name]))
+		for _, args := range byFn[name] {
+			lits := make([]string, len(args))
+			for i, v := range args {
+				lits[i] = elixirLiteral(v, "any")
+			}
+			argslist = append(argslist, "["+strings.Join(lits, ", ")+"]")
+		}
+		b.WriteString("GABench.measure(" + elixirString(name) + ", " + elixirString(path) + ", [" + strings.Join(argslist, ", ") + "], " + strconv.Itoa(minMS) + ", " + strconv.Itoa(repeat) + ", out)\n")
+	}
+	return b.String()
 }

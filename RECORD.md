@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（400 条）
+## 四、让检查本身可信（401 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: bench Elixir module functions**
+  - 运行时缺口：Elixir 已能 record/fuzz，但 bench 没有 `.ex/.exs` 分支，会落到 node。
+  - 实现：`internal/record/elixir_recorder.go` 新增 `ElixirBenchSource(unitPath, list, minMS, repeat, paths)` 生成 `work/bench.exs`（单调时钟、warmup、repeat/minMS、JSONL 行）；`internal/bench` 新增 `.ex/.exs` 分支，按 manifest Receiver+name 构造 Module.function path 并执行 `elixir bench.exs origOut`。
+  - 测试：`internal/record/elixir_bench_test.go` 新增 `TestElixirBenchSourceTimesCalls`（twice 一行，输出含 name 与 ns）。
+  - 文档：README 中/英、manual、ROADMAP、PARITY 更新 Elixir 有 record/fuzz/bench；站点重建；CHANGELOG 新增 +1。
 - **feat: fuzz Elixir module functions**
   - 运行时缺口：Elixir 已能 record，但 `fuzz` 的 runner 分支仍会落到 node；没有只调用给定 calls 的 Elixir harness。
   - 实现：`internal/record/elixir_recorder.go` 拆出 `elixirRecorderSource(plan, unit, only, includePlan, extras...)`；新增 `ElixirCall`/`ElixirAnswersSource`（设置 plan.Path，只跑 supplied calls）；`internal/fuzz/fuzz.go` 新增 `.ex/.exs` 分支，按 manifest Receiver+name 拼 `Module.function` 并执行 `elixir fuzz-original.exs out`。
