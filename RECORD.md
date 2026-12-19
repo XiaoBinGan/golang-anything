@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（418 条）
+## 四、让检查本身可信（419 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: refresh roadmap language status**
+  - 文档残留：ROADMAP 仍写 Lua/Bash takeover 待写、Scala 缺 enable，和当前 `switched`/record 能力不符。
+  - 修复：更新 ROADMAP 行，列出 Lua/Scala/Bash/Elixir 已接的 analyze/record/fuzz/bench/profile/coverage/enable，注明 C/C++ 无 takeover。
+  - 文档：CHANGELOG 修掉 +1。
 - **feat: record Scala line coverage**
   - 覆盖率缺口：Scala 能 record 但不写 `coverage.json`；OpenJDK 27 已没有 `jdk.internal.org.objectweb.asm`，原 Java agent 不可用。
   - 实现：`internal/record/java_coverage.go` 新增 `scalaCoverageAgentJar`，用 Scala 安装内的外部 ASM jar 编译并打包 `GaCoverageAgent`（OpenJDK 27 javac/jar）；Scala branch 通过 `--java-opt=-javaagent:...` 注入，结束后 `writeJavaCoverage` 写 coverage.json；测试断言 measured: true。

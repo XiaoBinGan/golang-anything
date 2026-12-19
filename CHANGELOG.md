@@ -219,6 +219,7 @@
   与「`gofmt` 只许写在 Makefile 一处」；每条新规则都先把东西弄坏、看到它红，再加进对照。
 
 ### 修掉
+- **ROADMAP 语言状态清理**：更新 Lua/Bash/Scala/Elixir 的已完成能力（record/fuzz/bench/profile/coverage/enable），注明仅 C/C++ 无 takeover。
 - **native profile 采样前等待更稳**：`sample` 前等待从 0.5s 增到 1s，并加 `-wait`，避免高负载下 sample 仍落在 dyld 启动阶段导致 C/C++/Rust profile 测试空 Hot。
 - **修正 Lua/Bash takeover 状态文档**：README 中/英语言表去掉 “no takeover yet”，manual 的 takeover 列补上 Lua/Bash 的 enable 机制。
 - **native profile 映射 mangled Rust 符号**：`sample` 偶尔不给 Rust 帧源行时，`byExport` 按 export 名在 mangled 符号内做最长匹配，回填 unit 文件/行号，避免 Rust profile test 偶发空 Hot。

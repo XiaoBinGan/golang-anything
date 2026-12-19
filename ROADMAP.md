@@ -308,7 +308,7 @@ markdown、ocaml、php、protobuf、python、ruby、rust、scala、sql、svelte�
 3. **录制器**（跑原式）：一个能 spawn 该语言运行时的 driver，加一张把记录值变成该语言字面量的表。JS / Python / Ruby 是 driver 式，
    Java / C# / PHP / PowerShell 是生成源码式——两种骨架都已存在，新语言二选一。
 
-Swift、Rust 已接线，Lua 已接 analyze/record/fuzz/bench（takeover 待写），Scala 已接 analyze+record+fuzz+bench+profile+coverage（object 方法与顶层 def 提取；record/fuzz/bench 用 scala-cli harness，profile 用 JFR，coverage 用外部 ASM agent），Bash 已接 analyze+record（takeover 待写），Elixir 已接 analyze+record+fuzz+bench+profile+enable（`defmodule` 的公开 `def`；record/fuzz/bench 用生成 Elixir harness，profile 用 Erlang eprof，record 收集 `:cover` 行覆盖）；已无剩余计划候选。Scala 的可搬单元形状最接近 Java（类里的静态方法），
+Swift、Rust 已接线，Lua 已接 analyze+record+fuzz+bench+enable，Scala 已接 analyze+record+fuzz+bench+profile+coverage+enable（object 方法与顶层 def 提取；record/fuzz/bench 用 scala-cli harness，profile 用 JFR，coverage 用外部 ASM agent），Bash 已接 analyze+record+fuzz+bench+enable，Elixir 已接 analyze+record+fuzz+bench+profile+enable（`defmodule` 的公开 `def`；record/fuzz/bench 用生成 Elixir harness，profile 用 Erlang eprof，record 收集 `:cover` 行覆盖）；C/C++ 无 takeover；已无剩余计划候选。Scala 的可搬单元形状最接近 Java（类里的静态方法），
 预期最快；Lua 与 Bash 的导出面很窄（全局函数、脚本里的函数），可搬的多是纯函数，适合当第一块试验田。
 
 **探过的第四步（录制器这一层）**：这台机器有 `swiftc`（Apple Swift 6.1.2，`/usr/bin/swiftc`），一个「读计划、调原式、
