@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（419 条）
+## 四、让检查本身可信（420 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: update enable language counts**
+  - 文档残留：`docs/enable.md` 开头仍写“十二种语言各有各的写法”，重命名段落写“六种语言”，已落后于 14 种 enable。
+  - 修复：改为“十四种语言”和“七种语言”（包含 Scala）。
+  - 文档：站点重建；CHANGELOG 修掉 +1。
 - **docs: refresh roadmap language status**
   - 文档残留：ROADMAP 仍写 Lua/Bash takeover 待写、Scala 缺 enable，和当前 `switched`/record 能力不符。
   - 修复：更新 ROADMAP 行，列出 Lua/Scala/Bash/Elixir 已接的 analyze/record/fuzz/bench/profile/coverage/enable，注明 C/C++ 无 takeover。

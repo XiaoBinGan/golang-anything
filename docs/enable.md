@@ -1,7 +1,7 @@
 # `enable`：把调用切到 Go，再按字节切回来
 
 `enable` 在单元文件里写一段**块**，把原来的函数/方法接到 Go 端口上；`disable` 按标记删掉块，文件**逐字节**回到原样。
-十二种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
+十四种语言各有各的写法，因为「重绑一个名字」在每种语言里是不同的动作。
 
 | 语言 | 动作 | 谁在帮忙 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@
 Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
 是为了让包装共用一套实现（PowerShell 本有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余六种（TS/JS、Python、Ruby、PHP、C#、Elixir）走 JSON。
 
-## 为什么「重命名」这条对六种语言都成立
+## 为什么「重命名」这条对七种语言都成立
 
 它们都不能把一个已存在的函数/方法原地改指向：名字被绑死在声明上。所以块先把声明改名（`twice` → `__go_anything_original_twice`），
 再定义同名的新函数/方法去调端口。改名清单写在块里（`// golang-anything renamed: twice`），`disable` 读它、把名字改回去——
