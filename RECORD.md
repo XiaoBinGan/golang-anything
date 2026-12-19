@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（407 条）
+## 四、让检查本身可信（408 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: generate Elixir port bridge wrapper**
+  - 运行时缺口：Elixir 已能 record/fuzz/bench/profile，但 `bridge` 还不生成 `port.exs`，无法做 takeover。
+  - 实现：`internal/bridge/elixir.go` 新增 `ElixirSource`（`GoPort.call` 用 `sh` 管道调用 `portctl`，内置 `JSON` 编解码与 `$number` 标记，按 export 生成 0..8 元 wrapper）；`bridge.Run` 写 `port.exs` 并纳入返回列表。
+  - 测试：`bridge_test` 纳入 port.exs（JSON 非 tab 协议，命名 export）；新增 `TestElixirPortWrapperCallsPortctl`（fake portctl 答 6）。
+  - 文档：CHANGELOG 新增 +1。
 - **feat: profile Scala workloads**
   - 运行时缺口：Scala 已能 record/fuzz/bench，但 profile 没有分支；JVM 直接 `sample` 看不到 Scala 源码帧，JIT 还会内联短方法。
   - 实现：`internal/profile/scala.go` 新增 `isScalaWorkload`（`scala-cli run *.scala/.sc`）与 `scalaProfileArgs`（`--jvm system --java-opt=-Xint --java-opt=-XX:StartFlightRecording=...`）；`profile.Run` 走 JFR 并复用 `summariseJava`；`byBase` 去掉 Scala object 类名末尾 `$` 并把 File 回填为 unit ID。
