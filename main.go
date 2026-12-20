@@ -2731,9 +2731,39 @@ func runPackage(args []string) error {
 // runApp records a whole program, or replays a build against what was recorded.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record` or `replay`")
+		return fmt.Errorf("app takes `record`, `replay` or `inspect`")
 	}
 	what := args[0]
+	if what == "inspect" {
+		fs := flag.NewFlagSet("app inspect", flag.ExitOnError)
+		name := fs.String("name", "", "case name substring")
+		exit := fs.Int("exit", -1, "exit code to match")
+		jsonOut := fs.Bool("json", false, "print cases as JSON")
+		fs.Parse(args[1:])
+		if fs.NArg() != 1 {
+			return fmt.Errorf("app inspect takes one repository root")
+		}
+		opts := app.InspectOptions{Name: *name}
+		if *exit >= 0 {
+			opts.Exit = exit
+		}
+		cases, err := app.Inspect(fs.Arg(0), opts)
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			raw, err := json.MarshalIndent(cases, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		for _, c := range cases {
+			fmt.Printf("%s\texit=%d\tstdout=%d\tstderr=%d\n", c.Name, c.Exit, len(c.Stdout), len(c.Stderr))
+		}
+		return nil
+	}
 	fs := flag.NewFlagSet("app "+what, flag.ExitOnError)
 	command := fs.String("command", "", "the program to run")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
@@ -2762,7 +2792,7 @@ func runApp(args []string) error {
 	case "replay":
 		res, err = app.Replay(opts)
 	default:
-		return fmt.Errorf("app takes `record` or `replay`, not %q", what)
+		return fmt.Errorf("app takes `record`, `replay` or `inspect`, not %q", what)
 	}
 	if err != nil {
 		return err

@@ -224,7 +224,7 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything explore [crate]` | Summarize distinct recorded states (`--states`, `--dot`, `--json`) |
 | `golang-anything equiv <crate> --reference FILE` | Compare current and reference ports on recorded cases |
 | `golang-anything mutate <crate>` | Mutate `port.go` integer literals and check cases kill it (`--limit`, `--variant`, `--json`) |
-| `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | Record and replay a whole program; take over its entry point |
+| `golang-anything app record` / `replay` / `inspect` / `front-door new` / `wire` / `lift` | Record/replay/filter whole-program cases; take over its entry point |
 | `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |

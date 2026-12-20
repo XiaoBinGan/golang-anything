@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（441 条）
+## 四、让检查本身可信（442 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add app inspect subcommand**
+  - 上游 `app` 子命令对齐：当前 app 只有 record/replay，缺少离线检查 recorded cases 的入口。
+  - 实现：`internal/app/inspect.go` 读取 `golang-anything-cases/cases.json`、按 name/exit 过滤；main 新增 `app inspect [--name] [--exit] [--json] <root>`；测试 `TestInspectFiltersCases`。
+  - 文档：usage/CHANGELOG 更新；站点重建；CHANGELOG 新增 +1。
 - **feat: add mutate command**
   - 命令对齐：上游 `mutate` 仍是最后一个缺失顶层命令；没有端口变异检测入口。
   - 实现：`internal/mutate` 生成整数字面量变异、复制 crate 替换 `port.go`、调用 diff.Run；main 新增 `mutate <crate> [--limit] [--variant] [--json]`；测试 `TestMutantsChangesInteger`。

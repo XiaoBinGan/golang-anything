@@ -268,7 +268,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 | `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`） |
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
 | `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
-| `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
+| `golang-anything app record` / `replay` / `inspect` / `front-door new` / `wire` / `lift` | 整程序黑盒录制/回放/过滤、接管入口 |
 | `golang-anything go <repo> -- <workload>` | 一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
 | `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app inspect` 子命令（基础版）**：`golang-anything app inspect [--name SUBSTR] [--exit N] [--json] <root>` 读取 `golang-anything-cases/cases.json` 并按名称/退出码过滤；新增 `internal/app/inspect.go` 与测试。
 - **`mutate` 命令（基础版）**：`golang-anything mutate <crate> [--limit N] [--variant FILE] [--json]` 复制 crate、改写 `port.go` 整数字面量或替换 variant，用 recorded cases 运行 diff，报告 killed/survived/error；新增 `internal/mutate` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`equiv` 命令（基础版）**：`golang-anything equiv <crate> --reference FILE [--json]` 复制 crate、替换 `port.go` 后在 recorded cases 上运行 diff 比较；新增 `internal/equiv` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`explore` 命令（基础版）**：`golang-anything explore [--states N] [--dot FILE] [--json] [crate]` 汇总 cases 中不同 args/outcome 状态，可输出 DOT；新增 `internal/explore` 与测试；usage/README/PARITY 更新（标注部分实现）。
