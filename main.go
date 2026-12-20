@@ -1965,6 +1965,7 @@ func kindsText(m map[string]int) string {
 func runClean(args []string) error {
 	fs := flag.NewFlagSet("clean", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "only say what would go")
+	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("clean takes one crate folder")
@@ -1972,6 +1973,7 @@ func runClean(args []string) error {
 	dir := fs.Arg(0)
 	var total int64
 	removed := 0
+	var items []string
 	// What `build` and `bench` leave behind: per-run state and the stdio bridge. `cmd/gobench` is not in the list because it is generated *source* — `bench` writes
 	// `main.go` there and runs it with `go run` — and it is committed, so removing it deleted a tracked file.
 	for _, name := range []string{"work", "portctl"} {
@@ -1983,7 +1985,10 @@ func runClean(args []string) error {
 		size := dirSize(path)
 		total += size
 		removed++
-		fmt.Printf("%-14s %s\n", name, sizeText(size))
+		items = append(items, name)
+		if !*jsonOut {
+			fmt.Printf("%-14s %s\n", name, sizeText(size))
+		}
 		if *dry {
 			continue
 		}
@@ -1991,6 +1996,14 @@ func runClean(args []string) error {
 			return err
 		}
 		_ = info
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(map[string]any{"dry_run": *dry, "removed": removed, "items": items, "bytes": total}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
 	}
 	if removed == 0 {
 		fmt.Println("nothing to remove: the crate has no build products or work folder")
@@ -2710,6 +2723,7 @@ func runEnable(args []string) error {
 	fs := flag.NewFlagSet("enable", flag.ExitOnError)
 	only := fs.String("only", "", "comma-separated export names to switch")
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
+	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("enable takes one crate folder")
@@ -2748,9 +2762,17 @@ func runEnable(args []string) error {
 	if !on {
 		return fmt.Errorf("the block did not land in %s", path)
 	}
-	fmt.Printf("%s now calls the Go port (%s mode).\n", filepath.ToSlash(m.Unit), mode)
-	fmt.Printf("  %s\n", path)
-	fmt.Println("`golang-anything disable` puts the file back byte for byte.")
+	if *jsonOut {
+		raw, err := json.MarshalIndent(map[string]any{"unit": filepath.ToSlash(m.Unit), "mode": fmt.Sprint(mode), "path": path, "enabled": true}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+	} else {
+		fmt.Printf("%s now calls the Go port (%s mode).\n", filepath.ToSlash(m.Unit), mode)
+		fmt.Printf("  %s\n", path)
+		fmt.Println("`golang-anything disable` puts the file back byte for byte.")
+	}
 	_ = audit.Append(dir, "enable", "ok", filepath.ToSlash(m.Unit))
 	return nil
 }
@@ -2758,6 +2780,7 @@ func runEnable(args []string) error {
 // runDisable removes the block and says whether there was one.
 func runDisable(args []string) error {
 	fs := flag.NewFlagSet("disable", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("disable takes one crate folder")
@@ -2771,11 +2794,20 @@ func runDisable(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !removed {
+	if *jsonOut {
+		raw, err := json.MarshalIndent(map[string]any{"unit": filepath.ToSlash(m.Unit), "removed": removed, "path": path}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+	} else if !removed {
 		fmt.Printf("%s was not switched on: nothing to remove.\n", filepath.ToSlash(m.Unit))
+	} else {
+		fmt.Printf("Removed the block from %s.\n", path)
+	}
+	if !removed {
 		return nil
 	}
-	fmt.Printf("Removed the block from %s.\n", path)
 	_ = audit.Append(dir, "disable", "ok", filepath.ToSlash(m.Unit))
 	return nil
 }

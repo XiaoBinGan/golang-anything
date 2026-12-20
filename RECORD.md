@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（480 条）
+## 四、让检查本身可信（481 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add JSON output to enable disable clean**
+  - A2 审计：上游 enable/disable/clean 支持 `--json`；当前只有文本输出。
+  - 实现：三个命令增加 --json 分支与稳定结构；保留原有文件操作和文本输出。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add JSON output to profile and report**
   - A2 审计：上游 profile/report 支持 `--json`；当前只有文本。
   - 实现：runProfile/runReport 增加 --json 分支，使用已有 Report/Card JSON tags；保留原输出文件行为。
