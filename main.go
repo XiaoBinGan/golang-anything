@@ -230,7 +230,7 @@ var flagValueFlags = map[string]bool{
 	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
 	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
 	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
-	"unit": true, "version": true, "float-tolerance": true,
+	"unit": true, "version": true, "float-tolerance": true, "root": true,
 }
 
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
@@ -3548,16 +3548,26 @@ func runGo(args []string) error {
 	pre, workload := splitWorkload(args)
 	fs := flag.NewFlagSet("go", flag.ExitOnError)
 	command := fs.String("command", "", "the workload that shows what is hot")
+	root := fs.String("root", "", "repository root (alternative to the positional path)")
 	unit := fs.String("unit", "", "port this unit instead of the hottest one")
 	crate := fs.String("crate", "", "crate folder to create; defaults to <repo>/go-ports/<unit>-go")
 	parseInterspersedFlags(fs, pre)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("go takes one repository root")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("go takes at most one repository root")
 	}
 	if len(workload) == 0 {
 		workload = strings.Fields(*command)
 	}
-	repo := fs.Arg(0)
+	repo := *root
+	if fs.NArg() == 1 {
+		if repo != "" {
+			return fmt.Errorf("go accepts a path or --root, not both")
+		}
+		repo = fs.Arg(0)
+	}
+	if repo == "" {
+		repo = "."
+	}
 	target := *unit
 	if target == "" {
 		rep, err := profile.Run(profile.Options{Repo: repo, Command: workload})
