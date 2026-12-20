@@ -3008,7 +3008,7 @@ func appFlagWasSet(fs *flag.FlagSet, name string) bool {
 // each backend has different options and flags from another mode are errors.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check` or `shadow`")
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`")
 	}
 	what := args[0]
 	rest := args[1:]
@@ -3039,8 +3039,18 @@ func runApp(args []string) error {
 			return fmt.Errorf("app shadow: %d compared, %d mismatches", out.Compared, len(out.Mismatches))
 		}
 		return nil
+	// The upstream CLI spells entry-point takeover as app subcommands. They map onto the
+	// top-level front-door implementation so both spellings run the same code.
+	case "front-door":
+		return runFrontDoorNew("app front-door", rest)
+	case "wire":
+		return runFrontDoorWire("app wire", rest)
+	case "lift":
+		return runFrontDoorLift("app lift", rest)
+	case "drift":
+		return runFrontDoorDrift("app drift", rest)
 	default:
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check` or `shadow`, not %q", what)
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`, not %q", what)
 	}
 }
 
@@ -3736,96 +3746,215 @@ func mergeServers(path string, cfg map[string]any) error {
 	return os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
-// runFrontDoor scaffolds the front door, wires a port into it, or lifts the fallback away.
+// frontDoorUsage lists the four entry-point commands. The top-level front-door spelling is
+// kept; `app front-door`/`wire`/`lift`/`drift` route to the same implementations.
+const frontDoorUsage = `usage:
+  golang-anything front-door new   [--original CMD] [--name NAME] [--out DIR] <repo>
+  golang-anything front-door wire  <dir> --command CMD --call FN [--port MODULE]
+  golang-anything front-door lift  <dir>
+  golang-anything front-door drift <dir> [--binary FILE]
+`
+
+// newFrontDoorFlagSet gives one front-door subcommand its own flag set. A flag defined by a
+// sibling subcommand is refused by scanFrontDoorFlags instead of being accepted and ignored.
+func newFrontDoorFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// frontDoorFlagOwners names the subcommand that defines each front-door flag, so a flag given to
+// the wrong subcommand is refused by name and points at the subcommand that owns it.
+var frontDoorFlagOwners = map[string]string{
+	"original": "new", "name": "new", "out": "new",
+	"command": "wire", "port": "wire", "call": "wire",
+	"binary": "drift",
+}
+
+// scanFrontDoorFlags rejects flags this subcommand does not define before the parser sees them.
+// The flag package alone would leave an unknown flag after a positional in the positional list,
+// where the arity check would report a wrong argument count instead of the real mistake. It also
+// finds -h/--help without mistaking a flag's value (for example `--command --help`) for help.
+func scanFrontDoorFlags(scope string, fs *flag.FlagSet, args []string) (bool, error) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false, nil
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			continue
+		}
+		name := strings.TrimLeft(arg, "-")
+		hasValue := false
+		if j := strings.IndexByte(name, '='); j >= 0 {
+			name, hasValue = name[:j], true
+		}
+		if name == "h" || name == "help" {
+			return true, nil
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			if owner, ok := frontDoorFlagOwners[name]; ok {
+				return false, fmt.Errorf("%s does not accept --%s; --%s belongs to front-door %s", scope, name, name, owner)
+			}
+			return false, fmt.Errorf("%s does not accept --%s", scope, name)
+		}
+		if hasValue {
+			continue
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		// The next token is this flag's value, even when it looks like a flag.
+		if i+1 < len(args) {
+			i++
+		}
+	}
+	return false, nil
+}
+
+// parseFrontDoorFlags parses one subcommand's flags, accepts flags after positional arguments,
+// and prints the subcommand's usage on -h/--help. The bool reports whether help was printed.
+func parseFrontDoorFlags(scope string, fs *flag.FlagSet, synopsis string, args []string) (bool, error) {
+	help, err := scanFrontDoorFlags(scope, fs, args)
+	if err != nil {
+		return false, err
+	}
+	if help {
+		fmt.Fprintf(os.Stdout, "usage: golang-anything %s%s\n\n", scope, synopsis)
+		fs.SetOutput(os.Stdout)
+		fs.PrintDefaults()
+		fs.SetOutput(io.Discard)
+		return true, nil
+	}
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return false, fmt.Errorf("%s: %w", scope, err)
+	}
+	return false, nil
+}
+
+// runFrontDoor scaffolds the front door, wires a port into it, lifts the fallback away, or
+// reports drift. Each subcommand parses only its own flags.
 func runFrontDoor(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("front-door takes `new`, `wire` or `lift`")
+		return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`")
 	}
-	what := args[0]
-	fs := flag.NewFlagSet("front-door "+what, flag.ExitOnError)
+	switch args[0] {
+	case "-h", "--help", "-help", "help":
+		fmt.Fprint(os.Stdout, frontDoorUsage)
+		return nil
+	case "new":
+		return runFrontDoorNew("front-door new", args[1:])
+	case "wire":
+		return runFrontDoorWire("front-door wire", args[1:])
+	case "lift":
+		return runFrontDoorLift("front-door lift", args[1:])
+	case "drift":
+		return runFrontDoorDrift("front-door drift", args[1:])
+	}
+	return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`, not %q", args[0])
+}
+
+// runFrontDoorNew builds the takeover binary: Go for the recorded commands, the original program
+// for everything else. scope is the spelling the caller used, so errors name the command they ran.
+func runFrontDoorNew(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
 	original := fs.String("original", "", "the program to fall back to; taken from the recording when empty")
-	binary := fs.String("binary", "", "for drift: built front-door binary")
 	name := fs.String("name", "", "binary name; defaults to the repository folder")
 	out := fs.String("out", "", "output folder; defaults to <repo>/go-app")
-	key := fs.String("command", "", "for wire: the recorded command, e.g. \"--count\"")
-	portModule := fs.String("port", "", "for wire: import path of the port crate")
-	portFunc := fs.String("call", "", "for wire: the port function that answers the command")
-	parseInterspersedFlags(fs, args[1:])
-	switch what {
-	case "new":
-		if fs.NArg() != 1 {
-			return fmt.Errorf("front-door new takes one repository root")
-		}
-		res, err := frontdoor.Scaffold(frontdoor.Options{
-			Repo: fs.Arg(0), Original: *original, Name: *name, Out: *out,
-		})
+	if help, err := parseFrontDoorFlags(scope, fs, " [--original CMD] [--name NAME] [--out DIR] <repo>", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%s takes one repository root", scope)
+	}
+	res, err := frontdoor.Scaffold(frontdoor.Options{
+		Repo: fs.Arg(0), Original: *original, Name: *name, Out: *out,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Front door for `%s` in %s (%d recorded commands):\n", res.Original, res.Dir, len(res.Commands))
+	for _, f := range res.Files {
+		fmt.Printf("  %s\n", f)
+	}
+	fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
+	_ = audit.Append(fs.Arg(0), "front-door-new", "ok", res.Dir)
+	return nil
+}
+
+// runFrontDoorWire sends one recorded command to a function in the port.
+func runFrontDoorWire(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
+	key := fs.String("command", "", "the recorded command, e.g. \"--count\"")
+	portModule := fs.String("port", "", "import path of the port crate")
+	portFunc := fs.String("call", "", "the port function that answers the command")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> --command CMD --call FN [--port MODULE]", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 || !appFlagWasSet(fs, "command") || *portFunc == "" {
+		return fmt.Errorf("%s needs --command and --call, and one front door folder", scope)
+	}
+	if *portModule == "" {
+		// Default to `<front door module>/portstore`: the wiring is inside this module, and a
+		// path from outside it does not compile without a go.mod change.
+		raw, err := os.ReadFile(filepath.Join(fs.Arg(0), "go.mod"))
 		if err != nil {
-			return err
+			return fmt.Errorf("%s is not a front door: %w", fs.Arg(0), err)
 		}
-		fmt.Printf("Front door for `%s` in %s (%d recorded commands):\n", res.Original, res.Dir, len(res.Commands))
-		for _, f := range res.Files {
-			fmt.Printf("  %s\n", f)
+		module := moduleOf(string(raw))
+		if module == "" {
+			return fmt.Errorf("pass --port: %s/go.mod has no module line", fs.Arg(0))
 		}
-		fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
-		_ = audit.Append(fs.Arg(0), "front-door-new", "ok", res.Dir)
-		return nil
-	case "wire":
-		given := false
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "command" {
-				given = true
-			}
-		})
-		if fs.NArg() != 1 || !given || *portFunc == "" {
-			return fmt.Errorf("front-door wire needs --command and --call, and one front door folder")
-		}
-		if *portModule == "" {
-			// Default to `<front door module>/portstore`: the wiring is inside this module, and a
-			// path from outside it does not compile without a go.mod change.
-			raw, err := os.ReadFile(filepath.Join(fs.Arg(0), "go.mod"))
-			if err != nil {
-				return fmt.Errorf("%s is not a front door: %w", fs.Arg(0), err)
-			}
-			module := moduleOf(string(raw))
-			if module == "" {
-				return fmt.Errorf("pass --port: %s/go.mod has no module line", fs.Arg(0))
-			}
-			*portModule = module + "/portstore"
-		}
-		path, err := frontdoor.Wire(fs.Arg(0), *key, handlerName(*key), "", *portModule, *portFunc)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Wired %q to %s.%s in %s\n", *key, *portModule, *portFunc, path)
-		_ = audit.Append(fs.Arg(0), "front-door-wire", "ok", *key)
-		return nil
-	case "drift":
-		if fs.NArg() != 1 {
-			return fmt.Errorf("front-door drift takes one front door folder")
-		}
-		d, err := frontdoor.Drift(fs.Arg(0), *binary)
-		if err != nil {
-			return err
-		}
-		if d.Stale {
-			fmt.Printf("front door is stale: %s\n", d.Reason)
-			return nil
-		}
-		fmt.Printf("front door is current: %s\n", d.Reason)
-		return nil
-	case "lift":
-		if fs.NArg() != 1 {
-			return fmt.Errorf("front-door lift takes one front door folder")
-		}
-		path, err := frontdoor.Lift(fs.Arg(0))
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Lifted: %s no longer carries the original.\n", path)
-		_ = audit.Append(fs.Arg(0), "front-door-lift", "ok", path)
+		*portModule = module + "/portstore"
+	}
+	path, err := frontdoor.Wire(fs.Arg(0), *key, handlerName(*key), "", *portModule, *portFunc)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Wired %q to %s.%s in %s\n", *key, *portModule, *portFunc, path)
+	_ = audit.Append(fs.Arg(0), "front-door-wire", "ok", *key)
+	return nil
+}
+
+// runFrontDoorLift drops the fallback once every recorded command is wired.
+func runFrontDoorLift(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir>", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%s takes one front door folder", scope)
+	}
+	path, err := frontdoor.Lift(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Lifted: %s no longer carries the original.\n", path)
+	_ = audit.Append(fs.Arg(0), "front-door-lift", "ok", path)
+	return nil
+}
+
+// runFrontDoorDrift reports whether the built front-door binary is older than its sources.
+func runFrontDoorDrift(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
+	binary := fs.String("binary", "", "for drift: built front-door binary")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> [--binary FILE]", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%s takes one front door folder", scope)
+	}
+	d, err := frontdoor.Drift(fs.Arg(0), *binary)
+	if err != nil {
+		return err
+	}
+	if d.Stale {
+		fmt.Printf("front door is stale: %s\n", d.Reason)
 		return nil
 	}
-	return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`, not %q", what)
+	fmt.Printf("front door is current: %s\n", d.Reason)
+	return nil
 }
 
 // handlerName turns a command key into a Go identifier the wire step can name.

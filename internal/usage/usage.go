@@ -64,6 +64,10 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything app client-check <suite> [--original FILE --candidate FILE]  client plan or evidence check
   golang-anything app client-check --local          run the local HTTP transport checks
   golang-anything app shadow [--build CMD] [--upstream ADDR] [--keep] [--json]  live HTTP shadow compare
+  golang-anything app front-door [--original CMD] [--name NAME] [--out DIR] <repo>  build the takeover binary (same as front-door new)
+  golang-anything app wire <dir> --command CMD --call FN [--port MODULE]  send one recorded command to a function in the port
+  golang-anything app lift <dir>                     drop the fallback once every command is taken over
+  golang-anything app drift <dir> [--binary FILE]    check whether the built front door is stale
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
   golang-anything front-door lift <repo>             drop the fallback once every command is taken over

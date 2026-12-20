@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **app front-door/wire/lift/drift 兼容入口**：app 子命令委派到顶层 front-door；顶层与 app 子命令各自独立 FlagSet，显式拒绝不适用/未知 flags，帮助与测试补齐。
 - **CLI flags 混排兼容**：新增 parseInterspersedFlags，top-level 命令与 app 子命令可在位置参数后识别本命令已知 flags；未知 flags/`--` workload 保留原始顺序；更新 worth-it usage 与 a2_flags_test.go。
 - **Go 源语言 record/scaffold（P1）**：`record` 支持 `.go` package driver、标量参数/结果和 trailing error、`--inputs/--only`、Go 多文件组合指纹；scaffold 生成 Go native 签名 stub；新增 `internal/record/go_recorder.go` 与测试，gate 尚未消费 source_files。
 - **HTTP replay 后端**：新增 `internal/app/http_replay.go`（读取 capture 的 manifest/TOML/body，启动 build、PORT 注入、状态/头/body 比较）及 Unix 进程组清理测试；尚未接 CLI。

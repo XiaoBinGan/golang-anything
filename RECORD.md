@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（469 条）
+## 四、让检查本身可信（470 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add app front-door compatibility entries**
+  - C-FRONT：app front-door/wire/lift/drift 委派到现有顶层实现；子命令独立 FlagSet，拒绝不适用 flags；保留顶层 front-door。
+  - 实现：main.go/usage/a2_frontdoor_cli_test.go；定向测试通过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: accept flags after positional arguments**
   - A2-FLAGS：上游 clap 支持 `analyze REPO --json` 等位置后 flags；当前 Go flag 包遇到位置参数即停止。
   - 实现：parseInterspersedFlags 识别本命令已知值/bool/repeatable flags，保留未知 flags 与 `--` 后 workload；top-level 与 app 解析器接入；新增测试。
