@@ -6,8 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+// validName allows names that are safe as a module path element and a file
+// name: ASCII letters, digits, '.', '_' and '-', starting with a letter or
+// digit. Slashes, backslashes, whitespace, newlines and control characters
+// are rejected.
+var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Outcome is the created app.
 type Outcome struct {
@@ -16,11 +23,30 @@ type Outcome struct {
 	Files []string `json:"files"`
 }
 
+func validateName(name string) error {
+	if name == "" {
+		return fmt.Errorf("new: name must not be empty")
+	}
+	if !validName.MatchString(name) || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("new: invalid name %q: use ASCII letters, digits, '.', '_' or '-', starting with a letter or digit; no path separators, whitespace or control characters", name)
+	}
+	return nil
+}
+
+// modulePath derives a go.mod module path from a validated name.
+func modulePath(name string) string { return "example.com/" + strings.ToLower(name) }
+
 // New creates dir with go.mod, main.go and spec/SPEC.md plus an example case. An existing non-empty
 // folder is refused.
 func New(dir, name string) (Outcome, error) {
+	if strings.TrimSpace(dir) == "" {
+		return Outcome{}, fmt.Errorf("new: target folder is required")
+	}
 	if name == "" {
 		name = filepath.Base(dir)
+	}
+	if err := validateName(name); err != nil {
+		return Outcome{}, err
 	}
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 		return Outcome{}, fmt.Errorf("new: %s is not empty", dir)
@@ -30,19 +56,22 @@ func New(dir, name string) (Outcome, error) {
 			return Outcome{}, err
 		}
 	}
-	files := map[string]string{
-		"go.mod":                "module example.com/" + strings.ToLower(strings.ReplaceAll(name, " ", "-")) + "\n\ngo 1.26\n",
-		"main.go":               "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"hello\") }\n",
-		"spec/SPEC.md":          "# " + name + "\n\nDescribe what this app does and the behavior its cases must pass.\n",
-		"spec/cases/hello.json": "{\"name\":\"hello\",\"args\":[],\"stdout\":\"hello\\n\"}\n",
+	files := []struct {
+		rel  string
+		body string
+	}{
+		{"go.mod", "module " + modulePath(name) + "\n\ngo 1.24\n"},
+		{"main.go", "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"hello\") }\n"},
+		{"spec/SPEC.md", "# " + name + "\n\nDescribe what this app does and the behavior its cases must pass.\n"},
+		{"spec/cases/hello.json", "{\"name\":\"hello\",\"args\":[],\"stdout\":\"hello\\n\"}\n"},
 	}
 	out := Outcome{Name: name, Dir: dir}
-	for rel, body := range files {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	for _, f := range files {
+		path := filepath.Join(dir, filepath.FromSlash(f.rel))
+		if err := os.WriteFile(path, []byte(f.body), 0o644); err != nil {
 			return Outcome{}, err
 		}
-		out.Files = append(out.Files, rel)
+		out.Files = append(out.Files, f.rel)
 	}
 	return out, nil
 }

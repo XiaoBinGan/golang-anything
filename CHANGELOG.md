@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **spec/new 加固**：spec check 检测已批准但缺失的 case 并输出 Missing；严格 case JSON/approved 校验；新增 CheckWithRun/RunCasesFor 结构化 API；newapp 拒绝非法名称并固定文件顺序、生成兼容 go.mod。
 - **QA 加固**：selftest 不再吞临时目录错误/污染 CWD；result 拒绝路径穿越、尾随 JSON、负切片和 RFC6901 空 key 修正；rules 读取不创建文件、空规则拒绝；projects 空/不存在目录报错；explore 负 states 报错并稳定排序；coverage/confidence 校验 coverage.json 自洽。
 - **`app shadow-replay` 测试稳定**：helper 的 missing/badjson/dup/partial 模式先读取 input 再退出，消除 Linux CI 的写入竞态。
 - **`app capture` / `inspect` 后端**：新增 `internal/app/capture.go`、`httpwire.go`、`inspect_capture.go` 与测试（HTTP 代理抓包、skip 规则、trace/inspect API，尚未接 CLI）。
