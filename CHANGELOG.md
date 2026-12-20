@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **CLI 小对齐**：`diff/gate --float-tolerance` 作为 `--tolerance` 别名；`bench` 与 `report` 的 `--min-ms` 默认对齐为 200。
 - **`fuzz --cases/--json`**：新增 `--cases` 作为 `--count` 兼容别名，`--json` 输出 fuzz.Result JSON；保持原有默认 50。
 - **`synth` 支持空结果/仅 error 函数**：当 export 的 recorded answer 为 null 且 returns 为空或 `error` 时生成 `return nil, nil` 表项，Go fixture 的 `Tick`/`Fail` 可被 synth 覆盖。
 - **Go package manifest freshness 修复**：`checkManifestFresh` 允许 `unit="."`/包目录的 files 为该目录下的源文件，不再把 Go 包误报为“files 不含 unit”。

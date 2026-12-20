@@ -230,7 +230,7 @@ var flagValueFlags = map[string]bool{
 	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
 	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
 	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
-	"unit": true, "version": true,
+	"unit": true, "version": true, "float-tolerance": true,
 }
 
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
@@ -699,6 +699,7 @@ func runDiff(args []string, gate bool) error {
 	}
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
+	floatTolerance := fs.Float64("float-tolerance", 0, "upstream alias for --tolerance")
 	shown := fs.Int("shown", 20, "mismatches to print")
 	asJSON := fs.Bool("json", false, "print the outcome as JSON")
 	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
@@ -735,6 +736,9 @@ func runDiff(args []string, gate bool) error {
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
 	}
 	parseInterspersedFlags(fs, args)
+	if *floatTolerance > 0 {
+		*tolerance = *floatTolerance
+	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("gate --junit-from reads a saved JSON file and takes no crate argument")
@@ -1153,7 +1157,7 @@ func runBridge(args []string) error {
 // runBench times both sides and prints the table.
 func runBench(args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ExitOnError)
-	minMS := fs.Int("min-ms", 100, "minimum measured time per function and side")
+	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	repeat := fs.Int("repeat", 1, "calls per case in each round")
 	asJSON := fs.Bool("json", false, "print the measurement as JSON")
 	var compare multiValue
@@ -2947,7 +2951,7 @@ func buildBridge(dir string, m manifest) error {
 func runReport(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
 	out := fs.String("out", "", "output folder; defaults to the crate")
-	minMS := fs.Int("min-ms", 100, "minimum measured time per function and side")
+	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {

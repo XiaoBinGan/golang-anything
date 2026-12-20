@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（478 条）
+## 四、让检查本身可信（479 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: align float tolerance alias and bench defaults**
+  - A2 审计：上游使用 `--float-tolerance`，bench/report min-ms 默认 200；当前 `--tolerance` 与默认 100。
+  - 实现：diff/gate 增加 --float-tolerance 别名（显式值覆盖），bench/report 默认改 200；更新 flagValueFlags。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add fuzz cases alias and json output**
   - A2 审计：上游使用 `fuzz --cases` 和 `--json`；当前只有 `--count` 文本输出。
   - 实现：`--cases` 别名、JSON 输出并在 mismatch 时仍返回非零；保留默认 count 50。
