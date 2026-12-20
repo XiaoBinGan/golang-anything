@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz --generator`（基础版）**：`golang-anything fuzz --generator "cmd args" <crate>` 从外部命令的 JSONL stdout 读取 calls（`{"fn","args"}`）并走原有双侧比较；新增 `internal/fuzz` `parseGenerator` 与测试。
 - **`gate --junit-from`（基础版）**：`gate --junit-from FILE <crate>` 将 recorded-case 结果写成 JUnit XML（每函数一个 testcase，mismatch 记为 failure）；新增 `internal/junit` 与测试。
 - **`bench --compare`（基础版）**：`golang-anything bench --compare before.json --compare after.json [--json]` 按函数比较两份保存的 bench JSON（port/original ns 与 speedup）；新增 `internal/bench/compare.go` 与测试。
 - **`app inspect` 子命令（基础版）**：`golang-anything app inspect [--name SUBSTR] [--exit N] [--json] <root>` 读取 `golang-anything-cases/cases.json` 并按名称/退出码过滤；新增 `internal/app/inspect.go` 与测试。

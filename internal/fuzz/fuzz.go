@@ -30,6 +30,8 @@ type Options struct {
 	Keep      bool
 	Tolerance float64
 	Shown     int
+	// Generator is an external command whose JSONL stdout supplies the calls (`{"fn":...,"args":[...]}`).
+	Generator []string
 }
 
 // Result is what a run found.
@@ -140,31 +142,42 @@ func Run(opts Options) (Result, error) {
 	if typed {
 		typeOf = record.DialectType
 	}
-	for _, e := range m.Exports {
-		if e.Blocked != "" {
-			continue
+	if len(opts.Generator) > 0 {
+		out, err := exec.Command(opts.Generator[0], opts.Generator[1:]...).Output()
+		if err != nil {
+			return Result{}, fmt.Errorf("fuzz --generator: %w", err)
 		}
-		types := make([]string, len(e.Params))
-		for i, t := range e.Params {
-			types[i] = typeOf(t)
+		calls, err = parseGenerator(out)
+		if err != nil {
+			return Result{}, err
 		}
-		for i := 0; i < count; i++ {
-			args := make([]any, len(types))
-			for j, t := range types {
-				args[j] = valueOf(gen, t)
-				if typed {
-					args[j] = rustFuzzArg(args[j], t)
+	} else {
+		for _, e := range m.Exports {
+			if e.Blocked != "" {
+				continue
+			}
+			types := make([]string, len(e.Params))
+			for i, t := range e.Params {
+				types[i] = typeOf(t)
+			}
+			for i := 0; i < count; i++ {
+				args := make([]any, len(types))
+				for j, t := range types {
+					args[j] = valueOf(gen, t)
+					if typed {
+						args[j] = rustFuzzArg(args[j], t)
+					}
 				}
+				// The path is how the runner reaches the function; it is the export name for a free function
+				// and Owner.name for a module or class method.
+				path := e.Name
+				if e.Receiver != "" {
+					path = e.Receiver + "." + e.Name
+				}
+				c := cases.Case{Fn: e.Name, Args: args}
+				c.Path = path
+				calls = append(calls, c)
 			}
-			// The path is how the runner reaches the function; it is the export name for a free function
-			// and Owner.name for a module or class method.
-			path := e.Name
-			if e.Receiver != "" {
-				path = e.Receiver + "." + e.Name
-			}
-			c := cases.Case{Fn: e.Name, Args: args}
-			c.Path = path
-			calls = append(calls, c)
 		}
 	}
 	if len(calls) == 0 {
@@ -987,4 +1000,27 @@ func randomIntBetween(gen *rand.Rand, lo, hi int64) int64 {
 		return lo
 	}
 	return lo + gen.Int63n(hi-lo+1)
+}
+
+// parseGenerator reads JSONL calls from an external generator's stdout.
+func parseGenerator(raw []byte) ([]cases.Case, error) {
+	var out []cases.Case
+	for i, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var c cases.Case
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			return nil, fmt.Errorf("fuzz --generator line %d: %w", i+1, err)
+		}
+		if c.Fn == "" {
+			return nil, fmt.Errorf("fuzz --generator line %d: missing fn", i+1)
+		}
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("fuzz --generator produced no calls")
+	}
+	return out, nil
 }

@@ -2599,6 +2599,7 @@ func runFuzz(args []string) error {
 	seed := fs.Int64("seed", 0, "seed to replay a run; random when left out")
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
+	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		// Go's flag package stops at the first non-flag, so `fuzz <crate> -count 40` leaves the flag in the arguments and reads as two of them. Say which order works.
@@ -2609,6 +2610,7 @@ func runFuzz(args []string) error {
 	}
 	res, err := fuzz.Run(fuzz.Options{
 		CrateDir: fs.Arg(0), Count: *count, Seed: *seed, Keep: *keep, Tolerance: *tolerance,
+		Generator: strings.Fields(*generator),
 	})
 	if err != nil {
 		return err
