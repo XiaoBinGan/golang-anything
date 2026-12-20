@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（466 条）
+## 四、让检查本身可信（467 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add HTTP replay backend**
+  - C-RP：实现 capture fixture 的 HTTP replay（TOML+body、build 启动/PORT、header/body 比较、进程组清理）。
+  - 实现：http_replay.go/http_replay_unix.go/http_replay_other.go + 测试；未改 main/usage。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: wire spec check run result**
   - E2-SPEC 报告：main 的 spec --json --run 混文本，check 失败仍执行 run。
   - 修复：check 使用 CheckWithRun；JSON 只输出一次 CheckResult；文本显示 missing；失败不运行。

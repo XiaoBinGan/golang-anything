@@ -1,0 +1,1012 @@
+package app
+
+// HTTP capture replay starts a local server build, sends the saved HTTP/1.x
+// exchanges to it in order, and compares status, headers and body. Fixtures use
+// the layout written by Capture: <cases>/http/capture-*.toml with a sibling
+// .body file. The optional <cases>/golang-anything.json manifest lists fixture
+// names, and may also provide the build command and timeouts.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// HTTPReplayDefaultTimeout is used when neither the options nor the manifest
+	// supply a timeout.
+	HTTPReplayDefaultTimeout = 30 * time.Second
+
+	httpReplayPollInterval = 20 * time.Millisecond
+	httpReplayDialTimeout  = 100 * time.Millisecond
+	httpReplayOutputLimit  = 64 * 1024
+	httpReplayErrorSnippet = 2048
+)
+
+// HTTPReplayOptions configures ReplayHTTP. Config is an optional path to the
+// JSON manifest; relative paths are resolved from repo. Build overrides the
+// manifest's build command. Timeout bounds each individual request (zero uses
+// the manifest value, then 30s). ReadyTimeout bounds process start and readiness
+// polling (zero reuses Timeout). The build receives the selected loopback port
+// in PORT; {PORT}, ${PORT} and $PORT in its arguments are replaced as well.
+type HTTPReplayOptions struct {
+	Config       string
+	Build        string
+	Timeout      time.Duration
+	ReadyTimeout time.Duration
+	Context      context.Context
+}
+
+type httpReplayManifest struct {
+	build        string
+	timeout      time.Duration
+	readyTimeout time.Duration
+	fixtures     []string
+	hasFixtures  bool
+}
+
+type httpReplayFixture struct {
+	name            string
+	method          string
+	path            string
+	hasBody         bool
+	requestBody     []byte
+	responseBody    []byte
+	requestHeaders  map[string]string
+	status          int
+	responseHeaders map[string]string
+	optionalHeaders map[string]bool
+}
+
+type httpReplayProcess struct {
+	cmd     *exec.Cmd
+	done    chan struct{}
+	waitErr error
+	stdout  httpReplayLog
+	stderr  httpReplayLog
+}
+
+type httpReplayLog struct {
+	buf bytes.Buffer
+}
+
+func (w *httpReplayLog) Write(p []byte) (int, error) {
+	remaining := httpReplayOutputLimit - w.buf.Len()
+	if remaining > 0 {
+		if len(p) > remaining {
+			_, _ = w.buf.Write(p[:remaining])
+		} else {
+			_, _ = w.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (w *httpReplayLog) String() string {
+	return w.buf.String()
+}
+
+// ReplayHTTP reads the HTTP capture manifest and fixtures under repo, launches
+// the build command with PORT injected, polls the port until it accepts
+// connections, and then replays every fixture sequentially. Request differences
+// are reported in Outcome.Failed and do not stop later fixtures. Invalid
+// options, a missing or malformed manifest, no fixtures, or a build process
+// that fails to start or become ready are returned as errors.
+func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
+	if opts.Timeout < 0 {
+		return Outcome{}, errors.New("HTTP replay timeout must not be negative")
+	}
+	if opts.ReadyTimeout < 0 {
+		return Outcome{}, errors.New("HTTP replay ready timeout must not be negative")
+	}
+	repoAbs, err := filepath.Abs(repo)
+	if err != nil {
+		return Outcome{}, err
+	}
+	configPath := opts.Config
+	if configPath == "" {
+		configPath = filepath.Join(repoAbs, Dir, "golang-anything.json")
+	} else if !filepath.IsAbs(configPath) {
+		configPath = filepath.Join(repoAbs, configPath)
+	}
+	configPath, err = filepath.Abs(configPath)
+	if err != nil {
+		return Outcome{}, err
+	}
+	casesDir := filepath.Dir(configPath)
+	outcome := Outcome{Dir: casesDir}
+	started := time.Now()
+
+	manifest, err := loadHTTPReplayManifest(configPath)
+	if err != nil {
+		return outcome, err
+	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = manifest.timeout
+	}
+	if timeout == 0 {
+		timeout = HTTPReplayDefaultTimeout
+	}
+	readyTimeout := opts.ReadyTimeout
+	if readyTimeout == 0 {
+		readyTimeout = manifest.readyTimeout
+	}
+	if readyTimeout == 0 {
+		readyTimeout = timeout
+	}
+	build := opts.Build
+	if strings.TrimSpace(build) == "" {
+		build = manifest.build
+	}
+	if strings.TrimSpace(build) == "" {
+		return outcome, errors.New("no --build command: pass a command that starts the server")
+	}
+	argv, err := SplitShadowCommand(build)
+	if err != nil {
+		return outcome, fmt.Errorf("invalid --build command: %w", err)
+	}
+
+	names, err := httpReplayFixtureNames(casesDir, manifest)
+	if err != nil {
+		return outcome, err
+	}
+	if len(names) == 0 {
+		return outcome, fmt.Errorf("no HTTP capture fixtures in %s", filepath.Join(casesDir, HTTPDir))
+	}
+	outcome.Cases = len(names)
+
+	fixtures := make([]*httpReplayFixture, 0, len(names))
+	for _, name := range names {
+		fixture, loadErr := loadHTTPReplayFixture(casesDir, name)
+		if loadErr != nil {
+			outcome.Failed = append(outcome.Failed, fixtureFailureName(name)+": "+loadErr.Error())
+			continue
+		}
+		fixtures = append(fixtures, fixture)
+	}
+	if len(fixtures) == 0 {
+		outcome.Seconds = time.Since(started).Seconds()
+		return outcome, nil
+	}
+
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return outcome, err
+	}
+	port, err := freeHTTPReplayPort()
+	if err != nil {
+		return outcome, err
+	}
+	for i := range argv {
+		argv[i] = substituteHTTPReplayPort(argv[i], port)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = repoAbs
+	cmd.Env = withHTTPReplayPort(os.Environ(), port)
+	proc, err := startHTTPReplayProcess(cmd)
+	if err != nil {
+		return outcome, fmt.Errorf("start --build command: %w", err)
+	}
+	defer proc.stop()
+
+	if err := waitForHTTPReplayReady(ctx, proc, port, readyTimeout); err != nil {
+		return outcome, err
+	}
+
+	transport := &http.Transport{
+		Proxy:              nil,
+		DisableCompression: true,
+		DisableKeepAlives:  true,
+	}
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	defer transport.CloseIdleConnections()
+	baseURL := "http://127.0.0.1:" + strconv.Itoa(port)
+	for _, fixture := range fixtures {
+		if err := ctx.Err(); err != nil {
+			outcome.Seconds = time.Since(started).Seconds()
+			return outcome, err
+		}
+		why := replayHTTPFixture(ctx, client, baseURL, fixture, timeout)
+		if err := ctx.Err(); err != nil {
+			outcome.Seconds = time.Since(started).Seconds()
+			return outcome, err
+		}
+		if why != "" {
+			outcome.Failed = append(outcome.Failed, fixtureFailureName(fixture.name)+": "+why)
+			continue
+		}
+		outcome.Passed++
+	}
+	outcome.Seconds = time.Since(started).Seconds()
+	return outcome, nil
+}
+
+func fixtureFailureName(name string) string {
+	return HTTPDir + "/" + name
+}
+
+// loadHTTPReplayManifest accepts both a flat manifest and the grouped
+// {"http": {...}} form. Unknown fields are ignored so the file can be shared
+// with other manifest consumers.
+func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return httpReplayManifest{}, fmt.Errorf("read HTTP replay manifest %s: %w", path, err)
+	}
+	var manifest httpReplayManifest
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return manifest, errors.New("HTTP replay manifest is empty")
+	}
+	if trimmed[0] == '[' {
+		fixtures, err := parseHTTPReplayFixtureList(trimmed)
+		if err != nil {
+			return manifest, fmt.Errorf("HTTP replay manifest: %w", err)
+		}
+		manifest.fixtures = fixtures
+		manifest.hasFixtures = true
+		return manifest, nil
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &root); err != nil {
+		return manifest, fmt.Errorf("HTTP replay manifest is not a JSON object: %w", err)
+	}
+	if root == nil {
+		return manifest, errors.New("HTTP replay manifest must be a JSON object")
+	}
+	if err := applyHTTPReplaySettings(root, &manifest); err != nil {
+		return manifest, fmt.Errorf("HTTP replay manifest: %w", err)
+	}
+	if nested, ok := root["http"]; ok {
+		nested = bytes.TrimSpace(nested)
+		if len(nested) == 0 {
+			return manifest, errors.New("HTTP replay manifest has an empty http field")
+		}
+		switch nested[0] {
+		case '{':
+			var settings map[string]json.RawMessage
+			if err := json.Unmarshal(nested, &settings); err != nil {
+				return manifest, fmt.Errorf("HTTP replay manifest http field is not an object: %w", err)
+			}
+			if settings == nil {
+				return manifest, errors.New("HTTP replay manifest http field must be an object")
+			}
+			if err := applyHTTPReplaySettings(settings, &manifest); err != nil {
+				return manifest, fmt.Errorf("HTTP replay manifest http field: %w", err)
+			}
+		case '[':
+			fixtures, err := parseHTTPReplayFixtureList(nested)
+			if err != nil {
+				return manifest, fmt.Errorf("HTTP replay manifest http field: %w", err)
+			}
+			manifest.fixtures = fixtures
+			manifest.hasFixtures = true
+		default:
+			return manifest, errors.New("HTTP replay manifest http field must be an object or list")
+		}
+	}
+	return manifest, nil
+}
+
+func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
+	for _, key := range []string{"build", "command"} {
+		raw, ok := settings[key]
+		if !ok {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return fmt.Errorf("%s must be a string", key)
+		}
+		if strings.TrimSpace(value) != "" {
+			manifest.build = value
+		}
+	}
+	for _, key := range []string{"timeout", "ready_timeout"} {
+		raw, ok := settings[key]
+		if !ok {
+			continue
+		}
+		value, err := parseHTTPReplayDuration(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		if key == "timeout" {
+			manifest.timeout = value
+		} else {
+			manifest.readyTimeout = value
+		}
+	}
+	for _, key := range []string{"fixtures", "cases"} {
+		raw, ok := settings[key]
+		if !ok {
+			continue
+		}
+		fixtures, err := parseHTTPReplayFixtureList(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		manifest.fixtures = fixtures
+		manifest.hasFixtures = true
+		break
+	}
+	return nil
+}
+
+func parseHTTPReplayDuration(raw json.RawMessage) (time.Duration, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return 0, errors.New("duration is empty")
+	}
+	if raw[0] == '"' {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return 0, errors.New("duration must be a string or number of seconds")
+		}
+		text = strings.TrimSpace(text)
+		if value, err := time.ParseDuration(text); err == nil {
+			if value < 0 {
+				return 0, errors.New("duration must not be negative")
+			}
+			return value, nil
+		}
+		seconds, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return 0, errors.New("duration must be a duration or number of seconds")
+		}
+		return httpReplaySeconds(seconds)
+	}
+	var seconds float64
+	if err := json.Unmarshal(raw, &seconds); err != nil {
+		return 0, errors.New("duration must be a string or number of seconds")
+	}
+	return httpReplaySeconds(seconds)
+}
+
+func httpReplaySeconds(seconds float64) (time.Duration, error) {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 ||
+		seconds > float64(math.MaxInt64)/float64(time.Second) {
+		return 0, errors.New("duration must be a non-negative number of seconds")
+	}
+	return time.Duration(seconds * float64(time.Second)), nil
+}
+
+func parseHTTPReplayFixtureList(raw json.RawMessage) ([]string, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, errors.New("fixtures must be a list")
+	}
+	fixtures := make([]string, 0, len(items))
+	for index, item := range items {
+		item = bytes.TrimSpace(item)
+		if len(item) == 0 {
+			return nil, fmt.Errorf("fixture %d is empty", index+1)
+		}
+		if item[0] == '"' {
+			var value string
+			if err := json.Unmarshal(item, &value); err != nil {
+				return nil, fmt.Errorf("fixture %d must be a string", index+1)
+			}
+			fixtures = append(fixtures, value)
+			continue
+		}
+		if item[0] == '{' {
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(item, &object); err != nil {
+				return nil, fmt.Errorf("fixture %d is not a valid object", index+1)
+			}
+			found := false
+			for _, key := range []string{"fixture", "path", "toml"} {
+				raw, ok := object[key]
+				if !ok {
+					continue
+				}
+				var value string
+				if err := json.Unmarshal(raw, &value); err != nil {
+					return nil, fmt.Errorf("fixture %d %s must be a string", index+1, key)
+				}
+				fixtures = append(fixtures, value)
+				found = true
+				break
+			}
+			if !found {
+				if raw, ok := object["name"]; ok {
+					var value string
+					if err := json.Unmarshal(raw, &value); err != nil {
+						return nil, fmt.Errorf("fixture %d name must be a string", index+1)
+					}
+					fixtures = append(fixtures, value)
+					found = true
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("fixture %d has no fixture path", index+1)
+			}
+			continue
+		}
+		return nil, fmt.Errorf("fixture %d must be a string or object", index+1)
+	}
+	return fixtures, nil
+}
+
+func httpReplayFixtureNames(casesDir string, manifest httpReplayManifest) ([]string, error) {
+	if manifest.hasFixtures {
+		names := make([]string, 0, len(manifest.fixtures))
+		for index, raw := range manifest.fixtures {
+			name, err := normalizeHTTPReplayFixtureName(raw)
+			if err != nil {
+				return nil, fmt.Errorf("fixture %d: %w", index+1, err)
+			}
+			names = append(names, name)
+		}
+		return names, nil
+	}
+	httpDir := filepath.Join(casesDir, HTTPDir)
+	entries, err := os.ReadDir(httpDir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, "capture-") || !strings.HasSuffix(name, ".toml") {
+			continue
+		}
+		normalized, err := normalizeHTTPReplayFixtureName(name)
+		if err != nil {
+			continue
+		}
+		names = append(names, normalized)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func normalizeHTTPReplayFixtureName(raw string) (string, error) {
+	name := filepath.ToSlash(strings.TrimSpace(raw))
+	name = strings.TrimPrefix(name, "./")
+	if strings.HasPrefix(name, HTTPDir+"/") {
+		name = strings.TrimPrefix(name, HTTPDir+"/")
+	}
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return "", fmt.Errorf("fixture %q must name one file below %s/", raw, HTTPDir)
+	}
+	if filepath.Base(name) != name || !strings.HasPrefix(name, "capture-") || !strings.HasSuffix(name, ".toml") {
+		return "", fmt.Errorf("fixture %q must be named capture-*.toml", raw)
+	}
+	if len(name) <= len("capture-.toml") {
+		return "", fmt.Errorf("fixture %q has an empty capture number", raw)
+	}
+	return name, nil
+}
+
+func loadHTTPReplayFixture(casesDir, name string) (*httpReplayFixture, error) {
+	doc, err := readCaptureText(casesDir, HTTPDir, name)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("missing fixture %s", name)
+		}
+		return nil, fmt.Errorf("read fixture %s: %w", name, err)
+	}
+	bodyName := strings.TrimSuffix(name, ".toml") + ".body"
+	body, err := readCaptureText(casesDir, HTTPDir, bodyName)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("missing body %s", bodyName)
+		}
+		return nil, fmt.Errorf("read body %s: %w", bodyName, err)
+	}
+	fixture, err := parseHTTPReplayFixture(name, doc)
+	if err != nil {
+		return nil, fmt.Errorf("invalid fixture %s: %w", name, err)
+	}
+	fixture.responseBody = []byte(body)
+	return fixture, nil
+}
+
+func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
+	fixture := &httpReplayFixture{
+		name:            name,
+		requestHeaders:  map[string]string{},
+		responseHeaders: map[string]string{},
+		optionalHeaders: map[string]bool{},
+	}
+	section := ""
+	seen := map[string]bool{}
+	seenMethod, seenPath, seenStatus := false, false, false
+	for lineIndex, raw := range strings.Split(doc, "\n") {
+		lineNo := lineIndex + 1
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			if !strings.HasSuffix(line, "]") {
+				return nil, fmt.Errorf("line %d: invalid section", lineNo)
+			}
+			section = strings.TrimSpace(line[1 : len(line)-1])
+			switch section {
+			case "request", "request.headers", "response", "response.headers":
+			default:
+				return nil, fmt.Errorf("line %d: unknown section %q", lineNo, section)
+			}
+			continue
+		}
+		keyRaw, valueRaw, ok := strings.Cut(line, "=")
+		if !ok {
+			return nil, fmt.Errorf("line %d: expected key = value", lineNo)
+		}
+		keyRaw = strings.TrimSpace(keyRaw)
+		valueRaw = strings.TrimSpace(valueRaw)
+		if !validTOMLKey(keyRaw) || valueRaw == "" {
+			return nil, fmt.Errorf("line %d: invalid TOML field", lineNo)
+		}
+		key := keyRaw
+		if len(keyRaw) >= 2 && (keyRaw[0] == '"' || keyRaw[0] == '\'') {
+			decoded, err := parseTOMLString(keyRaw)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: invalid field name", lineNo)
+			}
+			key = decoded
+		}
+		identity := strings.ToLower(section + "\x00" + key)
+		if seen[identity] {
+			return nil, fmt.Errorf("line %d: duplicate field %q", lineNo, key)
+		}
+		seen[identity] = true
+		switch section {
+		case "request":
+			switch key {
+			case "method":
+				value, err := parseHTTPReplayTOMLString(valueRaw)
+				if err != nil || !isHTTPToken(value) {
+					return nil, fmt.Errorf("line %d: invalid method", lineNo)
+				}
+				fixture.method = value
+				seenMethod = true
+			case "path":
+				value, err := parseHTTPReplayTOMLString(valueRaw)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: path must be a string", lineNo)
+				}
+				fixture.path = value
+				seenPath = true
+			case "body":
+				value, err := parseTOMLString(valueRaw)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: body must be a string", lineNo)
+				}
+				fixture.hasBody = true
+				fixture.requestBody = []byte(value)
+			default:
+				return nil, fmt.Errorf("line %d: unknown request field %q", lineNo, key)
+			}
+		case "request.headers":
+			if err := addHTTPReplayHeader(fixture.requestHeaders, key, valueRaw); err != nil {
+				return nil, fmt.Errorf("line %d: %w", lineNo, err)
+			}
+		case "response":
+			switch key {
+			case "status":
+				value, err := strconv.Atoi(strings.ReplaceAll(valueRaw, "_", ""))
+				if err != nil || value < 100 || value > 999 {
+					return nil, fmt.Errorf("line %d: invalid status", lineNo)
+				}
+				fixture.status = value
+				seenStatus = true
+			case "binary":
+				if valueRaw != "true" && valueRaw != "false" {
+					return nil, fmt.Errorf("line %d: binary must be true or false", lineNo)
+				}
+			case "optional_headers":
+				names, err := parseHTTPReplayStringArray(valueRaw)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: invalid optional_headers", lineNo)
+				}
+				for _, header := range names {
+					if !isHTTPToken(header) {
+						return nil, fmt.Errorf("line %d: invalid optional header name", lineNo)
+					}
+					fixture.optionalHeaders[strings.ToLower(header)] = true
+				}
+			default:
+				return nil, fmt.Errorf("line %d: unknown response field %q", lineNo, key)
+			}
+		case "response.headers":
+			if err := addHTTPReplayHeader(fixture.responseHeaders, key, valueRaw); err != nil {
+				return nil, fmt.Errorf("line %d: %w", lineNo, err)
+			}
+		default:
+			return nil, fmt.Errorf("line %d: field outside a section", lineNo)
+		}
+	}
+	if !seenMethod || fixture.method == "" {
+		return nil, errors.New("missing request.method")
+	}
+	if !seenPath || !lastHTTPPathValid(fixture.path) {
+		return nil, errors.New("missing or invalid request.path")
+	}
+	if !seenStatus {
+		return nil, errors.New("missing response.status")
+	}
+	return fixture, nil
+}
+
+func parseHTTPReplayTOMLString(raw string) (string, error) {
+	value, err := parseTOMLString(raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "", errors.New("string must not contain a newline")
+	}
+	return value, nil
+}
+
+func addHTTPReplayHeader(headers map[string]string, name, rawValue string) error {
+	if !isHTTPToken(name) {
+		return fmt.Errorf("invalid header name %q", name)
+	}
+	value, err := parseHTTPReplayTOMLString(rawValue)
+	if err != nil {
+		return fmt.Errorf("header %q must be a string", name)
+	}
+	lower := strings.ToLower(name)
+	if _, exists := headers[lower]; exists {
+		return fmt.Errorf("duplicate header %q", name)
+	}
+	headers[lower] = value
+	return nil
+}
+
+func parseHTTPReplayStringArray(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 2 || raw[0] != '[' || raw[len(raw)-1] != ']' {
+		return nil, errors.New("expected a list")
+	}
+	inner := strings.TrimSpace(raw[1 : len(raw)-1])
+	if inner == "" {
+		return nil, nil
+	}
+	parts := strings.Split(inner, ",")
+	values := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, errors.New("empty list item")
+		}
+		value, err := parseTOMLString(part)
+		if err != nil {
+			return nil, errors.New("list items must be strings")
+		}
+		values = append(values, value)
+	}
+	return values, nil
+}
+
+func lastHTTPPathValid(path string) bool {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n") {
+		return false
+	}
+	parsed, err := url.Parse(path)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" {
+		return false
+	}
+	return true
+}
+
+func freeHTTPReplayPort() (int, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return 0, err
+	}
+	return port, nil
+}
+
+func substituteHTTPReplayPort(arg string, port int) string {
+	value := strconv.Itoa(port)
+	arg = strings.ReplaceAll(arg, "${PORT}", value)
+	arg = strings.ReplaceAll(arg, "$PORT", value)
+	arg = strings.ReplaceAll(arg, "{PORT}", value)
+	return arg
+}
+
+func withHTTPReplayPort(env []string, port int) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "PORT=") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, "PORT="+strconv.Itoa(port))
+}
+
+func startHTTPReplayProcess(cmd *exec.Cmd) (*httpReplayProcess, error) {
+	proc := &httpReplayProcess{cmd: cmd, done: make(chan struct{})}
+	configureHTTPReplayProcess(cmd)
+	cmd.Stdout = &proc.stdout
+	cmd.Stderr = &proc.stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	go func() {
+		proc.waitErr = cmd.Wait()
+		close(proc.done)
+	}()
+	return proc, nil
+}
+
+func (p *httpReplayProcess) outputSuffix() string {
+	if p == nil {
+		return ""
+	}
+	output := strings.TrimSpace(p.stderr.String())
+	if output == "" {
+		output = strings.TrimSpace(p.stdout.String())
+	}
+	if output == "" {
+		return ""
+	}
+	if len(output) > httpReplayErrorSnippet {
+		output = output[len(output)-httpReplayErrorSnippet:]
+	}
+	return " (output: " + output + ")"
+}
+
+func (p *httpReplayProcess) stop() {
+	if p == nil {
+		return
+	}
+	select {
+	case <-p.done:
+		return
+	default:
+	}
+	killHTTPReplayProcess(p.cmd.Process)
+	<-p.done
+}
+
+func waitForHTTPReplayReady(ctx context.Context, proc *httpReplayProcess, port int, timeout time.Duration) error {
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	deadline := time.Now().Add(timeout)
+	for {
+		select {
+		case <-proc.done:
+			if proc.waitErr != nil {
+				return fmt.Errorf("build command exited before listening: %v%s", proc.waitErr, proc.outputSuffix())
+			}
+			return fmt.Errorf("build command exited before listening%s", proc.outputSuffix())
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("build command did not listen on PORT %d within %s%s", port, timeout, proc.outputSuffix())
+		}
+		dialTimeout := httpReplayDialTimeout
+		if remaining < dialTimeout {
+			dialTimeout = remaining
+		}
+		conn, err := net.DialTimeout("tcp", address, dialTimeout)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		wait := httpReplayPollInterval
+		if remaining < wait {
+			wait = remaining
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-proc.done:
+			timer.Stop()
+			if proc.waitErr != nil {
+				return fmt.Errorf("build command exited before listening: %v%s", proc.waitErr, proc.outputSuffix())
+			}
+			return fmt.Errorf("build command exited before listening%s", proc.outputSuffix())
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration) string {
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var body io.Reader
+	if fixture.hasBody {
+		body = bytes.NewReader(fixture.requestBody)
+	}
+	req, err := http.NewRequestWithContext(requestCtx, fixture.method, baseURL+fixture.path, body)
+	if err != nil {
+		return "invalid request: " + err.Error()
+	}
+	for name, value := range fixture.requestHeaders {
+		switch name {
+		case "host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "upgrade", "te", "trailer":
+			continue
+		}
+		req.Header.Set(name, value)
+	}
+	if _, ok := fixture.requestHeaders["user-agent"]; !ok {
+		// An empty value stops net/http from inventing a default User-Agent.
+		req.Header["User-Agent"] = []string{""}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+			return "timeout"
+		}
+		return "request failed: " + err.Error()
+	}
+	defer resp.Body.Close()
+	gotBody, err := io.ReadAll(io.LimitReader(resp.Body, httpCaptureLimit+1))
+	if err != nil {
+		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+			return "timeout"
+		}
+		return "read body failed: " + err.Error()
+	}
+	if len(gotBody) > httpCaptureLimit {
+		return "body exceeds capture limit"
+	}
+	return compareHTTPReplayResponse(fixture, resp.StatusCode, resp.Header, gotBody)
+}
+
+var httpReplayVolatileHeaders = map[string]bool{
+	"date":              true,
+	"host":              true,
+	"server":            true,
+	"connection":        true,
+	"keep-alive":        true,
+	"proxy-connection":  true,
+	"transfer-encoding": true,
+	"content-length":    true,
+	"x-powered-by":      true,
+	"age":               true,
+	"via":               true,
+	"server-timing":     true,
+	"x-request-id":      true,
+	"x-trace-id":        true,
+	"traceparent":       true,
+	"tracestate":        true,
+}
+
+func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header http.Header, body []byte) string {
+	var differences []string
+	if status != fixture.status {
+		differences = append(differences, fmt.Sprintf("status: got %d, want %d", status, fixture.status))
+	}
+
+	expected := map[string]string{}
+	for name, value := range fixture.responseHeaders {
+		if httpReplayVolatileHeaders[name] || fixture.optionalHeaders[name] {
+			continue
+		}
+		expected[name] = strings.TrimSpace(value)
+	}
+	actual := map[string]string{}
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if httpReplayVolatileHeaders[lower] || fixture.optionalHeaders[lower] {
+			continue
+		}
+		trimmed := make([]string, 0, len(values))
+		for _, value := range values {
+			trimmed = append(trimmed, strings.TrimSpace(value))
+		}
+		actual[lower] = strings.Join(trimmed, ", ")
+	}
+
+	expectedNames := make([]string, 0, len(expected))
+	for name := range expected {
+		expectedNames = append(expectedNames, name)
+	}
+	sort.Strings(expectedNames)
+	for _, name := range expectedNames {
+		want := expected[name]
+		got, ok := actual[name]
+		if name == "etag" || name == "last-modified" {
+			if !ok || got == "" {
+				differences = append(differences, fmt.Sprintf("missing header %q", name))
+			}
+			continue
+		}
+		if !ok {
+			differences = append(differences, fmt.Sprintf("missing header %q", name))
+			continue
+		}
+		if name == "content-type" {
+			if !equivalentHTTPContentType(want, got) {
+				differences = append(differences, `header "content-type" differs`)
+			}
+			continue
+		}
+		if want != got {
+			differences = append(differences, fmt.Sprintf("header %q differs", name))
+		}
+	}
+
+	actualNames := make([]string, 0, len(actual))
+	for name := range actual {
+		actualNames = append(actualNames, name)
+	}
+	sort.Strings(actualNames)
+	for _, name := range actualNames {
+		if _, ok := expected[name]; ok {
+			continue
+		}
+		differences = append(differences, fmt.Sprintf("unexpected header %q", name))
+	}
+
+	if !bytes.Equal(body, fixture.responseBody) {
+		differentAt := 0
+		for differentAt < len(body) && differentAt < len(fixture.responseBody) && body[differentAt] == fixture.responseBody[differentAt] {
+			differentAt++
+		}
+		differences = append(differences, fmt.Sprintf("body differs at byte %d (got %d bytes, want %d bytes)", differentAt, len(body), len(fixture.responseBody)))
+	}
+	return strings.Join(differences, "; ")
+}
+
+func equivalentHTTPContentType(want, got string) bool {
+	wantType, wantParams, wantErr := mime.ParseMediaType(strings.TrimSpace(want))
+	gotType, gotParams, gotErr := mime.ParseMediaType(strings.TrimSpace(got))
+	if wantErr != nil || gotErr != nil {
+		return strings.EqualFold(strings.TrimSpace(want), strings.TrimSpace(got))
+	}
+	if !strings.EqualFold(wantType, gotType) {
+		return false
+	}
+	// Charset declarations can be omitted or spelled with different case while
+	// representing the same content type. Other parameters, such as multipart
+	// boundaries, remain significant. Body bytes are still compared exactly.
+	delete(wantParams, "charset")
+	delete(gotParams, "charset")
+	if len(wantParams) != len(gotParams) {
+		return false
+	}
+	for key, wantValue := range wantParams {
+		gotValue, ok := gotParams[strings.ToLower(key)]
+		if !ok || wantValue != gotValue {
+			return false
+		}
+	}
+	return true
+}
