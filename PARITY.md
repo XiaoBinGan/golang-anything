@@ -1,8 +1,8 @@
 # 与 rust-anything 的能力对照
 
-目标：**全部 36 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
+目标：**全部 37 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：42 行——35 行对应上游命令（36 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
+**当前：43 行——36 行对应上游命令（37 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -53,8 +53,9 @@
 | 40 | `next` | `next` | 🟡 | 读取 manifest/cases/coverage，建议下一次 `record` 或 `gate` 并给出原因；`--json` 支持；上游 evidence 诊断与区间建议尚未移植 |
 | 41 | `confidence` | `confidence` | 🟡 | 汇总 exports 有用例比例、cases/errors、coverage measured/percent 及缺失证据笔记；`--json` 支持；replay/held-out/mutation 证据链尚未移植 |
 | 42 | `new` | `new` | 🟡 | 创建 Go app 骨架：`go.mod`、`main.go`、`spec/SPEC.md`、`spec/cases/hello.json`；`--name`/`--json`；上游 Rust app/spec 工作流尚未完整移植 |
+| 43 | `worth-it` | `worth-it` | 🟡 | profile 后选最热可移植 unit 并给出 candidate/skip 判定；`--target`/`--json`/`--timeout`/`--top`；上游 token 成本与完整 verdict 模型尚未移植 |
 
-**当前：42 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules`、`contract`、`docs`、`next`、`confidence` 与 `new` 目前为部分实现。**
+**当前：43 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules`、`contract`、`docs`、`next`、`confidence`、`new` 与 `worth-it` 目前为部分实现。**
 
 ## 性能（本机 macOS arm64，Node 22.22，Go 1.26，rust-anything 4.0.0 本地编出）
 

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（433 条）
+## 四、让检查本身可信（434 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add worth-it profiling recommendation command**
+  - 命令对齐：上游 `worth-it` 仍未实现；profile 结果没有转成可迁移推荐。
+  - 实现：`internal/worthit` 从 profile.Report 选最热可移植 unit，输出 candidate/skip 与原因；main 新增 `worth-it <repo> -- <workload>`（`--target`/`--top`/`--timeout`/`--json`）；测试 `TestChoosePicksPortableHotUnit`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 token 成本与完整 verdict 模型尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add new app skeleton command**
   - 命令对齐：上游 `new` 仍未实现；没有从 spec 开始创建新 Go app 的入口。
   - 实现：`internal/newapp` 创建 `go.mod`、`main.go`、`spec/SPEC.md`、`spec/cases/hello.json`，拒绝非空目录；main 新增 `new <dir> [--name] [--json]`；测试 `TestNewCreatesSkeleton`。

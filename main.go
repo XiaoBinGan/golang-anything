@@ -57,6 +57,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 	"github.com/XiaoBinGan/golang-anything/internal/wasmbridge"
+	"github.com/XiaoBinGan/golang-anything/internal/worthit"
 )
 
 // version is what the tool says about itself: the module version when the binary carries one, and the
@@ -136,6 +137,8 @@ func realMain() {
 		err = runConfidence(os.Args[2:])
 	case "new":
 		err = runNew(os.Args[2:])
+	case "worth-it":
+		err = runWorthIt(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1027,6 +1030,49 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runWorthIt(args []string) error {
+	rest := args
+	var pre, workload []string
+	for i, a := range args {
+		if a == "--" {
+			pre, workload = args[:i], args[i+1:]
+			break
+		}
+	}
+	if pre == nil {
+		pre = rest
+	}
+	fs := flag.NewFlagSet("worth-it", flag.ExitOnError)
+	target := fs.Float64("target", 1.5, "required whole-run speedup")
+	top := fs.Int("top", 12, "hot functions to profile")
+	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(pre)
+	if fs.NArg() != 1 || len(workload) == 0 {
+		return fmt.Errorf("worth-it takes one repo, then -- <workload command>")
+	}
+	repo := fs.Arg(0)
+	rep, err := profile.Run(profile.Options{Repo: repo, Command: workload, Timeout: *timeout, Top: *top})
+	if err != nil {
+		return err
+	}
+	r := worthit.Choose(repo, rep, *target)
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("worth-it: %s (target %.2fx)\n", r.Verdict, r.Target)
+	for _, reason := range r.Reasons {
+		fmt.Printf("  %s\n", reason)
+	}
+	fmt.Print(rep.Markdown())
+	return nil
+}
+
 func runNew(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ExitOnError)
 	name := fs.String("name", "", "package/binary name")
