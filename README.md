@@ -221,17 +221,18 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything spec approve/check [dir]` | Approve or check `spec/cases/*.json` (`--case`, `--json`) |
 | `golang-anything selftest` | Run built-in evidence self-checks (`--json`) |
 | `golang-anything result <id>` | Read a saved JSON result with pointer/slice (`--pointer`, `--offset`, `--limit`, `--dir`) |
+| `golang-anything explore [crate]` | Summarize distinct recorded states (`--states`, `--dot`, `--json`) |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | Record and replay a whole program; take over its entry point |
 | `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
 
-Commands at a glance: `analyze` `cases` `projects` `coverage` `log` `rules` `contract` `docs` `next` `confidence` `new` `worth-it` `obligations` `spec` `selftest` `result` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
+Commands at a glance: `analyze` `cases` `projects` `coverage` `log` `rules` `contract` `docs` `next` `confidence` `new` `worth-it` `obligations` `spec` `selftest` `result` `explore` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go` `mcp` `setup`.
 
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
 
-Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **27 upstream commands are aligned; `projects`, `coverage`, `log`, `rules`, `contract`, `docs`, `next`, `confidence`, `new`, `worth-it`, `obligations`, `spec`, `selftest` and `result` are partial**, plus **7 of our own**.
+Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **27 upstream commands are aligned; `projects`, `coverage`, `log`, `rules`, `contract`, `docs`, `next`, `confidence`, `new`, `worth-it`, `obligations`, `spec`, `selftest`, `result` and `explore` are partial**, plus **7 of our own**.
 
 ## Security and privacy
 

@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（438 条）
+## 四、让检查本身可信（439 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add explore state-summary command**
+  - 命令对齐：上游 `explore` 仍未实现；没有汇总/导出 recorded 状态入口。
+  - 实现：`internal/explore` 按函数/参数/outcome 聚合 cases，支持 `--states`/`--dot`/`--json`；main 新增 `explore`；测试 `TestRunGroupsStates`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 class 状态机探索与最短调用序列尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add result reader command**
   - 命令对齐：上游 `result` 仍未实现；无法读取较大的 JSON 结果并做 pointer/slice。
   - 实现：`internal/result` 读取 `work/results/<id>.json`，支持 RFC 6901 pointer、offset/limit；main 新增 `result <id>`；测试 `TestPointerAndSlice`。

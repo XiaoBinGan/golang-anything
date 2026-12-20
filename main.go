@@ -34,6 +34,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/explain"
+	"github.com/XiaoBinGan/golang-anything/internal/explore"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
@@ -151,6 +152,8 @@ func realMain() {
 		err = runSelftest(os.Args[2:])
 	case "result":
 		err = runResult(os.Args[2:])
+	case "explore":
+		err = runExplore(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1042,6 +1045,38 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runExplore(args []string) error {
+	fs := flag.NewFlagSet("explore", flag.ExitOnError)
+	max := fs.Int("states", 100, "maximum states")
+	dot := fs.String("dot", "", "write a DOT graph to this file")
+	jsonOut := fs.Bool("json", false, "print states as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("explore takes one crate folder")
+	}
+	states, err := explore.Run(fs.Arg(0), *max)
+	if err != nil {
+		return err
+	}
+	if *dot != "" {
+		if err := explore.WriteDOT(*dot, states); err != nil {
+			return err
+		}
+	}
+	if *jsonOut {
+		raw, err := explore.JSON(states)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	for _, s := range states {
+		fmt.Printf("%s\t%s\t%s\tx%d\n", s.Fn, s.Args, s.Outcome, s.Count)
+	}
+	return nil
+}
+
 func runResult(args []string) error {
 	fs := flag.NewFlagSet("result", flag.ExitOnError)
 	ptr := fs.String("pointer", "", "RFC 6901 JSON pointer")
