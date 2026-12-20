@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（434 条）
+## 四、让检查本身可信（435 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add obligations inventory command**
+  - 命令对齐：上游 `obligations` 仍未实现；无法列出源码对外 obligations。
+  - 实现：`internal/obligations` 调用 analyze 整理 unit exports/blocked；main 新增 `obligations [--json] [--write FILE] [repo]`；测试 `TestListReadsExports`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 commands/flags/routes/env/waive/attest/check 尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add worth-it profiling recommendation command**
   - 命令对齐：上游 `worth-it` 仍未实现；profile 结果没有转成可迁移推荐。
   - 实现：`internal/worthit` 从 profile.Report 选最热可移植 unit，输出 candidate/skip 与原因；main 新增 `worth-it <repo> -- <workload>`（`--target`/`--top`/`--timeout`/`--json`）；测试 `TestChoosePicksPortableHotUnit`。

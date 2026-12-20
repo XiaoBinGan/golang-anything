@@ -42,6 +42,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
 	"github.com/XiaoBinGan/golang-anything/internal/newapp"
 	"github.com/XiaoBinGan/golang-anything/internal/next"
+	"github.com/XiaoBinGan/golang-anything/internal/obligations"
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
@@ -139,6 +140,8 @@ func realMain() {
 		err = runNew(os.Args[2:])
 	case "worth-it":
 		err = runWorthIt(os.Args[2:])
+	case "obligations":
+		err = runObligations(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1030,6 +1033,39 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runObligations(args []string) error {
+	fs := flag.NewFlagSet("obligations", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print the inventory as JSON")
+	write := fs.String("write", "", "write the JSON inventory to this file")
+	fs.Parse(args)
+	repo := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("obligations takes at most one repository root")
+		}
+		repo = fs.Arg(0)
+	}
+	r, err := obligations.List(repo)
+	if err != nil {
+		return err
+	}
+	if *write != "" {
+		if err := r.WriteFile(*write); err != nil {
+			return err
+		}
+	}
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Print(r.Text())
+	return nil
+}
+
 func runWorthIt(args []string) error {
 	rest := args
 	var pre, workload []string

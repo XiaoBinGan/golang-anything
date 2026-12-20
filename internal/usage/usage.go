@@ -28,6 +28,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything confidence [--json] [crate]           summarize recorded evidence coverage
   golang-anything new <dir> [--name NAME] [--json]      create a Go app skeleton with spec/
   golang-anything worth-it <repo> -- <workload> [--target N]  profile and recommend a portable hot unit
+  golang-anything obligations [--json] [--write FILE] [repo]  list source exports as obligations
   golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
   golang-anything clean    <crate>                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs
