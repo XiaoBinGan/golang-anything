@@ -261,10 +261,62 @@ func misplacedFlag(args []string) string {
 	return ""
 }
 
+// parseInterspersedFlags parses a command's known flags wherever they appear before "--", including
+// after positional arguments. The FlagSet is the source of truth: a value flag is found with Lookup and
+// a boolean flag through IsBoolFlag, so a new flag does not need a second table. An unknown flag before
+// the first positional stays in the flag group for fs.Parse to report; one after a positional stays with
+// the positionals, so it is not swallowed and the dispatcher's misplacedFlag note can still name it.
+// After "--", every token is positional, which keeps a workload or a file literally named "--json" out of
+// the flag parser.
+func parseInterspersedFlags(fs *flag.FlagSet, args []string) error {
+	flags := make([]string, 0, len(args))
+	positional := make([]string, 0, len(args))
+	seenPositional := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			positional = append(positional, arg)
+			seenPositional = true
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		if strings.Contains(arg, "=") {
+			if i := strings.IndexByte(name, '='); i >= 0 {
+				name = name[:i]
+			}
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			if seenPositional {
+				positional = append(positional, arg)
+			} else {
+				flags = append(flags, arg)
+			}
+			continue
+		}
+		flags = append(flags, arg)
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		if i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return fs.Parse(append(flags, positional...))
+}
+
 func runAnalyze(args []string) error {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("analyze takes one repository root")
 	}
@@ -475,7 +527,7 @@ func runRecord(args []string) error {
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() > 1 {
 		return fmt.Errorf("record takes at most one crate folder")
 	}
@@ -558,7 +610,7 @@ func runSynth(args []string) error {
 			"rest get a decision table over <crate>/cases.jsonl that answers the recorded calls and refuses the rest.\n"+
 			"Run `record` first; run `gate` after.\n")
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersedFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -598,7 +650,7 @@ func runScaffold(args []string) error {
 	crate := fs.String("crate", "", "Go import path of the crate")
 	only := fs.String("only", "", "comma-separated export names to scaffold; the rest stay in the original")
 	force := fs.Bool("force", false, "overwrite the stubs")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 || *unit == "" {
 		return fmt.Errorf("scaffold needs --unit <id> and a crate folder")
 	}
@@ -680,7 +732,7 @@ func runDiff(args []string, gate bool) error {
 		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
 	}
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("gate --junit-from reads a saved JSON file and takes no crate argument")
@@ -1006,7 +1058,7 @@ func runBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
 	fast := fs.Bool("fast", false, "also build the in-process bridge (c-shared library + N-API addon)")
 	nodeInclude := fs.String("node-include", "", "folder holding node_api.h (found automatically)")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("build takes one crate folder")
 	}
@@ -1059,7 +1111,7 @@ func runBuild(args []string) error {
 // runBridge writes the host wrappers for the exports the port carries.
 func runBridge(args []string) error {
 	fs := flag.NewFlagSet("bridge", flag.ExitOnError)
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("bridge takes one crate folder")
 	}
@@ -1104,7 +1156,7 @@ func runBench(args []string) error {
 	asJSON := fs.Bool("json", false, "print the measurement as JSON")
 	var compare multiValue
 	fs.Var(&compare, "compare", "two saved bench JSON files to compare (before, after)")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if len(compare) > 0 {
 		if len(compare) != 2 {
 			return fmt.Errorf("bench --compare needs two files: before and after")
@@ -1166,7 +1218,7 @@ func runBench(args []string) error {
 func runMap(args []string) error {
 	fs := flag.NewFlagSet("map", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "print the document and write nothing")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("map takes one repository root")
 	}
@@ -1195,7 +1247,7 @@ func runMutate(args []string) error {
 	var variants multiValue
 	fs.Var(&variants, "variant", "whole port.go variant (repeatable)")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("mutate takes one crate folder")
 	}
@@ -1228,7 +1280,7 @@ func runEquiv(args []string) error {
 	fs := flag.NewFlagSet("equiv", flag.ExitOnError)
 	reference := fs.String("reference", "", "reference port.go")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("equiv takes one crate folder")
 	}
@@ -1256,7 +1308,7 @@ func runExplore(args []string) error {
 	max := fs.Int("states", 100, "maximum states")
 	dot := fs.String("dot", "", "write a DOT graph to this file")
 	jsonOut := fs.Bool("json", false, "print states as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("explore takes one crate folder")
 	}
@@ -1289,7 +1341,7 @@ func runResult(args []string) error {
 	offset := fs.Int("offset", 0, "array offset")
 	limit := fs.Int("limit", 0, "array limit (0 means all)")
 	dir := fs.String("dir", "work/results", "result directory")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("result takes one result id")
 	}
@@ -1318,7 +1370,7 @@ func runResult(args []string) error {
 func runSelftest(args []string) error {
 	fs := flag.NewFlagSet("selftest", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print results as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	results := selftest.Run()
 	if *jsonOut {
 		raw, err := selftest.JSON(results)
@@ -1353,7 +1405,7 @@ func runSpec(args []string) error {
 	fs.Var(&cases, "case", "case name (repeatable)")
 	run := fs.Bool("run", false, "with check: also run go run . and compare stdout")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
-	fs.Parse(args[1:])
+	parseInterspersedFlags(fs, args[1:])
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1433,7 +1485,7 @@ func runObligations(args []string) error {
 	fs := flag.NewFlagSet("obligations", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the inventory as JSON")
 	write := fs.String("write", "", "write the JSON inventory to this file")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	repo := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1479,7 +1531,7 @@ func runWorthIt(args []string) error {
 	top := fs.Int("top", 12, "hot functions to profile")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(pre)
+	parseInterspersedFlags(fs, pre)
 	if fs.NArg() != 1 || len(workload) == 0 {
 		return fmt.Errorf("worth-it takes one repo, then -- <workload command>")
 	}
@@ -1509,7 +1561,7 @@ func runNew(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ExitOnError)
 	name := fs.String("name", "", "package/binary name")
 	jsonOut := fs.Bool("json", false, "print the created files as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("new takes one target folder")
 	}
@@ -1535,7 +1587,7 @@ func runNew(args []string) error {
 func runConfidence(args []string) error {
 	fs := flag.NewFlagSet("confidence", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1566,7 +1618,7 @@ func runConfidence(args []string) error {
 func runNext(args []string) error {
 	fs := flag.NewFlagSet("next", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the suggestion as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1630,7 +1682,7 @@ func runContract(args []string) error {
 	fs := flag.NewFlagSet("contract", flag.ExitOnError)
 	check := fs.String("check", "", "expected contract digest")
 	jsonOut := fs.Bool("json", false, "print the contract as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1659,7 +1711,7 @@ func runRules(args []string) error {
 	var add multiValue
 	fs.Var(&add, "add", "append a rule (repeatable)")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	root := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -1708,7 +1760,7 @@ func (m *multiValue) Set(v string) error {
 func runLog(args []string) error {
 	fs := flag.NewFlagSet("log", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print entries as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("log takes one repository root or crate folder")
 	}
@@ -1739,7 +1791,7 @@ func runCoverage(args []string) error {
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
 	var intervals multiValue
 	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("coverage takes one crate folder")
 	}
@@ -1783,7 +1835,7 @@ func runProjects(args []string) error {
 	var results multiValue
 	fs.Var(&results, "results", "saved worth-it JSON result (repeatable)")
 	jsonOut := fs.Bool("json", false, "print the list as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() == 0 {
 		return fmt.Errorf("projects needs at least one folder")
 	}
@@ -1823,7 +1875,7 @@ func runCases(args []string) error {
 	minimize := fs.Bool("minimize", false, "list exact and shape/outcome duplicates")
 	write := fs.Bool("write", false, "with --minimize, rewrite cases.jsonl keeping only the kept cases")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if *write && !*minimize {
 		return fmt.Errorf("--write requires --minimize")
 	}
@@ -1907,7 +1959,7 @@ func kindsText(m map[string]int) string {
 func runClean(args []string) error {
 	fs := flag.NewFlagSet("clean", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "only say what would go")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("clean takes one crate folder")
 	}
@@ -1961,7 +2013,7 @@ func dirSize(path string) int64 {
 func runDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print the report as JSON")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	type check struct {
 		Name    string `json:"name"`
 		OK      bool   `json:"ok"`
@@ -2117,7 +2169,7 @@ func firstLine(s string) string {
 func runFast(args []string) error {
 	fs := flag.NewFlagSet("fast", flag.ExitOnError)
 	nodeInclude := fs.String("node-include", "", "folder holding node_api.h")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("fast takes one crate folder")
 	}
@@ -2347,7 +2399,7 @@ func errorLine(stderr string) string {
 func runCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance, as in diff")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("check takes one crate folder")
 	}
@@ -2434,7 +2486,7 @@ func runPromote(args []string) error {
 	fs := flag.NewFlagSet("promote", flag.ExitOnError)
 	revert := fs.Bool("revert", false, "remove the shim block instead of writing it")
 	unit := fs.String("unit", "", "the unit to promote; read from the manifest when it exists")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("promote takes one crate folder")
 	}
@@ -2652,7 +2704,7 @@ func runEnable(args []string) error {
 	fs := flag.NewFlagSet("enable", flag.ExitOnError)
 	only := fs.String("only", "", "comma-separated export names to switch")
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("enable takes one crate folder")
 	}
@@ -2700,7 +2752,7 @@ func runEnable(args []string) error {
 // runDisable removes the block and says whether there was one.
 func runDisable(args []string) error {
 	fs := flag.NewFlagSet("disable", flag.ExitOnError)
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("disable takes one crate folder")
 	}
@@ -2725,7 +2777,7 @@ func runDisable(args []string) error {
 // runShadow writes the shadow module, or summarizes what it has seen.
 func runShadow(args []string, reportOnly bool) error {
 	fs := flag.NewFlagSet("shadow", flag.ExitOnError)
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("shadow takes one crate folder")
 	}
@@ -2763,7 +2815,7 @@ func runFuzz(args []string) error {
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		// Go's flag package stops at the first non-flag, so `fuzz <crate> -count 40` leaves the flag in the arguments and reads as two of them. Say which order works.
 		if fs.NArg() > 1 {
@@ -2809,7 +2861,7 @@ func runFuzz(args []string) error {
 // runRefresh regenerates everything but port.go from the manifest: the stubs a person filled in stay.
 func runRefresh(args []string) error {
 	fs := flag.NewFlagSet("refresh", flag.ExitOnError)
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("refresh takes one crate folder")
 	}
@@ -2879,7 +2931,7 @@ func runReport(args []string) error {
 	out := fs.String("out", "", "output folder; defaults to the crate")
 	minMS := fs.Int("min-ms", 100, "minimum measured time per function and side")
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("report takes one crate folder")
 	}
@@ -2902,7 +2954,7 @@ func runPackage(args []string) error {
 	version := fs.String("version", "", "package version; defaults to 0.1.0 with a note")
 	shape := fs.String("shape", "library", "library, cli or service")
 	original := fs.String("original", "", "for a CLI: the npm package to fall back to, as name@version")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("package takes one crate folder")
 	}
@@ -2932,46 +2984,13 @@ func newAppFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseAppFlags accepts flags before or after positional arguments for the app subcommands.
-// The top-level commands use Go's flag ordering; app commands carry a repo or suite argument in
-// the middle of their examples, so collecting positionals first avoids silently leaving flags
-// after them unparsed.
+// parseAppFlags accepts flags before or after positional arguments for the app subcommands. It is a
+// thin wrapper over parseInterspersedFlags so app commands and top-level commands share one parser.
 func parseAppFlags(fs *flag.FlagSet, args []string) ([]string, error) {
-	var flags, positional []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			positional = append(positional, args[i+1:]...)
-			break
-		}
-		if len(arg) > 1 && arg[0] == '-' {
-			flags = append(flags, arg)
-			if strings.Contains(arg, "=") {
-				continue
-			}
-			name := strings.TrimLeft(arg, "-")
-			f := fs.Lookup(name)
-			if f == nil {
-				// Let fs.Parse report the unknown flag; do not consume a following positional.
-				continue
-			}
-			isBool := false
-			if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
-				isBool = true
-			}
-			if !isBool && i+1 < len(args) {
-				i++
-				flags = append(flags, args[i])
-			}
-			continue
-		}
-		positional = append(positional, arg)
-	}
-	if err := fs.Parse(flags); err != nil {
+	if err := parseInterspersedFlags(fs, args); err != nil {
 		return nil, err
 	}
-	positional = append(positional, fs.Args()...)
-	return positional, nil
+	return fs.Args(), nil
 }
 
 func appFlagWasSet(fs *flag.FlagSet, name string) bool {
@@ -3381,7 +3400,7 @@ func runProfile(args []string) error {
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	top := fs.Int("top", 12, "hot functions to show")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
-	fs.Parse(pre)
+	parseInterspersedFlags(fs, pre)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("profile takes one repository root")
 	}
@@ -3410,7 +3429,7 @@ func runGo(args []string) error {
 	command := fs.String("command", "", "the workload that shows what is hot")
 	unit := fs.String("unit", "", "port this unit instead of the hottest one")
 	crate := fs.String("crate", "", "crate folder to create; defaults to <repo>/go-ports/<unit>-go")
-	fs.Parse(pre)
+	parseInterspersedFlags(fs, pre)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("go takes one repository root")
 	}
@@ -3631,7 +3650,7 @@ func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	agent := fs.String("agent", "all", "claude, cursor, or all; codex prints TOML to paste, any other name prints the block")
 	print := fs.Bool("print", false, "only print the configuration")
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -3731,7 +3750,7 @@ func runFrontDoor(args []string) error {
 	key := fs.String("command", "", "for wire: the recorded command, e.g. \"--count\"")
 	portModule := fs.String("port", "", "for wire: import path of the port crate")
 	portFunc := fs.String("call", "", "for wire: the port function that answers the command")
-	fs.Parse(args[1:])
+	parseInterspersedFlags(fs, args[1:])
 	switch what {
 	case "new":
 		if fs.NArg() != 1 {
@@ -3826,7 +3845,7 @@ func handlerName(key string) string {
 // runWasm builds the port as a WebAssembly reactor plus its wrapper.
 func runWasm(args []string) error {
 	fs := flag.NewFlagSet("wasm", flag.ExitOnError)
-	fs.Parse(args)
+	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("wasm takes one crate folder")
 	}

@@ -29,7 +29,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything next [--json] [crate]                 suggest the next migration step
   golang-anything confidence [--json] [crate]           summarize recorded evidence coverage
   golang-anything new <dir> [--name NAME] [--json]      create a Go app skeleton with spec/
-  golang-anything worth-it <repo> -- <workload> [--target N]  profile and recommend a portable hot unit
+  golang-anything worth-it <repo> [--target N] -- <workload>  profile and recommend a portable hot unit
   golang-anything obligations [--json] [--write FILE] [repo]  list source exports as obligations
   golang-anything spec approve|check [dir] [--case NAME]      approve/check spec cases
   golang-anything selftest [--json]                      run built-in evidence self checks
