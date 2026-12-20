@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（439 条）
+## 四、让检查本身可信（440 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add equiv reference comparison command**
+  - 命令对齐：上游 `equiv` 仍未实现；没有在 recorded cases 上比较 reference port 的入口。
+  - 实现：`internal/equiv` 复制 crate（跳过 work/二进制）、用 reference 替换 `port.go`、调用 diff.Run；main 新增 `equiv <crate> --reference FILE [--json]`；测试 `TestCopyTreeSkipsWork`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 base/commit reference 与新增输入尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add explore state-summary command**
   - 命令对齐：上游 `explore` 仍未实现；没有汇总/导出 recorded 状态入口。
   - 实现：`internal/explore` 按函数/参数/outcome 聚合 cases，支持 `--states`/`--dot`/`--json`；main 新增 `explore`；测试 `TestRunGroupsStates`。

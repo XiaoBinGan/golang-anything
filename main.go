@@ -33,6 +33,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/contract"
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/equiv"
 	"github.com/XiaoBinGan/golang-anything/internal/explain"
 	"github.com/XiaoBinGan/golang-anything/internal/explore"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
@@ -154,6 +155,8 @@ func realMain() {
 		err = runResult(os.Args[2:])
 	case "explore":
 		err = runExplore(os.Args[2:])
+	case "equiv":
+		err = runEquiv(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1045,6 +1048,33 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runEquiv(args []string) error {
+	fs := flag.NewFlagSet("equiv", flag.ExitOnError)
+	reference := fs.String("reference", "", "reference port.go")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("equiv takes one crate folder")
+	}
+	r, err := equiv.Run(fs.Arg(0), *reference)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("equiv: %d/%d cases match (%d mismatches)\n", r.Matched, r.Cases, r.Mismatches)
+	if !r.OK {
+		return fmt.Errorf("equiv: reference port differs on %d cases", r.Mismatches)
+	}
+	return nil
+}
+
 func runExplore(args []string) error {
 	fs := flag.NewFlagSet("explore", flag.ExitOnError)
 	max := fs.Int("states", 100, "maximum states")

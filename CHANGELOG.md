@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`equiv` 命令（基础版）**：`golang-anything equiv <crate> --reference FILE [--json]` 复制 crate、替换 `port.go` 后在 recorded cases 上运行 diff 比较；新增 `internal/equiv` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`explore` 命令（基础版）**：`golang-anything explore [--states N] [--dot FILE] [--json] [crate]` 汇总 cases 中不同 args/outcome 状态，可输出 DOT；新增 `internal/explore` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`result` 命令（基础版）**：`golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]` 读取 `work/results/<id>.json`，支持 JSON pointer 与数组切片；新增 `internal/result` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`selftest` 命令（基础版）**：`golang-anything selftest [--json]` 运行内建证据自检（contract 篡改拒绝、cases 去重、new+spec、rules 去重）；新增 `internal/selftest` 与测试；usage/README/PARITY 更新（标注部分实现）。
