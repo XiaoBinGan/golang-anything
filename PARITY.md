@@ -1,8 +1,8 @@
 # 与 rust-anything 的能力对照
 
-目标：**全部 43 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
+目标：**全部 44 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：49 行——42 行对应上游命令（43 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
+**当前：50 行——43 行对应上游命令（44 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -60,8 +60,9 @@
 | 47 | `result` | `result` | 🟡 | 从 `work/results/<id>.json` 读取结果，支持 JSON pointer、offset/limit；`--dir`；上游 delivery result_id store/分页预算尚未移植 |
 | 48 | `explore` | `explore` | 🟡 | 汇总 cases 中不同 args/outcome 状态，支持 `--states`/`--dot`/`--json`；上游 class 状态机探索与最短调用序列尚未移植 |
 | 49 | `equiv` | `equiv` | 🟡 | 复制 crate 并替换 `port.go` 为 reference，在 recorded cases 上运行 diff；`--reference`/`--json`；上游 base/commit reference 与新增输入尚未移植 |
+| 50 | `mutate` | `mutate` | 🟡 | 复制 crate 并改写 `port.go` 整数字面量（或 `--variant`），用 recorded cases 跑 diff，报告 killed/survived/error；`--limit`/`--json`；上游保活输入 hunting 与完整变异算子尚未移植 |
 
-**当前：49 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules`、`contract`、`docs`、`next`、`confidence`、`new`、`worth-it`、`obligations`、`spec`、`selftest`、`result`、`explore` 与 `equiv` 目前为部分实现。**
+**当前：50 行（含 7 条自创）；多数新增命令为部分实现，`mutate` 为基础版（数值变异），完整上游语义待补。**
 
 ## 性能（本机 macOS arm64，Node 22.22，Go 1.26，rust-anything 4.0.0 本地编出）
 

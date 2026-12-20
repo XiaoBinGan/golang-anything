@@ -267,6 +267,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 | `golang-anything result <id>` | 读取保存的 JSON 结果（`--pointer`、`--offset`、`--limit`、`--dir`） |
 | `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`） |
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
+| `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
 | `golang-anything go <repo> -- <workload>` | 一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
@@ -278,7 +279,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
 `mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
-**27 条上游命令已对齐，`projects`/`coverage`/`log`/`rules`/`contract`/`docs`/`next`/`confidence`/`new`/`worth-it`/`obligations`/`spec`/`selftest`/`result`/`explore`/`equiv` 部分实现**，另有 **7 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`）。
+**27 条上游命令已对齐，`projects`/`coverage`/`log`/`rules`/`contract`/`docs`/`next`/`confidence`/`new`/`worth-it`/`obligations`/`spec`/`selftest`/`result`/`explore`/`equiv`/`mutate` 部分实现**，另有 **7 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`）。
 
 ## 安全与隐私
 

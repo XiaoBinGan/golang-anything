@@ -42,6 +42,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
+	"github.com/XiaoBinGan/golang-anything/internal/mutate"
 	"github.com/XiaoBinGan/golang-anything/internal/newapp"
 	"github.com/XiaoBinGan/golang-anything/internal/next"
 	"github.com/XiaoBinGan/golang-anything/internal/obligations"
@@ -157,6 +158,8 @@ func realMain() {
 		err = runExplore(os.Args[2:])
 	case "equiv":
 		err = runEquiv(os.Args[2:])
+	case "mutate":
+		err = runMutate(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1048,6 +1051,41 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runMutate(args []string) error {
+	fs := flag.NewFlagSet("mutate", flag.ExitOnError)
+	limit := fs.Int("limit", 8, "maximum mutations")
+	var variants multiValue
+	fs.Var(&variants, "variant", "whole port.go variant (repeatable)")
+	jsonOut := fs.Bool("json", false, "print results as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("mutate takes one crate folder")
+	}
+	rs, err := mutate.Run(fs.Arg(0), *limit, variants)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := mutate.JSON(rs)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	for _, r := range rs {
+		state := "survived"
+		if r.Killed {
+			state = "killed"
+		}
+		if r.Error != "" {
+			state = "error: " + r.Error
+		}
+		fmt.Printf("%s\t%s\tmismatches=%d\n", r.Variant, state, r.Mismatches)
+	}
+	return nil
+}
+
 func runEquiv(args []string) error {
 	fs := flag.NewFlagSet("equiv", flag.ExitOnError)
 	reference := fs.String("reference", "", "reference port.go")

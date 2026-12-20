@@ -34,6 +34,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]  read a saved JSON result
   golang-anything explore [--states N] [--dot FILE] [--json] [crate]  summarize distinct recorded states
   golang-anything equiv <crate> --reference FILE [--json]  compare current and reference ports on cases
+  golang-anything mutate <crate> [--limit N] [--variant FILE] [--json]  mutate port.go and check cases kill it
   golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
   golang-anything clean    <crate>                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs
