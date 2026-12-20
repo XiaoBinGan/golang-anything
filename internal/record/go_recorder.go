@@ -1,0 +1,883 @@
+package record
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
+	"github.com/XiaoBinGan/golang-anything/internal/pool"
+)
+
+// goSignature is the part of a Go declaration that analyze cannot carry: whether the result is a
+// value, whether the last result is the error convention, and the exact predeclared type spelling.
+// analyze's Export is shared by every language, so the Go recorder reads the declaration again.
+type goSignature struct {
+	Params       []goSignatureParam
+	Returns      string
+	ReturnsError bool
+	HasResult    bool
+	Valid        bool
+}
+
+type goSignatureParam struct {
+	Name string
+	Type string
+}
+
+// SourceFingerprint is one original Go source file in recorded-from.json. The combined hash is the
+// sha256 field: a multi-file package is stale when any of its files changes.
+type SourceFingerprint struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+func isGoUnit(unit analyze.Unit) bool {
+	return len(unit.Files) > 0 && strings.EqualFold(filepath.Ext(unit.Files[0]), ".go")
+}
+
+// FingerprintSources hashes every file of a Go package and one combined value over their sorted
+// paths and bytes. The per-file list is source_files in recorded-from.json; the combined value is
+// its sha256 field, which keeps existing readers working.
+func FingerprintSources(root string, files []string) ([]SourceFingerprint, string, error) {
+	if len(files) == 0 {
+		return nil, "", fmt.Errorf("a Go package unit has no source files")
+	}
+	ordered := append([]string(nil), files...)
+	sort.Strings(ordered)
+	out := make([]SourceFingerprint, 0, len(ordered))
+	var combined bytes.Buffer
+	for _, rel := range ordered {
+		clean := filepath.ToSlash(filepath.Clean(rel))
+		if rel == "" || filepath.IsAbs(rel) || clean == ".." || strings.HasPrefix(clean, "../") {
+			return nil, "", fmt.Errorf("Go source file %q is not a relative path inside the plan root", rel)
+		}
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(clean)))
+		if err != nil {
+			return nil, "", fmt.Errorf("reading Go source %s: %w", rel, err)
+		}
+		out = append(out, SourceFingerprint{Path: clean, SHA256: fingerprint.Of(raw)})
+		combined.WriteString(clean)
+		combined.WriteByte(0)
+		combined.Write(raw)
+		combined.WriteByte(0)
+	}
+	return out, fingerprint.Of(combined.Bytes()), nil
+}
+
+// goSignatures reads the package files and returns the declarations by function name. It accepts a
+// syntactically imperfect file: the Go driver build will report the real compile error.
+func goSignatures(root string, files []string) (map[string]goSignature, error) {
+	out := map[string]goSignature{}
+	for _, rel := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		src, err := os.ReadFile(full)
+		if err != nil {
+			return nil, fmt.Errorf("reading Go source %s: %w", rel, err)
+		}
+		fset := token.NewFileSet()
+		file, parseErr := parser.ParseFile(fset, full, src, parser.AllErrors|parser.SkipObjectResolution)
+		if file == nil {
+			if parseErr == nil {
+				parseErr = fmt.Errorf("no Go syntax tree")
+			}
+			return nil, fmt.Errorf("parsing Go source %s: %w", rel, parseErr)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
+				continue
+			}
+			out[fn.Name.Name] = goSignatureOf(fn)
+		}
+	}
+	return out, nil
+}
+
+func goSignatureForUnit(crateDir string, unit analyze.Unit) (map[string]goSignature, error) {
+	if len(unit.Files) == 0 {
+		return nil, fmt.Errorf("Go package unit has no files")
+	}
+	root := planRoot(crateDir, unit.Files[0])
+	return goSignatures(root, unit.Files)
+}
+
+func goSignatureOf(fn *ast.FuncDecl) goSignature {
+	sig := goSignature{Valid: true}
+	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
+		sig.Valid = false
+	}
+	for _, field := range fn.Type.Params.List {
+		typ := types.ExprString(field.Type)
+		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
+			sig.Valid = false
+		}
+		if len(field.Names) == 0 {
+			sig.Params = append(sig.Params, goSignatureParam{Type: typ})
+			continue
+		}
+		for _, name := range field.Names {
+			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ})
+		}
+	}
+	var results []ast.Expr
+	if fn.Type.Results != nil {
+		for _, field := range fn.Type.Results.List {
+			n := len(field.Names)
+			if n == 0 {
+				n = 1
+			}
+			for i := 0; i < n; i++ {
+				results = append(results, field.Type)
+			}
+		}
+	}
+	if len(results) > 0 && types.ExprString(results[len(results)-1]) == "error" {
+		sig.ReturnsError = true
+		results = results[:len(results)-1]
+	}
+	switch len(results) {
+	case 0:
+	case 1:
+		sig.HasResult = true
+		sig.Returns = types.ExprString(results[0])
+	default:
+		sig.Valid = false
+	}
+	return sig
+}
+
+// goDriverImport describes the module that will import the original package. The driver module path
+// shares the original path prefix so a package below internal/ remains importable.
+func goDriverModulePath(modPath, importPath, packageDir string) string {
+	segments := strings.Split(importPath, "/")
+	lastInternal := -1
+	for i, segment := range segments {
+		if segment == "internal" {
+			lastInternal = i
+		}
+	}
+	prefix := modPath
+	if lastInternal > 0 {
+		prefix = strings.Join(segments[:lastInternal], "/")
+	}
+	if prefix == "" {
+		prefix = "golang-anything.local"
+	}
+	return prefix + "/garecord-driver-" + fingerprint.Of([]byte(packageDir))
+}
+
+func goModuleVersion(modPath string) string {
+	parts := strings.Split(modPath, "/")
+	last := parts[len(parts)-1]
+	if len(last) > 1 && last[0] == 'v' {
+		allDigits := true
+		for _, r := range last[1:] {
+			if r < '0' || r > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits {
+			return last + ".0.0"
+		}
+	}
+	return "v0.0.0"
+}
+
+type goModuleInfo struct {
+	Root      string
+	Path      string
+	GoVersion string
+}
+
+func parseGoMod(raw []byte) (string, string) {
+	path, version := "", ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "module":
+			path = strings.Trim(fields[1], `"`)
+		case "go":
+			version = fields[1]
+		}
+	}
+	return path, version
+}
+
+func findGoModule(start string) (goModuleInfo, bool) {
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return goModuleInfo{}, false
+	}
+	for {
+		raw, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			path, version := parseGoMod(raw)
+			if path != "" {
+				return goModuleInfo{Root: dir, Path: path, GoVersion: version}, true
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return goModuleInfo{}, false
+		}
+		dir = parent
+	}
+}
+
+func goDriverDirective(version string) string {
+	if version != "" {
+		return version
+	}
+	v := strings.TrimPrefix(runtime.Version(), "go")
+	parts := strings.Split(v, ".")
+	if len(parts) >= 2 {
+		return parts[0] + "." + parts[1]
+	}
+	return "1.20"
+}
+
+func goPackageImportPath(mod goModuleInfo, packageDir string) (string, error) {
+	rel, err := filepath.Rel(mod.Root, packageDir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("package %s is outside module %s", packageDir, mod.Root)
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." {
+		return mod.Path, nil
+	}
+	return mod.Path + "/" + rel, nil
+}
+
+// prepareGoRecorder writes a standalone module under work/. A unit inside a Go module is imported by
+// its real path through a require/replace pair, with the module's go.sum copied beside the driver.
+// A package without a go.mod is copied into the driver module so the same direct calls still work.
+func prepareGoRecorder(work string, opts Options, packageDir, sourceRoot string, plan map[string]planEntry, sigs map[string]goSignature, extras []inputCall) (string, error) {
+	driverDir := filepath.Join(work, "go-recorder")
+	if err := os.RemoveAll(driverDir); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(driverDir, 0o755); err != nil {
+		return "", err
+	}
+
+	driverModule := ""
+	importPath := ""
+	mod, inModule := findGoModule(packageDir)
+	if inModule {
+		var err error
+		importPath, err = goPackageImportPath(mod, packageDir)
+		if err != nil {
+			return "", err
+		}
+		driverModule = goDriverModulePath(mod.Path, importPath, packageDir)
+		var gomod strings.Builder
+		fmt.Fprintf(&gomod, "module %s\n\ngo %s\n\nrequire %s %s\n\nreplace %s => %s\n",
+			driverModule, goDriverDirective(mod.GoVersion), mod.Path, goModuleVersion(mod.Path),
+			mod.Path, quoteGoModPath(mod.Root))
+		if err := os.WriteFile(filepath.Join(driverDir, "go.mod"), []byte(gomod.String()), 0o644); err != nil {
+			return "", err
+		}
+		if sum, err := os.ReadFile(filepath.Join(mod.Root, "go.sum")); err == nil {
+			if err := os.WriteFile(filepath.Join(driverDir, "go.sum"), sum, 0o644); err != nil {
+				return "", err
+			}
+		}
+	} else {
+		suffix := fingerprint.Of([]byte(packageDir))
+		driverModule = "golang-anything.local/garecord/driver-" + suffix
+		importPath = driverModule + "/unit"
+		var gomod strings.Builder
+		fmt.Fprintf(&gomod, "module %s\n\ngo %s\n", driverModule, goDriverDirective(""))
+		if err := os.WriteFile(filepath.Join(driverDir, "go.mod"), []byte(gomod.String()), 0o644); err != nil {
+			return "", err
+		}
+		unitDir := filepath.Join(driverDir, "unit")
+		if err := os.MkdirAll(unitDir, 0o755); err != nil {
+			return "", err
+		}
+		for _, rel := range opts.Unit.Files {
+			raw, err := os.ReadFile(filepath.Join(sourceRoot, filepath.FromSlash(rel)))
+			if err != nil {
+				return "", fmt.Errorf("copying Go source %s: %w", rel, err)
+			}
+			if err := os.WriteFile(filepath.Join(unitDir, filepath.Base(rel)), raw, 0o644); err != nil {
+				return "", err
+			}
+		}
+	}
+
+	src, err := goRecorderSource(importPath, plan, sigs, onlySet(opts.Only), extras)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(driverDir, "main.go"), []byte(src), 0o644); err != nil {
+		return "", err
+	}
+	return driverDir, nil
+}
+
+func quoteGoModPath(path string) string {
+	if strings.ContainsAny(path, " \t\"'`") {
+		return strconv.Quote(filepath.ToSlash(path))
+	}
+	return filepath.ToSlash(path)
+}
+
+func goRecorderSource(importPath string, plan map[string]planEntry, sigs map[string]goSignature, only map[string]bool, extras []inputCall) (string, error) {
+	names := make([]string, 0, len(plan))
+	for name := range plan {
+		if len(only) > 0 && !only[name] {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var b strings.Builder
+	b.WriteString(`// Generated by golang-anything. Calls the original Go package and writes one case per line.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+
+	unit `)
+	fmt.Fprintf(&b, "%q", importPath)
+	b.WriteString(`
+)
+
+type recordCase struct {
+	Fn    string ` + "`json:\"fn\"`" + `
+	Args  []any  ` + "`json:\"args\"`" + `
+	Ok    any    ` + "`json:\"ok,omitempty\"`" + `
+	Error string ` + "`json:\"error,omitempty\"`" + `
+}
+
+func nan64() float64        { return math.NaN() }
+func posInf64() float64     { return math.Inf(1) }
+func negInf64() float64     { return math.Inf(-1) }
+func negativeZero64() float64 { return math.Copysign(0, -1) }
+
+func wire(v any) any {
+	switch x := v.(type) {
+	case float64:
+		switch {
+		case math.IsNaN(x):
+			return map[string]any{"$number": "NaN"}
+		case math.IsInf(x, 1):
+			return map[string]any{"$number": "Infinity"}
+		case math.IsInf(x, -1):
+			return map[string]any{"$number": "-Infinity"}
+		case x == 0 && math.Signbit(x):
+			return map[string]any{"$number": "-0"}
+		}
+		return x
+	case float32:
+		f := float64(x)
+		switch {
+		case math.IsNaN(f):
+			return map[string]any{"$number": "NaN"}
+		case math.IsInf(f, 1):
+			return map[string]any{"$number": "Infinity"}
+		case math.IsInf(f, -1):
+			return map[string]any{"$number": "-Infinity"}
+		case f == 0 && math.Signbit(f):
+			return map[string]any{"$number": "-0"}
+		}
+		return x
+	}
+	return v
+}
+
+func wireArgs(args []any) []any {
+	out := make([]any, len(args))
+	for i, arg := range args {
+		out[i] = wire(arg)
+	}
+	return out
+}
+
+func writeCase(c recordCase) {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "golang-anything: encoding a recorded case:", err)
+		os.Exit(1)
+	}
+	os.Stdout.Write(append(raw, '\n'))
+}
+
+func emit(fn string, args []any, value any, err error) {
+	if err != nil {
+		msg := err.Error()
+		if msg == "" {
+			msg = "error"
+		}
+		writeCase(recordCase{Fn: fn, Args: wireArgs(args), Error: msg})
+		return
+	}
+	writeCase(recordCase{Fn: fn, Args: wireArgs(args), Ok: wire(value)})
+}
+
+func run(fn string, args []any, call func() (any, error)) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprint(r)
+			if msg == "" {
+				msg = "panic"
+			}
+			emit(fn, args, nil, fmt.Errorf("%s", msg))
+		}
+	}()
+	value, err := call()
+	emit(fn, args, value, err)
+}
+
+func main() {
+`)
+
+	wroteCall := false
+	for _, name := range names {
+		entry := plan[name]
+		sig, ok := sigs[name]
+		if !ok || !sig.Valid {
+			return "", fmt.Errorf("Go function %s has no usable signature", name)
+		}
+		types := make([]string, len(sig.Params))
+		for i, p := range sig.Params {
+			types[i] = p.Type
+		}
+		if len(entry.Raw) > 0 && len(entry.Raw) != len(types) {
+			return "", fmt.Errorf("Go function %s signature changed while planning", name)
+		}
+		if !goAllScalarTypes(types, sig) {
+			fmt.Fprintf(os.Stderr, "golang-anything: Go function %s uses a scalar spelling the recorder cannot write; it is skipped\n", name)
+			continue
+		}
+		for _, args := range goPlanCalls(types) {
+			lits, ok := goLiterals(args, types)
+			if !ok {
+				continue
+			}
+			goWriteCall(&b, name, sig, lits)
+			wroteCall = true
+		}
+	}
+
+	for _, input := range extras {
+		if len(only) > 0 && !only[input.Fn] {
+			continue
+		}
+		if _, planned := plan[input.Fn]; !planned {
+			fmt.Fprintf(os.Stderr, "golang-anything: note: %s is not a bridgeable export of this Go package\n", input.Fn)
+			continue
+		}
+		sig, ok := sigs[input.Fn]
+		if !ok {
+			fmt.Fprintf(os.Stderr, "golang-anything: note: %s has no Go declaration in this package\n", input.Fn)
+			continue
+		}
+		if len(input.Args) != len(sig.Params) {
+			fmt.Fprintf(os.Stderr, "golang-anything: note: %s takes %d argument(s), the input has %d\n", input.Fn, len(sig.Params), len(input.Args))
+			continue
+		}
+		types := make([]string, len(sig.Params))
+		for i, p := range sig.Params {
+			types[i] = p.Type
+		}
+		lits := make([]string, len(input.Args))
+		valid := sig.Valid && goAllScalarTypes(types, sig)
+		for i, arg := range input.Args {
+			if !valid {
+				break
+			}
+			lit, ok := goInputLiteral(arg, sig.Params[i].Type)
+			if !ok {
+				fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n", input.Fn, i, sig.Params[i].Type)
+				valid = false
+				break
+			}
+			lits[i] = lit
+		}
+		if valid {
+			goWriteCall(&b, input.Fn, sig, lits)
+			wroteCall = true
+		}
+	}
+	if !wroteCall {
+		return "", fmt.Errorf("no scalar Go calls could be generated for this package")
+	}
+	b.WriteString("}\n")
+	return b.String(), nil
+}
+
+func goWriteCall(b *strings.Builder, name string, sig goSignature, lits []string) {
+	fmt.Fprintf(b, "\trun(%q, []any{%s}, func() (any, error) {\n", name, strings.Join(lits, ", "))
+	argText := strings.Join(lits, ", ")
+	switch {
+	case sig.HasResult && sig.ReturnsError:
+		fmt.Fprintf(b, "\t\tv, err := unit.%s(%s)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn v, nil\n", name, argText)
+	case sig.HasResult:
+		fmt.Fprintf(b, "\t\tv := unit.%s(%s)\n\t\treturn v, nil\n", name, argText)
+	case sig.ReturnsError:
+		fmt.Fprintf(b, "\t\terr := unit.%s(%s)\n\t\treturn nil, err\n", name, argText)
+	default:
+		fmt.Fprintf(b, "\t\tunit.%s(%s)\n\t\treturn nil, nil\n", name, argText)
+	}
+	b.WriteString("\t})\n")
+}
+
+func goAllScalarTypes(params []string, sig goSignature) bool {
+	for _, typ := range params {
+		if !goRecorderScalar(typ) {
+			return false
+		}
+	}
+	if sig.HasResult && !goRecorderScalar(sig.Returns) {
+		return false
+	}
+	return true
+}
+
+func goRecorderScalar(t string) bool {
+	switch t {
+	case "bool", "string",
+		"int", "int8", "int16", "int32", "int64",
+		"uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"byte", "rune", "float32", "float64":
+		return true
+	}
+	return false
+}
+
+// goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
+// per Go predeclared type so uint8 never receives 4294967295 and int8 never receives 1<<20.
+func goPlanCalls(types []string) [][]any {
+	if len(types) == 0 {
+		return [][]any{{}}
+	}
+	tables := make([][]any, len(types))
+	longest := 0
+	for i, typ := range types {
+		tables[i] = goValues(typ)
+		if len(tables[i]) > longest {
+			longest = len(tables[i])
+		}
+	}
+	var calls [][]any
+	for i := 0; i < longest; i++ {
+		args := make([]any, len(tables))
+		for j := range tables {
+			args[j] = tables[j][i%len(tables[j])]
+		}
+		calls = append(calls, args)
+	}
+	const head = 6
+	truncated := make([][]any, len(tables))
+	for i := range tables {
+		if len(tables[i]) > head {
+			truncated[i] = tables[i][:head]
+		} else {
+			truncated[i] = tables[i]
+		}
+	}
+	if len(truncated) <= 3 {
+		stack := [][]any{{}}
+		for _, column := range truncated {
+			var next [][]any
+			for _, prefix := range stack {
+				for _, v := range column {
+					row := append(append([]any{}, prefix...), v)
+					next = append(next, row)
+				}
+			}
+			stack = next
+		}
+		calls = append(calls, stack...)
+	} else {
+		for j := range truncated {
+			for _, v := range tables[j] {
+				args := make([]any, len(tables))
+				for k := range tables {
+					args[k] = tables[k][0]
+				}
+				args[j] = v
+				calls = append(calls, args)
+			}
+		}
+	}
+	return calls
+}
+
+func goValues(typ string) []any {
+	signed := func(values ...int64) []any {
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
+		}
+		return out
+	}
+	unsigned := func(values ...uint64) []any {
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
+		}
+		return out
+	}
+	floats := func(values ...float64) []any {
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
+		}
+		return out
+	}
+	switch typ {
+	case "int8":
+		return signed(0, 1, -1, 2, 7, -13, 100, -128, 127)
+	case "int16":
+		return signed(0, 1, -1, 2, 7, -13, 100, 12345, -32768, 32767)
+	case "int32", "rune":
+		return signed(0, 1, -1, 2, 7, -13, 100, 1<<20, -(1 << 20), math.MaxInt32, math.MinInt32)
+	case "int", "int64":
+		return signed(0, 1, -1, 2, 7, -13, 100, 1<<20, -(1 << 20), 1<<62, -(1 << 62))
+	case "uint8", "byte":
+		return unsigned(0, 1, 2, 7, 9, 10, 100, 127, 255)
+	case "uint16":
+		return unsigned(0, 1, 2, 7, 9, 10, 100, 1000, 65535)
+	case "uint", "uint32", "uintptr":
+		return unsigned(0, 1, 2, 7, 9, 10, 100, 1<<20, math.MaxUint32)
+	case "uint64":
+		return unsigned(0, 1, 2, 7, 9, 10, 100, 1<<20, 1<<62, math.MaxUint64)
+	case "float32":
+		return floats(0, 1, -1, 2, 0.5, -0.5, 1e6, -1e6, 3, math.NaN(), math.Inf(1), math.Inf(-1))
+	case "float64":
+		return floats(0, 1, -1, 2, 0.5, -0.5, 1e6, -1e6, 3, math.NaN(), math.Inf(1), math.Inf(-1), math.SmallestNonzeroFloat64)
+	case "bool":
+		return []any{true, false}
+	case "string":
+		values := pool.Values()
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
+		}
+		return out
+	}
+	return nil
+}
+
+func goLiterals(values []any, types []string) ([]string, bool) {
+	out := make([]string, len(values))
+	for i, value := range values {
+		lit, ok := goLiteral(value, types[i])
+		if !ok {
+			return nil, false
+		}
+		out[i] = lit
+	}
+	return out, true
+}
+
+func goLiteral(value any, typ string) (string, bool) {
+	switch typ {
+	case "bool":
+		v, ok := value.(bool)
+		if !ok {
+			return "", false
+		}
+		return strconv.FormatBool(v), true
+	case "string":
+		v, ok := value.(string)
+		if !ok {
+			return "", false
+		}
+		return strconv.Quote(v), true
+	case "int", "int8", "int16", "int32", "int64", "rune":
+		v, ok := value.(int64)
+		if !ok {
+			return "", false
+		}
+		return fmt.Sprintf("%s(%d)", typ, v), true
+	case "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte":
+		v, ok := value.(uint64)
+		if !ok {
+			return "", false
+		}
+		return fmt.Sprintf("%s(%d)", typ, v), true
+	case "float32", "float64":
+		v, ok := value.(float64)
+		if !ok {
+			return "", false
+		}
+		return goFloatLiteral(v, typ), true
+	}
+	return "", false
+}
+
+func goFloatLiteral(v float64, typ string) string {
+	core := ""
+	switch {
+	case math.IsNaN(v):
+		core = "nan64()"
+	case math.IsInf(v, 1):
+		core = "posInf64()"
+	case math.IsInf(v, -1):
+		core = "negInf64()"
+	case v == 0 && math.Signbit(v):
+		core = "negativeZero64()"
+	default:
+		core = strconv.FormatFloat(v, 'g', -1, 64)
+	}
+	return typ + "(" + core + ")"
+}
+
+func goInputLiteral(value any, typ string) (string, bool) {
+	switch typ {
+	case "bool":
+		v, ok := value.(bool)
+		if !ok {
+			return "", false
+		}
+		return strconv.FormatBool(v), true
+	case "string":
+		v, ok := value.(string)
+		if !ok {
+			return "", false
+		}
+		return strconv.Quote(v), true
+	case "int", "int8", "int16", "int32", "int64", "rune":
+		n, ok := goInputSigned(value)
+		if !ok || !goSignedFits(typ, n) {
+			return "", false
+		}
+		return fmt.Sprintf("%s(%d)", typ, n), true
+	case "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte":
+		n, ok := goInputUnsigned(value)
+		if !ok || !goUnsignedFits(typ, n) {
+			return "", false
+		}
+		return fmt.Sprintf("%s(%d)", typ, n), true
+	case "float32", "float64":
+		f, ok := goInputFloat(value)
+		if !ok {
+			return "", false
+		}
+		if typ == "float32" && (f > math.MaxFloat32 || f < -math.MaxFloat32) {
+			return "", false
+		}
+		return goFloatLiteral(f, typ), true
+	}
+	return "", false
+}
+
+func goInputSigned(value any) (int64, bool) {
+	switch x := value.(type) {
+	case int:
+		return int64(x), true
+	case int8:
+		return int64(x), true
+	case int16:
+		return int64(x), true
+	case int32:
+		return int64(x), true
+	case int64:
+		return x, true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || x < -9223372036854775808.0 || x >= 9223372036854775808.0 {
+			return 0, false
+		}
+		return int64(x), true
+	}
+	return 0, false
+}
+
+func goInputUnsigned(value any) (uint64, bool) {
+	switch x := value.(type) {
+	case uint:
+		return uint64(x), true
+	case uint8:
+		return uint64(x), true
+	case uint16:
+		return uint64(x), true
+	case uint32:
+		return uint64(x), true
+	case uint64:
+		return x, true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || x < 0 || x >= 18446744073709551616.0 {
+			return 0, false
+		}
+		return uint64(x), true
+	}
+	return 0, false
+}
+
+func goInputFloat(value any) (float64, bool) {
+	switch x := value.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+func goSignedFits(typ string, n int64) bool {
+	switch typ {
+	case "int8", "rune":
+		return n >= math.MinInt8 && n <= math.MaxInt8
+	case "int16":
+		return n >= math.MinInt16 && n <= math.MaxInt16
+	case "int32":
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	case "int":
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	}
+	return true
+}
+
+func goUnsignedFits(typ string, n uint64) bool {
+	switch typ {
+	case "uint8", "byte":
+		return n <= math.MaxUint8
+	case "uint16":
+		return n <= math.MaxUint16
+	case "uint", "uint32", "uintptr":
+		return n <= math.MaxUint32
+	}
+	return true
+}
+
+// Check that the expected Go toolchain is present with a useful error before generating a module.
+func goToolchainAvailable() error {
+	if _, err := exec.LookPath("go"); err != nil {
+		return fmt.Errorf("go toolchain not found: %w", err)
+	}
+	return nil
+}

@@ -10,9 +10,14 @@ package scaffold
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -57,6 +62,13 @@ func Run(opts Options) ([]string, error) {
 	if err := os.MkdirAll(filepath.Join(opts.CrateDir, "cmd", "godriver"), 0o755); err != nil {
 		return nil, err
 	}
+	goUnit := goSourceUnit(opts.Unit.Files)
+	var goSigs map[string]goSignature
+	if goUnit {
+		// analyze deliberately keeps one Export shape for every language. The Go parser is read a
+		// second time for the two facts it drops: parameter names and whether the last result is error.
+		goSigs = scaffoldGoSignatures(opts.CrateDir, opts.Unit)
+	}
 	portPath := filepath.Join(opts.CrateDir, "port.go")
 	if _, err := os.Stat(portPath); err == nil && !opts.Force && !opts.SkipPort {
 		return nil, fmt.Errorf("%s exists: pass --force to overwrite the stubs", portPath)
@@ -78,6 +90,11 @@ type Fn func(args []any) (any, error)
 var Registry = map[string]Fn{
 `, opts.Unit.ID, "cases.jsonl")
 	names := goNames(opts.Unit.Exports)
+	if goUnit {
+		// Go exports are already exported identifiers. The generic []any wrapper gets a lower-case
+		// port-prefixed name so the real exported name can carry the native typed signature.
+		names = goWrapperNames(opts.Unit.Exports)
+	}
 	// One key per name: the driver dispatches on the name the recording carries, and Java overloads share it.
 	// The later ones get a stub with a unique Go name and a note, rather than a duplicate map key that stops
 	// the crate compiling at all (`CharUtils` has three `toChar`).
@@ -104,14 +121,18 @@ func %s(args []any) (any, error) {
 		if seenTwice := !strings.HasSuffix(gname, goName(e.Name)) && gname != goName(e.Name); seenTwice {
 			fmt.Fprintf(&buf, "// %s is an overload of %s and is not reachable through the registry: the wire names a call by its bare name (%q), and Go allows one entry per key.\n", gname, e.Name, e.Name)
 		}
+		typed := typedStub(e, opts.Unit.Files, gname)
+		if goUnit {
+			sig, known := goSigs[e.Name]
+			typed = goTypedStub(e, sig, known, gname)
+		}
 		fmt.Fprintf(&buf, `// %s ports %s from %s (line %d, %d parameters).
 // Signature: %s
 func %s(args []any) (any, error) {
 	return nil, fmt.Errorf("not implemented: port %s")
 }
 
-%s`, gname, e.Name, opts.Unit.ID, e.Line, len(e.Params), signature(e), gname, e.Name,
-			typedStub(e, opts.Unit.Files, gname))
+%s`, gname, e.Name, opts.Unit.ID, e.Line, len(e.Params), signature(e), gname, e.Name, typed)
 	}
 	formatted, err := format.Source(buf.Bytes())
 	if err != nil {
@@ -141,7 +162,7 @@ func %s(args []any) (any, error) {
   "exports": [%s],
   "wire": "json"
 }
-`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports))
+`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports, goSigs))
 	manifestPath := filepath.Join(opts.CrateDir, "golang-anything.json")
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
 		return nil, err
@@ -181,7 +202,11 @@ func quoteList(items []string) string {
 
 // exportList is the manifest's export list: what the driver dispatches, the types the generator needs,
 // the throw lines the gate insists on, and the reason an export stays in the original.
-func exportList(exports []analyze.Export) string {
+func exportList(exports []analyze.Export, signatures ...map[string]goSignature) string {
+	var goSigs map[string]goSignature
+	if len(signatures) > 0 {
+		goSigs = signatures[0]
+	}
 	parts := make([]string, len(exports))
 	for i, e := range exports {
 		types := make([]string, len(e.Params))
@@ -196,6 +221,17 @@ func exportList(exports []analyze.Export) string {
 			e.Name, strings.Join(types, ","), e.Returns, e.Line, strings.Join(throws, ","), e.Blocked, e.Receiver)
 		if e.Extension {
 			parts[i] = strings.TrimSuffix(parts[i], "}") + `,"extension":true}`
+		}
+		if sig, ok := goSigs[e.Name]; ok {
+			// Optional Go fields: existing languages omit them, so a reader of older manifests sees
+			// exactly the same shape. param_names and returns_error complete the native signature;
+			// params and returns already carry the native predeclared types.
+			names := make([]string, len(sig.Params))
+			for j, p := range sig.Params {
+				names[j] = fmt.Sprintf("%q", p.Name)
+			}
+			parts[i] = strings.TrimSuffix(parts[i], "}") +
+				`,"param_names":[` + strings.Join(names, ",") + `],"returns_error":` + strconv.FormatBool(sig.ReturnsError) + `}`
 		}
 	}
 	return strings.Join(parts, ",")
@@ -322,8 +358,243 @@ func goType(t string, javaLike bool) string {
 		return "string"
 	case "bool", "boolean":
 		return "bool"
+	// Go's predeclared scalar spellings are already Go types. Keeping them exact matters for unsigned
+	// values and for widths smaller than int.
+	case "int8", "int16", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"byte", "rune", "float32", "complex64", "complex128":
+		return typ
 	}
 	return ""
+}
+
+// goSignature is the exact Go declaration analyze's language-neutral Export cannot carry.
+type goSignature struct {
+	Params       []goSignatureParam
+	Returns      string
+	ReturnsError bool
+	HasResult    bool
+	Valid        bool
+}
+
+type goSignatureParam struct {
+	Name string
+	Type string
+}
+
+func goSourceUnit(files []string) bool {
+	return len(files) > 0 && strings.EqualFold(filepath.Ext(files[0]), ".go")
+}
+
+// scaffoldGoSignatures finds the original package root by walking up from the crate (the same layout
+// record uses) and reads the declarations there. When the source is not reachable the optional fields
+// and the native typed stub are simply omitted; scaffold still produces a valid generic port.
+func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSignature {
+	root := findGoSourceRoot(crateDir, unit.Files)
+	if root == "" {
+		return nil
+	}
+	out := map[string]goSignature{}
+	for _, rel := range unit.Files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		fset := token.NewFileSet()
+		file, _ := parser.ParseFile(fset, full, nil, parser.AllErrors|parser.SkipObjectResolution)
+		if file == nil {
+			continue
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
+				continue
+			}
+			out[fn.Name.Name] = scaffoldGoSignatureOf(fn)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func scaffoldGoSignatureOf(fn *ast.FuncDecl) goSignature {
+	sig := goSignature{Valid: true}
+	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
+		sig.Valid = false
+	}
+	for _, field := range fn.Type.Params.List {
+		typ := types.ExprString(field.Type)
+		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
+			sig.Valid = false
+		}
+		if len(field.Names) == 0 {
+			sig.Params = append(sig.Params, goSignatureParam{Type: typ})
+			continue
+		}
+		for _, name := range field.Names {
+			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ})
+		}
+	}
+	var results []ast.Expr
+	if fn.Type.Results != nil {
+		for _, field := range fn.Type.Results.List {
+			n := len(field.Names)
+			if n == 0 {
+				n = 1
+			}
+			for i := 0; i < n; i++ {
+				results = append(results, field.Type)
+			}
+		}
+	}
+	if len(results) > 0 && types.ExprString(results[len(results)-1]) == "error" {
+		sig.ReturnsError = true
+		results = results[:len(results)-1]
+	}
+	switch len(results) {
+	case 0:
+	case 1:
+		sig.HasResult = true
+		sig.Returns = types.ExprString(results[0])
+	default:
+		sig.Valid = false
+	}
+	return sig
+}
+
+// findGoSourceRoot climbs from the crate until every unit file exists at the same level. The crate
+// normally lives under the analyzed repository, which is why this finds the package without a new
+// CLI flag.
+func findGoSourceRoot(crateDir string, files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	dir, err := filepath.Abs(crateDir)
+	if err != nil {
+		return ""
+	}
+	for {
+		all := true
+		for _, rel := range files {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+				all = false
+				break
+			}
+		}
+		if all {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// goWrapperNames gives the generic []any wrappers lower-case names that do not collide with the
+// exported native typed functions (or with each other when the Go package exports similar names).
+func goWrapperNames(exports []analyze.Export) []string {
+	used := map[string]bool{"Fn": true, "Registry": true, "DecodeArgs": true, "UTF16": true, "AbortSignal": true}
+	for _, e := range exports {
+		if isGoIdent(e.Name) {
+			used[e.Name] = true
+		}
+	}
+	names := make([]string, len(exports))
+	for i, e := range exports {
+		base := "port" + goName(e.Name)
+		if !isGoIdent(base) || goKeywords[base] {
+			base = "portFn"
+		}
+		name := base
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s%d", base, n)
+		}
+		used[name] = true
+		names[i] = name
+	}
+	return names
+}
+
+// goTypedStub emits the typed entry point under the original exported Go name. The generic wrapper is
+// separate (portX), so both shapes coexist: Registry keeps the wire contract and Go callers get the
+// native signature, including a bare error result and an optional trailing error.
+func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) string {
+	if e.Blocked != "" || !known || !sig.Valid || !isGoIdent(e.Name) {
+		return ""
+	}
+	switch e.Name {
+	case "Fn", "Registry", "DecodeArgs", "UTF16", "AbortSignal", "Text":
+		return ""
+	}
+	for _, p := range sig.Params {
+		if !goNativeScalar(p.Type) {
+			return ""
+		}
+	}
+	if sig.HasResult && !goNativeScalar(sig.Returns) {
+		return ""
+	}
+	params := make([]string, len(sig.Params))
+	args := make([]string, len(sig.Params))
+	for i, p := range sig.Params {
+		name := p.Name
+		if name == "" || name == "_" || !isGoIdent(name) || goShadowed(name) {
+			name = fmt.Sprintf("arg%d", i)
+		}
+		params[i] = name + " " + p.Type
+		args[i] = name
+	}
+	call := fmt.Sprintf("%s([]any{%s})", generic, strings.Join(args, ", "))
+	returnType := ""
+	switch {
+	case sig.HasResult && sig.ReturnsError:
+		returnType = "(" + sig.Returns + ", error)"
+	case sig.HasResult:
+		returnType = sig.Returns
+	case sig.ReturnsError:
+		returnType = "error"
+	}
+	zero := "0"
+	if sig.HasResult {
+		switch sig.Returns {
+		case "string":
+			zero = `""`
+		case "bool":
+			zero = "false"
+		}
+	}
+	var body string
+	switch {
+	case sig.HasResult && sig.ReturnsError:
+		body = fmt.Sprintf("\tv, err := %s\n\tif err != nil {\n\t\treturn %s, err\n\t}\n\ttyped, ok := v.(%s)\n\tif !ok {\n\t\treturn %s, fmt.Errorf(\"port %s: %%T is not %s\", v)\n\t}\n\treturn typed, nil\n", call, zero, sig.Returns, zero, e.Name, sig.Returns)
+	case sig.HasResult:
+		body = fmt.Sprintf("\tv, err := %s\n\tif err != nil {\n\t\treturn %s\n\t}\n\ttyped, ok := v.(%s)\n\tif !ok {\n\t\treturn %s\n\t}\n\treturn typed\n", call, zero, sig.Returns, zero)
+	case sig.ReturnsError:
+		body = fmt.Sprintf("\t_, err := %s\n\treturn err\n", call)
+	default:
+		body = fmt.Sprintf("\t_, _ = %s\n", call)
+	}
+	return fmt.Sprintf(`// %s is the native typed entry point for %s. It delegates to %s until you write the body.
+func %s(%s)%s {
+%s}
+
+`, e.Name, e.Name, generic, e.Name, strings.Join(params, ", "), func() string {
+		if returnType == "" {
+			return ""
+		}
+		return " " + returnType
+	}(), body)
+}
+
+func goNativeScalar(t string) bool {
+	switch t {
+	case "bool", "string",
+		"int", "int8", "int16", "int32", "int64",
+		"uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"byte", "rune", "float32", "float64", "complex64", "complex128":
+		return true
+	}
+	return false
 }
 
 // goKeywords are the words a Go function cannot be called. `symfony/console`'s `TreeStyle::default()` produced

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Go 源语言 record/scaffold（P1）**：`record` 支持 `.go` package driver、标量参数/结果和 trailing error、`--inputs/--only`、Go 多文件组合指纹；scaffold 生成 Go native 签名 stub；新增 `internal/record/go_recorder.go` 与测试，gate 尚未消费 source_files。
 - **HTTP replay 后端**：新增 `internal/app/http_replay.go`（读取 capture 的 manifest/TOML/body，启动 build、PORT 注入、状态/头/body 比较）及 Unix 进程组清理测试；尚未接 CLI。
 - **`spec check --json --run` 修正**：main 改用 CheckWithRun/RunCasesFor，JSON 输出单文档，check 失败时不执行 run，文本显示 missing。
 - **`app shadow` 后端与 CLI**：实现实时 HTTP shadow（upstream/build 双路、sampling/prefix、脱敏 mismatches、--keep inputs）并接入 `app shadow`，输出 JSON；新增 internal/app/shadow.go 与测试。

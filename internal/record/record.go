@@ -370,6 +370,63 @@ func Run(opts Options) (Summary, error) {
 				"GOLANG_ANYTHING_PY_ROOT="+root,
 				"GOLANG_ANYTHING_PY_MODULE="+pythonModuleName(opts.Unit.Files[0]))
 		}
+	case "go":
+		if err := goToolchainAvailable(); err != nil {
+			return Summary{}, err
+		}
+		var goExtras []inputCall
+		if extra != "" {
+			goExtras, err = readInputCalls(extra)
+			if err != nil {
+				return Summary{}, err
+			}
+		}
+		// A Go unit is one package directory, possibly several files. The driver calls the exported free
+		// functions directly through a module that requires and replaces the package's own module.
+		sourceRoot := planRoot(opts.CrateDir, opts.Unit.Files[0])
+		sigs, err := goSignatures(sourceRoot, opts.Unit.Files)
+		if err != nil {
+			return Summary{}, err
+		}
+		driverDir, err := prepareGoRecorder(work, opts, filepath.Dir(unitPath), sourceRoot, plan, sigs, goExtras)
+		if err != nil {
+			return Summary{}, err
+		}
+		cmd = exec.CommandContext(ctx, "go", "run", "-mod=mod", ".")
+		cmd.Dir = driverDir
+		// A go.work above the package would otherwise replace the original module with a workspace copy,
+		// hiding the exact source files the fingerprint was taken from.
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		// The Go driver writes JSONL to stdout while every other language writes the path it was
+		// handed. Capture it into the same staged file, then publish it with the same atomic rename.
+		stagedFile, openErr := os.Create(staged)
+		if openErr != nil {
+			return Summary{}, openErr
+		}
+		cmd.Stdout = stagedFile
+		cmd.Stderr = os.Stderr
+		runErr := cmd.Run()
+		closeErr := stagedFile.Close()
+		if runErr != nil {
+			_ = os.Remove(staged)
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Go case runs too long, "+
+					"so add real inputs with --inputs instead", limit)
+			}
+			return Summary{}, fmt.Errorf("recording the Go package failed: %w", runErr)
+		}
+		if closeErr != nil {
+			_ = os.Remove(staged)
+			return Summary{}, closeErr
+		}
+		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		list, err := cases.Read(out)
+		if err != nil {
+			return Summary{}, err
+		}
+		return summarise(list, unitPath, opts, work, throws)
 	case "rust":
 		// A Rust unit that sits in a crate is recorded through cargo, so `use serde_json::Value` and
 		// `use crate::Engine` resolve the way they do in the project; a standalone file still goes through
@@ -933,11 +990,24 @@ func Run(opts Options) (Summary, error) {
 // summarise is what happens after any recorder has written cases.jsonl: the source fingerprint, the count
 // and the optional coverage run. Every language shares it, so a new recorder only has to produce the file.
 func summarise(list []cases.Case, unitPath string, opts Options, work string, throws int) (Summary, error) {
-	raw, err := os.ReadFile(unitPath)
-	if err != nil {
-		return Summary{}, err
+	var err error
+	unitFingerprint := ""
+	var sourceFiles []SourceFingerprint
+	if isGoUnit(opts.Unit) {
+		// One Go Unit is a package directory. Its recording is fresh only while every file in the
+		// package is unchanged, so the combined hash covers the sorted paths and bytes.
+		root := planRoot(opts.CrateDir, opts.Unit.Files[0])
+		sourceFiles, unitFingerprint, err = FingerprintSources(root, opts.Unit.Files)
+		if err != nil {
+			return Summary{}, err
+		}
+	} else {
+		raw, err := os.ReadFile(unitPath)
+		if err != nil {
+			return Summary{}, err
+		}
+		unitFingerprint = fingerprint.Of(raw)
 	}
-	unitFingerprint := fingerprint.Of(raw)
 	casesSHA := ""
 	if casesRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cases.jsonl")); err == nil {
 		casesSHA = fingerprint.Of(casesRaw)
@@ -952,6 +1022,9 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	}
 	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
 		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
+	if isGoUnit(opts.Unit) {
+		meta["source_files"] = sourceFiles
+	}
 	if err := os.WriteFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta), 0o644); err != nil {
 		return Summary{}, err
 	}
@@ -1382,6 +1455,8 @@ func runtimeFor(file string) (string, error) {
 		return "csharp", nil
 	case strings.HasSuffix(file, ".ps1"), strings.HasSuffix(file, ".psm1"):
 		return "powershell", nil
+	case strings.HasSuffix(file, ".go"):
+		return "go", nil
 	case strings.HasSuffix(file, ".rs"):
 		return "rust", nil
 	case strings.HasSuffix(file, ".lua"):
@@ -1403,7 +1478,7 @@ func runtimeFor(file string) (string, error) {
 		return "node", nil
 	}
 	return "", fmt.Errorf("%s: no recorder for this language yet. The ones that have one: TypeScript/JavaScript "+
-		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
+		"(.ts .tsx .mts .cts .js .jsx .mjs .cjs), Go (.go), Python (.py .pyi), Ruby (.rb .rake), PHP (.php), Java (.java), "+
 		"Kotlin (.kt .kts), C# (.cs), PowerShell (.ps1 .psm1), C/C++ (.c .cc .cpp .cxx .hpp .hh), Rust (.rs) and "+
 		"Swift (.swift), Lua (.lua), Bash (.sh .bash) and Elixir (.ex .exs), Scala (.scala .sc). analyze reads more than it can record, which is why the plan says which languages it found", file)
 }
@@ -1641,14 +1716,16 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		Crate   string   `json:"crate"`
 		Files   []string `json:"files"`
 		Exports []struct {
-			Name       string   `json:"name"`
-			Params     []string `json:"params"`
-			Returns    string   `json:"returns"`
-			Line       int      `json:"line"`
-			Blocked    string   `json:"blocked"`
-			Receiver   string   `json:"receiver"`
-			Extension  bool     `json:"extension"`
-			ThrowLines []int    `json:"throw_lines"`
+			Name         string   `json:"name"`
+			Params       []string `json:"params"`
+			Returns      string   `json:"returns"`
+			Line         int      `json:"line"`
+			Blocked      string   `json:"blocked"`
+			Receiver     string   `json:"receiver"`
+			Extension    bool     `json:"extension"`
+			ThrowLines   []int    `json:"throw_lines"`
+			ParamNames   []string `json:"param_names"`
+			ReturnsError *bool    `json:"returns_error"`
 		} `json:"exports"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -1708,7 +1785,7 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 		return fmt.Errorf("golang-anything.json files do not match the analyzed unit (manifest-only: %s; unit-only: %s) — re-scaffold",
 			strings.Join(fileExtra, ", "), strings.Join(fileMissing, ", "))
 	}
-	if m.Unit != "" && !wantFiles[m.Unit] {
+	if m.Unit != "" && !wantFiles[m.Unit] && !isGoUnit(unit) {
 		return fmt.Errorf("golang-anything.json files do not include its unit %q — re-scaffold", m.Unit)
 	}
 	have := map[string]analyze.Export{}
@@ -1755,6 +1832,27 @@ func manifestMatchesUnit(crateDir string, unit analyze.Unit) error {
 			me.Returns != ue.Returns || me.Line != ue.Line || me.Blocked != ue.Blocked || me.Receiver != ue.Receiver ||
 			me.Extension != ue.Extension || fmt.Sprint(me.ThrowLines) != fmt.Sprint(ue.ThrowLines) {
 			return fmt.Errorf("golang-anything.json export %q does not match the analyzed unit — re-scaffold", me.Name)
+		}
+		if isGoUnit(unit) {
+			if me.ParamNames != nil {
+				names := make([]string, len(ue.Params))
+				for i, p := range ue.Params {
+					names[i] = p.Name
+				}
+				if strings.Join(me.ParamNames, "\x00") != strings.Join(names, "\x00") {
+					return fmt.Errorf("golang-anything.json export %q param_names do not match the Go source — re-scaffold", me.Name)
+				}
+			}
+			if me.ReturnsError != nil {
+				sigs, err := goSignatureForUnit(crateDir, unit)
+				if err != nil {
+					return fmt.Errorf("reading Go signatures for manifest check: %w", err)
+				}
+				sig, ok := sigs[ue.Name]
+				if !ok || sig.ReturnsError != *me.ReturnsError {
+					return fmt.Errorf("golang-anything.json export %q returns_error does not match the Go source — re-scaffold", me.Name)
+				}
+			}
 		}
 	}
 	return nil
