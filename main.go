@@ -40,6 +40,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
+	"github.com/XiaoBinGan/golang-anything/internal/junit"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
 	"github.com/XiaoBinGan/golang-anything/internal/mutate"
@@ -631,6 +632,7 @@ func runDiff(args []string, gate bool) error {
 	shown := fs.Int("shown", 20, "mismatches to print")
 	heldout := fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
 	heldoutSeed := fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
+	junitFrom := fs.String("junit-from", "", "write a JUnit XML report for the recorded-case results")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("diff takes one crate folder")
@@ -772,6 +774,11 @@ func runDiff(args []string, gate bool) error {
 	}
 	if !gate {
 		return nil
+	}
+	if *junitFrom != "" {
+		if err := junit.Write(*junitFrom, out); err != nil {
+			return err
+		}
 	}
 	throws, blocked, err := manifestChecks(crate)
 	if err != nil {

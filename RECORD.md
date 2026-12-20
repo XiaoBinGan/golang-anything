@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（443 条）
+## 四、让检查本身可信（444 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add gate --junit-from**
+  - 深度补齐：上游 gate 支持 JUnit 输出；当前 gate 只有文本/退出码。
+  - 实现：`internal/junit` 把 diff.Outcome 转为每函数 testcase 的 JUnit XML；main 的 gate 增加 `--junit-from FILE`；测试 `TestFromDiff`。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add bench compare**
   - 深度补齐：上游 `bench --compare before.json after.json` 可按函数比较；当前 bench 只能测量不能比较保存结果。
   - 实现：`internal/bench/compare.go` 读取两份 Result JSON，按函数 join 输出 Before/After port/original ns 与 speedup；main 增加 repeatable `--compare`；测试 `TestCompareFiles`。
