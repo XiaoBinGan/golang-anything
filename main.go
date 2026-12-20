@@ -4383,6 +4383,7 @@ func checkManifestFresh(crateDir string) error {
 	}
 	if manifestParsed && m.Unit != "" {
 		listed := false
+		unitClean := filepath.ToSlash(filepath.Clean(m.Unit))
 		seen := map[string]bool{}
 		for _, f := range m.Files {
 			clean := filepath.ToSlash(filepath.Clean(f))
@@ -4393,7 +4394,7 @@ func checkManifestFresh(crateDir string) error {
 				return fmt.Errorf("gate: stale manifest: golang-anything.json repeats file %q — re-record", f)
 			}
 			seen[f] = true
-			if f == m.Unit {
+			if f == m.Unit || (unitClean != "" && filepath.ToSlash(filepath.Dir(clean)) == unitClean) {
 				listed = true
 			}
 		}

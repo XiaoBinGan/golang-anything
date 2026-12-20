@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Go package manifest freshness 修复**：`checkManifestFresh` 允许 `unit="."`/包目录的 files 为该目录下的源文件，不再把 Go 包误报为“files 不含 unit”。
 - **Go package unit 定位修复**：planRoot 跳过带 golang-anything.json 的生成 crate，修复 Go 包 unit 为 `.` 时 `record` 找不到源仓库的问题；新增回归测试。
 - **Go package freshness**：gate 的 checkRecordingFresh 识别 recorded-from.json 的 `source_files`，按 Go 多文件组合指纹核对记录；覆盖包目录 `unit` 路径。
 - **`app replay` HTTP 接线**：检测 `golang-anything-cases/golang-anything.json` 的 `http` 配置时走 ReplayHTTP，支持 `--build` 与 `--json`；否则保留 CLI `--command` 回放。
