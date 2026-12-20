@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`coverage --interval`（基础版）**：支持 repeatable `--interval FUNCTION:INDEX:LOWER:UPPER`，统计 recorded cases 中数字参数落入区间的命中数；新增 `internal/coverage/interval.go` 与测试。
 - **`log` 审计扩展（基础）**：`build`、`front-door new/wire/lift` 成功后追加 `work/audit.jsonl`，`log` 可回看这些动作。
 - **`app capture` / `shadow-replay` / `client-check`（兼容入口）**：`capture` 复用 CLI `app record`，`shadow-replay`/`client-check` 复用 `app replay`；完整 HTTP 抓包/shadow 依赖回放尚未移植，PARITY 仍按部分实现记录。
 - **`front-door drift`（基础版）**：`golang-anything front-door drift [--binary FILE] <dir>` 比较生成源文件与构建二进制 mtime，发现二进制缺失或源文件更新时报告 stale；新增 `internal/frontdoor/drift.go` 与测试。

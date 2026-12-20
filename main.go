@@ -1596,6 +1596,8 @@ func runLog(args []string) error {
 func runCoverage(args []string) error {
 	fs := flag.NewFlagSet("coverage", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	var intervals multiValue
+	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("coverage takes one crate folder")
@@ -1603,6 +1605,13 @@ func runCoverage(args []string) error {
 	r, err := coverage.Load(fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	var ivs []coverage.Interval
+	if len(intervals) > 0 {
+		ivs, err = coverage.AuditIntervals(fs.Arg(0), intervals)
+		if err != nil {
+			return err
+		}
 	}
 	if *jsonOut {
 		raw, err := r.JSON()
@@ -1616,6 +1625,9 @@ func runCoverage(args []string) error {
 		fmt.Printf("line coverage: %d/%d (%.1f%%)\n", r.Lines.Covered, r.Lines.Total, r.Lines.Percent)
 	} else {
 		fmt.Println("line coverage: not measured")
+	}
+	for _, iv := range ivs {
+		fmt.Printf("interval %s[%d] in [%g,%g]: %d/%d cases\n", iv.Function, iv.Index, iv.Lower, iv.Upper, iv.Hits, iv.Total)
 	}
 	for _, fn := range r.Functions {
 		fmt.Printf("  %s: %d cases\n", fn.Name, fn.Cases)
