@@ -2953,6 +2953,7 @@ func runReport(args []string) error {
 	out := fs.String("out", "", "output folder; defaults to the crate")
 	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
+	jsonOut := fs.Bool("json", false, "print the report card as JSON")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("report takes one crate folder")
@@ -2962,6 +2963,14 @@ func runReport(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(card, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
 	}
 	fmt.Print(card.Text())
 	fmt.Printf("Wrote %s and %s\n", card.Markdown, card.SVG)
@@ -3471,6 +3480,7 @@ func runProfile(args []string) error {
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	top := fs.Int("top", 12, "hot functions to show")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
+	jsonOut := fs.Bool("json", false, "print the profile as JSON")
 	parseInterspersedFlags(fs, pre)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("profile takes one repository root")
@@ -3488,6 +3498,14 @@ func runProfile(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(rep, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
 	}
 	fmt.Print(rep.Markdown())
 	return nil
