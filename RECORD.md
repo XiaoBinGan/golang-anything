@@ -507,9 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（446 条）
+## 四、让检查本身可信（447 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add record timeout option**
+  - 深度补齐：`record` 命令行没有暴露 Timeout；新增 `--timeout` 并传入录制选项。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add messages comparison option**
   - 深度补齐：上游 record/gate 支持 `--messages`；当前 diff 只比较 error class，不比较完整消息。
   - 实现：diff.Options.Messages、sameWith 全消息比较、Run 透传；main 的 diff/gate 增加 `--messages`；测试 `TestMessagesComparesFullError`。

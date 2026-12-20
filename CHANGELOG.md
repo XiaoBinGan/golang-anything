@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`record --timeout`**：新增整体录制超时参数并传入 `record.Options.Timeout`。
 - **`diff/gate --messages`**：新增 strict error-message 比较开关；默认只比较 error class，`--messages` 时比较完整错误文本；新增 `internal/diff/messages_test.go`。
 - **`fuzz --generator`（基础版）**：`golang-anything fuzz --generator "cmd args" <crate>` 从外部命令的 JSONL stdout 读取 calls（`{"fn","args"}`）并走原有双侧比较；新增 `internal/fuzz` `parseGenerator` 与测试。
 - **`gate --junit-from`（基础版）**：`gate --junit-from FILE <crate>` 将 recorded-case 结果写成 JUnit XML（每函数一个 testcase，mismatch 记为 failure）；新增 `internal/junit` 与测试。

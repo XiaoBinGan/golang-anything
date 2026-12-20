@@ -474,6 +474,7 @@ func runRecord(args []string) error {
 	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
+	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	fs.Parse(args)
 	if fs.NArg() != 1 || *unit == "" {
 		return fmt.Errorf("record needs --unit <id> and a crate folder")
@@ -501,7 +502,7 @@ func runRecord(args []string) error {
 		}
 	}
 	sum, err := record.Run(record.Options{
-		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command,
+		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command, Timeout: *timeout,
 	})
 	if err != nil {
 		return err
