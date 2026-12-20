@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app shadow-replay` 测试稳定**：helper 的 missing/badjson/dup/partial 模式先读取 input 再退出，消除 Linux CI 的写入竞态。
 - **`app capture` / `inspect` 后端**：新增 `internal/app/capture.go`、`httpwire.go`、`inspect_capture.go` 与测试（HTTP 代理抓包、skip 规则、trace/inspect API，尚未接 CLI）。
 - **Go 源语言 analyze-only**：`.go` 接入 `LangOf`/`ReadableExtensions`；新增 `internal/ts/go.go`（go/parser+ast 包级标量导出）和 `internal/analyze/go.go`（按 package 聚合 unit），附测试与 fixture；record/takeover 待后续。
 - **PARITY/README 基线校正**：上游 6.3.0 口径改为 48 个 Go 顶层入口、app 11 子命令与 Go 额外入口说明；修正 Go 命令行为、`app record --http`、profile/go workload、语言数量、性能 4.0.0 历史限定等文档失实点；同步 PORT-MAP 与 hero。

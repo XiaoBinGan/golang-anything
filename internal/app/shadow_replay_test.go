@@ -30,11 +30,14 @@ func TestShadowReplayHelper(t *testing.T) {
 	extra := os.Args[sep+2:]
 	switch mode {
 	case "missing":
+		_ = readHelperInput()
 		os.Exit(0)
 	case "badjson":
+		_ = readHelperInput()
 		_, _ = io.WriteString(os.Stdout, "{not json}\n")
 		os.Exit(0)
 	case "dup":
+		_ = readHelperInput()
 		_, _ = io.WriteString(os.Stdout, "{\"check\":\"normalize\",\"value\":\"x\",\"value\":\"y\"}\n")
 		os.Exit(0)
 	case "badfields":
@@ -46,6 +49,7 @@ func TestShadowReplayHelper(t *testing.T) {
 		_, _ = io.WriteString(os.Stdout, "{\"check\":\"normalize\",\"value\":123}\n")
 		os.Exit(0)
 	case "partial":
+		_ = readHelperInput()
 		_, _ = io.WriteString(os.Stdout, "{\"check\":\"normalize\"}")
 		os.Exit(0)
 	case "hang":
