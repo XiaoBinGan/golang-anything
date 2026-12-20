@@ -50,6 +50,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/promote"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/report"
+	"github.com/XiaoBinGan/golang-anything/internal/result"
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/selftest"
@@ -148,6 +149,8 @@ func realMain() {
 		err = runSpec(os.Args[2:])
 	case "selftest":
 		err = runSelftest(os.Args[2:])
+	case "result":
+		err = runResult(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1039,6 +1042,35 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runResult(args []string) error {
+	fs := flag.NewFlagSet("result", flag.ExitOnError)
+	ptr := fs.String("pointer", "", "RFC 6901 JSON pointer")
+	offset := fs.Int("offset", 0, "array offset")
+	limit := fs.Int("limit", 0, "array limit (0 means all)")
+	dir := fs.String("dir", "work/results", "result directory")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("result takes one result id")
+	}
+	v, err := result.LoadFrom(*dir, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *ptr != "" {
+		v, err = result.Pointer(v, *ptr)
+		if err != nil {
+			return err
+		}
+	}
+	v = result.Slice(v, *offset, *limit)
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	return nil
+}
+
 func runSelftest(args []string) error {
 	fs := flag.NewFlagSet("selftest", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print results as JSON")

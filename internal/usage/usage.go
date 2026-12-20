@@ -31,6 +31,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything obligations [--json] [--write FILE] [repo]  list source exports as obligations
   golang-anything spec approve|check [dir] [--case NAME]      approve/check spec cases
   golang-anything selftest [--json]                      run built-in evidence self checks
+  golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]  read a saved JSON result
   golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
   golang-anything clean    <crate>                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs
