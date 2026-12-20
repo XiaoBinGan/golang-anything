@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（455 条）
+## 四、让检查本身可信（456 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: default record path and unit**
+  - A2 审计 P0：上游 `record <crate>` 最小调用不需要 `--unit` 且路径默认 `.`；当前两者必填。
+  - 修复：`runRecord` 路径默认 `.`；`--unit` 缺省从 manifest 读取；usage 更新。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: accept workload after double dash**
   - A2 审计 P0：README 写 `profile/go <repo> -- <workload>`，当前 CLI 会把它当多余位置参数报错。
   - 修复：新增 `splitWorkload`，`runProfile`/`runGo` 支持 `--` 后的 workload，保留 `--command` 兼容。

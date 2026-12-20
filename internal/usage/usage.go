@@ -8,7 +8,7 @@ package usage
 const Text = `golang-anything: port a codebase into Go, one unit at a time.
 
   golang-anything analyze  [--json] <root>            what would have to be ported, and in what order
-  golang-anything record   --unit <id> <crate>       run the original, store the answers as cases.jsonl
+  golang-anything record   [--unit <id>] [crate]     run the original, store the answers as cases.jsonl
   golang-anything scaffold --unit <id> <crate>       write port.go stubs, the driver and the manifest
   golang-anything synth    <crate>                   write port.go from the recorded cases: a decision table
   golang-anything diff     <crate>                   compare the port against the recorded cases

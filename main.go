@@ -476,11 +476,22 @@ func runRecord(args []string) error {
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	fs.Parse(args)
-	if fs.NArg() != 1 || *unit == "" {
-		return fmt.Errorf("record needs --unit <id> and a crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("record takes at most one crate folder")
 	}
-	crate := fs.Arg(0)
-	u, err := unitFrom(crate, *unit)
+	crate := "."
+	if fs.NArg() == 1 {
+		crate = fs.Arg(0)
+	}
+	unitID := *unit
+	if unitID == "" {
+		m, err := readManifest(crate)
+		if err != nil {
+			return fmt.Errorf("record needs --unit <id> or a crate with golang-anything.json: %w", err)
+		}
+		unitID = m.Unit
+	}
+	u, err := unitFrom(crate, unitID)
 	if err != nil {
 		return err
 	}
