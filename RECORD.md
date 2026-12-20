@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（428 条）
+## 四、让检查本身可信（429 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add contract verification command**
+  - 命令对齐：上游 `contract` 仍未实现；没有独立校验记录完整性与可共享 digest 的入口。
+  - 实现：`internal/contract` 校验 manifest 与 cases 的 recorded-from 指纹、unit 一致性并生成 digest；main 新增 `contract [--check SHA] [--json] [crate]`；测试 `TestCheckVerifiesDigest`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 bridge manifest/digest 语义尚未完全等价）；站点重建；CHANGELOG 新增 +1。
 - **feat: add rules command**
   - 命令对齐：上游 `rules` 仍未实现；用户纠正后的端口规则无法记录。
   - 实现：`internal/rules/rules.go` 读写 `<root>/RULES.md`，`Add` 规范化空白并去重；main 新增 `rules [root] [--add TEXT] [--json]`；测试 `TestAddDeduplicatesAndWrites`。

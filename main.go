@@ -29,6 +29,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/buildinfo"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/contract"
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
@@ -121,6 +122,8 @@ func realMain() {
 		err = runLog(os.Args[2:])
 	case "rules":
 		err = runRules(os.Args[2:])
+	case "contract":
+		err = runContract(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1012,6 +1015,34 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runContract(args []string) error {
+	fs := flag.NewFlagSet("contract", flag.ExitOnError)
+	check := fs.String("check", "", "expected contract digest")
+	jsonOut := fs.Bool("json", false, "print the contract as JSON")
+	fs.Parse(args)
+	dir := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("contract takes at most one crate folder")
+		}
+		dir = fs.Arg(0)
+	}
+	r, err := contract.Check(dir, *check)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("contract %s: %s (%d cases, %d functions)\n", r.Unit, r.Digest, r.Cases, len(r.Functions))
+	return nil
+}
+
 func runRules(args []string) error {
 	fs := flag.NewFlagSet("rules", flag.ExitOnError)
 	var add multiValue

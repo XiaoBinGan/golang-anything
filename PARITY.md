@@ -1,8 +1,8 @@
 # 与 rust-anything 的能力对照
 
-目标：**全部 31 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
+目标：**全部 32 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：37 行——30 行对应上游命令（31 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
+**当前：38 行——31 行对应上游命令（32 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -48,8 +48,9 @@
 | 35 | `coverage` | `coverage` | 🟡 | 读取 record 写出的 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；`--json` 支持；输入区间审计与 mutation 证据尚未移植 |
 | 36 | `log` | `log` | 🟡 | 读取 crate `work/audit.jsonl`（enable/disable/gate 写入）；`--json` 支持；switch/wire/lift 全量审计尚未移植 |
 | 37 | `rules` | `rules` | 🟡 | 读写 `<root>/RULES.md`，`--add` 去重追加、`--json` 输出；agent prompt/gate 自动注入尚未移植 |
+| 38 | `contract` | `contract` | 🟡 | 校验 manifest/cases 与 recorded-from 指纹，生成 contract digest（`--check` 校验、`--json`）；上游 bridge manifest/digest 语义尚未完全等价 |
 
-**当前：37 行（含 7 条自创）；`projects`、`coverage`、`log` 与 `rules` 目前为部分实现。**
+**当前：38 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules` 与 `contract` 目前为部分实现。**
 
 ## 性能（本机 macOS arm64，Node 22.22，Go 1.26，rust-anything 4.0.0 本地编出）
 
