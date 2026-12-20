@@ -4258,8 +4258,12 @@ func checkRecordingFresh(crateDir string) error {
 		return nil
 	}
 	var meta struct {
-		SHA256 string `json:"sha256"`
-		Unit   string `json:"unit"`
+		SHA256      string `json:"sha256"`
+		Unit        string `json:"unit"`
+		SourceFiles []struct {
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		} `json:"source_files"`
 	}
 	if json.Unmarshal(raw, &meta) != nil || strings.TrimSpace(meta.SHA256) == "" {
 		return nil
@@ -4271,6 +4275,31 @@ func checkRecordingFresh(crateDir string) error {
 	cleanUnit := filepath.ToSlash(filepath.Clean(unit))
 	if filepath.IsAbs(unit) || cleanUnit == ".." || strings.HasPrefix(cleanUnit, "../") {
 		return fmt.Errorf("gate: stale recording: recorded-from.json unit path %q is not relative — re-record", unit)
+	}
+	if len(meta.SourceFiles) > 0 {
+		files := make([]string, 0, len(meta.SourceFiles))
+		for _, f := range meta.SourceFiles {
+			files = append(files, f.Path)
+		}
+		root := crateDir
+		for i := 0; i < 10; i++ {
+			if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(files[0]))); err == nil && !st.IsDir() {
+				break
+			}
+			parent := filepath.Dir(root)
+			if parent == root {
+				return fmt.Errorf("gate: stale recording: cannot locate Go package files for %s — re-record", unit)
+			}
+			root = parent
+		}
+		_, got, err := record.FingerprintSources(root, files)
+		if err != nil {
+			return fmt.Errorf("gate: stale recording: cannot verify Go package %s: %w", unit, err)
+		}
+		if got != meta.SHA256 {
+			return fmt.Errorf("gate: stale recording: Go package %s changed since record (fingerprint mismatch) — re-record", unit)
+		}
+		return nil
 	}
 	var unitPath string
 	dir := crateDir

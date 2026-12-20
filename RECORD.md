@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（473 条）
+## 四、让检查本身可信（474 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: verify Go package freshness in gate**
+  - D1-P1 缺口：recorded-from 已有 source_files/组合 sha，但 gate 只按单文件 unit 检查。
+  - 修复：checkRecordingFresh 识别 source_files，定位 repo root 后调用 record.FingerprintSources 比较组合指纹；保留旧单文件逻辑。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: wire HTTP replay into app replay**
   - C-RP 后端已存在：app replay 目前只跑 CLI cases.json；新增 http manifest 自动分流。
   - 实现：isHTTPReplayRepo、app replay --build/--json、HTTPReplayOptions；保留 legacy --command；usage/CHANGELOG 更新。
