@@ -1363,21 +1363,44 @@ func runSpec(args []string) error {
 	}
 	var out spec.Outcome
 	var err error
+	if action == "check" {
+		res, cerr := spec.CheckWithRun(dir, cases, *run)
+		if cerr != nil {
+			return cerr
+		}
+		if *jsonOut {
+			raw, err := res.JSON()
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+		} else {
+			fmt.Printf("spec check: ok=%v", res.Check.OK)
+			if len(res.Check.Missing) > 0 {
+				fmt.Printf(" missing=%v", res.Check.Missing)
+			}
+			if len(res.Check.Unapproved) > 0 {
+				fmt.Printf(" unapproved=%v", res.Check.Unapproved)
+			}
+			if len(res.Check.Changed) > 0 {
+				fmt.Printf(" changed=%v", res.Check.Changed)
+			}
+			fmt.Println()
+			if res.Run != nil {
+				fmt.Printf("spec cases: %d/%d passed\n", res.Run.Passed, res.Run.Cases)
+			}
+		}
+		if !res.Check.OK {
+			return fmt.Errorf("spec check: cases are not approved or have changed")
+		}
+		if res.Run != nil && !res.Run.OK {
+			return fmt.Errorf("spec check: failing cases: %v", res.Run.Failed)
+		}
+		return nil
+	}
 	switch action {
 	case "approve":
 		out, err = spec.Approve(dir, cases)
-	case "check":
-		out, err = spec.Check(dir, cases)
-		if err == nil && *run {
-			ro, rerr := spec.RunCases(dir)
-			if rerr != nil {
-				return rerr
-			}
-			fmt.Printf("spec cases: %d/%d passed\n", ro.Passed, ro.Cases)
-			if !ro.OK {
-				return fmt.Errorf("spec check: failing cases: %v", ro.Failed)
-			}
-		}
 	default:
 		return fmt.Errorf("spec takes approve or check")
 	}
