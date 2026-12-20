@@ -54,7 +54,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything package  <crate> [--shape library|cli|service]   lay out what users install + CI
   golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
-  golang-anything app replay <repo> --command CMD    run another build against the recorded cases
+  golang-anything app replay <repo> --build CMD      replay CLI cases or captured HTTP fixtures
   golang-anything app capture --upstream ADDR --out DIR [--listen PORT] [--requests N] [--timeout D] [--save-cases] [--json]
                                                      capture HTTP traffic through a loopback proxy
   golang-anything app capture [record flags] <repo> --command CMD  legacy CLI recording, same flags as app record

@@ -3084,17 +3084,53 @@ func runAppRecord(args []string) error {
 	return nil
 }
 
+func isHTTPReplayRepo(repo string) bool {
+	raw, err := os.ReadFile(filepath.Join(repo, app.Dir, "golang-anything.json"))
+	if err != nil {
+		return false
+	}
+	var cfg map[string]json.RawMessage
+	if json.Unmarshal(raw, &cfg) != nil {
+		return false
+	}
+	_, ok := cfg["http"]
+	return ok
+}
+
 func runAppReplay(args []string) error {
 	fs := newAppFlagSet("replay")
 	command := fs.String("command", "", "the program to run")
+	build := fs.String("build", "", "HTTP replay build command")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
 	timeout := fs.Duration("timeout", 30*time.Second, "how long one run may take")
+	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app replay: %w", err)
 	}
 	if len(pos) != 1 {
 		return fmt.Errorf("app replay takes one repository root")
+	}
+	if *command != "" && *build != "" {
+		return fmt.Errorf("app replay accepts --command or --build, not both")
+	}
+	if isHTTPReplayRepo(pos[0]) {
+		b := *build
+		if b == "" {
+			b = *command
+		}
+		res, err := app.ReplayHTTP(pos[0], app.HTTPReplayOptions{Build: b, Timeout: *timeout})
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSONResult(res)
+		}
+		fmt.Print(res.Markdown())
+		if len(res.Failed) > 0 {
+			return fmt.Errorf("app replay: %d of %d cases differ", len(res.Failed), res.Cases)
+		}
+		return nil
 	}
 	var argv []string
 	if *prefix != "" {
@@ -3105,6 +3141,9 @@ func runAppReplay(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		return printJSONResult(res)
 	}
 	fmt.Print(res.Markdown())
 	if len(res.Failed) > 0 {
