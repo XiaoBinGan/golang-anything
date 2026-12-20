@@ -32,6 +32,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/contract"
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/explain"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
@@ -124,6 +125,8 @@ func realMain() {
 		err = runRules(os.Args[2:])
 	case "contract":
 		err = runContract(os.Args[2:])
+	case "docs":
+		err = runDocs(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1015,6 +1018,39 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runDocs(args []string) error {
+	if len(args) == 0 {
+		text, _ := explain.Explain("")
+		fmt.Println(text)
+		return nil
+	}
+	switch args[0] {
+	case "brief":
+		if len(args) != 2 {
+			return fmt.Errorf("docs brief takes one crate folder")
+		}
+		text, err := explain.Brief(args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Print(text)
+		return nil
+	case "explain":
+		topic := ""
+		if len(args) > 1 {
+			topic = args[1]
+		}
+		text, err := explain.Explain(topic)
+		if err != nil {
+			return err
+		}
+		fmt.Println(text)
+		return nil
+	default:
+		return fmt.Errorf("docs takes brief <crate> or explain [topic]")
+	}
+}
+
 func runContract(args []string) error {
 	fs := flag.NewFlagSet("contract", flag.ExitOnError)
 	check := fs.String("check", "", "expected contract digest")

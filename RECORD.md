@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（429 条）
+## 四、让检查本身可信（430 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add docs brief/explain command**
+  - 命令对齐：上游 `docs`（brief/explain）仍未实现；缺少一屏 crate 摘要和文档主题入口。
+  - 实现：`internal/explain` 提供 Brief（unit/files/exports/cases/recording/coverage）与 Explain 主题表；main 新增 `docs brief <crate>`、`docs explain [topic]`；测试 `TestBriefAndTopics`。
+  - 文档：usage/README 中/英/PARITY 更新（标注完整主题与 rust 诊断库尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add contract verification command**
   - 命令对齐：上游 `contract` 仍未实现；没有独立校验记录完整性与可共享 digest 的入口。
   - 实现：`internal/contract` 校验 manifest 与 cases 的 recorded-from 指纹、unit 一致性并生成 digest；main 新增 `contract [--check SHA] [--json] [crate]`；测试 `TestCheckVerifiesDigest`。
