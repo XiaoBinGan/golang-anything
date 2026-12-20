@@ -1001,7 +1001,31 @@ func runBench(args []string) error {
 	minMS := fs.Int("min-ms", 100, "minimum measured time per function and side")
 	repeat := fs.Int("repeat", 1, "calls per case in each round")
 	asJSON := fs.Bool("json", false, "print the measurement as JSON")
+	var compare multiValue
+	fs.Var(&compare, "compare", "two saved bench JSON files to compare (before, after)")
 	fs.Parse(args)
+	if len(compare) > 0 {
+		if len(compare) != 2 {
+			return fmt.Errorf("bench --compare needs two files: before and after")
+		}
+		c, err := bench.CompareFiles(compare[0], compare[1])
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			raw, err := c.JSON()
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		for _, r := range c.Rows {
+			fmt.Printf("%s\tport %.2fns -> %.2fns\toriginal %.2fns -> %.2fns\tspeedup %.2fx -> %.2fx\n",
+				r.Name, r.BeforePortNS, r.AfterPortNS, r.BeforeOriginalNS, r.AfterOriginalNS, r.BeforeSpeedup, r.AfterSpeedup)
+		}
+		return nil
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("bench takes one crate folder")
 	}
