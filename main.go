@@ -24,6 +24,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/app"
+	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/buildinfo"
@@ -115,6 +116,8 @@ func realMain() {
 		err = runProjects(os.Args[2:])
 	case "coverage":
 		err = runCoverage(os.Args[2:])
+	case "log":
+		err = runLog(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -794,6 +797,7 @@ func runDiff(args []string, gate bool) error {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
 	fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
+	_ = audit.Append(crate, "gate", "ok", "")
 	return nil
 }
 
@@ -1005,6 +1009,35 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runLog(args []string) error {
+	fs := flag.NewFlagSet("log", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print entries as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("log takes one repository root or crate folder")
+	}
+	entries, err := audit.Read(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(entries, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	if len(entries) == 0 {
+		fmt.Println("no audit entries")
+		return nil
+	}
+	for _, e := range entries {
+		fmt.Printf("%s\t%s\t%s\t%s\t%s\n", e.At, e.Command, e.Crate, e.Result, e.Detail)
+	}
+	return nil
+}
+
 func runCoverage(args []string) error {
 	fs := flag.NewFlagSet("coverage", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
@@ -1945,6 +1978,7 @@ func runEnable(args []string) error {
 	fmt.Printf("%s now calls the Go port (%s mode).\n", filepath.ToSlash(m.Unit), mode)
 	fmt.Printf("  %s\n", path)
 	fmt.Println("`golang-anything disable` puts the file back byte for byte.")
+	_ = audit.Append(dir, "enable", "ok", filepath.ToSlash(m.Unit))
 	return nil
 }
 
@@ -1969,6 +2003,7 @@ func runDisable(args []string) error {
 		return nil
 	}
 	fmt.Printf("Removed the block from %s.\n", path)
+	_ = audit.Append(dir, "disable", "ok", filepath.ToSlash(m.Unit))
 	return nil
 }
 

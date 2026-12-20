@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（426 条）
+## 四、让检查本身可信（427 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add audit log command**
+  - 命令对齐：上游 `log` 仍未实现；enable/disable/gate 没有留下可回看的审计记录。
+  - 实现：`internal/audit` 读写 `work/audit.jsonl`；`runEnable`/`runDisable`/`runGate` 成功后追加 entry；main 新增 `log [--json] <repo|crate>`；测试 `TestAppendAndRead`。
+  - 文档：usage/README 中/英/PARITY 更新（PARITY 标注 switch/wire/lift 全量审计尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add coverage summary command**
   - 命令对齐：上游 `coverage` 仍未实现；当前只能从 `coverage.json` 手工查看覆盖率。
   - 实现：`internal/coverage/coverage.go` 读取 `coverage.json` + `cases.jsonl` 并汇总行覆盖率与每函数用例数；main 新增 `coverage [--json] <crate>`；测试 `TestLoadReportsLinesAndFunctions`。
