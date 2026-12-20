@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（481 条）
+## 四、让检查本身可信（482 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: validate coverage intervals**
+  - F1 审计：coverage --interval 接受 lower>upper 和未知函数并输出空命中。
+  - 修复：ParseInterval 拒绝倒置区间；AuditIntervals 读取 manifest 拒绝未知函数；保留已知函数无 cases 的 0/0 报告。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add JSON output to enable disable clean**
   - A2 审计：上游 enable/disable/clean 支持 `--json`；当前只有文本输出。
   - 实现：三个命令增加 --json 分支与稳定结构；保留原有文件操作和文本输出。

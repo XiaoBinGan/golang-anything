@@ -1,7 +1,9 @@
 package coverage
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -36,6 +38,9 @@ func ParseInterval(spec string) (Interval, error) {
 	if err != nil {
 		return Interval{}, fmt.Errorf("coverage --interval: bad upper %q", parts[3])
 	}
+	if lo > hi {
+		return Interval{}, fmt.Errorf("coverage --interval: lower %g is greater than upper %g", lo, hi)
+	}
 	return Interval{Function: parts[0], Index: idx, Lower: lo, Upper: hi}, nil
 }
 
@@ -45,11 +50,27 @@ func AuditIntervals(crateDir string, specs []string) ([]Interval, error) {
 	if err != nil {
 		return nil, err
 	}
+	known := map[string]bool{}
+	if raw, err := os.ReadFile(crateDir + "/golang-anything.json"); err == nil {
+		var m struct {
+			Exports []struct {
+				Name string `json:"name"`
+			} `json:"exports"`
+		}
+		if json.Unmarshal(raw, &m) == nil {
+			for _, e := range m.Exports {
+				known[e.Name] = true
+			}
+		}
+	}
 	out := make([]Interval, 0, len(specs))
 	for _, spec := range specs {
 		iv, err := ParseInterval(spec)
 		if err != nil {
 			return nil, err
+		}
+		if len(known) > 0 && !known[iv.Function] {
+			return nil, fmt.Errorf("coverage --interval: unknown function %q", iv.Function)
 		}
 		for _, c := range list {
 			if c.Fn != iv.Function {

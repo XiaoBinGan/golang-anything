@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`coverage --interval` 校验**：拒绝 lower>upper 和（manifest 可知时）未知函数，不再静默输出 0/0；新增解析校验测试路径。
 - **`enable` / `disable` / `clean --json`**：输出结构化结果（unit/mode/path/enabled、removed/path、dry_run/items/bytes），保留文本输出与既有行为。
 - **`profile --json` / `report --json`**：输出 profile.Report / report.Card 的 JSON，便于脚本消费；保留原文本/HTML/卡片写入行为。
 - **CLI 小对齐**：`diff/gate --float-tolerance` 作为 `--tolerance` 别名；`bench` 与 `report` 的 `--min-ms` 默认对齐为 200。
