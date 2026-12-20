@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`selftest` 命令（基础版）**：`golang-anything selftest [--json]` 运行内建证据自检（contract 篡改拒绝、cases 去重、new+spec、rules 去重）；新增 `internal/selftest` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`spec` 命令（基础版）**：`golang-anything spec approve|check [dir] [--case NAME] [--json]` 对 `spec/cases/*.json` 记录/校验指纹，未审批或修改后报错；新增 `internal/spec` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`obligations` 命令（基础版）**：`golang-anything obligations [--json] [--write FILE] [repo]` 通过 analyze 列 source exports/blocked；新增 `internal/obligations` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`worth-it` 命令（基础版）**：`golang-anything worth-it <repo> -- <workload> [--target N] [--top N] [--timeout D] [--json]` profile 后选最热可移植 unit，给出 candidate/skip 与原因；新增 `internal/worthit` 与测试；usage/README/PARITY 更新（标注部分实现）。

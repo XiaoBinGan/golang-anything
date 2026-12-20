@@ -1,8 +1,8 @@
 # 与 rust-anything 的能力对照
 
-目标：**全部 39 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
+目标：**全部 40 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：45 行——38 行对应上游命令（39 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
+**当前：46 行——39 行对应上游命令（40 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -56,8 +56,9 @@
 | 43 | `worth-it` | `worth-it` | 🟡 | profile 后选最热可移植 unit 并给出 candidate/skip 判定；`--target`/`--json`/`--timeout`/`--top`；上游 token 成本与完整 verdict 模型尚未移植 |
 | 44 | `obligations` | `obligations` | 🟡 | 通过 analyze 列出 source exports/blocked，支持 `--json`/`--write`；commands/flags/routes/env/waive/attest/check 等完整 obligation 系统尚未移植 |
 | 45 | `spec` | `spec` | 🟡 | `spec approve/check [dir] [--case] [--json]` 对 `spec/cases/*.json` 记录/校验指纹；完整 SPEC.md 检查、构建/测试阻断与 approve hash 语义尚未移植 |
+| 46 | `selftest` | `selftest` | 🟡 | 运行内建证据检查（contract 篡改拒绝、cases 去重、new+spec、rules 去重）；`--json` 支持；上游 planted-wrong-port 的 diff/gate 自测尚未移植 |
 
-**当前：45 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules`、`contract`、`docs`、`next`、`confidence`、`new`、`worth-it`、`obligations` 与 `spec` 目前为部分实现。**
+**当前：46 行（含 7 条自创）；`projects`、`coverage`、`log`、`rules`、`contract`、`docs`、`next`、`confidence`、`new`、`worth-it`、`obligations`、`spec` 与 `selftest` 目前为部分实现。**
 
 ## 性能（本机 macOS arm64，Node 22.22，Go 1.26，rust-anything 4.0.0 本地编出）
 

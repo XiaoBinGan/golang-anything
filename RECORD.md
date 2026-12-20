@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（436 条）
+## 四、让检查本身可信（437 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add selftest evidence checks**
+  - 命令对齐：上游 `selftest` 仍未实现；缺少快速验证当前证据链的自检入口。
+  - 实现：`internal/selftest` 内建 contract 篡改拒绝、cases 去重、new+spec 审批、rules 去重四项检查；main 新增 `selftest [--json]`；测试 `TestRunAllTrue`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 planted wrong-port diff/gate 自测尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add spec approve/check command**
   - 命令对齐：上游 `spec` 仍未实现；`new` 生成的 spec case 没有审批/校验闭环。
   - 实现：`internal/spec` 对 `spec/cases/*.json` 记录/校验指纹；main 新增 `spec approve|check [dir] [--case] [--json]`；测试 `TestApproveAndCheck`。

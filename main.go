@@ -52,6 +52,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/report"
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
+	"github.com/XiaoBinGan/golang-anything/internal/selftest"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
 	"github.com/XiaoBinGan/golang-anything/internal/spec"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
@@ -145,6 +146,8 @@ func realMain() {
 		err = runObligations(os.Args[2:])
 	case "spec":
 		err = runSpec(os.Args[2:])
+	case "selftest":
+		err = runSelftest(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1036,6 +1039,34 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runSelftest(args []string) error {
+	fs := flag.NewFlagSet("selftest", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print results as JSON")
+	fs.Parse(args)
+	results := selftest.Run()
+	if *jsonOut {
+		raw, err := selftest.JSON(results)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+	} else {
+		for _, r := range results {
+			status := "ok"
+			if !r.OK {
+				status = "FAIL"
+			}
+			fmt.Printf("%s\t%s\n", status, r.Name)
+		}
+	}
+	for _, r := range results {
+		if !r.OK {
+			return fmt.Errorf("selftest failed: %s", r.Name)
+		}
+	}
+	return nil
+}
+
 func runSpec(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("spec takes approve or check")
