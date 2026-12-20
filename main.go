@@ -44,6 +44,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/promote"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/report"
+	"github.com/XiaoBinGan/golang-anything/internal/rules"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
@@ -118,6 +119,8 @@ func realMain() {
 		err = runCoverage(os.Args[2:])
 	case "log":
 		err = runLog(os.Args[2:])
+	case "rules":
+		err = runRules(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1009,6 +1012,57 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runRules(args []string) error {
+	fs := flag.NewFlagSet("rules", flag.ExitOnError)
+	var add multiValue
+	fs.Var(&add, "add", "append a rule (repeatable)")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	root := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("rules takes at most one repository root")
+		}
+		root = fs.Arg(0)
+	}
+	out, err := rules.Add(root, add)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := out.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	for _, r := range out.Added {
+		fmt.Printf("Added: %s\n", r)
+	}
+	for _, r := range out.Skipped {
+		fmt.Printf("Already a rule: %s\n", r)
+	}
+	if len(add) == 0 {
+		for _, r := range out.Rules {
+			fmt.Printf("- %s\n", r)
+		}
+		if len(out.Rules) == 0 {
+			fmt.Println("no rules yet")
+		}
+	}
+	return nil
+}
+
+// multiValue is a repeatable string flag.
+type multiValue []string
+
+func (m *multiValue) String() string { return strings.Join(*m, ", ") }
+func (m *multiValue) Set(v string) error {
+	*m = append(*m, v)
+	return nil
+}
+
 func runLog(args []string) error {
 	fs := flag.NewFlagSet("log", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print entries as JSON")

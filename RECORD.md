@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（427 条）
+## 四、让检查本身可信（428 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add rules command**
+  - 命令对齐：上游 `rules` 仍未实现；用户纠正后的端口规则无法记录。
+  - 实现：`internal/rules/rules.go` 读写 `<root>/RULES.md`，`Add` 规范化空白并去重；main 新增 `rules [root] [--add TEXT] [--json]`；测试 `TestAddDeduplicatesAndWrites`。
+  - 文档：usage/README 中/英/PARITY 更新（PARITY 标注 agent prompt/gate 自动注入尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add audit log command**
   - 命令对齐：上游 `log` 仍未实现；enable/disable/gate 没有留下可回看的审计记录。
   - 实现：`internal/audit` 读写 `work/audit.jsonl`；`runEnable`/`runDisable`/`runGate` 成功后追加 entry；main 新增 `log [--json] <repo|crate>`；测试 `TestAppendAndRead`。

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`rules` 命令（基础版）**：`golang-anything rules [root] [--add TEXT] [--json]` 读写 `RULES.md`，规范化空白、去重追加；新增 `internal/rules` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`log` 命令（基础版）**：`enable`/`disable`/`gate` 成功后向 crate `work/audit.jsonl` 追加审计条目；`golang-anything log [--json] <repo|crate>` 读取并输出条目；新增 `internal/audit` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`coverage` 命令（基础版）**：`golang-anything coverage [--json] <crate>` 读取 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；新增 `internal/coverage` 与测试，usage/README/PARITY 更新（标注部分实现）。
 - **`projects` 命令（基础版）**：`golang-anything projects <folder>... [--depth N] [--json]` 递归发现项目根（`.git`/`go.mod`/`package.json`/`pyproject.toml`/`Cargo.toml` 等），运行 analyze 统计 ready/caution/blocked/keep、exports、files、lines；新增 `internal/projects` 与测试，usage/README/PARITY 更新（`projects` 标注部分实现）。
