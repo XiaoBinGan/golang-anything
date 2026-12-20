@@ -53,6 +53,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
   golang-anything app replay <repo> --command CMD    run another build against the recorded cases
+  golang-anything app capture|shadow-replay|client-check ...  aliases: capture=record, others=replay
   golang-anything app inspect <repo> [--name S] [--exit N] [--json]  filter recorded app cases
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port

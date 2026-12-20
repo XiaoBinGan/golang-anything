@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（448 条）
+## 四、让检查本身可信（449 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add app compatibility entrypoints**
+  - 命令对齐：`app capture`、`app shadow-replay`、`app client-check` 入口尚未接上。
+  - 实现：`capture` 复用 CLI `record`；`shadow-replay`/`client-check` 复用 `replay`；保留 `inspect`。完整 HTTP/依赖 shadow 语义仍待移植。
+  - 文档：usage/CHANGELOG 更新；站点重建；CHANGELOG 新增 +1。
 - **feat: add front-door drift check**
   - 深度补齐：上游 front-door/app drift 检查入口；当前 front-door 只有 new/wire/lift。
   - 实现：`internal/frontdoor.Drift` 比较 `main.go/commands.go/hooks.go/go.mod` mtime 与二进制 mtime，缺失或源更新时 stale；main 增加 `front-door drift [--binary] <dir>`；测试 `TestDrift`。

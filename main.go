@@ -2766,7 +2766,7 @@ func runPackage(args []string) error {
 // runApp records a whole program, or replays a build against what was recorded.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record`, `replay` or `inspect`")
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `shadow-replay`, `client-check` or `inspect`")
 	}
 	what := args[0]
 	if what == "inspect" {
@@ -2822,18 +2822,18 @@ func runApp(args []string) error {
 		err error
 	)
 	switch what {
-	case "record":
+	case "record", "capture":
 		res, err = app.Record(opts)
-	case "replay":
+	case "replay", "shadow-replay", "client-check":
 		res, err = app.Replay(opts)
 	default:
-		return fmt.Errorf("app takes `record`, `replay` or `inspect`, not %q", what)
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `shadow-replay`, `client-check` or `inspect`, not %q", what)
 	}
 	if err != nil {
 		return err
 	}
 	fmt.Print(res.Markdown())
-	if what == "record" {
+	if what == "record" || what == "capture" {
 		fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
 	}
 	if len(res.Failed) > 0 {
