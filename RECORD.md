@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（432 条）
+## 四、让检查本身可信（433 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add new app skeleton command**
+  - 命令对齐：上游 `new` 仍未实现；没有从 spec 开始创建新 Go app 的入口。
+  - 实现：`internal/newapp` 创建 `go.mod`、`main.go`、`spec/SPEC.md`、`spec/cases/hello.json`，拒绝非空目录；main 新增 `new <dir> [--name] [--json]`；测试 `TestNewCreatesSkeleton`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 Rust app/spec 工作流尚未完整移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add confidence evidence summary command**
   - 命令对齐：上游 `confidence` 仍未实现；没有把当前证据覆盖汇总为一份报告的入口。
   - 实现：`internal/confidence` 读取 manifest/cases/coverage，统计 exports 有用例比例、cases/errors、coverage measured/percent 与缺失证据笔记；main 新增 `confidence [--json] [crate]`；测试 `TestCheckSummarizesEvidence`。

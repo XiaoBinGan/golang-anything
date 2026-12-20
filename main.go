@@ -40,6 +40,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
+	"github.com/XiaoBinGan/golang-anything/internal/newapp"
 	"github.com/XiaoBinGan/golang-anything/internal/next"
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
@@ -133,6 +134,8 @@ func realMain() {
 		err = runNext(os.Args[2:])
 	case "confidence":
 		err = runConfidence(os.Args[2:])
+	case "new":
+		err = runNew(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1024,6 +1027,33 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runNew(args []string) error {
+	fs := flag.NewFlagSet("new", flag.ExitOnError)
+	name := fs.String("name", "", "package/binary name")
+	jsonOut := fs.Bool("json", false, "print the created files as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("new takes one target folder")
+	}
+	out, err := newapp.New(fs.Arg(0), *name)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := out.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("Made %s in %s:\n", out.Name, out.Dir)
+	for _, f := range out.Files {
+		fmt.Printf("  %s\n", f)
+	}
+	return nil
+}
+
 func runConfidence(args []string) error {
 	fs := flag.NewFlagSet("confidence", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the report as JSON")

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`new` 命令（基础版）**：`golang-anything new <dir> [--name NAME] [--json]` 创建 Go app 骨架（`go.mod`、`main.go`、`spec/SPEC.md`、示例 case）；新增 `internal/newapp` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`confidence` 命令（基础版）**：`golang-anything confidence [--json] [crate]` 汇总 exports 有用例比例、cases/errors、coverage measured/percent 与缺失证据笔记；新增 `internal/confidence` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`next` 命令（基础版）**：`golang-anything next [--json] [crate]` 根据 manifest/cases/coverage 建议下一次 `record` 或 `gate` 并打印原因；新增 `internal/next` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`docs` 命令（基础版）**：`docs brief <crate>` 输出 unit/files/exports/cases/recording/coverage 摘要；`docs explain [topic]` 输出内置主题列表；新增 `internal/explain` 与测试；usage/README/PARITY 更新（标注部分实现）。
