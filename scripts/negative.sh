@@ -1450,6 +1450,520 @@ grep -q 'stale generated file: Port.scala' "$tmp/scala.err" ||
   { printf 'FAIL  Port.scala was not rejected as stale: %s\n' "$(tail -1 "$tmp/scala.err")"; failures=$((failures + 1)); }
 rm -rf "$tmp"
 
+# ---------------------------------------------------------------------------
+# F2-QA: negative controls for the commands added after the original table.
+#
+# The F1 audit found these commands had no control that could go red. Each
+# block below starts from a passing invocation (the guard) before asserting the
+# refusal or failure. Flags stay before paths. Where a command still reports a
+# problem with exit 0 (the audit's BLIND / exit-code findings), the control is
+# a content assertion and says so; the `N controls` count below stays the count
+# of checks that require a non-zero exit, matching CONTRACT.md section 5.
+# ---------------------------------------------------------------------------
+
+# expect_text is the content-only assertion used where the command's exit code is not a
+# contract yet. It does not increment the control count.
+expect_text() {
+  local what="$1"
+  local file="$2"
+  local text="$3"
+  if grep -qF -- "$text" "$file"; then
+    printf 'ok    %s\n' "$what"
+  else
+    printf 'FAIL  %s did not print the expected content\n' "$what"
+    failures=$((failures + 1))
+  fi
+}
+
+sample="$ROOT/testdata/sample/port-rs"
+
+# 83. cases: --write is only meaningful with --minimize, and a malformed JSONL line is an error,
+#     not a silently smaller case set.
+"$GO" cases --stats "$sample" >/dev/null 2>&1
+expect_ok "guard: cases summarizes the sample crate" $?
+cp -R "$sample" "$NEG/qa-cases"
+"$GO" cases --write "$NEG/qa-cases" >"$NEG/qa-cases-write.err" 2>&1
+expect_fail "cases rejects --write without --minimize" $?
+grep -q 'write requires --minimize' "$NEG/qa-cases-write.err" ||
+  { printf 'FAIL  cases failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cases-write.err")"; failures=$((failures + 1)); }
+cp -R "$sample" "$NEG/qa-cases-bad"
+printf '{not json\n' > "$NEG/qa-cases-bad/cases.jsonl"
+"$GO" cases "$NEG/qa-cases-bad" >"$NEG/qa-cases-bad.err" 2>&1
+expect_fail "cases rejects a malformed cases.jsonl line" $?
+
+# 84. projects: an existing folder with no projects, a missing folder, a file passed as a folder,
+#     and a negative depth are all failures (F1-FIX).
+"$GO" projects --json "$ROOT/testdata/sample" >/dev/null 2>&1
+expect_ok "guard: projects lists a folder with a project" $?
+mkdir -p "$NEG/qa-projects-empty"
+"$GO" projects "$NEG/qa-projects-empty" >"$NEG/qa-projects-empty.err" 2>&1
+expect_fail "projects rejects an existing folder with no projects" $?
+grep -q 'no projects found under' "$NEG/qa-projects-empty.err" ||
+  { printf 'FAIL  projects failed for some other reason: %s\n' "$(head -1 "$NEG/qa-projects-empty.err")"; failures=$((failures + 1)); }
+"$GO" projects "$NEG/qa-projects-missing" >"$NEG/qa-projects-missing.err" 2>&1
+expect_fail "projects rejects a missing folder" $?
+touch "$NEG/qa-projects-file"
+"$GO" projects "$NEG/qa-projects-file" >"$NEG/qa-projects-file.err" 2>&1
+expect_fail "projects rejects a file passed as a folder" $?
+grep -q 'is not a folder' "$NEG/qa-projects-file.err" ||
+  { printf 'FAIL  projects failed for some other reason: %s\n' "$(head -1 "$NEG/qa-projects-file.err")"; failures=$((failures + 1)); }
+"$GO" projects --depth -1 "$ROOT/testdata/sample" >"$NEG/qa-projects-depth.err" 2>&1
+expect_fail "projects rejects a negative depth" $?
+grep -q 'depth must not be negative' "$NEG/qa-projects-depth.err" ||
+  { printf 'FAIL  projects failed for some other reason: %s\n' "$(head -1 "$NEG/qa-projects-depth.err")"; failures=$((failures + 1)); }
+
+# 85. coverage: coverage.json must agree with itself, malformed JSON is not an empty report, and an
+#     interval index that is not an integer is refused (F1-FIX for the first two).
+"$GO" coverage "$sample" >/dev/null 2>&1
+expect_ok "guard: coverage reads the sample report" $?
+cp -R "$sample" "$NEG/qa-cov-bad"
+sed -i '' 's/"percent": 100/"percent": 99.9/' "$NEG/qa-cov-bad/coverage.json"
+"$GO" coverage "$NEG/qa-cov-bad" >"$NEG/qa-cov-bad.err" 2>&1
+expect_fail "coverage rejects a percent that disagrees with covered/total" $?
+grep -q 'coverage.json:' "$NEG/qa-cov-bad.err" ||
+  { printf 'FAIL  coverage failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cov-bad.err")"; failures=$((failures + 1)); }
+cp -R "$sample" "$NEG/qa-cov-trunc"
+printf '{"covered":2\n' > "$NEG/qa-cov-trunc/coverage.json"
+"$GO" coverage "$NEG/qa-cov-trunc" >"$NEG/qa-cov-trunc.err" 2>&1
+expect_fail "coverage rejects malformed coverage.json" $?
+"$GO" coverage --interval 'count:x:0:1' "$sample" >"$NEG/qa-cov-interval.err" 2>&1
+expect_fail "coverage rejects an interval with a non-numeric index" $?
+grep -q 'bad index' "$NEG/qa-cov-interval.err" ||
+  { printf 'FAIL  coverage failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cov-interval.err")"; failures=$((failures + 1)); }
+
+# 86. log: a missing repository is an error; a malformed audit line is currently ignored (BLIND:
+#     the command still exits 0), so the content assertion records what it does with that line.
+mkdir -p "$NEG/qa-log/work"
+printf '%s\n' '{"at":"2024-01-01T00:00:00Z","command":"enable","crate":"c","result":"ok"}' > "$NEG/qa-log/work/audit.jsonl"
+"$GO" log "$NEG/qa-log" >"$NEG/qa-log.out" 2>&1
+expect_ok "guard: log prints a valid audit entry" $?
+"$GO" log "$NEG/qa-log-missing" >"$NEG/qa-log-missing.err" 2>&1
+expect_fail "log rejects a missing repository root" $?
+printf '%s\n' '{not json' >> "$NEG/qa-log/work/audit.jsonl"
+"$GO" log --json "$NEG/qa-log" >"$NEG/qa-log-json.out" 2>"$NEG/qa-log-json.err"
+if python3 - "$NEG/qa-log-json.out" <<'PY'
+import json
+import sys
+rows = json.load(open(sys.argv[1]))
+if len(rows) == 1 and rows[0].get("command") == "enable":
+    sys.exit(0)
+sys.exit(1)
+PY
+then
+  printf 'ok    content: log ignores a malformed audit line (BLIND: still exits 0)\n'
+else
+  printf 'FAIL  log accepted the malformed audit line into its JSON output\n'
+  failures=$((failures + 1))
+fi
+
+# 87. rules: an all-whitespace --add is refused and leaves the file alone; reading an empty repo
+#     must not create RULES.md (F1-FIX).
+mkdir -p "$NEG/qa-rules"
+"$GO" rules --add 'keep zero' "$NEG/qa-rules" >/dev/null 2>&1
+expect_ok "guard: rules appends a rule" $?
+"$GO" rules --add '   ' "$NEG/qa-rules" >"$NEG/qa-rules-empty.err" 2>&1
+expect_fail "rules rejects an empty --add value" $?
+grep -q 'needs a non-empty rule' "$NEG/qa-rules-empty.err" ||
+  { printf 'FAIL  rules failed for some other reason: %s\n' "$(head -1 "$NEG/qa-rules-empty.err")"; failures=$((failures + 1)); }
+if [ "$(grep -c '^- ' "$NEG/qa-rules/RULES.md")" -eq 1 ]; then
+  printf 'ok    content: a rejected rules --add did not rewrite RULES.md\n'
+else
+  printf 'FAIL  a rejected rules --add changed RULES.md\n'
+  failures=$((failures + 1))
+fi
+mkdir -p "$NEG/qa-rules-empty"
+"$GO" rules "$NEG/qa-rules-empty" >/dev/null 2>&1
+rules_rc=$?
+if [ "$rules_rc" -eq 0 ] && [ ! -e "$NEG/qa-rules-empty/RULES.md" ]; then
+  printf 'ok    content: reading rules does not create RULES.md\n'
+else
+  printf 'FAIL  reading rules created RULES.md\n'
+  failures=$((failures + 1))
+fi
+
+# 88. contract: a mismatched --check digest and a manifest edited after recording are errors.
+"$GO" contract "$sample" >/dev/null 2>&1
+expect_ok "guard: contract verifies the sample crate" $?
+"$GO" contract --check deadbeef "$sample" >"$NEG/qa-contract-check.err" 2>&1
+expect_fail "contract rejects a mismatched --check digest" $?
+grep -q 'digest mismatch' "$NEG/qa-contract-check.err" ||
+  { printf 'FAIL  contract failed for some other reason: %s\n' "$(head -1 "$NEG/qa-contract-check.err")"; failures=$((failures + 1)); }
+cp -R "$sample" "$NEG/qa-contract"
+printf ' ' >> "$NEG/qa-contract/golang-anything.json"
+"$GO" contract "$NEG/qa-contract" >"$NEG/qa-contract-manifest.err" 2>&1
+expect_fail "contract rejects a manifest changed after record" $?
+grep -q 'manifest changed since record' "$NEG/qa-contract-manifest.err" ||
+  { printf 'FAIL  contract failed for some other reason: %s\n' "$(head -1 "$NEG/qa-contract-manifest.err")"; failures=$((failures + 1)); }
+
+# 89. docs: an unknown explain topic and a brief of a folder without a manifest are errors.
+"$GO" docs explain inputs >/dev/null 2>&1
+expect_ok "guard: docs explains a known topic" $?
+"$GO" docs explain no-such-topic >"$NEG/qa-docs-topic.err" 2>&1
+expect_fail "docs rejects an unknown explain topic" $?
+grep -q 'unknown docs topic' "$NEG/qa-docs-topic.err" ||
+  { printf 'FAIL  docs failed for some other reason: %s\n' "$(head -1 "$NEG/qa-docs-topic.err")"; failures=$((failures + 1)); }
+"$GO" docs brief "$NEG/qa-docs-missing" >"$NEG/qa-docs-brief.err" 2>&1
+expect_fail "docs brief rejects a folder without a manifest" $?
+cp -R "$sample" "$NEG/qa-docs-badcases"
+printf '{not json\n' > "$NEG/qa-docs-badcases/cases.jsonl"
+"$GO" docs brief "$NEG/qa-docs-badcases" >"$NEG/qa-docs-badcases.out" 2>&1
+docs_rc=$?
+if [ "$docs_rc" -eq 0 ]; then
+  expect_text "content: docs brief treats malformed cases as no cases (BLIND: exits 0)" "$NEG/qa-docs-badcases.out" "Cases: 0 (0 errors)"
+else
+  printf 'FAIL  docs brief failed on malformed cases (the BLIND control expected the current exit-0 behavior): %s\n' "$(head -1 "$NEG/qa-docs-badcases.out")"
+  failures=$((failures + 1))
+fi
+
+# 90. next: a folder without a manifest is an error; malformed cases currently mean "no cases"
+#     and exit 0 (BLIND), recorded as a content assertion.
+"$GO" next --json "$sample" >/dev/null 2>&1
+expect_ok "guard: next suggests a step for the sample crate" $?
+"$GO" next "$NEG/qa-next-missing" >"$NEG/qa-next-missing.err" 2>&1
+expect_fail "next rejects a folder without a manifest" $?
+cp -R "$sample" "$NEG/qa-next-badcases"
+printf '{not json\n' > "$NEG/qa-next-badcases/cases.jsonl"
+"$GO" next "$NEG/qa-next-badcases" >"$NEG/qa-next-badcases.out" 2>&1
+next_rc=$?
+if [ "$next_rc" -eq 0 ]; then
+  expect_text "content: next treats malformed cases as no cases (BLIND: exits 0)" "$NEG/qa-next-badcases.out" "no cases.jsonl yet"
+else
+  printf 'FAIL  next failed on malformed cases (the BLIND control expected the current exit-0 behavior): %s\n' "$(head -1 "$NEG/qa-next-badcases.out")"
+  failures=$((failures + 1))
+fi
+
+# 91. confidence: an inconsistent or malformed coverage.json is an error, not a note (F1-FIX).
+"$GO" confidence "$sample" >/dev/null 2>&1
+expect_ok "guard: confidence summarizes the sample crate" $?
+cp -R "$sample" "$NEG/qa-confidence-bad"
+sed -i '' 's/"percent": 100/"percent": 99.9/' "$NEG/qa-confidence-bad/coverage.json"
+"$GO" confidence "$NEG/qa-confidence-bad" >"$NEG/qa-confidence-bad.err" 2>&1
+expect_fail "confidence rejects inconsistent coverage" $?
+grep -q 'coverage.json:' "$NEG/qa-confidence-bad.err" ||
+  { printf 'FAIL  confidence failed for some other reason: %s\n' "$(head -1 "$NEG/qa-confidence-bad.err")"; failures=$((failures + 1)); }
+cp -R "$sample" "$NEG/qa-confidence-trunc"
+printf '{"covered":2\n' > "$NEG/qa-confidence-trunc/coverage.json"
+"$GO" confidence "$NEG/qa-confidence-trunc" >"$NEG/qa-confidence-trunc.err" 2>&1
+expect_fail "confidence rejects malformed coverage.json" $?
+
+# 92. new: a name with a path separator is refused before anything is created, and a non-empty
+#     target is refused (E2-SPEC).
+"$GO" new --name demo "$NEG/qa-new" >/dev/null 2>&1
+expect_ok "guard: new creates a named app" $?
+"$GO" new --name '../escape' "$NEG/qa-escape" >"$NEG/qa-new-name.err" 2>&1
+expect_fail "new rejects a name with a path separator" $?
+grep -q 'invalid name' "$NEG/qa-new-name.err" ||
+  { printf 'FAIL  new failed for some other reason: %s\n' "$(head -1 "$NEG/qa-new-name.err")"; failures=$((failures + 1)); }
+if [ ! -e "$NEG/qa-escape" ]; then
+  printf 'ok    content: a rejected new name created nothing\n'
+else
+  printf 'FAIL  a rejected new name created %s\n' "$NEG/qa-escape"
+  failures=$((failures + 1))
+fi
+"$GO" new --name demo "$NEG/qa-new" >"$NEG/qa-new-nonempty.err" 2>&1
+expect_fail "new rejects a non-empty folder" $?
+grep -q 'is not empty' "$NEG/qa-new-nonempty.err" ||
+  { printf 'FAIL  new failed for some other reason: %s\n' "$(head -1 "$NEG/qa-new-nonempty.err")"; failures=$((failures + 1)); }
+
+# 93. worth-it: profiling succeeds on a small local node workload, a missing workload is a usage
+#     error, and a workload that exits non-zero is reported as a failure.
+mkdir -p "$NEG/qa-worth/repo"
+cat > "$NEG/qa-worth/repo/workload.mjs" <<'JSWORK'
+function hot(n) { let s = 0; for (let i = 0; i < n; i++) s += i % 7; return s }
+let total = 0
+for (let i = 0; i < 5; i++) total += hot(200000)
+console.log(total)
+JSWORK
+printf 'process.exit(3)\n' > "$NEG/qa-worth/repo/fail.mjs"
+"$GO" worth-it "$NEG/qa-worth/repo" -- workload.mjs >"$NEG/qa-worth/ok.out" 2>"$NEG/qa-worth/ok.err"
+expect_ok "guard: worth-it profiles a local node workload" $?
+"$GO" worth-it "$NEG/qa-worth/repo" >"$NEG/qa-worth-missing.err" 2>&1
+expect_fail "worth-it rejects a missing workload" $?
+grep -q 'worth-it takes one repo' "$NEG/qa-worth-missing.err" ||
+  { printf 'FAIL  worth-it failed for some other reason: %s\n' "$(head -1 "$NEG/qa-worth-missing.err")"; failures=$((failures + 1)); }
+"$GO" worth-it "$NEG/qa-worth/repo" -- fail.mjs >"$NEG/qa-worth-fail.err" 2>&1
+expect_fail "worth-it reports a failing workload" $?
+grep -q 'the workload failed' "$NEG/qa-worth-fail.err" ||
+  { printf 'FAIL  worth-it failed for some other reason: %s\n' "$(tail -1 "$NEG/qa-worth-fail.err")"; failures=$((failures + 1)); }
+
+# 94. obligations: a missing repository and a --write target that is a directory are errors.
+"$GO" obligations --json "$ROOT/testdata/sample" >/dev/null 2>&1
+expect_ok "guard: obligations lists a repository's exports" $?
+"$GO" obligations "$NEG/qa-obligations-missing" >"$NEG/qa-obligations-missing.err" 2>&1
+expect_fail "obligations rejects a missing repository" $?
+"$GO" obligations --write "$NEG" "$ROOT/testdata/sample" >"$NEG/qa-obligations-write.err" 2>&1
+expect_fail "obligations rejects a --write target that is a directory" $?
+
+# 95. spec: approval and check are wired, and unknown cases, changed cases, unapproved cases and a
+#     failing --run are all non-zero (E2-SPEC).
+"$GO" new --name specdemo "$NEG/qa-spec" >/dev/null 2>&1
+"$GO" spec approve "$NEG/qa-spec" >/dev/null 2>&1
+"$GO" spec check --run "$NEG/qa-spec" >/dev/null 2>&1
+expect_ok "guard: spec approve/check --run passes for the new app" $?
+"$GO" spec approve --case missing "$NEG/qa-spec" >"$NEG/qa-spec-case.err" 2>&1
+expect_fail "spec approve rejects an unknown --case" $?
+grep -q 'named cases not found' "$NEG/qa-spec-case.err" ||
+  { printf 'FAIL  spec approve failed for some other reason: %s\n' "$(head -1 "$NEG/qa-spec-case.err")"; failures=$((failures + 1)); }
+cp "$NEG/qa-spec/spec/cases/hello.json" "$NEG/qa-spec-hello.json"
+printf '{"name":"hello","args":[],"stdout":"goodbye\\n"}\n' > "$NEG/qa-spec/spec/cases/hello.json"
+"$GO" spec check "$NEG/qa-spec" >"$NEG/qa-spec-changed.err" 2>&1
+expect_fail "spec check rejects a case changed after approval" $?
+grep -q 'cases are not approved or have changed' "$NEG/qa-spec-changed.err" ||
+  { printf 'FAIL  spec check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-spec-changed.err")"; failures=$((failures + 1)); }
+cp "$NEG/qa-spec-hello.json" "$NEG/qa-spec/spec/cases/hello.json"
+printf 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("goodbye") }\n' > "$NEG/qa-spec/main.go"
+"$GO" spec check --run "$NEG/qa-spec" >"$NEG/qa-spec-run.err" 2>&1
+expect_fail "spec check --run rejects a failing app case" $?
+grep -q 'failing cases' "$NEG/qa-spec-run.err" ||
+  { printf 'FAIL  spec check --run failed for some other reason: %s\n' "$(head -1 "$NEG/qa-spec-run.err")"; failures=$((failures + 1)); }
+"$GO" new --name unapproved "$NEG/qa-spec-fresh" >/dev/null 2>&1
+"$GO" spec check "$NEG/qa-spec-fresh" >"$NEG/qa-spec-unapproved.err" 2>&1
+expect_fail "spec check rejects an unapproved case" $?
+grep -q 'cases are not approved or have changed' "$NEG/qa-spec-unapproved.err" ||
+  { printf 'FAIL  spec check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-spec-unapproved.err")"; failures=$((failures + 1)); }
+
+# 96. selftest: an unusable TMPDIR must be reported as a failure and must not write into the
+#     current directory (F1-FIX).
+"$GO" selftest >/dev/null 2>&1
+expect_ok "guard: selftest passes on a usable TMPDIR" $?
+mkdir -p "$NEG/qa-selftest-cwd"
+touch "$NEG/qa-selftest-notadir"
+(cd "$NEG/qa-selftest-cwd" && TMPDIR="$NEG/qa-selftest-notadir" "$GO" selftest) >"$NEG/qa-selftest.out" 2>&1
+expect_fail "selftest fails when TMPDIR is unusable" $?
+grep -q 'selftest failed' "$NEG/qa-selftest.out" ||
+  { printf 'FAIL  selftest failed for some other reason: %s\n' "$(head -1 "$NEG/qa-selftest.out")"; failures=$((failures + 1)); }
+if [ -z "$(ls -A "$NEG/qa-selftest-cwd")" ]; then
+  printf 'ok    content: selftest failed without writing into the current directory\n'
+else
+  printf 'FAIL  selftest wrote into the current directory when TMPDIR failed\n'
+  failures=$((failures + 1))
+fi
+
+# 97. result: ids are plain names, a second JSON value is not silently ignored, negative slices are
+#     errors, and array pointers use canonical indices (F1-FIX).
+mkdir -p "$NEG/qa-results" "$NEG/qa-result-parent"
+printf '{"inside":true}\n' > "$NEG/qa-results/ok.json"
+printf '{"outside":true}\n' > "$NEG/qa-result-parent/secret.json"
+printf '{"a":1} trailing\n' > "$NEG/qa-results/bad.json"
+printf '["zero","one"]\n' > "$NEG/qa-results/arr.json"
+"$GO" result --dir="$NEG/qa-results" ok >/dev/null 2>&1
+expect_ok "guard: result reads a saved JSON value" $?
+"$GO" result --dir="$NEG/qa-results" ../secret >"$NEG/qa-result-id.err" 2>&1
+expect_fail "result rejects a path-traversal id" $?
+grep -q 'must be a plain file name' "$NEG/qa-result-id.err" ||
+  { printf 'FAIL  result failed for some other reason: %s\n' "$(head -1 "$NEG/qa-result-id.err")"; failures=$((failures + 1)); }
+"$GO" result --dir="$NEG/qa-results" bad >"$NEG/qa-result-trailing.err" 2>&1
+expect_fail "result rejects trailing data after the JSON value" $?
+grep -q 'trailing data after the JSON value' "$NEG/qa-result-trailing.err" ||
+  { printf 'FAIL  result failed for some other reason: %s\n' "$(head -1 "$NEG/qa-result-trailing.err")"; failures=$((failures + 1)); }
+"$GO" result --dir="$NEG/qa-results" --offset=-1 ok >"$NEG/qa-result-offset.err" 2>&1
+expect_fail "result rejects a negative offset" $?
+grep -q 'offset must not be negative' "$NEG/qa-result-offset.err" ||
+  { printf 'FAIL  result failed for some other reason: %s\n' "$(head -1 "$NEG/qa-result-offset.err")"; failures=$((failures + 1)); }
+"$GO" result --dir="$NEG/qa-results" --pointer=/01 arr >"$NEG/qa-result-pointer.err" 2>&1
+expect_fail "result rejects a non-canonical array index" $?
+grep -q 'bad index' "$NEG/qa-result-pointer.err" ||
+  { printf 'FAIL  result failed for some other reason: %s\n' "$(head -1 "$NEG/qa-result-pointer.err")"; failures=$((failures + 1)); }
+
+# 98. explore: a negative --states limit is an error (F1-FIX).
+"$GO" explore "$sample" >/dev/null 2>&1
+expect_ok "guard: explore summarizes the sample cases" $?
+"$GO" explore --states -1 "$sample" >"$NEG/qa-explore.err" 2>&1
+expect_fail "explore rejects a negative state limit" $?
+grep -q 'states must not be negative' "$NEG/qa-explore.err" ||
+  { printf 'FAIL  explore failed for some other reason: %s\n' "$(head -1 "$NEG/qa-explore.err")"; failures=$((failures + 1)); }
+
+# 99. equiv: a matching reference passes, a missing --reference and a reference that differs are
+#     errors. The throwaway copy carries a go.mod so the Go driver can build outside this repo.
+crate="$NEG/qa-crate"
+cp -R "$sample" "$crate"
+printf 'module github.com/XiaoBinGan/golang-anything/testdata/sample/port-rs\n\ngo 1.24\n' > "$crate/go.mod"
+cp "$crate/port.go" "$NEG/qa-ref-same.go"
+"$GO" equiv --reference "$NEG/qa-ref-same.go" "$crate" >/dev/null 2>&1
+expect_ok "guard: equiv accepts a matching reference port" $?
+"$GO" equiv "$crate" >"$NEG/qa-equiv-noref.err" 2>&1
+expect_fail "equiv rejects a missing --reference" $?
+grep -q 'reference is required' "$NEG/qa-equiv-noref.err" ||
+  { printf 'FAIL  equiv failed for some other reason: %s\n' "$(head -1 "$NEG/qa-equiv-noref.err")"; failures=$((failures + 1)); }
+cp "$crate/port.go" "$NEG/qa-ref-diff.go"
+sed -i '' 's/return float64(n), nil/return float64(n + 1), nil/' "$NEG/qa-ref-diff.go"
+"$GO" equiv --reference "$NEG/qa-ref-diff.go" "$crate" >"$NEG/qa-equiv-diff.err" 2>&1
+expect_fail "equiv rejects a reference that differs on cases" $?
+grep -q 'reference port differs' "$NEG/qa-equiv-diff.err" ||
+  { printf 'FAIL  equiv failed for some other reason: %s\n' "$(head -1 "$NEG/qa-equiv-diff.err")"; failures=$((failures + 1)); }
+
+# 100. mutate: a missing --variant file and a folder without port.go are errors.
+"$GO" mutate --limit 1 "$crate" >/dev/null 2>&1
+expect_ok "guard: mutate runs one variant" $?
+"$GO" mutate --variant "$NEG/qa-missing-variant.go" "$crate" >"$NEG/qa-mutate-variant.err" 2>&1
+expect_fail "mutate rejects a missing --variant file" $?
+"$GO" mutate "$NEG/qa-no-crate" >"$NEG/qa-mutate-crate.err" 2>&1
+expect_fail "mutate rejects a folder without port.go" $?
+
+# 101. app inspect: recorded CLI cases and capture traces are separate roots; each rejects the other's
+#      mode flags (A2-WIRE).
+mkdir -p "$NEG/qa-cli-inspect/golang-anything-cases"
+printf '[{"name":"help","argv":["--help"],"exit":0}]\n' > "$NEG/qa-cli-inspect/golang-anything-cases/cases.json"
+"$GO" app inspect --json "$NEG/qa-cli-inspect" >/dev/null 2>&1
+expect_ok "guard: app inspect reads recorded CLI cases" $?
+"$GO" app inspect --method GET "$NEG/qa-cli-inspect" >"$NEG/qa-inspect-cli.err" 2>&1
+expect_fail "app inspect rejects capture-only flags on a CLI recording" $?
+grep -q 'applies only to a capture root' "$NEG/qa-inspect-cli.err" ||
+  { printf 'FAIL  app inspect failed for some other reason: %s\n' "$(head -1 "$NEG/qa-inspect-cli.err")"; failures=$((failures + 1)); }
+mkdir -p "$NEG/qa-trace-inspect"
+printf '%s\n' '{"index":1,"method":"GET","status":200,"request_bytes":0,"response_bytes":10,"elapsed_ms":5,"result":"metadata"}' > "$NEG/qa-trace-inspect/trace.jsonl"
+"$GO" app inspect --json "$NEG/qa-trace-inspect" >/dev/null 2>&1
+expect_ok "guard: app inspect reads capture trace rows" $?
+"$GO" app inspect --name x "$NEG/qa-trace-inspect" >"$NEG/qa-inspect-trace.err" 2>&1
+expect_fail "app inspect rejects CLI-only --name on a capture trace" $?
+grep -q 'cannot be used with a capture trace.jsonl root' "$NEG/qa-inspect-trace.err" ||
+  { printf 'FAIL  app inspect failed for some other reason: %s\n' "$(head -1 "$NEG/qa-inspect-trace.err")"; failures=$((failures + 1)); }
+
+# 102. front-door drift: the usage error is counted; a stale report still exits 0, which is the F1
+#      audit's exit-code finding, so staleness is a content assertion (BLIND for the exit code).
+mkdir -p "$NEG/qa-drift"
+printf 'package main\n' > "$NEG/qa-drift/main.go"
+printf 'x\n' > "$NEG/qa-drift/go-app"
+touch -t 202001010000 "$NEG/qa-drift/go-app"
+touch -t 201901010000 "$NEG/qa-drift/main.go"
+"$GO" front-door drift "$NEG/qa-drift" >"$NEG/qa-drift-current.out" 2>&1
+expect_ok "guard: front-door drift reports a current binary" $?
+touch -t 203101010000 "$NEG/qa-drift/main.go"
+"$GO" front-door drift "$NEG/qa-drift" >"$NEG/qa-drift-stale.out" 2>&1
+expect_text "content: front-door drift reports a stale source (exit code not asserted: stays 0)" "$NEG/qa-drift-stale.out" "front door is stale: main.go is newer than the binary"
+"$GO" front-door drift >"$NEG/qa-drift-usage.err" 2>&1
+expect_fail "front-door drift rejects a missing folder argument" $?
+grep -q 'takes one front door folder' "$NEG/qa-drift-usage.err" ||
+  { printf 'FAIL  front-door drift failed for some other reason: %s\n' "$(head -1 "$NEG/qa-drift-usage.err")"; failures=$((failures + 1)); }
+
+# 103. app capture: one real loopback capture is the guard, then the option and mode-mix refusals
+#      fixed by A2-WIRE.
+cat > "$NEG/qa_capture_probe.py" <<'PY'
+import http.server, socketserver, threading, subprocess, sys, os, http.client
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        body = b"hello"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+
+go, out = sys.argv[1], sys.argv[2]
+if os.path.exists(out):
+    print("probe out already exists: %s" % out, file=sys.stderr)
+    sys.exit(1)
+srv = S(("127.0.0.1", 0), H)
+port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+p = subprocess.Popen([go, "app", "capture", "--upstream", "127.0.0.1:%d" % port, "--out", out,
+                      "--listen", "0", "--requests", "1", "--timeout", "5s", "--save-cases"],
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+addr = None
+for line in p.stderr:
+    if "capture listening on" in line:
+        addr = line.strip().split()[-1]
+        break
+if not addr:
+    o, e = p.communicate(timeout=10)
+    print("capture did not report listener: rc=%s out=%r err=%r" % (p.returncode, o, e), file=sys.stderr)
+    sys.exit(1)
+try:
+    c = http.client.HTTPConnection(addr, timeout=5)
+    c.request("GET", "/ok?visible=yes")
+    r = c.getresponse()
+    body = r.read()
+    if r.status != 200 or body != b"hello":
+        print("bad upstream answer: %s %r" % (r.status, body), file=sys.stderr)
+        sys.exit(1)
+except Exception as e:
+    print("request failed: %r" % (e,), file=sys.stderr)
+    sys.exit(1)
+o, e = p.communicate(timeout=10)
+srv.shutdown()
+if p.returncode != 0 or not os.path.exists(os.path.join(out, "trace.jsonl")):
+    print("capture failed: rc=%s out=%r err=%r" % (p.returncode, o, e), file=sys.stderr)
+    sys.exit(1)
+PY
+python3 "$NEG/qa_capture_probe.py" "$GO" "$NEG/qa-cap-guard"
+expect_ok "guard: app capture proxies one request and writes a trace" $?
+"$GO" app capture >"$NEG/qa-cap-noout.err" 2>&1
+expect_fail "app capture rejects a missing --out" $?
+grep -q 'no --out' "$NEG/qa-cap-noout.err" ||
+  { printf 'FAIL  app capture failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cap-noout.err")"; failures=$((failures + 1)); }
+"$GO" app capture --upstream 127.0.0.1:0 --out "$NEG/qa-cap-bad-upstream" --listen 0 --requests 1 >"$NEG/qa-cap-upstream.err" 2>&1
+expect_fail "app capture rejects upstream port zero" $?
+grep -q 'nonzero port' "$NEG/qa-cap-upstream.err" ||
+  { printf 'FAIL  app capture failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cap-upstream.err")"; failures=$((failures + 1)); }
+mkdir -p "$NEG/qa-cap-existing"
+"$GO" app capture --upstream 127.0.0.1:9 --out "$NEG/qa-cap-existing" --listen 0 --requests 1 >"$NEG/qa-cap-existing.err" 2>&1
+expect_fail "app capture refuses to reuse an existing --out directory" $?
+grep -q 'create a new capture directory' "$NEG/qa-cap-existing.err" ||
+  { printf 'FAIL  app capture failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cap-existing.err")"; failures=$((failures + 1)); }
+"$GO" app capture --upstream 127.0.0.1:9 --out "$NEG/qa-cap-mixed" --listen 0 --requests 1 --command /usr/bin/true "$NEG" >"$NEG/qa-cap-mixed.err" 2>&1
+expect_fail "app capture rejects mixing HTTP flags with legacy recording" $?
+grep -q 'belongs to HTTP capture mode' "$NEG/qa-cap-mixed.err" ||
+  { printf 'FAIL  app capture failed for some other reason: %s\n' "$(head -1 "$NEG/qa-cap-mixed.err")"; failures=$((failures + 1)); }
+
+# 104. app shadow-replay: a matching adapter passes, while a missing --build, a differing output and
+#      an unmet --expected count are errors.
+cat > "$NEG/qa-shadow-ok.sh" <<'SHADOWOK'
+#!/bin/sh
+IFS= read -r input
+printf '%s\n' '{"check":"normalize","value":"x"}'
+printf '%s\n' '{"call":"model","request":"x"}'
+IFS= read -r reply
+printf '%s\n' '{"output":"y"}'
+SHADOWOK
+cat > "$NEG/qa-shadow-bad.sh" <<'SHADOWBAD'
+#!/bin/sh
+IFS= read -r input
+printf '%s\n' '{"check":"normalize","value":"x"}'
+printf '%s\n' '{"call":"model","request":"x"}'
+IFS= read -r reply
+printf '%s\n' '{"output":"z"}'
+SHADOWBAD
+chmod +x "$NEG/qa-shadow-ok.sh" "$NEG/qa-shadow-bad.sh"
+printf '%s\n' '{"input":"x","events":[{"check":"normalize","value":"x"},{"call":"model","request":"x","reply":"y"}],"output":"y"}' > "$NEG/qa-shadow-trace.jsonl"
+"$GO" app shadow-replay --build "$NEG/qa-shadow-ok.sh" --inputs "$NEG/qa-shadow-trace.jsonl" --expected 1 --timeout 5 >/dev/null 2>&1
+expect_ok "guard: app shadow-replay matches one trace" $?
+"$GO" app shadow-replay --inputs "$NEG/qa-shadow-trace.jsonl" >"$NEG/qa-shadow-nobuild.err" 2>&1
+expect_fail "app shadow-replay rejects a missing --build" $?
+grep -q 'missing --build command' "$NEG/qa-shadow-nobuild.err" ||
+  { printf 'FAIL  app shadow-replay failed for some other reason: %s\n' "$(head -1 "$NEG/qa-shadow-nobuild.err")"; failures=$((failures + 1)); }
+"$GO" app shadow-replay --build "$NEG/qa-shadow-bad.sh" --inputs "$NEG/qa-shadow-trace.jsonl" --expected 1 --timeout 5 >"$NEG/qa-shadow-diff.out" 2>"$NEG/qa-shadow-diff.err"
+expect_fail "app shadow-replay fails on differing output" $?
+grep -q 'case(s) differ' "$NEG/qa-shadow-diff.err" ||
+  { printf 'FAIL  app shadow-replay failed for some other reason: %s\n' "$(head -1 "$NEG/qa-shadow-diff.err")"; failures=$((failures + 1)); }
+"$GO" app shadow-replay --build "$NEG/qa-shadow-ok.sh" --inputs "$NEG/qa-shadow-trace.jsonl" --expected 2 --timeout 5 >"$NEG/qa-shadow-more.out" 2>"$NEG/qa-shadow-more.err"
+expect_fail "app shadow-replay rejects an expected count the trace does not meet" $?
+grep -q 'empty or incomplete trace set' "$NEG/qa-shadow-more.err" ||
+  { printf 'FAIL  app shadow-replay failed for some other reason: %s\n' "$(head -1 "$NEG/qa-shadow-more.err")"; failures=$((failures + 1)); }
+
+# 105. app client-check: a suite plan passes, an unknown suite and one-sided evidence are refused,
+#      and --local rejects evidence flags (A2-WIRE).
+"$GO" app client-check sse >/dev/null 2>&1
+expect_ok "guard: app client-check prints the sse plan" $?
+"$GO" app client-check nope >"$NEG/qa-client-suite.err" 2>&1
+expect_fail "app client-check rejects an unknown suite" $?
+grep -q 'unknown client-check suite' "$NEG/qa-client-suite.err" ||
+  { printf 'FAIL  app client-check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-client-suite.err")"; failures=$((failures + 1)); }
+printf '{}\n' > "$NEG/qa-client-evidence.json"
+"$GO" app client-check --suite retry --original "$NEG/qa-client-evidence.json" >"$NEG/qa-client-one.err" 2>&1
+expect_fail "app client-check rejects evidence with only one side" $?
+grep -q 'supply both' "$NEG/qa-client-one.err" ||
+  { printf 'FAIL  app client-check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-client-one.err")"; failures=$((failures + 1)); }
+"$GO" app client-check --local --original "$NEG/qa-client-evidence.json" >"$NEG/qa-client-local.err" 2>&1
+expect_fail "app client-check rejects --original with --local" $?
+grep -q 'cannot be used with --local' "$NEG/qa-client-local.err" ||
+  { printf 'FAIL  app client-check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-client-local.err")"; failures=$((failures + 1)); }
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what
