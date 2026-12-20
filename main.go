@@ -3186,6 +3186,7 @@ func runFrontDoor(args []string) error {
 	what := args[0]
 	fs := flag.NewFlagSet("front-door "+what, flag.ExitOnError)
 	original := fs.String("original", "", "the program to fall back to; taken from the recording when empty")
+	binary := fs.String("binary", "", "for drift: built front-door binary")
 	name := fs.String("name", "", "binary name; defaults to the repository folder")
 	out := fs.String("out", "", "output folder; defaults to <repo>/go-app")
 	key := fs.String("command", "", "for wire: the recorded command, e.g. \"--count\"")
@@ -3238,6 +3239,20 @@ func runFrontDoor(args []string) error {
 		}
 		fmt.Printf("Wired %q to %s.%s in %s\n", *key, *portModule, *portFunc, path)
 		return nil
+	case "drift":
+		if fs.NArg() != 1 {
+			return fmt.Errorf("front-door drift takes one front door folder")
+		}
+		d, err := frontdoor.Drift(fs.Arg(0), *binary)
+		if err != nil {
+			return err
+		}
+		if d.Stale {
+			fmt.Printf("front door is stale: %s\n", d.Reason)
+			return nil
+		}
+		fmt.Printf("front door is current: %s\n", d.Reason)
+		return nil
 	case "lift":
 		if fs.NArg() != 1 {
 			return fmt.Errorf("front-door lift takes one front door folder")
@@ -3249,7 +3264,7 @@ func runFrontDoor(args []string) error {
 		fmt.Printf("Lifted: %s no longer carries the original.\n", path)
 		return nil
 	}
-	return fmt.Errorf("front-door takes `new`, `wire` or `lift`, not %q", what)
+	return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`, not %q", what)
 }
 
 // handlerName turns a command key into a Go identifier the wire step can name.

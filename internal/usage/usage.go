@@ -50,6 +50,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything refresh  <crate>                   regenerate the binding files from port.go
   golang-anything report   <crate> [--out DIR]       write REPORT.md and card.svg for a PR or a README
   golang-anything package  <crate> [--shape library|cli|service]   lay out what users install + CI
+  golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
   golang-anything app replay <repo> --command CMD    run another build against the recorded cases
   golang-anything app inspect <repo> [--name S] [--exit N] [--json]  filter recorded app cases
