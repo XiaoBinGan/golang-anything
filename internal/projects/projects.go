@@ -16,6 +16,8 @@ import (
 type Options struct {
 	Folders []string
 	Depth   int
+	// Results are saved worth-it JSON files whose repo/verdict annotate matching projects.
+	Results []string
 }
 
 // Units is the readiness breakdown of one project.
@@ -35,6 +37,7 @@ type Project struct {
 	Files    int    `json:"files"`
 	Lines    int    `json:"lines"`
 	Exports  int    `json:"exports"`
+	WorthIt  string `json:"worth_it,omitempty"`
 }
 
 // Skipped is a folder that could not be analyzed.
@@ -110,6 +113,25 @@ func Discover(folders []string, depth int) []string {
 // List scans folders and runs analyze for each discovered project.
 func ListScan(opts Options) (List, error) {
 	var out List
+	results := map[string]string{}
+	for _, path := range opts.Results {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return out, err
+		}
+		var r struct {
+			Repo    string `json:"repo"`
+			Verdict string `json:"verdict"`
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return out, fmt.Errorf("%s: %w", path, err)
+		}
+		if r.Repo != "" {
+			if abs, err := filepath.Abs(r.Repo); err == nil {
+				results[abs] = r.Verdict
+			}
+		}
+	}
 	if len(opts.Folders) == 0 {
 		return out, fmt.Errorf("projects needs at least one folder")
 	}
@@ -119,7 +141,7 @@ func ListScan(opts Options) (List, error) {
 			out.Skipped = append(out.Skipped, Skipped{Path: root, Why: err.Error()})
 			continue
 		}
-		p := Project{Root: root, Name: filepath.Base(root), Language: rep.Language, Files: rep.Files, Lines: rep.Lines}
+		p := Project{Root: root, Name: filepath.Base(root), Language: rep.Language, Files: rep.Files, Lines: rep.Lines, WorthIt: results[root]}
 		for _, u := range rep.Units {
 			switch u.Status {
 			case "ready":

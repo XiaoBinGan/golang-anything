@@ -1649,12 +1649,14 @@ func runCoverage(args []string) error {
 func runProjects(args []string) error {
 	fs := flag.NewFlagSet("projects", flag.ExitOnError)
 	depth := fs.Int("depth", 3, "how many folders deep to look")
+	var results multiValue
+	fs.Var(&results, "results", "saved worth-it JSON result (repeatable)")
 	jsonOut := fs.Bool("json", false, "print the list as JSON")
 	fs.Parse(args)
 	if fs.NArg() == 0 {
 		return fmt.Errorf("projects needs at least one folder")
 	}
-	list, err := projects.ListScan(projects.Options{Folders: fs.Args(), Depth: *depth})
+	list, err := projects.ListScan(projects.Options{Folders: fs.Args(), Depth: *depth, Results: results})
 	if err != nil {
 		return err
 	}
@@ -1671,8 +1673,12 @@ func runProjects(args []string) error {
 		return nil
 	}
 	for _, p := range list.Projects {
-		fmt.Printf("%s\t%s\tready=%d caution=%d blocked=%d keep=%d exports=%d files=%d lines=%d\n",
+		fmt.Printf("%s\t%s\tready=%d caution=%d blocked=%d keep=%d exports=%d files=%d lines=%d",
 			p.Root, p.Language, p.Units.Ready, p.Units.Caution, p.Units.Blocked, p.Units.Keep, p.Exports, p.Files, p.Lines)
+		if p.WorthIt != "" {
+			fmt.Printf("\tworth-it=%s", p.WorthIt)
+		}
+		fmt.Println()
 	}
 	for _, s := range list.Skipped {
 		fmt.Fprintf(os.Stderr, "skipped %s: %s\n", s.Path, s.Why)

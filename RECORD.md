@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（452 条）
+## 四、让检查本身可信（453 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add projects results annotation**
+  - 深度补齐：上游 `projects --results` 可显示保存的 worth-it 答案；当前 projects 忽略 results。
+  - 实现：`projects.Options.Results` 读取 JSON（repo/verdict），按 root 匹配并输出 worth-it；main 增加 repeatable `--results`。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add spec check run**
   - 深度补齐：`spec check` 之前只验证审批指纹；新增 `--run` 实际执行 app cases。
   - 实现：`internal/spec.RunCases` 执行 `go run .` 比较 stdout；main 的 `spec check` 增加 `--run`；测试 `TestRunCases`。
