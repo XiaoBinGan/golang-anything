@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（456 条）
+## 四、让检查本身可信（457 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: correct CLI app alias and gate junit semantics**
+  - A2 审计 P0：app 别名静默错义；gate --junit-from 语义反向；diff 接受不生效的 gate flags；bench compare 参数未校验。
+  - 实现：取消 app capture/shadow-replay/client-check 静默路由；拆分 gate --junit-from（读取 JSON 输出 stdout）与 --junit-out（写文件）；diff/gate 增加 --json；diff 拒绝 gate flags；bench compare 拒绝额外位置/运行 flags；新增 a2_cli_test.go，usage 同步。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: default record path and unit**
   - A2 审计 P0：上游 `record <crate>` 最小调用不需要 `--unit` 且路径默认 `.`；当前两者必填。
   - 修复：`runRecord` 路径默认 `.`；`--unit` 缺省从 manifest 读取；usage 更新。

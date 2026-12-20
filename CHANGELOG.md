@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **CLI P0 语义修正**：移除 `app capture/shadow-replay/client-check` 的静默错误别名并明确报未实现；`gate --junit-from` 读取已保存 JSON 输出 JUnit 到 stdout，新增 `--junit-out` 写文件；diff/gate 增加 `--json`；diff 拒绝 gate 专属 flags；`bench --compare` 拒绝额外位置参数和运行 flags 混用。
 - **`record` 默认路径/unit 兼容修复**：`record` 可省略 crate 路径（默认 `.`）；省略 `--unit` 时从 `golang-anything.json` 读取 unit。
 - **`profile/go -- <workload>` 兼容修复**：支持 README 中的 `profile <repo> -- <workload>` 与 `go <repo> -- <workload>` 写法，同时保留 `--command`；新增 `splitWorkload` 测试。
 - **`coverage --interval --json` 修复**：区间审计结果加入 Report JSON（`intervals` 字段），不再只输出文本。

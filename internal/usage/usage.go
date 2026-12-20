@@ -11,12 +11,14 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything record   [--unit <id>] [crate]     run the original, store the answers as cases.jsonl
   golang-anything scaffold --unit <id> <crate>       write port.go stubs, the driver and the manifest
   golang-anything synth    <crate>                   write port.go from the recorded cases: a decision table
-  golang-anything diff     <crate>                   compare the port against the recorded cases
-  golang-anything gate     <crate>                   diff, plus the checks that stop a half-done port
+  golang-anything diff     [--json] <crate>           compare the port against the recorded cases
+  golang-anything gate     [--json] [--junit-out FILE] <crate>  diff, plus the checks that stop a half-done port
+  golang-anything gate     --junit-from FILE         convert saved diff/gate JSON to JUnit XML on stdout
   golang-anything build    <crate>                   build the port and the stdio bridge into one binary
   golang-anything fast     <crate>                   build only the in-process bridge (the same as build --fast)
   golang-anything bridge   <crate>                   write the host wrappers (index.cjs, port.py)
-  golang-anything bench    <crate>                   time the cases on the original and on the port
+  golang-anything bench    [--json] <crate>           time the cases on the original and on the port
+  golang-anything bench    --compare BEFORE --compare AFTER [--json]  compare two saved bench JSON files
   golang-anything cases    <crate>                   summarize cases, errors and argument/result kinds
   golang-anything projects <folder>... [--depth N] [--json]  list discovered projects and unit counts
   golang-anything coverage <crate> [--json]            show recorded line coverage and per-function cases
@@ -53,7 +55,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
   golang-anything app replay <repo> --command CMD    run another build against the recorded cases
-  golang-anything app capture|shadow-replay|client-check ...  aliases: capture=record, others=replay
+  golang-anything app capture|shadow-replay|client-check ...  not implemented; use record or replay
   golang-anything app inspect <repo> [--name S] [--exit N] [--json]  filter recorded app cases
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port

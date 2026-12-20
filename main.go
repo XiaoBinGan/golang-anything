@@ -639,16 +639,68 @@ func runScaffold(args []string) error {
 }
 
 func runDiff(args []string, gate bool) error {
-	fs := flag.NewFlagSet("diff", flag.ExitOnError)
+	name := "diff"
+	if gate {
+		name = "gate"
+	}
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	shown := fs.Int("shown", 20, "mismatches to print")
-	heldout := fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
-	heldoutSeed := fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
-	junitFrom := fs.String("junit-from", "", "write a JUnit XML report for the recorded-case results")
+	asJSON := fs.Bool("json", false, "print the outcome as JSON")
 	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
+	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
+	// accepting them there made a misspelled or copied command look successful while doing nothing.
+	if !gate {
+		for _, arg := range args {
+			if arg == "--" {
+				break
+			}
+			if !strings.HasPrefix(arg, "-") || arg == "-" {
+				continue
+			}
+			flagName := strings.TrimLeft(arg, "-")
+			if i := strings.IndexByte(flagName, '='); i >= 0 {
+				flagName = flagName[:i]
+			}
+			switch flagName {
+			case "heldout", "heldout-seed", "junit-from", "junit-out":
+				return fmt.Errorf("diff does not support --%s; held-out checks and JUnit reports belong to gate", flagName)
+			}
+		}
+	}
+	var (
+		heldout     *int
+		heldoutSeed *int64
+		junitFrom   *string
+		junitOut    *string
+	)
+	if gate {
+		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
+		heldoutSeed = fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
+		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
+		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
+	}
 	fs.Parse(args)
+	if gate && *junitFrom != "" {
+		if fs.NArg() != 0 {
+			return fmt.Errorf("gate --junit-from reads a saved JSON file and takes no crate argument")
+		}
+		if *junitOut != "" {
+			return fmt.Errorf("gate: --junit-from and --junit-out cannot be combined")
+		}
+		raw, err := os.ReadFile(*junitFrom)
+		if err != nil {
+			return fmt.Errorf("gate: read --junit-from: %w", err)
+		}
+		var saved diff.Outcome
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			return fmt.Errorf("gate: --junit-from %s is not diff/gate JSON: %w", *junitFrom, err)
+		}
+		_, err = os.Stdout.Write(junit.FromDiff(saved))
+		return err
+	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("diff takes one crate folder")
+		return fmt.Errorf("%s takes one crate folder", name)
 	}
 	crate := fs.Arg(0)
 	var known map[string]string
@@ -660,8 +712,8 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	runShown := *shown
-	if len(known) > 0 {
-		runShown = 1 << 20 // every mismatch must be seen to match known-diffs against them
+	if len(known) > 0 || *asJSON {
+		runShown = 1 << 20 // every mismatch must be seen to match known-diffs, or to save a complete JUnit source
 	}
 	if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
 		if _, metaErr := os.Stat(filepath.Join(crate, "recorded-from.json")); metaErr != nil {
@@ -772,24 +824,34 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 		sort.Strings(staleKnown)
-		if accepted > 0 {
+		if accepted > 0 && !*asJSON {
 			fmt.Printf("known differences accepted: %d (see known-diffs.json)\n", accepted)
 		}
 	}
-	fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
-	if text := out.Markdown(); text != "" {
-		fmt.Println()
-		fmt.Print(text)
+	if !*asJSON {
+		fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
+		if text := out.Markdown(); text != "" {
+			fmt.Println()
+			fmt.Print(text)
+		}
 	}
 	if len(staleKnown) > 0 {
 		return fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
 			strings.Join(staleKnown, "; "))
 	}
 	if !gate {
+		if *asJSON {
+			return printDiffJSON(out)
+		}
 		return nil
 	}
-	if *junitFrom != "" {
-		if err := junit.Write(*junitFrom, out); err != nil {
+	if *junitOut != "" {
+		if err := junit.Write(*junitOut, out); err != nil {
+			return err
+		}
+	}
+	if *asJSON {
+		if err := printDiffJSON(out); err != nil {
 			return err
 		}
 	}
@@ -800,9 +862,11 @@ func runDiff(args []string, gate bool) error {
 	checks := diff.Check(out, throws, blocked)
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
-	for name, why := range blocked {
-		if why != "" {
-			fmt.Printf("stays in the original: %s (%s)\n", name, why)
+	if !*asJSON {
+		for name, why := range blocked {
+			if why != "" {
+				fmt.Printf("stays in the original: %s (%s)\n", name, why)
+			}
 		}
 	}
 	if reasons := checks.Failed(out.Matched, out.Cases); len(reasons) > 0 {
@@ -821,7 +885,7 @@ func runDiff(args []string, gate bool) error {
 			allError = append(allError, fmt.Sprintf("%s (%d/%d)", fn, total, total))
 		}
 	}
-	if len(allError) > 0 {
+	if len(allError) > 0 && !*asJSON {
 		sort.Strings(allError)
 		fmt.Printf("note: every recorded case for %s raised, so the port only has to repeat that answer — see `cases.jsonl`\n", strings.Join(allError, ", "))
 	}
@@ -834,7 +898,9 @@ func runDiff(args []string, gate bool) error {
 		if err != nil {
 			if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
 				strings.Contains(err.Error(), "nothing to fuzz") {
-				fmt.Printf("held-out: skipped (%v)\n", err)
+				if !*asJSON {
+					fmt.Printf("held-out: skipped (%v)\n", err)
+				}
 			} else {
 				return fmt.Errorf("gate: held-out check: %w", err)
 			}
@@ -845,7 +911,9 @@ func runDiff(args []string, gate bool) error {
 					res.Skipped)
 			}
 			bad := res.Calls - res.Matched - res.Skipped
-			fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, compared, res.Seed)
+			if !*asJSON {
+				fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, compared, res.Seed)
+			}
 			if bad > 0 {
 				return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
 					bad, compared, res.Seed, res.Seed, crate)
@@ -855,11 +923,23 @@ func runDiff(args []string, gate bool) error {
 	if err := checkCoverageFresh(crate); err != nil {
 		return err
 	}
-	if cov, ok := readCoverage(crate); ok {
+	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
-	fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
+	if !*asJSON {
+		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
+	}
 	_ = audit.Append(crate, "gate", "ok", "")
+	return nil
+}
+
+// printDiffJSON writes the complete diff/gate outcome as indented JSON on stdout.
+func printDiffJSON(out diff.Outcome) error {
+	raw, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
 	return nil
 }
 
@@ -1028,6 +1108,19 @@ func runBench(args []string) error {
 	if len(compare) > 0 {
 		if len(compare) != 2 {
 			return fmt.Errorf("bench --compare needs two files: before and after")
+		}
+		if fs.NArg() != 0 {
+			return fmt.Errorf("bench --compare takes no positional arguments; pass the two files with --compare before --compare after")
+		}
+		var runFlags []string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "min-ms" || f.Name == "repeat" {
+				runFlags = append(runFlags, "--"+f.Name)
+			}
+		})
+		if len(runFlags) > 0 {
+			sort.Strings(runFlags)
+			return fmt.Errorf("bench --compare does not accept run flags (%s); it compares the two saved files", strings.Join(runFlags, ", "))
 		}
 		c, err := bench.CompareFiles(compare[0], compare[1])
 		if err != nil {
@@ -2808,9 +2901,15 @@ func runPackage(args []string) error {
 // runApp records a whole program, or replays a build against what was recorded.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `shadow-replay`, `client-check` or `inspect`")
+		return fmt.Errorf("app takes `record`, `replay` or `inspect`")
 	}
 	what := args[0]
+	switch what {
+	case "capture":
+		return fmt.Errorf("app capture is not implemented; use `app record`")
+	case "shadow-replay", "client-check":
+		return fmt.Errorf("app %s is not implemented; use `app replay`", what)
+	}
 	if what == "inspect" {
 		fs := flag.NewFlagSet("app inspect", flag.ExitOnError)
 		name := fs.String("name", "", "case name substring")
@@ -2864,18 +2963,18 @@ func runApp(args []string) error {
 		err error
 	)
 	switch what {
-	case "record", "capture":
+	case "record":
 		res, err = app.Record(opts)
-	case "replay", "shadow-replay", "client-check":
+	case "replay":
 		res, err = app.Replay(opts)
 	default:
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `shadow-replay`, `client-check` or `inspect`, not %q", what)
+		return fmt.Errorf("app takes `record`, `replay` or `inspect`, not %q", what)
 	}
 	if err != nil {
 		return err
 	}
 	fmt.Print(res.Markdown())
-	if what == "record" || what == "capture" {
+	if what == "record" {
 		fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
 	}
 	if len(res.Failed) > 0 {
