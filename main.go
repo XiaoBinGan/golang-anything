@@ -2874,22 +2874,35 @@ func runApp(args []string) error {
 }
 
 // runProfile runs a workload under the profiler and prints what it found.
+func splitWorkload(args []string) (pre, workload []string) {
+	for i, a := range args {
+		if a == "--" {
+			return args[:i], args[i+1:]
+		}
+	}
+	return args, nil
+}
+
 func runProfile(args []string) error {
+	pre, workload := splitWorkload(args)
 	fs := flag.NewFlagSet("profile", flag.ExitOnError)
 	command := fs.String("command", "", "the workload: a script node runs, with its arguments")
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	top := fs.Int("top", 12, "hot functions to show")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
-	fs.Parse(args)
+	fs.Parse(pre)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("profile takes one repository root")
+	}
+	if len(workload) == 0 {
+		workload = strings.Fields(*command)
 	}
 	var nodeArgs []string
 	if *nodeArg != "" {
 		nodeArgs = strings.Split(*nodeArg, ",")
 	}
 	rep, err := profile.Run(profile.Options{
-		Repo: fs.Arg(0), Command: strings.Fields(*command), NodeArgs: nodeArgs,
+		Repo: fs.Arg(0), Command: workload, NodeArgs: nodeArgs,
 		Timeout: *timeout, Top: *top,
 	})
 	if err != nil {
@@ -2901,18 +2914,22 @@ func runProfile(args []string) error {
 
 // runGo is the one-command path: profile a workload, take the hottest portable unit, and set it up.
 func runGo(args []string) error {
+	pre, workload := splitWorkload(args)
 	fs := flag.NewFlagSet("go", flag.ExitOnError)
 	command := fs.String("command", "", "the workload that shows what is hot")
 	unit := fs.String("unit", "", "port this unit instead of the hottest one")
 	crate := fs.String("crate", "", "crate folder to create; defaults to <repo>/go-ports/<unit>-go")
-	fs.Parse(args)
+	fs.Parse(pre)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("go takes one repository root")
+	}
+	if len(workload) == 0 {
+		workload = strings.Fields(*command)
 	}
 	repo := fs.Arg(0)
 	target := *unit
 	if target == "" {
-		rep, err := profile.Run(profile.Options{Repo: repo, Command: strings.Fields(*command)})
+		rep, err := profile.Run(profile.Options{Repo: repo, Command: workload})
 		if err != nil {
 			return err
 		}

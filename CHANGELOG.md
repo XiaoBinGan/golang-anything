@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`profile/go -- <workload>` 兼容修复**：支持 README 中的 `profile <repo> -- <workload>` 与 `go <repo> -- <workload>` 写法，同时保留 `--command`；新增 `splitWorkload` 测试。
 - **`coverage --interval --json` 修复**：区间审计结果加入 Report JSON（`intervals` 字段），不再只输出文本。
 - **`projects --results`**：支持 repeatable `--results` 读取 worth-it JSON，并按 repo 绝对路径给匹配项目附加 `worth_it` verdict。
 - **`spec check --run`（基础版）**：对每个 `spec/cases/*.json` 执行 Go app 并比较 stdout；新增 `internal/spec/run.go` 与测试。

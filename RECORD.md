@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（454 条）
+## 四、让检查本身可信（455 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: accept workload after double dash**
+  - A2 审计 P0：README 写 `profile/go <repo> -- <workload>`，当前 CLI 会把它当多余位置参数报错。
+  - 修复：新增 `splitWorkload`，`runProfile`/`runGo` 支持 `--` 后的 workload，保留 `--command` 兼容。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: include intervals in coverage JSON**
   - 问题：`coverage --interval --json` 只输出 lines/functions，区间审计结果只打印在文本模式。
   - 修复：`coverage.Report` 增加 `Intervals`，main 将 `AuditIntervals` 结果写入 JSON。
