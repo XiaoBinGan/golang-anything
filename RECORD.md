@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（476 条）
+## 四、让检查本身可信（477 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: synth void and error-only functions**
+  - Go 冒烟：`synth` 跳过 `Tick`/`Fail`（recorded answer null），gate 报无 port。
+  - 修复：当 export returns 为空或 error 且 recorded answer null 时生成 `return nil, nil` 表项；保留其他 null 输出的保守跳过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: accept Go package files in manifest freshness**
   - 冒烟：Go fixture record/build 后 gate 报 `files do not include its unit "."`。
   - 修复：checkManifestFresh 将 package unit 目录下的文件视为覆盖 unit；保留单文件语言语义。

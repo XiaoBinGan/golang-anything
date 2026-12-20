@@ -75,10 +75,11 @@ type Options struct {
 
 // Entry is an export as the manifest spells it.
 type Entry struct {
-	Name     string   `json:"name"`
-	Params   []string `json:"params"`
-	Returns  string   `json:"returns"`
-	Receiver string   `json:"receiver,omitempty"`
+	Name         string   `json:"name"`
+	Params       []string `json:"params"`
+	Returns      string   `json:"returns"`
+	Receiver     string   `json:"receiver,omitempty"`
+	ReturnsError *bool    `json:"returns_error,omitempty"`
 }
 
 // Generate writes crate/port.go from crate/cases.jsonl.
@@ -344,6 +345,13 @@ func table(e Entry, cases []Case) (string, string, error) {
 	}
 	for _, c := range cases {
 		answer, reason := literal(c.OK, c.Error)
+		if answer == "" && c.Error == "" {
+			trimmed := strings.TrimSpace(string(c.OK))
+			if (trimmed == "" || trimmed == "null") && (e.Returns == "error" || e.ReturnsError != nil) {
+				answer = "return nil, nil"
+				reason = ""
+			}
+		}
 		if answer == "" {
 			return "", fmt.Sprintf("%s", reason), nil
 		}
