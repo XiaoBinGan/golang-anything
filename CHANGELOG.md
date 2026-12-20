@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app client-check` 后端**：实现 7 个 suite 的计划/evidence 校验/local transport；新增 `internal/app/client_check.go` 与 11 个测试，尚未接 CLI。
 - **CLI P0 语义修正**：移除 `app capture/shadow-replay/client-check` 的静默错误别名并明确报未实现；`gate --junit-from` 读取已保存 JSON 输出 JUnit 到 stdout，新增 `--junit-out` 写文件；diff/gate 增加 `--json`；diff 拒绝 gate 专属 flags；`bench --compare` 拒绝额外位置参数和运行 flags 混用。
 - **`record` 默认路径/unit 兼容修复**：`record` 可省略 crate 路径（默认 `.`）；省略 `--unit` 时从 `golang-anything.json` 读取 unit。
 - **`profile/go -- <workload>` 兼容修复**：支持 README 中的 `profile <repo> -- <workload>` 与 `go <repo> -- <workload>` 写法，同时保留 `--command`；新增 `splitWorkload` 测试。
