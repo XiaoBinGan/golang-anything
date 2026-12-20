@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（451 条）
+## 四、让检查本身可信（452 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add spec check run**
+  - 深度补齐：`spec check` 之前只验证审批指纹；新增 `--run` 实际执行 app cases。
+  - 实现：`internal/spec.RunCases` 执行 `go run .` 比较 stdout；main 的 `spec check` 增加 `--run`；测试 `TestRunCases`。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add coverage interval audit**
   - 深度补齐：上游 coverage 支持 `--interval` 输入区间审计；当前只输出 coverage.json 行覆盖率。
   - 实现：`internal/coverage` 新增 Interval/ParseInterval/AuditIntervals；main 增加 repeatable `--interval` 并输出每区间命中数；测试 `TestParseAndAuditInterval`。

@@ -1244,6 +1244,7 @@ func runSpec(args []string) error {
 	fs := flag.NewFlagSet("spec", flag.ExitOnError)
 	var cases multiValue
 	fs.Var(&cases, "case", "case name (repeatable)")
+	run := fs.Bool("run", false, "with check: also run go run . and compare stdout")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	fs.Parse(args[1:])
 	dir := "."
@@ -1260,6 +1261,16 @@ func runSpec(args []string) error {
 		out, err = spec.Approve(dir, cases)
 	case "check":
 		out, err = spec.Check(dir, cases)
+		if err == nil && *run {
+			ro, rerr := spec.RunCases(dir)
+			if rerr != nil {
+				return rerr
+			}
+			fmt.Printf("spec cases: %d/%d passed\n", ro.Passed, ro.Cases)
+			if !ro.OK {
+				return fmt.Errorf("spec check: failing cases: %v", ro.Failed)
+			}
+		}
 	default:
 		return fmt.Errorf("spec takes approve or check")
 	}
