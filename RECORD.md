@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（449 条）
+## 四、让检查本身可信（450 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: extend audit log coverage**
+  - 深度补齐：`log` 目前只有 enable/disable/gate 条目；build 与 front-door 动作没有审计。
+  - 实现：`runBuild`、`front-door new/wire/lift` 成功后调用 `audit.Append`；`log` 读取范围不变。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add app compatibility entrypoints**
   - 命令对齐：`app capture`、`app shadow-replay`、`app client-check` 入口尚未接上。
   - 实现：`capture` 复用 CLI `record`；`shadow-replay`/`client-check` 复用 `replay`；保留 `inspect`。完整 HTTP/依赖 shadow 语义仍待移植。

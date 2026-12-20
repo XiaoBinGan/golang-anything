@@ -941,6 +941,7 @@ func runBuild(args []string) error {
 		return err
 	}
 	fmt.Printf("Built %s (%s).\n", out, sizeText(info.Size()))
+	_ = audit.Append(dir, "build", "ok", "")
 	// The driver is what `diff` runs in a loop: build it here so the comparison does not pay a compile.
 	driver, err := filepath.Abs(filepath.Join(dir, "work", "godriver"))
 	if err != nil {
@@ -3209,6 +3210,7 @@ func runFrontDoor(args []string) error {
 			fmt.Printf("  %s\n", f)
 		}
 		fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
+		_ = audit.Append(fs.Arg(0), "front-door-new", "ok", res.Dir)
 		return nil
 	case "wire":
 		given := false
@@ -3238,6 +3240,7 @@ func runFrontDoor(args []string) error {
 			return err
 		}
 		fmt.Printf("Wired %q to %s.%s in %s\n", *key, *portModule, *portFunc, path)
+		_ = audit.Append(fs.Arg(0), "front-door-wire", "ok", *key)
 		return nil
 	case "drift":
 		if fs.NArg() != 1 {
@@ -3262,6 +3265,7 @@ func runFrontDoor(args []string) error {
 			return err
 		}
 		fmt.Printf("Lifted: %s no longer carries the original.\n", path)
+		_ = audit.Append(fs.Arg(0), "front-door-lift", "ok", path)
 		return nil
 	}
 	return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`, not %q", what)
