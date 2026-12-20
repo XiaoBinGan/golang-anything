@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（464 条）
+## 四、让检查本身可信（465 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add app shadow backend and CLI**
+  - C-SH：实现 app shadow 后端（build 启动、PORT 注入、HTTP 代理、sampling/prefix、脱敏 mismatch、--keep inputs）。
+  - 接线：`app shadow` 调用 RunShadowCLI 并输出 JSON；usage 更新；新增测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: wire real app subcommands**
   - A2-WIRE：把 app capture/inspect/shadow-replay/client-check 接到真实后端，保留旧 CLI record/replay 兼容分流。
   - 实现：独立 FlagSet、capture/inspect 模式分流、shadow-replay/client-check JSON 与失败退出码、usage 更新；新增 CLI 测试；main/app 定向测试通过。

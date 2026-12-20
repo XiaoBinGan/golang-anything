@@ -2984,7 +2984,19 @@ func runApp(args []string) error {
 	case "client-check":
 		return runAppClientCheck(rest)
 	case "shadow":
-		return fmt.Errorf("app shadow is not implemented; `app shadow-replay --build CMD --inputs FILE` replays recorded traces, and the top-level `shadow` command writes call-site shadow code")
+		out, err := app.RunShadowCLI(rest)
+		if err != nil {
+			return err
+		}
+		raw, err := out.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Print(string(raw))
+		if out.Compared == 0 || len(out.Mismatches) > 0 {
+			return fmt.Errorf("app shadow: %d compared, %d mismatches", out.Compared, len(out.Mismatches))
+		}
+		return nil
 	default:
 		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check` or `shadow`, not %q", what)
 	}

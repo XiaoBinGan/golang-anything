@@ -1,0 +1,895 @@
+package app
+
+// Live shadow proxy: every valid request goes to the original and its answer is relayed to the
+// client. Selected read-only requests are then sent to the build and the two answers are compared
+// as shapes. Only redacted differences reach the log; --keep writes the replayable request with
+// credential headers removed.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// ShadowDir is where a live shadow keeps its mismatch log and kept inputs.
+	ShadowDir = "shadow"
+	// ShadowMismatchesFile is the redacted JSONL mismatch log below ShadowDir.
+	ShadowMismatchesFile = "mismatches.jsonl"
+	// ShadowInputsFile is the replayable JSONL request log below ShadowDir.
+	ShadowInputsFile = "inputs.jsonl"
+	// ShadowDefaultTimeout bounds one upstream or build exchange and process startup.
+	ShadowDefaultTimeout = 30 * time.Second
+)
+
+// ShadowCLI is the parsed command line for `app shadow`. Repo defaults to ".".
+// RequestsSet, SampleEverySet and PathPrefixSet distinguish an omitted flag from an explicit
+// zero or empty value, which the upstream command rejects.
+type ShadowCLI struct {
+	Repo           string
+	Build          string
+	Upstream       string
+	Listen         int
+	PathPrefix     string
+	SampleEvery    int
+	SampleEverySet bool
+	Requests       int
+	RequestsSet    bool
+	Timeout        time.Duration
+	Keep           bool
+	JSON           bool
+
+	PathPrefixSet bool
+	UpstreamSet   bool
+}
+
+// ShadowOptions configures one live shadow run. Upstream is an already running HOST:PORT; when
+// empty, the original is started from the command saved in <repo>/golang-anything-cases/meta.json.
+// Build is split with SplitShadowCommand and receives PORT in its environment.
+type ShadowOptions struct {
+	Repo       string
+	Build      string
+	Upstream   string
+	Listen     int
+	PathPrefix string
+	// SampleEvery enables read-only sampling when positive. A path prefix by itself also enables
+	// sampling and selects every eligible request.
+	SampleEvery int
+	// Requests stops after this many parsed requests. Zero means until Context ends.
+	Requests int
+	// Timeout bounds one exchange and process startup. Zero means ShadowDefaultTimeout.
+	Timeout time.Duration
+	// Keep appends mismatching requests to shadow/inputs.jsonl with credential headers removed.
+	Keep bool
+	// Context stops the listener. A cancelled context returns the partial outcome.
+	Context context.Context
+}
+
+// ShadowProblem is one redacted difference. Values, header values and body text are never kept:
+// only a field name, a shape and lengths or the first differing byte.
+type ShadowProblem struct {
+	Field              string `json:"field"`
+	Shape              string `json:"shape"`
+	FirstDifferentByte *int   `json:"first_different_byte,omitempty"`
+	OriginalLength     *int   `json:"original_length,omitempty"`
+	BuildLength        *int   `json:"build_length,omitempty"`
+}
+
+// ShadowFailure is one mismatch. Case and Args use a hash of the raw request target, so the
+// client's path and query do not enter the log.
+type ShadowFailure struct {
+	Case     string          `json:"case"`
+	Args     []string        `json:"args"`
+	Problems []ShadowProblem `json:"problems"`
+}
+
+// ShadowOutcome summarizes one live shadow run. Eligible counts requests in the selected method
+// and path scope; Selected counts the sampled subset, including requests whose original or build
+// failed. Compared counts response pairs actually read from both sides.
+type ShadowOutcome struct {
+	Requests       int             `json:"requests"`
+	Eligible       int             `json:"eligible"`
+	Selected       int             `json:"selected"`
+	Compared       int             `json:"compared"`
+	Matched        int             `json:"matched"`
+	OriginalErrors int             `json:"original_errors"`
+	BuildErrors    int             `json:"build_errors"`
+	Mismatches     []ShadowFailure `json:"mismatches"`
+	Log            string          `json:"log"`
+	Inputs         string          `json:"inputs,omitempty"`
+}
+
+// ShadowEvent reports progress: the bound listener address or a completed mismatch.
+// The pointer in Mismatch is owned by the shadow and must be treated as read-only.
+type ShadowEvent struct {
+	Listening string
+	Mismatch  *ShadowFailure
+}
+
+// ShadowInputHeader is a kept request header.
+type ShadowInputHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// ShadowInput is a mismatching request kept by --keep. Credential headers are absent.
+type ShadowInput struct {
+	Name       string              `json:"name"`
+	Method     string              `json:"method"`
+	Path       string              `json:"path"`
+	Headers    []ShadowInputHeader `json:"headers,omitempty"`
+	Body       string              `json:"body,omitempty"`
+	BodyBase64 string              `json:"body_base64,omitempty"`
+}
+
+// JSON formats an outcome for `app shadow --json`. It is indented so the result is readable and
+// stable across runs.
+func (o ShadowOutcome) JSON() ([]byte, error) {
+	raw, err := json.MarshalIndent(o, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
+}
+
+// ParseShadowFlags parses the arguments after `app shadow`; flags and the optional repository
+// position may be interleaved. A repository defaults to ".".
+func ParseShadowFlags(args []string) (ShadowCLI, error) {
+	cli := ShadowCLI{Repo: ".", Timeout: ShadowDefaultTimeout}
+	positionals := []string{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positionals = append(positionals, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			positionals = append(positionals, arg)
+			continue
+		}
+		name, inline, hasInline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		value := func() (string, error) {
+			if hasInline {
+				return inline, nil
+			}
+			if i+1 >= len(args) {
+				return "", fmt.Errorf("missing value for --%s", name)
+			}
+			i++
+			return args[i], nil
+		}
+		boolean := func() (bool, error) {
+			if !hasInline {
+				return true, nil
+			}
+			parsed, err := strconv.ParseBool(inline)
+			if err != nil {
+				return false, fmt.Errorf("invalid boolean for --%s", name)
+			}
+			return parsed, nil
+		}
+		switch name {
+		case "build":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.Build = v
+		case "upstream":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.Upstream, cli.UpstreamSet = v, true
+		case "listen":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return ShadowCLI{}, errors.New("listen must be a port between 0 and 65535")
+			}
+			cli.Listen = n
+		case "path-prefix":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.PathPrefix, cli.PathPrefixSet = v, true
+		case "sample-every":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return ShadowCLI{}, errors.New("sample-every must be at least 1")
+			}
+			cli.SampleEvery, cli.SampleEverySet = n, true
+		case "requests":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return ShadowCLI{}, errors.New("requests must be at least 1")
+			}
+			cli.Requests, cli.RequestsSet = n, true
+		case "timeout":
+			v, err := value()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			timeout := timeoutFlag{value: ShadowDefaultTimeout}
+			if err := timeout.Set(v); err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.Timeout = timeout.value
+		case "keep":
+			v, err := boolean()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.Keep = v
+		case "json":
+			v, err := boolean()
+			if err != nil {
+				return ShadowCLI{}, err
+			}
+			cli.JSON = v
+		default:
+			return ShadowCLI{}, fmt.Errorf("unknown shadow flag --%s", name)
+		}
+	}
+	if len(positionals) > 1 {
+		return ShadowCLI{}, errors.New("shadow takes at most one repository path")
+	}
+	if len(positionals) == 1 {
+		cli.Repo = positionals[0]
+	}
+	if strings.TrimSpace(cli.Build) == "" {
+		return ShadowCLI{}, errors.New("missing --build command")
+	}
+	if cli.UpstreamSet && strings.TrimSpace(cli.Upstream) == "" {
+		return ShadowCLI{}, errors.New("missing --upstream value")
+	}
+	if cli.UpstreamSet && !validShadowUpstreamSyntax(cli.Upstream) {
+		return ShadowCLI{}, fmt.Errorf("--upstream %q: give HOST:PORT", cli.Upstream)
+	}
+	if cli.Listen < 0 || cli.Listen > 65535 {
+		return ShadowCLI{}, errors.New("--listen must be a port between 0 and 65535")
+	}
+	if cli.PathPrefixSet {
+		if err := validateShadowPrefix(cli.PathPrefix); err != nil {
+			return ShadowCLI{}, err
+		}
+	}
+	if cli.Timeout <= 0 {
+		return ShadowCLI{}, errors.New("--timeout must be positive")
+	}
+	return cli, nil
+}
+
+// RunShadowCLI parses flags and runs Shadow. The caller uses ShadowCLI.JSON (via
+// ParseShadowFlags) to choose JSON output; the backend itself never writes to stdout.
+func RunShadowCLI(args []string) (ShadowOutcome, error) {
+	cli, err := ParseShadowFlags(args)
+	if err != nil {
+		return ShadowOutcome{}, err
+	}
+	return Shadow(ShadowOptions{
+		Repo:        cli.Repo,
+		Build:       cli.Build,
+		Upstream:    cli.Upstream,
+		Listen:      cli.Listen,
+		PathPrefix:  cli.PathPrefix,
+		SampleEvery: cli.SampleEvery,
+		Requests:    cli.Requests,
+		Timeout:     cli.Timeout,
+		Keep:        cli.Keep,
+	}, nil)
+}
+
+type shadowProcess struct {
+	cmd  *exec.Cmd
+	done chan error
+	addr string
+}
+
+// shadowPort reserves a loopback port, then releases it for the child to bind.
+func shadowPort() (int, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return 0, err
+	}
+	return port, nil
+}
+
+func shadowChildEnv(port int) []string {
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "PORT=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, "PORT="+strconv.Itoa(port))
+}
+
+// startShadowProcess starts argv in dir with PORT set, then polls its TCP listener until ready.
+func startShadowProcess(argv []string, dir string, timeout time.Duration, label string) (*shadowProcess, error) {
+	port, err := shadowPort()
+	if err != nil {
+		return nil, fmt.Errorf("starting %s: %w", label, err)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = dir
+	cmd.Env = shadowChildEnv(port)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("starting %s: %w", label, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	proc := &shadowProcess{cmd: cmd, done: done, addr: addr}
+	deadline := time.Now().Add(timeout)
+	for {
+		conn, dialErr := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+		if dialErr == nil {
+			_ = conn.Close()
+			return proc, nil
+		}
+		select {
+		case waitErr := <-done:
+			return nil, fmt.Errorf("%s exited before listening: %v", label, waitErr)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			proc.stop()
+			return nil, fmt.Errorf("%s did not listen on %s within %s", label, addr, timeout)
+		}
+	}
+}
+
+func (p *shadowProcess) stop() {
+	if p == nil {
+		return
+	}
+	if p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+	select {
+	case <-p.done:
+	case <-time.After(2 * time.Second):
+	}
+}
+
+// savedShadowOriginal reads the command recorded by `app record`. The existing recording saves
+// command and args in meta.json; run is accepted as a shell-split command for future recordings.
+func savedShadowOriginal(repo string) ([]string, error) {
+	path := filepath.Join(repo, Dir, "meta.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("no --upstream and no saved original at %s: %w", path, err)
+	}
+	var meta struct {
+		Command string          `json:"command"`
+		Args    []string        `json:"args"`
+		Run     json.RawMessage `json:"run"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil, fmt.Errorf("reading saved original %s: %w", path, err)
+	}
+	if len(meta.Run) > 0 && string(meta.Run) != "null" {
+		var line string
+		if json.Unmarshal(meta.Run, &line) == nil {
+			argv, err := SplitShadowCommand(line)
+			if err != nil {
+				return nil, err
+			}
+			return argv, nil
+		}
+		var argv []string
+		if json.Unmarshal(meta.Run, &argv) == nil && len(argv) > 0 {
+			return argv, nil
+		}
+		return nil, fmt.Errorf("saved original %s has an invalid run command", path)
+	}
+	if meta.Command == "" {
+		return nil, fmt.Errorf("saved original %s has no command", path)
+	}
+	return append([]string{meta.Command}, meta.Args...), nil
+}
+
+func validShadowUpstreamSyntax(text string) bool {
+	_, portText, err := net.SplitHostPort(text)
+	if err != nil {
+		return false
+	}
+	port, err := strconv.Atoi(portText)
+	return err == nil && port > 0 && port <= 65535
+}
+
+// shadowUpstreamAddr accepts a loopback address (or localhost) with a nonzero port.
+func shadowUpstreamAddr(text string) (string, error) {
+	if !validShadowUpstreamSyntax(text) {
+		return "", fmt.Errorf("--upstream %q: give HOST:PORT", text)
+	}
+	addr, err := net.ResolveTCPAddr("tcp", text)
+	if err != nil || addr.IP == nil || !addr.IP.IsLoopback() || addr.Port == 0 {
+		return "", fmt.Errorf("--upstream must be a loopback address with a nonzero port, e.g. 127.0.0.1:3000")
+	}
+	return addr.String(), nil
+}
+
+func validateShadowPrefix(prefix string) error {
+	if prefix == "" || !strings.HasPrefix(prefix, "/") ||
+		strings.ContainsAny(prefix, "?#") || strings.ContainsAny(prefix, " \t\r\n") {
+		return errors.New("--path-prefix must be a path beginning with / without query, fragment or whitespace")
+	}
+	return nil
+}
+
+// shadowEligible applies the sampling contract: sampling limits the build to read methods, and a
+// prefix matches whole path segments on the raw path without the query.
+func shadowEligible(req *wireRequest, prefix string, sampling bool) bool {
+	if !sampling {
+		return true
+	}
+	switch req.Method {
+	case "GET", "HEAD", "OPTIONS":
+	default:
+		return false
+	}
+	if prefix == "" {
+		return true
+	}
+	path, _, _ := strings.Cut(req.Target, "?")
+	prefix = strings.TrimRight(prefix, "/")
+	if prefix == "" {
+		return strings.HasPrefix(path, "/")
+	}
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+func shadowHash(text string) string {
+	// FNV-1a, 64 bits, rendered as hex. The target never appears in the log.
+	var h uint64 = 0xcbf29ce484222325
+	for i := 0; i < len(text); i++ {
+		h ^= uint64(text[i])
+		h *= 0x100000001b3
+	}
+	return fmt.Sprintf("%016x", h)
+}
+
+func shadowFailure(req *wireRequest, problems []ShadowProblem) ShadowFailure {
+	pathHash := shadowHash(req.Target)
+	return ShadowFailure{
+		Case:     req.Method + " " + pathHash,
+		Args:     []string{req.Method, pathHash},
+		Problems: problems,
+	}
+}
+
+func shadowIntPtr(value int) *int { return &value }
+
+func shadowHeaderSet(headers []httpHeader) map[string][]string {
+	out := make(map[string][]string, len(headers))
+	for _, h := range headers {
+		lower := strings.ToLower(h.Name)
+		out[lower] = append(out[lower], h.Value)
+	}
+	return out
+}
+
+func sameShadowMediaType(a, b string) bool {
+	ma, _, errA := mime.ParseMediaType(a)
+	mb, _, errB := mime.ParseMediaType(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return ma == mb
+}
+
+func shadowJoinedHeader(values []string) string {
+	return strings.Join(values, "\n")
+}
+
+// compareShadowResponses follows the recording's comparison rules: per-response and framing
+// headers are ignored, ETag and Last-Modified are presence-only, Content-Type is compared by media
+// type, and the body must be byte-identical. Problems contain no response values.
+func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
+	var problems []ShadowProblem
+	if original.Code != build.Code {
+		problems = append(problems, ShadowProblem{
+			Field: "status",
+			Shape: fmt.Sprintf("%d→%d", original.Code, build.Code),
+		})
+	}
+	oh := shadowHeaderSet(original.Headers)
+	bh := shadowHeaderSet(build.Headers)
+	names := make([]string, 0, len(oh)+len(bh))
+	seen := map[string]bool{}
+	for name := range oh {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	for name := range bh {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if captureNeverComparedHeaders[name] {
+			continue
+		}
+		ov, ook := oh[name]
+		bv, bok := bh[name]
+		field := "header " + name
+		if name == "etag" || name == "last-modified" {
+			switch {
+			case ook && !bok:
+				problems = append(problems, ShadowProblem{Field: field, Shape: "missing"})
+			case !ook && bok:
+				problems = append(problems, ShadowProblem{Field: field, Shape: "extra"})
+			}
+			continue
+		}
+		switch {
+		case ook && !bok:
+			problems = append(problems, ShadowProblem{Field: field, Shape: "missing"})
+		case !ook && bok:
+			problems = append(problems, ShadowProblem{Field: field, Shape: "extra"})
+		case name == "content-type":
+			if !sameShadowMediaType(shadowJoinedHeader(ov), shadowJoinedHeader(bv)) {
+				problems = append(problems, ShadowProblem{Field: field, Shape: "differs"})
+			}
+		default:
+			if shadowJoinedHeader(ov) != shadowJoinedHeader(bv) {
+				problems = append(problems, ShadowProblem{Field: field, Shape: "differs"})
+			}
+		}
+	}
+	if !bytes.Equal(original.Body, build.Body) {
+		first := 0
+		for first < len(original.Body) && first < len(build.Body) && original.Body[first] == build.Body[first] {
+			first++
+		}
+		problems = append(problems, ShadowProblem{
+			Field:              "body",
+			Shape:              "differs",
+			FirstDifferentByte: shadowIntPtr(first),
+			OriginalLength:     shadowIntPtr(len(original.Body)),
+			BuildLength:        shadowIntPtr(len(build.Body)),
+		})
+	}
+	return problems
+}
+
+// shadowCredentialHeader reports headers omitted from --keep: the host and anything naming who
+// made the request. The kept file is meant to be handed to another person or process.
+func shadowCredentialHeader(name string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case "host", "authorization", "proxy-authorization", "cookie", "set-cookie",
+		"x-auth", "x-signature":
+		return true
+	}
+	for _, word := range []string{
+		"token", "secret", "api-key", "apikey", "session", "csrf", "password", "passwd",
+	} {
+		if strings.Contains(lower, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func shadowKeptInput(req *wireRequest) ShadowInput {
+	input := ShadowInput{
+		Name:   req.Method + " " + shadowHash(req.Target),
+		Method: req.Method,
+		Path:   req.Target,
+	}
+	for _, h := range req.Headers {
+		if shadowCredentialHeader(h.Name) {
+			continue
+		}
+		input.Headers = append(input.Headers, ShadowInputHeader{Name: h.Name, Value: h.Value})
+	}
+	if len(req.Body) > 0 {
+		if utf8.Valid(req.Body) {
+			input.Body = string(req.Body)
+		} else {
+			input.BodyBase64 = base64.StdEncoding.EncodeToString(req.Body)
+		}
+	}
+	return input
+}
+
+func appendShadowJSONL(path string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(append(raw, '\n')); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
+}
+
+type shadowRun struct {
+	opts      ShadowOptions
+	timeout   time.Duration
+	upstream  string
+	buildAddr string
+	sampling  bool
+	every     int
+	progress  func(ShadowEvent)
+	outcome   *ShadowOutcome
+	log       string
+	inputs    string
+}
+
+func (r *shadowRun) emit(event ShadowEvent) {
+	if r.progress != nil {
+		r.progress(event)
+	}
+}
+
+func (r *shadowRun) record(failure ShadowFailure, req *wireRequest) error {
+	if err := appendShadowJSONL(r.log, failure); err != nil {
+		return err
+	}
+	if r.inputs != "" {
+		if err := appendShadowJSONL(r.inputs, shadowKeptInput(req)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *shadowRun) addMismatch(failure ShadowFailure, req *wireRequest) error {
+	if err := r.record(failure, req); err != nil {
+		return err
+	}
+	r.outcome.Mismatches = append(r.outcome.Mismatches, failure)
+	f := failure
+	r.emit(ShadowEvent{Mismatch: &f})
+	return nil
+}
+
+func (r *shadowRun) handle(client net.Conn) error {
+	_ = client.SetReadDeadline(time.Now().Add(r.timeout))
+	_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
+	limited := &httpLimitReader{r: client, remaining: httpCaptureLimit}
+	br := bufio.NewReaderSize(limited, 32*1024)
+	req, err := readWireRequest(br, client)
+	if err != nil {
+		_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
+		writeHTTPErrorResponse(client, err)
+		return nil
+	}
+	r.outcome.Requests++
+	selected := false
+	if shadowEligible(req, r.opts.PathPrefix, r.sampling) {
+		r.outcome.Eligible++
+		selected = r.outcome.Eligible%r.every == 0
+	}
+	if selected {
+		r.outcome.Selected++
+	}
+
+	resp, originalErr := exchangeUpstream(r.upstream, req, r.timeout)
+	if originalErr != nil {
+		_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
+		_, _ = io.WriteString(client, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+		r.outcome.OriginalErrors++
+		failure := shadowFailure(req, []ShadowProblem{{Field: "original", Shape: "no response"}})
+		return r.addMismatch(failure, req)
+	}
+
+	_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
+	_, _ = client.Write(encodedResponse(resp, req.Method))
+	// The original has answered; close its client before the build runs so a slow build does not
+	// keep the relayed response open.
+	_ = client.Close()
+	if !selected {
+		return nil
+	}
+
+	built, buildErr := exchangeUpstream(r.buildAddr, req, r.timeout)
+	var problems []ShadowProblem
+	if buildErr != nil {
+		r.outcome.BuildErrors++
+		problems = []ShadowProblem{{Field: "response", Shape: "no response"}}
+	} else {
+		r.outcome.Compared++
+		problems = compareShadowResponses(resp, built)
+	}
+	if len(problems) == 0 {
+		r.outcome.Matched++
+		return nil
+	}
+	failure := shadowFailure(req, problems)
+	return r.addMismatch(failure, req)
+}
+
+// Shadow runs a serial HTTP/1.x shadow proxy on 127.0.0.1. It returns when the request limit is
+// reached, the context is cancelled, or a startup/recording error occurs.
+func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, error) {
+	outcome := ShadowOutcome{Mismatches: []ShadowFailure{}}
+	if strings.TrimSpace(opts.Build) == "" {
+		return outcome, errors.New("missing --build command")
+	}
+	buildArgv, err := SplitShadowCommand(opts.Build)
+	if err != nil {
+		return outcome, err
+	}
+	if opts.Listen < 0 || opts.Listen > 65535 {
+		return outcome, errors.New("--listen must be a port between 0 and 65535")
+	}
+	if opts.Requests < 0 {
+		return outcome, errors.New("--requests must not be negative")
+	}
+	if opts.SampleEvery < 0 {
+		return outcome, errors.New("--sample-every must be at least 1")
+	}
+	if opts.Timeout < 0 {
+		return outcome, errors.New("--timeout must not be negative")
+	}
+	if opts.PathPrefix != "" {
+		if err := validateShadowPrefix(opts.PathPrefix); err != nil {
+			return outcome, err
+		}
+	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = ShadowDefaultTimeout
+	}
+	repo := opts.Repo
+	if repo == "" {
+		repo = "."
+	}
+	repo, err = filepath.Abs(repo)
+	if err != nil {
+		return outcome, err
+	}
+	if info, statErr := os.Stat(repo); statErr != nil || !info.IsDir() {
+		return outcome, fmt.Errorf("repository %s is not a directory", repo)
+	}
+
+	upstream := ""
+	var originalArgv []string
+	if opts.Upstream != "" {
+		upstream, err = shadowUpstreamAddr(opts.Upstream)
+		if err != nil {
+			return outcome, err
+		}
+	} else {
+		originalArgv, err = savedShadowOriginal(repo)
+		if err != nil {
+			return outcome, err
+		}
+	}
+
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.Listen)))
+	if err != nil {
+		return outcome, err
+	}
+	defer listener.Close()
+	if upstream != "" && listener.Addr().String() == upstream {
+		return outcome, errors.New("shadow cannot forward to its own listener")
+	}
+
+	var original *shadowProcess
+	if len(originalArgv) > 0 {
+		original, err = startShadowProcess(originalArgv, repo, timeout, "original")
+		if err != nil {
+			return outcome, err
+		}
+		defer original.stop()
+		upstream = original.addr
+	}
+	build, err := startShadowProcess(buildArgv, repo, timeout, "build")
+	if err != nil {
+		return outcome, err
+	}
+	defer build.stop()
+
+	shadowRoot := filepath.Join(repo, Dir, ShadowDir)
+	if err := os.MkdirAll(shadowRoot, 0o700); err != nil {
+		return outcome, err
+	}
+	logPath := filepath.Join(shadowRoot, ShadowMismatchesFile)
+	outcome.Log = logPath
+	inputsPath := ""
+	if opts.Keep {
+		inputsPath = filepath.Join(shadowRoot, ShadowInputsFile)
+		outcome.Inputs = inputsPath
+	}
+	sampling := opts.PathPrefix != "" || opts.SampleEvery > 0
+	every := opts.SampleEvery
+	if every == 0 {
+		every = 1
+	}
+	run := &shadowRun{
+		opts:      opts,
+		timeout:   timeout,
+		upstream:  upstream,
+		buildAddr: build.addr,
+		sampling:  sampling,
+		every:     every,
+		progress:  progress,
+		outcome:   &outcome,
+		log:       logPath,
+		inputs:    inputsPath,
+	}
+
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	finished := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = listener.Close()
+		case <-finished:
+		}
+	}()
+	defer close(finished)
+
+	run.emit(ShadowEvent{Listening: listener.Addr().String()})
+	for {
+		client, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			if ctx.Err() != nil || errors.Is(acceptErr, net.ErrClosed) {
+				break
+			}
+			return outcome, acceptErr
+		}
+		_ = client.SetDeadline(time.Now().Add(timeout))
+		handleErr := run.handle(client)
+		_ = client.Close()
+		if handleErr != nil {
+			return outcome, handleErr
+		}
+		if opts.Requests > 0 && outcome.Requests >= opts.Requests {
+			break
+		}
+	}
+	return outcome, nil
+}

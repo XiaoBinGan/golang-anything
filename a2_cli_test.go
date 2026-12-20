@@ -11,13 +11,13 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/usage"
 )
 
-func TestAppShadowIsExplicitlyUnimplemented(t *testing.T) {
+func TestAppShadowRequiresBuild(t *testing.T) {
 	err := runApp([]string{"shadow"})
 	if err == nil {
-		t.Fatal("app shadow succeeded, want an explicit not-implemented error")
+		t.Fatal("app shadow succeeded without --build")
 	}
-	if !strings.Contains(err.Error(), "not implemented") || !strings.Contains(err.Error(), "shadow-replay") {
-		t.Errorf("app shadow error = %q, want not implemented and a pointer to shadow-replay", err)
+	if !strings.Contains(err.Error(), "missing --build") {
+		t.Errorf("app shadow error = %q, want missing --build", err)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestUsageDescribesTheA2CLIContract(t *testing.T) {
 		"app shadow-replay --build CMD",
 		"app client-check <suite>",
 		"app client-check --local",
-		"app shadow                        not implemented",
+		"app shadow [--build CMD]",
 		"gate     --junit-from FILE",
 		"gate     [--json] [--junit-out FILE]",
 		"bench    --compare BEFORE --compare AFTER",

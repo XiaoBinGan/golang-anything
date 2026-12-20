@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app shadow` 后端与 CLI**：实现实时 HTTP shadow（upstream/build 双路、sampling/prefix、脱敏 mismatches、--keep inputs）并接入 `app shadow`，输出 JSON；新增 internal/app/shadow.go 与测试。
 - **app 子命令真实接线**：`app capture` 走 HTTP capture（兼容旧 CLI record 分流）；`app inspect` 按 trace.jsonl 分流 capture inspect；`app shadow-replay` 走回放后端；`app client-check` 走 suite/evidence/local 后端；各子命令独立 FlagSet 与明确错误，`app shadow` 保持明确未实现。
 - **spec/new 加固**：spec check 检测已批准但缺失的 case 并输出 Missing；严格 case JSON/approved 校验；新增 CheckWithRun/RunCasesFor 结构化 API；newapp 拒绝非法名称并固定文件顺序、生成兼容 go.mod。
 - **QA 加固**：selftest 不再吞临时目录错误/污染 CWD；result 拒绝路径穿越、尾随 JSON、负切片和 RFC6901 空 key 修正；rules 读取不创建文件、空规则拒绝；projects 空/不存在目录报错；explore 负 states 报错并稳定排序；coverage/confidence 校验 coverage.json 自洽。

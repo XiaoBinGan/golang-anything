@@ -63,7 +63,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything app shadow-replay --build CMD [--inputs FILE] [--expected N] [--timeout D]  replay recorded traces
   golang-anything app client-check <suite> [--original FILE --candidate FILE]  client plan or evidence check
   golang-anything app client-check --local          run the local HTTP transport checks
-  golang-anything app shadow                        not implemented; use shadow-replay or top-level shadow
+  golang-anything app shadow [--build CMD] [--upstream ADDR] [--keep] [--json]  live HTTP shadow compare
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
   golang-anything front-door lift <repo>             drop the fallback once every command is taken over
