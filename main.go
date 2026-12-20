@@ -633,6 +633,7 @@ func runDiff(args []string, gate bool) error {
 	heldout := fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
 	heldoutSeed := fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
 	junitFrom := fs.String("junit-from", "", "write a JUnit XML report for the recorded-case results")
+	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("diff takes one crate folder")
@@ -733,7 +734,7 @@ func runDiff(args []string, gate bool) error {
 	if err := checkAddonFresh(crate); err != nil {
 		return err
 	}
-	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown})
+	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages})
 	if err != nil {
 		return err
 	}

@@ -26,6 +26,8 @@ type Options struct {
 	CrateDir  string
 	Tolerance float64
 	Shown     int
+	// Messages compares full error messages instead of only the error class.
+	Messages bool
 }
 
 // Mismatch is one case whose two answers differ, with the first difference found.
@@ -95,7 +97,7 @@ func Run(opts Options) (Outcome, error) {
 		if strings.HasPrefix(got.Err, "not ported: ") || strings.Contains(got.Err, "not implemented: port ") {
 			missing[want.Fn] = true
 		}
-		if why := same(want, got, tolerance); why == "" {
+		if why := sameWith(want, got, tolerance, opts.Messages); why == "" {
 			out.Matched++
 			continue
 		} else if len(out.Mismatch) < shown {
@@ -198,8 +200,18 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 
 // same returns "" when the two answers agree, or the first difference it finds.
 func same(want, got cases.Case, tolerance float64) string {
+	return sameWith(want, got, tolerance, false)
+}
+
+func sameWith(want, got cases.Case, tolerance float64, messages bool) string {
 	switch {
 	case want.Err != "" && got.Err != "":
+		if messages {
+			if want.Err == got.Err {
+				return ""
+			}
+			return "error message"
+		}
 		if errorKind(want.Err) == errorKind(got.Err) {
 			return ""
 		}
