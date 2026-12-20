@@ -28,6 +28,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/buildinfo"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
@@ -112,6 +113,8 @@ func realMain() {
 		err = runCases(os.Args[2:])
 	case "projects":
 		err = runProjects(os.Args[2:])
+	case "coverage":
+		err = runCoverage(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1002,6 +1005,36 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runCoverage(args []string) error {
+	fs := flag.NewFlagSet("coverage", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("coverage takes one crate folder")
+	}
+	r, err := coverage.Load(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	if r.Lines.Measured {
+		fmt.Printf("line coverage: %d/%d (%.1f%%)\n", r.Lines.Covered, r.Lines.Total, r.Lines.Percent)
+	} else {
+		fmt.Println("line coverage: not measured")
+	}
+	for _, fn := range r.Functions {
+		fmt.Printf("  %s: %d cases\n", fn.Name, fn.Cases)
+	}
+	return nil
+}
+
 func runProjects(args []string) error {
 	fs := flag.NewFlagSet("projects", flag.ExitOnError)
 	depth := fs.Int("depth", 3, "how many folders deep to look")

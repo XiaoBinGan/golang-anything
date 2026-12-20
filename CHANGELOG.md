@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`coverage` 命令（基础版）**：`golang-anything coverage [--json] <crate>` 读取 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；新增 `internal/coverage` 与测试，usage/README/PARITY 更新（标注部分实现）。
 - **`projects` 命令（基础版）**：`golang-anything projects <folder>... [--depth N] [--json]` 递归发现项目根（`.git`/`go.mod`/`package.json`/`pyproject.toml`/`Cargo.toml` 等），运行 analyze 统计 ready/caution/blocked/keep、exports、files、lines；新增 `internal/projects` 与测试，usage/README/PARITY 更新（`projects` 标注部分实现）。
 - **`cases` 命令**：`golang-anything cases [--stats] [--minimize] [--write] [--json] <crate>` 按函数汇总用例数、错误率、错误类别；`--stats` 统计参数/结果/`$number` 等标记；`--minimize` 去重并可用 `--write` 重写 cases.jsonl；新增 `internal/cases/report.go` 与测试；README/usage/PARITY 更新。
 - **takeover 集成测试走真实 bridge**：Elixir/Scala `switched` 测试不再用假 `GoPort`，改用 `bridge.ElixirSource`/`bridge.ScalaSource` + fake `portctl` 验证端到端返回 16，并保留 disable 字节一致断言。

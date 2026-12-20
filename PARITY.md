@@ -1,8 +1,8 @@
 # 与 rust-anything 的能力对照
 
-目标：**全部 28 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
+目标：**全部 29 条命令对齐**，并在性能上超过它（桥接单次调用、diff/record 吞吐、工具启动）。
 
-**当前：34 行——27 行对应上游命令（28 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
+**当前：35 行——28 行对应上游命令（29 个上游命令：`setup` 与 `mcp` 共用一行），7 行自创（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`）。**
 
 这个数字由 `scripts/doccheck.sh` 算出来并核对，不是记着的：它取 `--help` 的命令集合减去 PARITY 左列的集合。
 性能五项里四项赢、一项（`--help` 冷启动）慢 0.1 ms，原因与实测见 [PERF.md](PERF.md) 的「启动的下限」一节。
@@ -45,8 +45,9 @@
 | 32 | — | `synth` | ✅ | 从录到的用例**生成** port.go（决定表：录到的调用返回原式答案，其余报未证明）；`gate`/`check`/`bench` 全走 |
 | 33 | `cases` | `cases` | ✅ | 按函数汇总用例、错误率、错误类别；`--stats` 统计参数/结果/标记；`--minimize` 列出重复；`--write` 重写 cases.jsonl |
 | 34 | `projects` | `projects` | 🟡 | 递归发现项目根并运行 analyze 统计 ready/caution/blocked/keep、exports、files、lines；`--depth`/`--json` 支持；`--results`/worth-it 缓存尚未实现 |
+| 35 | `coverage` | `coverage` | 🟡 | 读取 record 写出的 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；`--json` 支持；输入区间审计与 mutation 证据尚未移植 |
 
-**当前：34 行（含 7 条自创）；`projects` 目前为部分实现。**
+**当前：35 行（含 7 条自创）；`projects` 与 `coverage` 目前为部分实现。**
 
 ## 性能（本机 macOS arm64，Node 22.22，Go 1.26，rust-anything 4.0.0 本地编出）
 

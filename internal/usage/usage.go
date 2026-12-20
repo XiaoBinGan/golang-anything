@@ -19,6 +19,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything bench    <crate>                   time the cases on the original and on the port
   golang-anything cases    <crate>                   summarize cases, errors and argument/result kinds
   golang-anything projects <folder>... [--depth N] [--json]  list discovered projects and unit counts
+  golang-anything coverage <crate> [--json]            show recorded line coverage and per-function cases
   golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
   golang-anything clean    <crate>                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs

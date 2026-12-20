@@ -208,17 +208,18 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md` + card / `PORT-MAP.md` / regenerate bindings / lay out a package |
 | `golang-anything cases <crate>` | Per-function case/error summary (`--stats`, `--minimize`, `--json`) |
 | `golang-anything projects <folder>...` | Discover project roots and summarize their analyze unit counts (`--depth`, `--json`) |
+| `golang-anything coverage <crate>` | Show recorded line coverage and per-function case counts (`--json`) |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | Record and replay a whole program; take over its entry point |
 | `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
 
-Commands at a glance: `analyze` `cases` `projects` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
+Commands at a glance: `analyze` `cases` `projects` `coverage` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go` `mcp` `setup`.
 
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
 
-Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **27 upstream commands are aligned and `projects` is partial**, plus **7 of our own**.
+Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **27 upstream commands are aligned; `projects` and `coverage` are partial**, plus **7 of our own**.
 
 ## Security and privacy
 
