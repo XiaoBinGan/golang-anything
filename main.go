@@ -509,8 +509,10 @@ func planRoot(crateDir, id string) (string, error) {
 		return "", err
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, id)); err == nil {
-			return dir, nil
+		if _, err := os.Stat(filepath.Join(dir, "golang-anything.json")); err != nil {
+			if _, err := os.Stat(filepath.Join(dir, id)); err == nil {
+				return dir, nil
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {

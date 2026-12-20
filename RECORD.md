@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（474 条）
+## 四、让检查本身可信（475 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: skip generated crates when finding Go package root**
+  - 冒烟：Go fixture 的包 unit 为 `.` 时，record 从 manifest 读 unit 后 planRoot 返回 crate 自身，导致 no unit。
+  - 修复：planRoot 跳过含 golang-anything.json 的生成目录；新增 planroot_test.go；Go record 冒烟 157 cases 通过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: verify Go package freshness in gate**
   - D1-P1 缺口：recorded-from 已有 source_files/组合 sha，但 gate 只按单文件 unit 检查。
   - 修复：checkRecordingFresh 识别 source_files，定位 repo root 后调用 record.FingerprintSources 比较组合指纹；保留旧单文件逻辑。
