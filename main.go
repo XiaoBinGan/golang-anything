@@ -53,6 +53,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
+	"github.com/XiaoBinGan/golang-anything/internal/spec"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
 	"github.com/XiaoBinGan/golang-anything/internal/synth"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
@@ -142,6 +143,8 @@ func realMain() {
 		err = runWorthIt(os.Args[2:])
 	case "obligations":
 		err = runObligations(os.Args[2:])
+	case "spec":
+		err = runSpec(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1033,6 +1036,58 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runSpec(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("spec takes approve or check")
+	}
+	action := args[0]
+	fs := flag.NewFlagSet("spec", flag.ExitOnError)
+	var cases multiValue
+	fs.Var(&cases, "case", "case name (repeatable)")
+	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
+	fs.Parse(args[1:])
+	dir := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("spec takes at most one app folder")
+		}
+		dir = fs.Arg(0)
+	}
+	var out spec.Outcome
+	var err error
+	switch action {
+	case "approve":
+		out, err = spec.Approve(dir, cases)
+	case "check":
+		out, err = spec.Check(dir, cases)
+	default:
+		return fmt.Errorf("spec takes approve or check")
+	}
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := out.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+	} else {
+		fmt.Printf("spec %s: ok=%v", action, out.OK)
+		if len(out.Unapproved) > 0 {
+			fmt.Printf(" unapproved=%v", out.Unapproved)
+		}
+		if len(out.Changed) > 0 {
+			fmt.Printf(" changed=%v", out.Changed)
+		}
+		fmt.Println()
+	}
+	if !out.OK {
+		return fmt.Errorf("spec %s: cases are not approved or have changed", action)
+	}
+	return nil
+}
+
 func runObligations(args []string) error {
 	fs := flag.NewFlagSet("obligations", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the inventory as JSON")

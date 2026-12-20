@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（435 条）
+## 四、让检查本身可信（436 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add spec approve/check command**
+  - 命令对齐：上游 `spec` 仍未实现；`new` 生成的 spec case 没有审批/校验闭环。
+  - 实现：`internal/spec` 对 `spec/cases/*.json` 记录/校验指纹；main 新增 `spec approve|check [dir] [--case] [--json]`；测试 `TestApproveAndCheck`。
+  - 文档：usage/README 中/英/PARITY 更新（标注完整 SPEC.md 检查、build/test 阻断尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add obligations inventory command**
   - 命令对齐：上游 `obligations` 仍未实现；无法列出源码对外 obligations。
   - 实现：`internal/obligations` 调用 analyze 整理 unit exports/blocked；main 新增 `obligations [--json] [--write FILE] [repo]`；测试 `TestListReadsExports`。
