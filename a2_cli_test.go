@@ -11,23 +11,13 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/usage"
 )
 
-func TestAppRemovedAliasesAreExplicitlyUnimplemented(t *testing.T) {
-	for _, tc := range []struct {
-		alias  string
-		replay string
-	}{
-		{"capture", "record"},
-		{"shadow-replay", "replay"},
-		{"client-check", "replay"},
-	} {
-		err := runApp([]string{tc.alias, "--command", "x", "repo"})
-		if err == nil {
-			t.Errorf("app %s succeeded, want an explicit not-implemented error", tc.alias)
-			continue
-		}
-		if !strings.Contains(err.Error(), "not implemented") || !strings.Contains(err.Error(), tc.replay) {
-			t.Errorf("app %s error = %q, want not implemented and a pointer to app %s", tc.alias, err, tc.replay)
-		}
+func TestAppShadowIsExplicitlyUnimplemented(t *testing.T) {
+	err := runApp([]string{"shadow"})
+	if err == nil {
+		t.Fatal("app shadow succeeded, want an explicit not-implemented error")
+	}
+	if !strings.Contains(err.Error(), "not implemented") || !strings.Contains(err.Error(), "shadow-replay") {
+		t.Errorf("app shadow error = %q, want not implemented and a pointer to shadow-replay", err)
 	}
 }
 
@@ -113,7 +103,11 @@ func TestUsageDescribesTheA2CLIContract(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"not implemented; use record or replay",
+		"app capture --upstream ADDR --out DIR",
+		"app shadow-replay --build CMD",
+		"app client-check <suite>",
+		"app client-check --local",
+		"app shadow                        not implemented",
 		"gate     --junit-from FILE",
 		"gate     [--json] [--junit-out FILE]",
 		"bench    --compare BEFORE --compare AFTER",

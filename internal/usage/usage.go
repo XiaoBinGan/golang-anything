@@ -55,8 +55,15 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
   golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
   golang-anything app replay <repo> --command CMD    run another build against the recorded cases
-  golang-anything app capture|shadow-replay|client-check ...  not implemented; use record or replay
-  golang-anything app inspect <repo> [--name S] [--exit N] [--json]  filter recorded app cases
+  golang-anything app capture --upstream ADDR --out DIR [--listen PORT] [--requests N] [--timeout D] [--save-cases] [--json]
+                                                     capture HTTP traffic through a loopback proxy
+  golang-anything app capture [record flags] <repo> --command CMD  legacy CLI recording, same flags as app record
+  golang-anything app inspect [--json] [--name S] [--exit N] [--method M] [--status N] [--min-ms N] [--limit N] [--show-case N] <root>
+                                                     inspect capture trace.jsonl or recorded CLI cases
+  golang-anything app shadow-replay --build CMD [--inputs FILE] [--expected N] [--timeout D]  replay recorded traces
+  golang-anything app client-check <suite> [--original FILE --candidate FILE]  client plan or evidence check
+  golang-anything app client-check --local          run the local HTTP transport checks
+  golang-anything app shadow                        not implemented; use shadow-replay or top-level shadow
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
   golang-anything front-door lift <repo>             drop the fallback once every command is taken over

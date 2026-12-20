@@ -2901,87 +2901,430 @@ func runPackage(args []string) error {
 	return nil
 }
 
-// runApp records a whole program, or replays a build against what was recorded.
+// newAppFlagSet gives each app subcommand its own flag set. Unknown or inapplicable flags are
+// returned as errors instead of being accepted by a shared parser and silently ignored.
+func newAppFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("app "+name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// parseAppFlags accepts flags before or after positional arguments for the app subcommands.
+// The top-level commands use Go's flag ordering; app commands carry a repo or suite argument in
+// the middle of their examples, so collecting positionals first avoids silently leaving flags
+// after them unparsed.
+func parseAppFlags(fs *flag.FlagSet, args []string) ([]string, error) {
+	var flags, positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(arg) > 1 && arg[0] == '-' {
+			flags = append(flags, arg)
+			if strings.Contains(arg, "=") {
+				continue
+			}
+			name := strings.TrimLeft(arg, "-")
+			f := fs.Lookup(name)
+			if f == nil {
+				// Let fs.Parse report the unknown flag; do not consume a following positional.
+				continue
+			}
+			isBool := false
+			if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+				isBool = true
+			}
+			if !isBool && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		positional = append(positional, arg)
+	}
+	if err := fs.Parse(flags); err != nil {
+		return nil, err
+	}
+	positional = append(positional, fs.Args()...)
+	return positional, nil
+}
+
+func appFlagWasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
+// runApp records a whole program, replays a build, captures HTTP, inspects either recording,
+// replays dependency traces, or checks client evidence. The subcommands do not share a FlagSet:
+// each backend has different options and flags from another mode are errors.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record`, `replay` or `inspect`")
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check` or `shadow`")
 	}
 	what := args[0]
+	rest := args[1:]
 	switch what {
+	case "record":
+		return runAppRecord(rest)
+	case "replay":
+		return runAppReplay(rest)
 	case "capture":
-		return fmt.Errorf("app capture is not implemented; use `app record`")
-	case "shadow-replay", "client-check":
-		return fmt.Errorf("app %s is not implemented; use `app replay`", what)
+		return runAppCapture(rest)
+	case "inspect":
+		return runAppInspect(rest)
+	case "shadow-replay":
+		return runAppShadowReplay(rest)
+	case "client-check":
+		return runAppClientCheck(rest)
+	case "shadow":
+		return fmt.Errorf("app shadow is not implemented; `app shadow-replay --build CMD --inputs FILE` replays recorded traces, and the top-level `shadow` command writes call-site shadow code")
+	default:
+		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check` or `shadow`, not %q", what)
 	}
-	if what == "inspect" {
-		fs := flag.NewFlagSet("app inspect", flag.ExitOnError)
-		name := fs.String("name", "", "case name substring")
-		exit := fs.Int("exit", -1, "exit code to match")
-		jsonOut := fs.Bool("json", false, "print cases as JSON")
-		fs.Parse(args[1:])
-		if fs.NArg() != 1 {
-			return fmt.Errorf("app inspect takes one repository root")
-		}
-		opts := app.InspectOptions{Name: *name}
-		if *exit >= 0 {
-			opts.Exit = exit
-		}
-		cases, err := app.Inspect(fs.Arg(0), opts)
-		if err != nil {
-			return err
-		}
-		if *jsonOut {
-			raw, err := json.MarshalIndent(cases, "", "  ")
-			if err != nil {
-				return err
-			}
-			fmt.Println(string(raw))
-			return nil
-		}
-		for _, c := range cases {
-			fmt.Printf("%s\texit=%d\tstdout=%d\tstderr=%d\n", c.Name, c.Exit, len(c.Stdout), len(c.Stderr))
-		}
-		return nil
-	}
-	fs := flag.NewFlagSet("app "+what, flag.ExitOnError)
+}
+
+func runAppRecord(args []string) error {
+	fs := newAppFlagSet("record")
 	command := fs.String("command", "", "the program to run")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
 	inputs := fs.String("inputs", "", "JSONL of extra cases: {\"name\":…, \"argv\":[…], \"stdin\":…}")
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
 	timeout := fs.Duration("timeout", 30*time.Second, "how long one run may take")
-	fs.Parse(args[1:])
-	if fs.NArg() != 1 {
-		return fmt.Errorf("app %s takes one repository root", what)
+	pos, err := parseAppFlags(fs, args)
+	if err != nil {
+		return fmt.Errorf("app record: %w", err)
+	}
+	if len(pos) != 1 {
+		return fmt.Errorf("app record takes one repository root")
 	}
 	var argv []string
 	if *prefix != "" {
 		argv = strings.Split(*prefix, ",")
 	}
-	opts := app.Options{
-		Repo: fs.Arg(0), Command: *command, Args: argv, Inputs: *inputs,
+	res, err := app.Record(app.Options{
+		Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
 		Runs: *runs, Timeout: *timeout,
-	}
-	var (
-		res app.Outcome
-		err error
-	)
-	switch what {
-	case "record":
-		res, err = app.Record(opts)
-	case "replay":
-		res, err = app.Replay(opts)
-	default:
-		return fmt.Errorf("app takes `record`, `replay` or `inspect`, not %q", what)
-	}
+	})
 	if err != nil {
 		return err
 	}
 	fmt.Print(res.Markdown())
-	if what == "record" {
-		fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
+	fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
+	return nil
+}
+
+func runAppReplay(args []string) error {
+	fs := newAppFlagSet("replay")
+	command := fs.String("command", "", "the program to run")
+	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
+	timeout := fs.Duration("timeout", 30*time.Second, "how long one run may take")
+	pos, err := parseAppFlags(fs, args)
+	if err != nil {
+		return fmt.Errorf("app replay: %w", err)
 	}
+	if len(pos) != 1 {
+		return fmt.Errorf("app replay takes one repository root")
+	}
+	var argv []string
+	if *prefix != "" {
+		argv = strings.Split(*prefix, ",")
+	}
+	res, err := app.Replay(app.Options{
+		Repo: pos[0], Command: *command, Args: argv, Timeout: *timeout,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Print(res.Markdown())
 	if len(res.Failed) > 0 {
 		return fmt.Errorf("app replay: %d of %d cases differ", len(res.Failed), res.Cases)
+	}
+	return nil
+}
+
+func runAppCapture(args []string) error {
+	fs := newAppFlagSet("capture")
+	upstream := fs.String("upstream", "", "loopback upstream address with a nonzero port, e.g. 127.0.0.1:3000")
+	outDir := fs.String("out", "", "new capture directory (must not exist)")
+	listen := fs.Int("listen", 0, "IPv4 loopback port to listen on; 0 picks an ephemeral port")
+	requests := fs.Int("requests", 0, "stop after this many well-formed requests; 0 runs until interrupted")
+	timeout := fs.Duration("timeout", 30*time.Second, "bound per read phase and the upstream exchange")
+	saveCases := fs.Bool("save-cases", false, "write plaintext replay fixtures for exchanges that pass the skip rules")
+	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
+	// Legacy CLI recording options, kept as an explicit split rather than an alias of HTTP capture.
+	command := fs.String("command", "", "legacy CLI record mode: the program to run")
+	prefix := fs.String("args", "", "legacy CLI record mode: comma-separated arguments every case gets first")
+	inputs := fs.String("inputs", "", "legacy CLI record mode: JSONL of extra cases")
+	runs := fs.Int("runs", 2, "legacy CLI record mode: how many times to run each case")
+	pos, err := parseAppFlags(fs, args)
+	if err != nil {
+		return fmt.Errorf("app capture: %w", err)
+	}
+
+	legacy := len(pos) > 0 || appFlagWasSet(fs, "command") || appFlagWasSet(fs, "args") ||
+		appFlagWasSet(fs, "inputs") || appFlagWasSet(fs, "runs")
+	if legacy {
+		for _, name := range []string{"upstream", "out", "listen", "requests", "save-cases"} {
+			if appFlagWasSet(fs, name) {
+				return fmt.Errorf("app capture: --%s belongs to HTTP capture mode and cannot be combined with legacy repo/--command recording", name)
+			}
+		}
+		if len(pos) != 1 {
+			return fmt.Errorf("app capture in legacy CLI record mode takes one repository root")
+		}
+		if *command == "" {
+			return fmt.Errorf("app capture in legacy CLI record mode needs --command")
+		}
+		var argv []string
+		if *prefix != "" {
+			argv = strings.Split(*prefix, ",")
+		}
+		res, err := app.Record(app.Options{
+			Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
+			Runs: *runs, Timeout: *timeout,
+		})
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSONResult(res)
+		}
+		fmt.Print(res.Markdown())
+		fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
+		return nil
+	}
+
+	for _, name := range []string{"command", "args", "inputs", "runs"} {
+		if appFlagWasSet(fs, name) {
+			return fmt.Errorf("app capture: --%s is a legacy CLI record option; HTTP capture mode takes no positional arguments", name)
+		}
+	}
+	if len(pos) != 0 {
+		return fmt.Errorf("app capture HTTP mode takes no positional arguments; legacy CLI recording is `app capture <repo> --command CMD`")
+	}
+	opts := app.CaptureOptions{
+		Upstream: *upstream, Out: *outDir, Listen: *listen, Requests: *requests,
+		Timeout: *timeout, SaveCases: *saveCases,
+	}
+	outcome, err := app.Capture(opts, func(ev app.CaptureEvent) {
+		if ev.Listening != "" {
+			fmt.Fprintf(os.Stderr, "capture listening on %s\n", ev.Listening)
+		}
+		if ev.Recorded != nil {
+			fmt.Fprintf(os.Stderr, "capture exchange %d: %s status=%s result=%s\n",
+				ev.Recorded.Index, ev.Recorded.Method, appCaptureStatus(ev.Recorded), ev.Recorded.Result)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("app capture: %w", err)
+	}
+	if *jsonOut {
+		return printJSONResult(outcome)
+	}
+	fmt.Printf("captured %d request(s), %d response(s): %d saved, %d skipped, %d upstream error(s)\n",
+		outcome.Requests, outcome.Responses, outcome.Saved, outcome.Skipped, outcome.UpstreamErrors)
+	fmt.Printf("trace: %s\n", outcome.Trace)
+	return nil
+}
+
+func appCaptureStatus(row *app.CaptureExchange) string {
+	if row.Status == nil {
+		return "-"
+	}
+	return strconv.Itoa(*row.Status)
+}
+
+func printJSONResult(v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	return nil
+}
+
+func runAppInspect(args []string) error {
+	fs := newAppFlagSet("inspect")
+	name := fs.String("name", "", "recorded CLI case name substring")
+	exit := fs.Int("exit", -1, "recorded CLI exit code to match")
+	method := fs.String("method", "", "capture method category (GET, POST, OTHER, ...)")
+	status := fs.Int("status", -1, "capture HTTP status to match")
+	minMS := fs.Int64("min-ms", 0, "minimum capture exchange elapsed time in milliseconds")
+	limit := fs.Int("limit", app.DefaultCaptureLimit, "maximum capture rows to print (0 shows totals only)")
+	showCase := fs.Int("show-case", 0, "1-based capture exchange index whose saved payload to print")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	pos, err := parseAppFlags(fs, args)
+	if err != nil {
+		return fmt.Errorf("app inspect: %w", err)
+	}
+	if len(pos) != 1 {
+		return fmt.Errorf("app inspect takes one repository root")
+	}
+	root := pos[0]
+	if _, err := os.Lstat(filepath.Join(root, "trace.jsonl")); err == nil {
+		for _, name := range []string{"name", "exit"} {
+			if appFlagWasSet(fs, name) {
+				return fmt.Errorf("app inspect: --%s filters recorded CLI cases and cannot be used with a capture trace.jsonl root", name)
+			}
+		}
+		filter := app.CaptureFilter{Method: *method, MinMS: *minMS, Limit: *limit, ShowCase: *showCase}
+		if appFlagWasSet(fs, "status") {
+			value := *status
+			filter.Status = &value
+		}
+		report, err := app.InspectCapture(root, filter)
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSONResult(report)
+		}
+		printCaptureReport(report)
+		return nil
+	}
+
+	for _, name := range []string{"method", "status", "min-ms", "limit", "show-case"} {
+		if appFlagWasSet(fs, name) {
+			return fmt.Errorf("app inspect: --%s applies only to a capture root with trace.jsonl; this root uses golang-anything-cases/cases.json", name)
+		}
+	}
+	opts := app.InspectOptions{Name: *name}
+	if *exit >= 0 {
+		value := *exit
+		opts.Exit = &value
+	}
+	cases, err := app.Inspect(root, opts)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		return printJSONResult(cases)
+	}
+	for _, c := range cases {
+		fmt.Printf("%s\texit=%d\tstdout=%d\tstderr=%d\n", c.Name, c.Exit, len(c.Stdout), len(c.Stderr))
+	}
+	return nil
+}
+
+func printCaptureReport(report app.CaptureReport) {
+	fmt.Printf("%d exchange(s), %d selected\n", report.Total, report.Selected)
+	if len(report.Statuses) > 0 {
+		keys := make([]int, 0, len(report.Statuses))
+		for status := range report.Statuses {
+			keys = append(keys, status)
+		}
+		sort.Ints(keys)
+		parts := make([]string, 0, len(keys))
+		for _, status := range keys {
+			parts = append(parts, fmt.Sprintf("%d=%d", status, report.Statuses[status]))
+		}
+		fmt.Printf("statuses: %s\n", strings.Join(parts, ", "))
+	}
+	if len(report.Outcomes) > 0 {
+		keys := make([]string, 0, len(report.Outcomes))
+		for outcome := range report.Outcomes {
+			keys = append(keys, outcome)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, outcome := range keys {
+			parts = append(parts, fmt.Sprintf("%s=%d", outcome, report.Outcomes[outcome]))
+		}
+		fmt.Printf("outcomes: %s\n", strings.Join(parts, ", "))
+	}
+	if report.SlowestMS != nil {
+		fmt.Printf("slowest_ms: %d\n", *report.SlowestMS)
+	}
+	for _, row := range report.Rows {
+		fmt.Printf("#%d\t%s\tstatus=%s\trequest_bytes=%d\telapsed_ms=%d\tresult=%s",
+			row.Index, row.Method, appCaptureStatus(&row), row.RequestBytes, row.ElapsedMS, row.Result)
+		if row.ResponseBytes != nil {
+			fmt.Printf("\tresponse_bytes=%d", *row.ResponseBytes)
+		}
+		if row.Case != "" {
+			fmt.Printf("\tcase=%s", row.Case)
+		}
+		fmt.Println()
+	}
+	if report.Payload != nil {
+		fmt.Printf("\nfixture_toml:\n%s\nresponse_body:\n%s\n", report.Payload.FixtureTOML, report.Payload.ResponseBody)
+	}
+}
+
+func runAppShadowReplay(args []string) error {
+	report, err := app.RunShadowReplayCLI(args, os.Stdin)
+	if err != nil {
+		return fmt.Errorf("app shadow-replay: %w", err)
+	}
+	if err := printJSONResult(report); err != nil {
+		return err
+	}
+	if len(report.Failures) > 0 {
+		return fmt.Errorf("app shadow-replay: %d case(s) differ", len(report.Failures))
+	}
+	return nil
+}
+
+func runAppClientCheck(args []string) error {
+	fs := newAppFlagSet("client-check")
+	local := fs.Bool("local", false, "run the local HTTP transport checks instead of a suite")
+	suiteFlag := fs.String("suite", "", "client check suite (positional SUITE is the usual form)")
+	original := fs.String("original", "", "original client evidence JSON file")
+	candidate := fs.String("candidate", "", "candidate client evidence JSON file")
+	pos, err := parseAppFlags(fs, args)
+	if err != nil {
+		return fmt.Errorf("app client-check: %w", err)
+	}
+	if *local {
+		if len(pos) != 0 || appFlagWasSet(fs, "suite") {
+			return fmt.Errorf("app client-check: --local takes no suite argument")
+		}
+		for _, name := range []string{"original", "candidate"} {
+			if appFlagWasSet(fs, name) {
+				return fmt.Errorf("app client-check: --%s cannot be used with --local", name)
+			}
+		}
+		raw, err := app.ClientLocalTransport()
+		if err != nil {
+			return fmt.Errorf("app client-check --local: %w", err)
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+
+	suiteName := ""
+	if appFlagWasSet(fs, "suite") {
+		if len(pos) != 0 {
+			return fmt.Errorf("app client-check: give the suite either positionally or with --suite, not both")
+		}
+		if *suiteFlag == "" {
+			return fmt.Errorf("app client-check: --suite needs a suite name")
+		}
+		suiteName = *suiteFlag
+	} else {
+		if len(pos) != 1 {
+			return fmt.Errorf("app client-check takes one suite name (or --local)")
+		}
+		suiteName = pos[0]
+	}
+	suite, err := app.ParseClientSuite(suiteName)
+	if err != nil {
+		return err
+	}
+	raw, passed, err := app.RunClientCheck(suite, *original, *candidate)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	if !passed {
+		return fmt.Errorf("app client-check %s: evidence differs", suite)
 	}
 	return nil
 }
