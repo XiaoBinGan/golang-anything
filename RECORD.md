@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（431 条）
+## 四、让检查本身可信（432 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add confidence evidence summary command**
+  - 命令对齐：上游 `confidence` 仍未实现；没有把当前证据覆盖汇总为一份报告的入口。
+  - 实现：`internal/confidence` 读取 manifest/cases/coverage，统计 exports 有用例比例、cases/errors、coverage measured/percent 与缺失证据笔记；main 新增 `confidence [--json] [crate]`；测试 `TestCheckSummarizesEvidence`。
+  - 文档：usage/README 中/英/PARITY 更新（标注 replay/held-out/mutation 证据链尚未移植）；站点重建；CHANGELOG 新增 +1。
 - **feat: add next suggestion command**
   - 命令对齐：上游 `next` 仍未实现；没有根据当前证据推荐下一步的入口。
   - 实现：`internal/next` 读取 manifest/cases/coverage，判断缺失 case、空 cases、coverage<100% 或可 gate，并给出命令和原因；main 新增 `next [--json] [crate]`；测试 `TestSuggestNext`。

@@ -29,6 +29,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/buildinfo"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/confidence"
 	"github.com/XiaoBinGan/golang-anything/internal/contract"
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
@@ -130,6 +131,8 @@ func realMain() {
 		err = runDocs(os.Args[2:])
 	case "next":
 		err = runNext(os.Args[2:])
+	case "confidence":
+		err = runConfidence(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1021,6 +1024,37 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runConfidence(args []string) error {
+	fs := flag.NewFlagSet("confidence", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	dir := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("confidence takes at most one crate folder")
+		}
+		dir = fs.Arg(0)
+	}
+	r, err := confidence.Check(dir)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := r.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("confidence: %d/%d exports have cases, %d cases (%d errors), coverage measured=%v (%.1f%%)\n",
+		r.ExportsWithCases, r.Exports, r.Cases, r.Errors, r.CoverageMeasured, r.CoveragePercent)
+	for _, n := range r.Notes {
+		fmt.Printf("  note: %s\n", n)
+	}
+	return nil
+}
+
 func runNext(args []string) error {
 	fs := flag.NewFlagSet("next", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the suggestion as JSON")
