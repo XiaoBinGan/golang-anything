@@ -7,11 +7,14 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app capture` / `inspect` 后端**：新增 `internal/app/capture.go`、`httpwire.go`、`inspect_capture.go` 与测试（HTTP 代理抓包、skip 规则、trace/inspect API，尚未接 CLI）。
+- **Go 源语言 analyze-only**：`.go` 接入 `LangOf`/`ReadableExtensions`；新增 `internal/ts/go.go`（go/parser+ast 包级标量导出）和 `internal/analyze/go.go`（按 package 聚合 unit），附测试与 fixture；record/takeover 待后续。
+- **PARITY/README 基线校正**：上游 6.3.0 口径改为 48 个 Go 顶层入口、app 11 子命令与 Go 额外入口说明；修正 Go 命令行为、`app record --http`、profile/go workload、语言数量、性能 4.0.0 历史限定等文档失实点；同步 PORT-MAP 与 hero。
 - **`app shadow-replay` 后端**：实现 --build 命令解析、严格 JSONL trace 校验、独立进程/最小环境/超时、input/call/reply/check/output 握手比较和结构化 failure；新增 `internal/app/shadow_replay.go` 与测试，尚未接 CLI。
 - **`app client-check` 后端**：实现 7 个 suite 的计划/evidence 校验/local transport；新增 `internal/app/client_check.go` 与 11 个测试，尚未接 CLI。
 - **CLI P0 语义修正**：移除 `app capture/shadow-replay/client-check` 的静默错误别名并明确报未实现；`gate --junit-from` 读取已保存 JSON 输出 JUnit 到 stdout，新增 `--junit-out` 写文件；diff/gate 增加 `--json`；diff 拒绝 gate 专属 flags；`bench --compare` 拒绝额外位置参数和运行 flags 混用。
 - **`record` 默认路径/unit 兼容修复**：`record` 可省略 crate 路径（默认 `.`）；省略 `--unit` 时从 `golang-anything.json` 读取 unit。
-- **`profile/go -- <workload>` 兼容修复**：支持 README 中的 `profile <repo> -- <workload>` 与 `go <repo> -- <workload>` 写法，同时保留 `--command`；新增 `splitWorkload` 测试。
+- **`profile/go -- <workload>` 兼容修复**：支持 README 中的 `profile <repo> -- <workload>` 与 `golang-anything go <repo> -- <workload>` 写法，同时保留 `--command`；新增 `splitWorkload` 测试。
 - **`coverage --interval --json` 修复**：区间审计结果加入 Report JSON（`intervals` 字段），不再只输出文本。
 - **`projects --results`**：支持 repeatable `--results` 读取 worth-it JSON，并按 repo 绝对路径给匹配项目附加 `worth_it` verdict。
 - **`spec check --run`（基础版）**：对每个 `spec/cases/*.json` 执行 Go app 并比较 stdout；新增 `internal/spec/run.go` 与测试。

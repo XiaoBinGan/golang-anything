@@ -121,21 +121,22 @@ func (r *Report) Reasons() map[string]int {
 
 // ReadableExtensions is the one place that says which source files this tool opens. It was written twice before — once in
 // the empty-plan sentence and once in the "does not read" note, which went on claiming that only TypeScript, JS and Python
-// were read long after Ruby, PHP, Java, Kotlin, C# and PowerShell worked. `.go` was on the old list and is not read at all.
+// were read long after Ruby, PHP, Java, Kotlin, C# and PowerShell worked. `.go` is now read by go/parser, without cgo,
+// and is listed here for the same reason as every other language.
 var ReadableExtensions = []string{
 	".ts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts",
 	".py", ".pyi", ".rb", ".rake", ".php", ".java", ".kt", ".kts", ".cs", ".ps1", ".psm1",
 	".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh",
-	".rs", ".swift", ".lua", ".scala", ".sc", ".sh", ".bash", ".ex", ".exs",
+	".rs", ".swift", ".lua", ".scala", ".sc", ".sh", ".bash", ".ex", ".exs", ".go",
 }
 
 // unsupported names the extensions that mark a source file this tool cannot read. They are counted so the
 // plan can say "there are 812 Java files here and this tool reads TypeScript and Python" instead of
 // reporting an empty repository.
 // Only languages this tool does not open belong here: the parser's own answer (`ts.LangOf`) decides, and a test holds the
-// two in step. Java, Kotlin, C#, Ruby, PHP, PowerShell and C/C++ were left in this map long after they started working.
+// two in step. Java, Kotlin, C#, Ruby, PHP, PowerShell, C/C++ and Go were left in this map long after they started working.
 var unsupported = map[string]bool{
-	".h": true, ".go": true,
+	".h": true,
 	".m": true, ".mm": true,
 	".pl": true, ".zsh": true, ".sql": true,
 }
@@ -155,6 +156,7 @@ func Run(root string) (*Report, error) {
 	// process start for it, and this is the one moment it costs nothing.
 	ts.Warm()
 	var units []Unit
+	var goFiles []string
 	byPath := map[string]int{}
 	err = filepath.WalkDir(abs, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -184,15 +186,24 @@ func Run(root string) (*Report, error) {
 		if isTestFile(d.Name()) {
 			return nil
 		}
-		parsed, err := ts.Parse(path)
-		if err != nil {
-			return err
-		}
 		rel, err := filepath.Rel(abs, path)
 		if err != nil {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if lang == ts.Go {
+			// A Go unit is one package directory, not one file: collect the files first and let
+			// goUnitsByPackage aggregate them after the walk.
+			if goPathSkipped(rel) {
+				return nil
+			}
+			goFiles = append(goFiles, rel)
+			return nil
+		}
+		parsed, err := ts.Parse(path)
+		if err != nil {
+			return err
+		}
 		if len(parsed.Fns) == 0 {
 			return nil
 		}
@@ -204,6 +215,18 @@ func Run(root string) (*Report, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(goFiles) > 0 {
+		goUnits, err := goUnitsByPackage(abs, goFiles)
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range goUnits {
+			byPath[u.ID] = len(units)
+			units = append(units, u)
+			rep.Files += len(u.Files)
+			rep.Lines += u.Loc
+		}
 	}
 	// The naming and the census are part of the report on every path out, including the one where
 	// nothing was found — that is exactly the case where a reader needs to know why.
@@ -269,91 +292,107 @@ func isComponent(rel string, e Export) bool {
 	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
 }
 
+// exportOf turns one parsed function into an export and applies the bridge's blocking rules. Go's
+// package aggregation shares this with unitOf, so both languages reach the same verdict for the same
+// shape.
+func exportOf(rel string, fn ts.Fn) Export {
+	e := Export{
+		Name:       fn.Name,
+		Params:     fn.Params,
+		Returns:    fn.Returns,
+		Line:       fn.Line,
+		EndLine:    fn.EndLine,
+		Method:     fn.Method,
+		Receiver:   fn.Receiver,
+		Extension:  fn.Extension,
+		Async:      fn.Async,
+		Generic:    fn.Generic,
+		ThrowLines: fn.ThrowLines,
+	}
+	switch {
+	case fn.Blocked != "":
+		// The parse already knows why this one cannot cross (a Kotlin companion object's member, say). Its sentence
+		// is more specific than anything this switch could infer.
+		e.Blocked = fn.Blocked
+	case fn.Generator:
+		e.Blocked = "is a generator"
+	case fn.Generic:
+		e.Blocked = "is generic: the bridge carries concrete types only"
+	case fn.Async:
+		e.Blocked = "is async: the call would have to cross asynchronously"
+	}
+	if e.Blocked == "" && isComponent(rel, e) {
+		e.Blocked = "is a UI component: it returns markup"
+	}
+	// A Promise return is asynchronous work: the bridge answers in the same turn or not at all. The
+	// `async` keyword is not the only way to write one — most of the real repository declares
+	// `: Promise<T>` on an arrow.
+	if e.Blocked == "" && strings.Contains(e.Returns, "Promise") {
+		e.Blocked = "returns a Promise: the bridge answers in one turn"
+	}
+	// A Map, a Set or a symbol has no JSON form: a port would have to invent one and the recording
+	// would be comparing two different inventions.
+	if e.Blocked == "" {
+		for _, what := range append([]string{e.Returns}, paramTypes(e.Params)...) {
+			if kind := unbridgeableKind(what); kind != "" {
+				switch kind {
+				case "Iterable", "AsyncIterable", "Generator", "AsyncGenerator":
+					// A generator is lazy: it answers nothing until it is pulled, and the bridge has no
+					// way to pull.
+					e.Blocked = "carries " + article(kind) + " " + kind + ": it is lazy, and the bridge cannot pull"
+				case "Readable", "Writable", "Duplex", "Transform":
+					// A stream of bytes is a long-lived object, not a value.
+					e.Blocked = "carries " + article(kind) + " " + kind + ": a stream is not a value"
+				default:
+					e.Blocked = "carries " + article(kind) + " " + kind + ": it has no JSON form"
+				}
+				break
+			}
+		}
+	}
+	// A method that reads or writes state outside its arguments is not a function: the port has no
+	// instance and no class variables, so a recorded answer would depend on a call order.
+	if e.Blocked == "" && fn.State {
+		e.Blocked = "touches state outside its arguments: the bridge carries functions, not objects"
+	}
+	// A callback parameter cannot cross a JSON bridge: recording it produced calls like
+	// edgeSpan("a", 0) whose only outcome was "predicate is not a function", which proves nothing.
+	// An export that needs one is a redesign, not a port.
+	if e.Blocked == "" {
+		for _, p := range e.Params {
+			if isFunctionType(p.Type) {
+				e.Blocked = "takes a function: a callback cannot cross the bridge"
+				break
+			}
+			if p.Type == "buffer" {
+				// A C buffer parameter is written by the function and read back by the caller: the
+				// effect is the buffer, not the return value, and the wire carries one value.
+				e.Blocked = "takes a mutable buffer: the effect is the buffer, which the wire cannot carry"
+				break
+			}
+		}
+	}
+	return e
+}
+
+// exportsOf converts a parsed file's functions into exports, in source order.
+func exportsOf(rel string, f *ts.File) []Export {
+	out := make([]Export, 0, len(f.Fns))
+	for _, fn := range f.Fns {
+		out = append(out, exportOf(rel, fn))
+	}
+	return out
+}
+
 // unitOf turns a parsed file into a unit: exports with their bridge blocks, risks with file:line.
 func unitOf(rel string, f *ts.File) Unit {
 	u := Unit{ID: rel, Files: []string{rel}, Loc: f.Loc, ParseErrors: !f.ParseOK, InstanceOnly: f.InstanceMethods,
 		InstanceFree: f.InstanceFree, InstancePromotable: f.InstancePromotable, Promotable: f.Promotable}
-	for _, fn := range f.Fns {
-		e := Export{
-			Name:       fn.Name,
-			Params:     fn.Params,
-			Returns:    fn.Returns,
-			Line:       fn.Line,
-			EndLine:    fn.EndLine,
-			Method:     fn.Method,
-			Receiver:   fn.Receiver,
-			Extension:  fn.Extension,
-			Async:      fn.Async,
-			Generic:    fn.Generic,
-			ThrowLines: fn.ThrowLines,
-		}
-		switch {
-		case fn.Blocked != "":
-			// The parse already knows why this one cannot cross (a Kotlin companion object's member, say). Its sentence
-			// is more specific than anything this switch could infer.
-			e.Blocked = fn.Blocked
-		case fn.Generator:
-			e.Blocked = "is a generator"
-		case fn.Generic:
-			e.Blocked = "is generic: the bridge carries concrete types only"
-		case fn.Async:
-			e.Blocked = "is async: the call would have to cross asynchronously"
-		}
-		if e.Blocked == "" && isComponent(rel, e) {
-			e.Blocked = "is a UI component: it returns markup"
-		}
-		// A Promise return is asynchronous work: the bridge answers in the same turn or not at all. The
-		// `async` keyword is not the only way to write one — most of the real repository declares
-		// `: Promise<T>` on an arrow.
-		if e.Blocked == "" && strings.Contains(e.Returns, "Promise") {
-			e.Blocked = "returns a Promise: the bridge answers in one turn"
-		}
-		// A Map, a Set or a symbol has no JSON form: a port would have to invent one and the recording
-		// would be comparing two different inventions.
-		if e.Blocked == "" {
-			for _, what := range append([]string{e.Returns}, paramTypes(e.Params)...) {
-				if kind := unbridgeableKind(what); kind != "" {
-					switch kind {
-					case "Iterable", "AsyncIterable", "Generator", "AsyncGenerator":
-						// A generator is lazy: it answers nothing until it is pulled, and the bridge has no
-						// way to pull.
-						e.Blocked = "carries " + article(kind) + " " + kind + ": it is lazy, and the bridge cannot pull"
-					case "Readable", "Writable", "Duplex", "Transform":
-						// A stream of bytes is a long-lived object, not a value.
-						e.Blocked = "carries " + article(kind) + " " + kind + ": a stream is not a value"
-					default:
-						e.Blocked = "carries " + article(kind) + " " + kind + ": it has no JSON form"
-					}
-					break
-				}
-			}
-		}
-		// A method that reads or writes state outside its arguments is not a function: the port has no
-		// instance and no class variables, so a recorded answer would depend on a call order.
-		if e.Blocked == "" && fn.State {
-			e.Blocked = "touches state outside its arguments: the bridge carries functions, not objects"
-		}
-		// A callback parameter cannot cross a JSON bridge: recording it produced calls like
-		// edgeSpan("a", 0) whose only outcome was "predicate is not a function", which proves nothing.
-		// An export that needs one is a redesign, not a port.
-		if e.Blocked == "" {
-			for _, p := range e.Params {
-				if isFunctionType(p.Type) {
-					e.Blocked = "takes a function: a callback cannot cross the bridge"
-					break
-				}
-				if p.Type == "buffer" {
-					// A C buffer parameter is written by the function and read back by the caller: the
-					// effect is the buffer, not the return value, and the wire carries one value.
-					e.Blocked = "takes a mutable buffer: the effect is the buffer, which the wire cannot carry"
-					break
-				}
-			}
-		}
+	u.Exports = exportsOf(rel, f)
+	for _, e := range u.Exports {
 		if e.Blocked == "" {
 			u.Bridgeable++
 		}
-		u.Exports = append(u.Exports, e)
 	}
 	grouped := map[string]*Risk{}
 	for _, r := range f.Risks {
@@ -380,7 +419,12 @@ func unitOf(rel string, f *ts.File) Unit {
 func resolveDeps(root string, units []Unit, byPath map[string]int) {
 	for i := range units {
 		deps := map[string]bool{}
-		for _, imp := range importsOf(filepath.Join(root, units[i].ID)) {
+		unitPath := filepath.Join(root, units[i].ID)
+		if info, statErr := os.Stat(unitPath); statErr == nil && info.IsDir() {
+			// A Go unit is a package directory, not a source file; its imports are resolved elsewhere.
+			continue
+		}
+		for _, imp := range importsOf(unitPath) {
 			if !strings.HasPrefix(imp, ".") {
 				continue
 			}

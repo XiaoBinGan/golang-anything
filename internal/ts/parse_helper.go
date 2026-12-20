@@ -145,16 +145,34 @@ func (h *helper) ask(req request) (*File, error) {
 // the work that found it.
 func Warm() { shared.once.Do(shared.start) }
 
-// Parse reads and parses one file, through the helper.
+// Parse reads and parses one file, through the helper. Go is the exception: go/parser is in the
+// standard library, so it runs in this process without starting the cgo helper.
 func Parse(path string) (*File, error) {
-	if _, ok := LangOf(path); !ok {
+	lang, ok := LangOf(path)
+	if !ok {
 		return &File{Path: path}, nil
+	}
+	if lang == Go {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return parseGoSource(src, path), nil
 	}
 	return shared.ask(request{Path: path})
 }
 
-// ParseSource parses bytes the caller already has, through the helper.
+// ParseSource parses bytes the caller already has, through the helper. Go bytes go straight to
+// go/parser: sending them to the helper would let a cgo build's language() default pick TypeScript.
 func ParseSource(src []byte, lang Lang, path string) (*File, error) {
+	if lang == "" {
+		if byPath, ok := LangOf(path); ok {
+			lang = byPath
+		}
+	}
+	if lang == Go {
+		return parseGoSource(src, path), nil
+	}
 	return shared.ask(request{Path: path, Lang: string(lang), Src: src})
 }
 

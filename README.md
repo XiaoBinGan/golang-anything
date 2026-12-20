@@ -11,7 +11,7 @@ so **done means the same behaviour** — not "it compiles". Free and open source
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything%206.3.0-parity-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -69,7 +69,7 @@ Coding agents made rewriting cheap. The hard part is the question after: is the 
 
 - **Done means behaviour, not your test suite.** `gate` passes only when four things hold: every case matches, every export has at least one case, every function with a throw path has a failing case, and every export left in the original carries a reason.
 - **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
-- **Whole apps too.** A Go front door owns the entry point and hands everything not ported yet to the original, so the program works at every step.
+- **Whole CLI apps too, within the recorded argv surface.** The top-level `front-door` owns recorded command dispatch and hands unrouted commands to the original; it does not provide HTTP/server takeover.
 - **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
 - **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682, zlib adler32_combine 2,754/2,754, commons-lang ClassPathUtils 2,482/2,482, strsim-rs 2,784/2,784, Arrow String.escaped 2,391/2,391, PEAR Validate 2,361/2,361, WireFormat.GetTagFieldNumber 2,316/2,316, swift-string-similarity 3,030/3,030, fmt foo 1/1, zlib crc32 combine 3,615/3,615, rust-levenshtein 2,360/2,360, klevenshtein 2,421/2,421, swift-text-diff JaroWinkler 2,542/2,542, kv levenshtein 2,421/2,421, fast-levenshtein 2,360/2,360, swift-text-diff Levenshtein 2,542/2,542, klevenshtein-distance-sample 2,421/2,421, Clair3 levenshtein 2,421/2,421, f3d levenshtein 2,421/2,421. See [Results](#results).
 
@@ -102,7 +102,7 @@ golang-anything record  --unit src/text.ts testdata/sample/port-rs
 golang-anything gate    testdata/sample/port-rs            # the definition of done
 ```
 
-`go` runs “pick the hottest unit → bridge → record → hand the port to your agent → build, diff, gate” in one command and **only prints the next step**; it does not write the port for you.
+`go` runs the local setup loop: profile (unless `--unit` is given) → pick a unit → scaffold → record → synth → bridge → gate → build → check → report. `synth` writes only what it can translate or table from the recorded calls, so a generated port may still fail `gate` and need your agent; `go` stops at that failure.
 
 ## Results
 
@@ -142,17 +142,17 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 **What it does not do:** `gate` does not run your tests and does not run gofmt/vet — that is this repository's own `make check`.
 
-**One unit at a time.** `analyze` only reports; `go` does pick → scaffold → record → bridge → build and then **only prints the next step**; you run `gate` yourself, and `enable` only after every case matches. `disable` rolls back byte for byte.
+**One unit at a time.** `analyze` only reports; when `--unit` is omitted `go` profiles and picks a unit, then runs scaffold → record → synth → bridge → gate → build → check → report. The generated port is limited to what `synth` can prove; `go` stops if `gate` fails, so you still fix the port and only run `enable` after every case matches. `disable` rolls back byte for byte.
 
-**Three bridges; the fast one has no cgo.** A long-lived stdio process (any runtime can spawn it, tens of microseconds per call), a `c-shared` in-process bridge (`fast`), and `wasm`. Four measured steps: JSON both ways 1.4–2.0 µs → separate arguments 0.73 µs → single-string entry 0.21–0.23 µs → **batched typed call 0.051 µs**. To be clear about the other half: **a single call is about 3x slower than rust-anything** (0.215 µs vs napi's 0.073 µs, structural), and only the **batched** form gets below it (0.051 vs 0.073).
+**Three bridges; the fast one has no cgo.** A long-lived stdio process (any runtime can spawn it, tens of microseconds per call), a `c-shared` in-process bridge (`fast`), and `wasm`. On the historical 4.0.0 baseline, four measured steps: JSON both ways 1.4–2.0 µs → separate arguments 0.73 µs → single-string entry 0.21–0.23 µs → **batched typed call 0.051 µs**. Also on that baseline, a single call was about 3x slower than napi (0.215 µs vs 0.073 µs, structural), and only the batched form got below it (0.051 vs 0.073). The 6.3.0 comparison has not been remeasured; measurements are in [PERF.md](PERF.md).
 
-**Whole apps: CLIs and servers.** `app record` records a process (exit code, stdout, stderr, files written) or, with `--http`, a server's answers; `front-door new` scaffolds the takeover binary, `front-door wire` moves one request at a time, `front-door lift` leaves a pure Go program once the fallback rate is zero.
+**Whole apps today: CLI argv, not HTTP.** `app record` runs a CLI with argv/stdin/env and stores exit code, stdout and stderr; it does not record files written or HTTP responses, and there is no `--http`. `app` currently has only `record`/`replay`/`inspect`; `capture`/`shadow-replay`/`client-check` are aliases that call record/replay, not separate implementations. Top-level `front-door` (Go's substitute for upstream `app front-door`/`wire`/`lift`/`drift`) has basic new/wire/lift/drift; it dispatches recorded argv and is not a full server/front-door port.
 
 **The original keeps changing?** `fuzz` uses fresh seeds for what the recording missed; `refresh` regenerates the bindings and says whether the bytes changed; `map` lists every unit, its crate, its case count and its last diff.
 
 ## Languages
 
-**All sixteen languages on this tool's roadmap are wired in parse**: all sixteen record; Scala has record, fuzz, bench, profile and takeover; Elixir has record, fuzz, bench, profile and takeover; C and C++ have no takeover. The first table is the roadmap; the second is the fourteen that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
+**All seventeen languages on this tool's roadmap are wired in parse**: sixteen record; Go is analyze-only for now; Scala has record, fuzz, bench, profile and takeover; Elixir has record, fuzz, bench, profile and takeover; C and C++ have no takeover. The first table is the roadmap; the second is the fourteen that can already **take over** callers — `enable` edits the original, and every row of that table is checked against the code.
 
 | Language | Status | Checked on |
 | --- | --- | --- |
@@ -172,6 +172,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Scala | Tested | `object` methods and Scala 3 top-level `def`s; generated Scala recorder records module/top-level functions via scala-cli; `fuzz` uses ScalaAnswersSource, `bench` uses ScalaBenchSource, `profile` uses JFR, `record` collects line coverage with an ASM agent; `enable` renames `def` and wraps `GoPort` (`Port.scala` + `portctl`) |
 | Bash | Tested | top-level `name() {}` / `function name {}` extraction; positional `$1..$9` infer `argN` parameters; this repository's fixture: `record` 19 cases for `twice` via generated Bash harness, `fuzz` uses `BashAnswersSource`, `bench` uses `BashBenchSource`, record collects line coverage through Bash xtrace/BASH_XTRACEFD, `profile` parses a timestamped xtrace, and `enable` redefines functions over `port.sh` + `portctl` |
 | Elixir | Tested | `defmodule` public `def` functions; generated Elixir recorder records module functions; `fuzz` uses ElixirAnswersSource, `bench` uses ElixirBenchSource, `profile` uses Erlang eprof, `record` collects `:cover` line coverage; `enable` uses `defoverridable` + `GoPort` (`port.exs` + `portctl`) |
+| Go | analyze only | package-level exported free functions with scalar parameters/results and optional trailing error; record and takeover are next |
 
 **Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired, `analyze` reads it, and record/takeover are not written yet. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
@@ -182,13 +183,13 @@ Same method, six things on the Go side that [rust-anything](https://github.com/e
 | What we added | Why it is needed | Evidence |
 | --- | --- | --- |
 | **Three bridges**: stdio / `c-shared` / wasm | Rust calls into the process with napi-rs; Go has no counterpart, so the bridge itself became a design object | `bridge` writes the long-lived process, `fast` builds only the in-process bridge, `wasm` a third artifact |
-| **Batched typed call at 0.051 µs** | a single call is ~3x slower (0.215 vs 0.073, cgo plus two napi string reads); batching is the only shape that gets below it | four measured steps: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073 ([PERF.md](PERF.md)) |
+| **Batched typed call at 0.051 µs** | a single call was ~3x slower on the 4.0.0 baseline (0.215 vs 0.073, cgo plus two napi string reads); batching is the only shape that got below it | four measured steps on the 4.0.0 baseline: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073; 6.3.0 not remeasured ([PERF.md](PERF.md)) |
 | **`jswire` keeps what JSON cannot carry** | `-0`, UTF-16 surrogate pairs and `undefined` become `0`, mojibake and `null` in JSON | the wire format carries `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: a state-free instance method can be ported** | library methods are often instance methods; a bridge moves functions | Ruby reopens the class; PHP/Java/Kotlin/C# generate a proxy that passes its compiler; `--revert` is byte-identical |
 | **`check`: replay through the real wrapper** | `diff` uses a stand-in; a stand-in matching does not mean the real call chain does | a scaffolded port reports `want <nil>, got not implemented` per case; only a wrapper that exits without speaking degrades to “still the scaffold” |
 | **`shadow` / `shadow-report`: run both sides before you switch** | `enable` is the risky last metre and the Rust side has no such step | both sides run, the **original's** answer is returned, differences are recorded and summarised per function |
 
-Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Seven commands are ours (`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`); the item-by-item status against the 27 upstream commands is in [PARITY.md](PARITY.md).
+Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Eight top-level entries are Go extras (`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`, and the top-level `front-door`, which substitutes for upstream `app front-door`/`wire`/`lift`/`drift`, not an upstream top-level command). Against rust-anything 6.3.0, only `cases` is currently marked fully aligned; see [PARITY.md](PARITY.md).
 
 ## Commands
 
@@ -224,21 +225,24 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything explore [crate]` | Summarize distinct recorded states (`--states`, `--dot`, `--json`) |
 | `golang-anything equiv <crate> --reference FILE` | Compare current and reference ports on recorded cases |
 | `golang-anything mutate <crate>` | Mutate `port.go` integer literals and check cases kill it (`--limit`, `--variant`, `--json`) |
-| `golang-anything app record` / `replay` / `inspect` / `front-door new` / `wire` / `lift` | Record/replay/filter whole-program cases; take over its entry point |
-| `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
+| `golang-anything app record` / `replay` / `inspect` | Record/replay/filter whole-program CLI cases from argv/stdin/env to exit/stdout/stderr; no file or HTTP recording |
+| `golang-anything front-door new` / `wire` / `lift` / `drift` | Top-level Go substitute (not an `app` subcommand here) for upstream `app front-door`/`wire`/`lift`/`drift`; basic argv dispatch, partial |
+| `golang-anything go <repo> -- <workload>` | Profile (or use `--unit`), scaffold, record, synth, bridge, gate, build, check, report; stops if gate fails |
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
 
 Commands at a glance: `analyze` `cases` `projects` `coverage` `log` `rules` `contract` `docs` `next` `confidence` `new` `worth-it` `obligations` `spec` `selftest` `result` `explore` `equiv` `mutate` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go` `mcp` `setup`.
 
+`profile` and `go` accept the workload either as `--command CMD` or after `-- <workload>`; both forms are implemented.
+
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
 
-Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **27 upstream commands are aligned; `projects`, `coverage`, `log`, `rules`, `contract`, `docs`, `next`, `confidence`, `new`, `worth-it`, `obligations`, `spec`, `selftest`, `result`, `explore`, `equiv` and `mutate` are partial**, plus **7 of our own**.
+Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything 6.3.0](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — Go has 48 top-level entries (8 Go extras and 40 upstream-corresponding entries); only `cases` is currently marked fully aligned, the rest are partial. The extra top-level entries are `check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door`; `front-door` replaces upstream `app front-door`/`wire`/`lift`/`drift`, not an upstream top-level command.
 
 ## Security and privacy
 
-`record` runs the original's real code. Work on a copy and point services at a test database. `record` and `app record` only write under `<repo>/<crate>/`; `clean` removes them.
+`record` runs the original's real code. Work on a copy and point services at a test database. `record` writes under its crate directory; `app record` writes under `<repo>/golang-anything-cases/` (not the crate) and `clean` does not remove that directory.
 
 golang-anything runs on your machine: the CLI and the MCP server send no code, recordings or results anywhere, collect no telemetry and need no account. What reaches the network is what you or your agent run — `go install`, and the package managers your original needs.
 
@@ -254,7 +258,7 @@ function with a throw path has a failing case, every export left in the original
 **Does my code get uploaded?** No. The CLI and the MCP server send nothing anywhere, collect no telemetry and need no
 account; the only things that reach the network are the `go install` you run and the package managers your original needs.
 
-**Which languages?** All sixteen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir; Scala has record, fuzz, bench, profile and takeover; Elixir has record, fuzz, bench, profile and takeover) — see [Languages](#languages).
+**Which languages?** All seventeen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir, Go; Go is analyze-only for now; Scala and Elixir have record, fuzz, bench, profile and takeover) — see [Languages](#languages).
 
 **How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
 answers differently, item by item in [PARITY.md](PARITY.md).

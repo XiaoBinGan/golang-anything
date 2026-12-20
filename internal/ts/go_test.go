@@ -1,0 +1,206 @@
+package ts
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The P0 surface is exported package-level free functions with scalar parameters, 0 or 1 non-error
+// result and an optional trailing error. Methods, unexported helpers and every other signature stay
+// out of the bridgeable set — the latter with a reason.
+func TestGoExportsOnlyScalarPackageLevelFunctions(t *testing.T) {
+	src := []byte(`package sample
+
+import "fmt"
+
+type Counter struct{ n int }
+
+func (c *Counter) Inc() { c.n++ }
+
+func unexported(x int) int { return x }
+
+func Add(a, b int) int { return a + b }
+
+func Greet(name string) (string, error) { return fmt.Sprintf("hi %s", name), nil }
+
+func Tick() {}
+
+func Fail() error { return nil }
+
+func Kinds(b bool, s string, i int, i8 int8, i16 int16, i32 int32, i64 int64,
+	u uint, u8 uint8, u16 uint16, u32 uint32, u64 uint64, up uintptr,
+	f32 float32, f64 float64, c64 complex64, c128 complex128, by byte, r rune) (bool, error) {
+	return b, nil
+}
+
+func Wide(a int) (int, int) { return a, a }
+
+func BadParam(xs []string) int { return len(xs) }
+
+func BadResult() []int { return nil }
+
+func Generic[T any](x T) T { return x }
+
+func NoBody(x int) int
+`)
+	f, err := ParseSource(src, Go, "sample.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid Go source reported parse errors")
+	}
+	if f.Loc == 0 {
+		t.Error("Loc is zero for a non-empty Go file")
+	}
+	if len(f.Imports) != 1 || f.Imports[0].Specifier != "fmt" || f.Imports[0].Line == 0 {
+		t.Errorf("imports = %+v, want fmt with a line", f.Imports)
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	for _, name := range []string{"Inc", "unexported"} {
+		if _, ok := fns[name]; ok {
+			t.Errorf("%s must not be an export: %+v", name, fns[name])
+		}
+	}
+	for _, name := range []string{"Add", "Greet", "Tick", "Fail", "Kinds", "Wide", "BadParam", "BadResult", "Generic", "NoBody"} {
+		if _, ok := fns[name]; !ok {
+			t.Errorf("missing exported free function %s: %+v", name, f.Fns)
+		}
+	}
+
+	add := fns["Add"]
+	if add.Blocked != "" || add.Method || len(add.Params) != 2 ||
+		add.Params[0].Name != "a" || add.Params[0].Type != "int" ||
+		add.Params[1].Name != "b" || add.Params[1].Type != "int" || add.Returns != "int" {
+		t.Errorf("Add: %+v", add)
+	}
+	if add.Line == 0 || add.EndLine < add.Line {
+		t.Errorf("Add lines: %d..%d", add.Line, add.EndLine)
+	}
+	if g := fns["Greet"]; g.Blocked != "" || len(g.Params) != 1 || g.Params[0].Type != "string" || g.Returns != "string" {
+		t.Errorf("Greet: %+v", g)
+	}
+	if k := fns["Kinds"]; k.Blocked != "" || len(k.Params) != 19 || k.Returns != "bool" {
+		t.Errorf("Kinds should accept every predeclared scalar type: %+v", k)
+	}
+	if k := fns["Tick"]; k.Blocked != "" || k.Returns != "" || len(k.Params) != 0 {
+		t.Errorf("Tick (0 results): %+v", k)
+	}
+	if f := fns["Fail"]; f.Blocked != "" || f.Returns != "" {
+		t.Errorf("Fail (trailing error only): %+v", f)
+	}
+	if w := fns["Wide"]; !strings.Contains(w.Blocked, "at most one non-error") {
+		t.Errorf("Wide: %q", w.Blocked)
+	}
+	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[]string") || !strings.Contains(b.Blocked, "scalar") {
+		t.Errorf("BadParam: %q", b.Blocked)
+	}
+	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]int") || !strings.Contains(b.Blocked, "scalar") {
+		t.Errorf("BadResult: %q", b.Blocked)
+	}
+	if g := fns["Generic"]; !g.Generic || !strings.Contains(g.Blocked, "generic") {
+		t.Errorf("Generic: %+v", g)
+	}
+	if n := fns["NoBody"]; !strings.Contains(n.Blocked, "no body") {
+		t.Errorf("NoBody: %q", n.Blocked)
+	}
+}
+
+func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
+	cases := []struct {
+		name, decl, want string
+	}{
+		{"variadic", "func Variadic(xs ...int) int { return 0 }", "variadic"},
+		{"pointer", "func Pointer(p *int) int { return 0 }", "*int"},
+		{"slice", "func Slice(xs []string) {}", "[]string"},
+		{"map", "func Map(m map[string]int) {}", "map[string]int"},
+		{"func", "func Fn(f func(int) int) {}", "func(int) int"},
+		{"chan", "func Chan(c chan int) {}", "chan int"},
+		{"array", "func Array(a [4]int) {}", "[4]int"},
+		{"interface", "func Iface(v interface{}) {}", "interface{}"},
+		{"any", "func Any(v any) {}", "any"},
+		{"error-param", "func ErrParam(e error) {}", "error"},
+		{"struct", "func StructParam(s struct{ X int }) {}", "struct"},
+		{"named", "type MyInt int\nfunc Named(x MyInt) MyInt { return x }", "MyInt"},
+		{"three-results", "func Three() (int, string, error) { return 0, \"\", nil }", "3 values"},
+		{"two-results", "func Two() (int, string) { return 0, \"\" }", "2 values"},
+		{"two-errors", "func TwoErr() (error, error) { return nil, nil }", "returns error"},
+		{"error-first", "func ErrFirst() (error, int) { return nil, 0 }", "2 values"},
+		{"alias-trailing", "type MyErr = error\nfunc AliasErr() (int, MyErr) { return 0, nil }", "2 values"},
+		{"non-scalar-result", "func BadReturn() map[string]int { return nil }", "map[string]int"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, err := ParseSource([]byte("package p\n\n"+c.decl+"\n"), Go, "p.go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !f.ParseOK {
+				t.Fatalf("test source should parse: %+v", f)
+			}
+			if len(f.Fns) != 1 {
+				t.Fatalf("want one export, got %+v", f.Fns)
+			}
+			fn := f.Fns[0]
+			if fn.Blocked == "" {
+				t.Fatalf("%s was not blocked: %+v", c.name, fn)
+			}
+			if !strings.Contains(fn.Blocked, c.want) {
+				t.Errorf("%s reason %q does not mention %q", c.name, fn.Blocked, c.want)
+			}
+		})
+	}
+}
+
+// A Go file with TypeScript source used to fall through language()'s default to the TypeScript
+// grammar and come back with invented exports. It has to reach go/parser, fail its parse, and
+// export nothing.
+func TestGoIsNotHandedToTreeSitter(t *testing.T) {
+	src := []byte("export function notGo(x: number): number { return x }\n")
+	f, err := ParseSource(src, Go, "notgo.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.ParseOK {
+		t.Error("TypeScript source is not valid Go")
+	}
+	for _, fn := range f.Fns {
+		if fn.Name == "notGo" {
+			t.Errorf("tree-sitter TypeScript parsed the .go file: %+v", fn)
+		}
+	}
+}
+
+// Parsing a Go file must not start or need the cgo helper in a CGO_ENABLED=0 build. The env var
+// points at a nonexistent helper so the wrong branch fails loudly instead of finding a real one.
+func TestGoFileParsesWithoutAParserHelper(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.go")
+	if err := os.WriteFile(path, []byte("package sample\n\nfunc Double(n int) int { return n * 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOLANG_ANYTHING_PARSE", filepath.Join(dir, "absent-helper"))
+	f, err := Parse(path)
+	if err != nil {
+		t.Fatalf("Go parse needs no cgo helper: %v", err)
+	}
+	if len(f.Fns) != 1 || f.Fns[0].Name != "Double" || f.Fns[0].Blocked != "" {
+		t.Errorf("Parse(%s): %+v", path, f.Fns)
+	}
+}
+
+// A syntax error is reported through ParseOK; it does not abort a repository walk.
+func TestGoSyntaxErrorsAreMarkedNotFatal(t *testing.T) {
+	f, err := ParseSource([]byte("package p\n\nfunc Good(x int) int { return x }\nfunc Broken( {\n"), Go, "p.go")
+	if err != nil {
+		t.Fatalf("syntax error should be data, not a parse error: %v", err)
+	}
+	if f.ParseOK {
+		t.Error("broken source reported ParseOK")
+	}
+}

@@ -8,15 +8,15 @@ import (
 
 // The list the plan quotes has to be the list the parser accepts: every extension in ReadableExtensions must resolve through
 // LangOf, or the sentence promises a language the tool cannot open. The reverse is what went wrong: the sentence said it read
-// only TypeScript, JS and Python while six more languages worked, and `.go` was on the list without being read.
+// only TypeScript, JS and Python while six more languages worked, and `.go` used to be on the list without being read.
 func TestReadableExtensionsAreTheOnesLangOfAccepts(t *testing.T) {
 	for _, ext := range ReadableExtensions {
 		if _, ok := ts.LangOf("file" + ext); !ok {
 			t.Errorf("ReadableExtensions lists %s, but LangOf does not accept it", ext)
 		}
 	}
-	if _, ok := ts.LangOf("file.go"); ok {
-		t.Errorf("LangOf accepts .go, so it belongs in ReadableExtensions")
+	if _, ok := ts.LangOf("file.go"); !ok {
+		t.Errorf("LangOf no longer accepts .go, but ReadableExtensions lists it and go/parser reads it")
 	}
 	if _, ok := ts.LangOf("file.swift"); !ok {
 		t.Errorf("LangOf no longer accepts .swift, but ReadableExtensions lists it")

@@ -5,7 +5,7 @@
 | Unit | Wave | Status | Exports | Crate | Cases | Last diff | Built |
 | --- | ---: | --- | ---: | --- | ---: | --- | --- |
 | `src/domain/leb128.ts` | 0 | ready | 1 | — | — | not run | — |
-| `src/domain/elfAttributeUleb.ts` | 1 | ready | 1 | `go-ports/uleb-go` | 229 | 229/229 | no |
+| `src/domain/elfAttributeUleb.ts` | 1 | ready | 1 | `go-ports/uleb-go` | 229 | 229/229 | yes |
 
 ## Not ported yet
 

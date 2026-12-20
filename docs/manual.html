@@ -124,12 +124,10 @@ golang-anything promote --unit f --revert go-ports/x-go</code></pre>
 各语言的块长什么样、为什么四种语言要先重命名、各自的限制：<a href="enable.html">enable.md</a>。
 </p>
 <h2>整程序</h2>
-<pre><code># 黑盒录制整个 CLI：退出码、stdout、stderr、写了哪些文件
+<pre><code># 黑盒录制整个 CLI：argv/stdin/env 进，退出码/stdout/stderr 出
 golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
 golang-anything app replay --command /tmp/textcli /tmp/appcli
-
-# 服务：--http 录每个请求的应答
-golang-anything app record --http --command &quot;./server --port 8080&quot; /tmp/appsrv</code></pre>
+# 当前不录制 HTTP 服务或写入的文件；也没有 --http</code></pre>
 <p>
 每个用例跑两次；两次之间输出不同（时间戳、pid）就标 <code>noisy</code>，回放只比退出码并说明原因。程序路径规范成
 <code>&lt;prog&gt;</code>，否则换个构建路径会被误判成行为变化。
@@ -154,17 +152,17 @@ golang-anything profile --command &quot;python3 workload.py&quot; .  # Python �
 golang-anything profile --command &quot;ruby workload.rb&quot; .      # Ruby 原式走 TracePoint :call/:return 计时
 golang-anything profile --command &quot;java Work&quot; .              # Java 原式走 JFR（jdk.ExecutionSample 栈顶帧）
 golang-anything profile --command &quot;dotnet out/App.dll&quot; .      # C# 原式走 dotnet-trace（需要 PATH 或 GOLANG_ANYTHING_DOTNET_TRACE 里的 dotnet-trace；只接受编译好的 .dll，dotnet run 会被立即拒绝）
-golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
+golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → synth → bridge → gate → build → check → report
 golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍</code></pre>
+<p>
+<code>profile</code> 与 <code>go</code> 也接受 README 的 <code>-- &lt;workload&gt;</code> 写法；<code>--command CMD</code> 保留。
+<code>go</code> 不再只打印下一步：它实际生成 <code>synth</code> 能证明的端口，并继续运行 gate/build/check/report；gate 失败时停止，未覆盖的端口仍需编码助手完成。
+</p>
 <pre><code>$ golang-anything profile --command workload.mjs --top 5 testdata/sample
 | Function | Where | Share | Unit | Port? |
 | `words` | `src/text.ts:8` | 15.7% | `src/text.ts` | yes |
 | `count` | `src/text.ts:14` | 2.0% | `src/text.ts` | yes |
-
-$ golang-anything go --command workload.mjs .
-Hottest portable unit: `src/text.ts`
-Scaffolded 4 file(s), recorded 609 cases, wrote 4 wrapper file(s) for `src/text.ts`.
-Next: fill in go-ports/text-go/port.go, then `golang-anything gate go-ports/text-go`.</code></pre>
+</code></pre>
 <p>
 三种桥：默认 stdio 长驻进程；<code>build --fast</code> 额外编 c-shared 与 addon（进程内）；<code>wasm</code> 出第三种产物。
 口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF</a>。
@@ -250,7 +248,7 @@ tools → [&#x27;analyze&#x27;, &#x27;map&#x27;, &#x27;diff&#x27;, &#x27;gate&#x
 （agent 读得到原因，而不是一个协议错误）。
 </p>
 <h2>常见坑</h2>
-<ul><li><strong><code>record</code> 会真跑原式</strong>：在副本上工作，服务指向测试库。它只写 <code>&lt;repo&gt;/&lt;crate&gt;/</code>，<code>clean</code> 负责清掉。</li><li><strong><code>--inputs</code> 所有已接线的录制器都读</strong>：驱动器式（Python / Ruby / JavaScript 等）在运行时读 <code>inputs.jsonl</code>，生成源码式（Java / C# / Kotlin / Swift / Rust / C / C++ / PowerShell 等）在生成时把调用写进 harness。</li><li><strong><code>--only</code> 拼错名字会报错</strong>并列出真实导出名（<code>record --only</code> 会<strong>重写</strong> <code>cases.jsonl</code>，其他函数的用例会消失）。</li><li><strong>PHP 单元要先装依赖</strong>：记录器从单元目录向上找第一个 <code>vendor/autoload.php</code>；没有它，<code>symfony/console</code> 这种库连加载都过不去。</li><li><strong>Java 单元要能解析兄弟类</strong>：记录器用 <code>-sourcepath</code> 加 <code>import &lt;pkg&gt;.&lt;Class&gt;;</code>；C# 会先试兄弟文件。</li><li><strong><code>gate</code> 不跑你的测试、不跑 gofmt/vet</strong>：那是这个仓库自己的 <code>make check</code>。</li><li><strong>端口是脚手架时 <code>check</code> 会逐例报错</strong>（<code>want &lt;nil&gt;, got not implemented</code>），只有 wrapper 连话都没说就退出时才退化成 「the port is still the scaffold」。</li><li><strong>动态语言的端口一半是「模拟原语言的报错」</strong>：为什么、以及三个把它推到全绿的细节见 <a href="python.html">python.md</a>。</li><li><strong>crate 不在任何 Go module 里时要先建 <code>go.mod</code></strong>：仓库内的 crate 由根模块覆盖；放到 <code>/tmp</code> 这类地方，<code>gate</code>/<code>build</code> 会报 <code>go.mod file not found</code>，先 <code>printf &#x27;module example.com/x\n\ngo 1.24\n&#x27; &gt; go.mod</code>。</li><li><strong><code>analyze</code> 只报告，不动代码</strong>；<code>go</code> 也不替你写端口，它只打印下一步。</li></ul>
+<ul><li><strong><code>record</code> 会真跑原式</strong>：在副本上工作，服务指向测试库。它只写 <code>&lt;repo&gt;/&lt;crate&gt;/</code>，<code>clean</code> 负责清掉。</li><li><strong><code>--inputs</code> 所有已接线的录制器都读</strong>：驱动器式（Python / Ruby / JavaScript 等）在运行时读 <code>inputs.jsonl</code>，生成源码式（Java / C# / Kotlin / Swift / Rust / C / C++ / PowerShell 等）在生成时把调用写进 harness。</li><li><strong><code>--only</code> 拼错名字会报错</strong>并列出真实导出名（<code>record --only</code> 会<strong>重写</strong> <code>cases.jsonl</code>，其他函数的用例会消失）。</li><li><strong>PHP 单元要先装依赖</strong>：记录器从单元目录向上找第一个 <code>vendor/autoload.php</code>；没有它，<code>symfony/console</code> 这种库连加载都过不去。</li><li><strong>Java 单元要能解析兄弟类</strong>：记录器用 <code>-sourcepath</code> 加 <code>import &lt;pkg&gt;.&lt;Class&gt;;</code>；C# 会先试兄弟文件。</li><li><strong><code>gate</code> 不跑你的测试、不跑 gofmt/vet</strong>：那是这个仓库自己的 <code>make check</code>。</li><li><strong>端口是脚手架时 <code>check</code> 会逐例报错</strong>（<code>want &lt;nil&gt;, got not implemented</code>），只有 wrapper 连话都没说就退出时才退化成 「the port is still the scaffold」。</li><li><strong>动态语言的端口一半是「模拟原语言的报错」</strong>：为什么、以及三个把它推到全绿的细节见 <a href="python.html">python.md</a>。</li><li><strong>crate 不在任何 Go module 里时要先建 <code>go.mod</code></strong>：仓库内的 crate 由根模块覆盖；放到 <code>/tmp</code> 这类地方，<code>gate</code>/<code>build</code> 会报 <code>go.mod file not found</code>，先 <code>printf &#x27;module example.com/x\n\ngo 1.24\n&#x27; &gt; go.mod</code>。</li><li><strong><code>analyze</code> 只报告，不动代码</strong>；<code>go</code> 会生成 <code>synth</code> 能证明的端口并实际运行 gate/build/check/report，但覆盖不到的部分仍要编码助手完成，gate 失败即停止。</li></ul>
 <hr>
 <p>
 想看真实项目跑到 <code>gate</code> 绿的样子、以及它们改掉了工具的哪些缺陷：<a href="real-projects.html">real-projects.md</a>。

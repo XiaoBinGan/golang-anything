@@ -75,6 +75,10 @@ func language(l Lang) *sitter.Language {
 		// The powershell grammar lives in another module; until it is a dependency, a .ps1 file is named
 		// as unread rather than half-read.
 		return nil
+	case Go:
+		// Go is read by go/parser in go.go, before the grammar lookup. Returning nil here keeps
+		// tree-sitter from ever being asked for a grammar it does not ship.
+		return nil
 	default:
 		return typescript.GetLanguage()
 	}
@@ -99,6 +103,11 @@ func Parse(path string) (*File, error) {
 
 // ParseSource parses bytes, so tests do not need files.
 func ParseSource(src []byte, lang Lang, path string) (*File, error) {
+	if lang == Go {
+		// Native parser: no tree-sitter grammar is involved, so a .go file is never handed to the
+		// TypeScript default in language().
+		return parseGoSource(src, path), nil
+	}
 	grammar := language(lang)
 	if grammar == nil {
 		// A language with a scanner instead of a grammar takes that path before this point.

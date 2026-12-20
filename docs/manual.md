@@ -76,12 +76,10 @@ golang-anything promote --unit f --revert go-ports/x-go
 ## 整程序
 
 ```sh
-# 黑盒录制整个 CLI：退出码、stdout、stderr、写了哪些文件
+# 黑盒录制整个 CLI：argv/stdin/env 进，退出码/stdout/stderr 出
 golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
 golang-anything app replay --command /tmp/textcli /tmp/appcli
-
-# 服务：--http 录每个请求的应答
-golang-anything app record --http --command "./server --port 8080" /tmp/appsrv
+# 当前不录制 HTTP 服务或写入的文件；也没有 --http
 ```
 
 每个用例跑两次；两次之间输出不同（时间戳、pid）就标 `noisy`，回放只比退出码并说明原因。程序路径规范成
@@ -127,9 +125,12 @@ golang-anything profile --command "python3 workload.py" .  # Python 原式走 cP
 golang-anything profile --command "ruby workload.rb" .      # Ruby 原式走 TracePoint :call/:return 计时
 golang-anything profile --command "java Work" .              # Java 原式走 JFR（jdk.ExecutionSample 栈顶帧）
 golang-anything profile --command "dotnet out/App.dll" .      # C# 原式走 dotnet-trace（需要 PATH 或 GOLANG_ANYTHING_DOTNET_TRACE 里的 dotnet-trace；只接受编译好的 .dll，dotnet run 会被立即拒绝）
-golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → 包装器
+golang-anything go      --command workload.mjs .           # profile → 选单元 → scaffold → record → synth → bridge → gate → build → check → report
 golang-anything bench   go-ports/text-go                   # 录下来的用例上，原式与端口各跑一遍
 ```
+
+`profile` 与 `go` 也接受 README 的 `-- <workload>` 写法；`--command CMD` 保留。
+`go` 不再只打印下一步：它实际生成 `synth` 能证明的端口，并继续运行 gate/build/check/report；gate 失败时停止，未覆盖的端口仍需编码助手完成。
 
 ```
 $ golang-anything profile --command workload.mjs --top 5 testdata/sample
@@ -137,10 +138,6 @@ $ golang-anything profile --command workload.mjs --top 5 testdata/sample
 | `words` | `src/text.ts:8` | 15.7% | `src/text.ts` | yes |
 | `count` | `src/text.ts:14` | 2.0% | `src/text.ts` | yes |
 
-$ golang-anything go --command workload.mjs .
-Hottest portable unit: `src/text.ts`
-Scaffolded 4 file(s), recorded 609 cases, wrote 4 wrapper file(s) for `src/text.ts`.
-Next: fill in go-ports/text-go/port.go, then `golang-anything gate go-ports/text-go`.
 ```
 
 三种桥：默认 stdio 长驻进程；`build --fast` 额外编 c-shared 与 addon（进程内）；`wasm` 出第三种产物。
@@ -262,7 +259,7 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
   「the port is still the scaffold」。
 - **动态语言的端口一半是「模拟原语言的报错」**：为什么、以及三个把它推到全绿的细节见 [python.md](python.md)。
 - **crate 不在任何 Go module 里时要先建 `go.mod`**：仓库内的 crate 由根模块覆盖；放到 `/tmp` 这类地方，`gate`/`build` 会报 `go.mod file not found`，先 `printf 'module example.com/x\n\ngo 1.24\n' > go.mod`。
-- **`analyze` 只报告，不动代码**；`go` 也不替你写端口，它只打印下一步。
+- **`analyze` 只报告，不动代码**；`go` 会生成 `synth` 能证明的端口并实际运行 gate/build/check/report，但覆盖不到的部分仍要编码助手完成，gate 失败即停止。
 
 ---
 

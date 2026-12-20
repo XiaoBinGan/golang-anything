@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（459 条）
+## 四、让检查本身可信（460 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: integrate capture, Go source analysis and parity docs**
+  - Wave 1：合并 C-CAP（capture/inspect 后端）、D1-P0（Go 源语言 analyze-only）和 E1-DOCS（PARITY/README/manual 基线校正）；同步语言数量、PORT-MAP、hero 与站点。
+  - 测试：internal/app、internal/ts、internal/analyze 与 main 包定向测试通过；doccheck 通过。
+  - 文档：CHANGELOG 新增 +1；RECORD 计数同步。
 - **feat: add shadow-replay backend**
   - C-SR：按上游 shadow-replay 协议实现 trace 校验、每 case 新进程、最小环境、超时、JSON 帧握手与 failure 报告（不含记录值）。
   - 实现：`internal/app/shadow_replay.go` + 测试；未接 main.go/usage，沙箱/进程组回收留待后续。
