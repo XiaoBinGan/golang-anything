@@ -69,7 +69,7 @@ gate: every case matches, every export is in the port, and every function with a
 
 - **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 - **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
-- **整程序在录到的 argv 范围内也行。** 顶层 `front-door` 接管已录制命令的分发，没接管的命令回落到原式；它还没有 HTTP/服务接管。
+- **整程序在录到的 argv 范围内也行，也能抓 HTTP 和做 shadow。** 顶层 `front-door` 接管已录制命令的分发，没接管的命令回落到原式；`app capture`/`app shadow` 观察 HTTP，`app shadow-replay`/`client-check` 回放或检查调用轨迹，但不提供 HTTP/服务接管。
 - **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
 - **在别人写的真实代码上核过。** `Pester` 13/13、`click` 28/28 与 31/31、`commons-lang` 10/10 与 6/6、
   `Newtonsoft.Json` 16/16 与 17/17、`rack` 35/35 与 30/30、`escape-string-regexp` 10/10、`symfony/console` 29/29。
@@ -156,7 +156,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。同样在该基线上，**单次调用落后 napi 约 3 倍**
 （0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../../PERF.md)。
 
-**整程序目前的边界：CLI argv，不含 HTTP。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答，没有 `--http`。`app` 当前只有 `record`/`replay`/`inspect`；`capture`/`shadow-replay`/`client-check` 只是转给 record/replay 的别名，不是独立实现。顶层 `front-door`（Go 用来替代上游 `app front-door`/`wire`/`lift`/`drift` 的入口，不是上游顶层命令）有 new/wire/lift/drift 的基础实现，按录到的 argv 分发，不是完整的 server/front-door 端口。
+**整程序目前的边界：CLI argv、HTTP 抓包与 shadow，仍不含 HTTP/服务接管。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。HTTP capture 的回放后端（`http_replay.go`）已经存在，但还没接到 `app replay`。顶层 `front-door`（Go 用来替代上游 `app front-door`/`wire`/`lift`/`drift` 的入口，不是上游顶层命令）有 new/wire/lift/drift 的基础实现，按录到的 argv 分发，不是完整的 server/front-door 端口。
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
@@ -165,7 +165,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**路线图上的十七种语言已全部在 parse 接线**：十六种能 record；Go 目前只做 analyze；Scala 已补 record、fuzz、bench、profile 与 takeover；Elixir 已补 record、fuzz、bench、profile 与 takeover；C、C++ 还没有 takeover。
+**路线图上的十七种语言已全部在 parse 接线**：十六种已打通端到端 record；Go 在路线图上仍是 analyze-only，现已补上 record/scaffold 的 P1 基础（尚未接 gate/check 的完整 CLI 闭环与 takeover）；Scala 已补 record、fuzz、bench、profile 与 takeover；Elixir 已补 record、fuzz、bench、profile 与 takeover；C、C++ 还没有 takeover。
 下面第一张表是路线图，第二张表是**已经能接管调用方**的那十四种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
@@ -186,10 +186,10 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | Scala | Tested | `object` 方法与 Scala 3 顶层 `def`；生成 Scala recorder 通过 scala-cli 录模块/顶层函数；`fuzz` 用 ScalaAnswersSource，`bench` 用 ScalaBenchSource，`profile` 用 JFR，`record` 用 ASM agent 收集行覆盖；`enable` 重命名 `def` 并用 `GoPort` 包装（`Port.scala` + `portctl`） |
 | Bash | Tested | 顶层 `name() {}` / `function name {}` 提取；位置参数 `$1..$9` 推断为 `argN`；本仓 fixture：`record` 用生成 Bash harness 录 `twice` 19 例，`fuzz` 走 `BashAnswersSource`，`bench` 用 `BashBenchSource`，record 通过 Bash xtrace/BASH_XTRACEFD 收集行覆盖，`profile` 解析带时间戳的 xtrace；`enable` 重定义函数（`port.sh` + `portctl`） |
 | Elixir | Tested | `defmodule` 的公开 `def`；生成 Elixir recorder 录模块函数；`fuzz` 用 ElixirAnswersSource，`bench` 用 ElixirBenchSource，`profile` 用 Erlang eprof，`record` 用 `:cover` 收集行覆盖；`enable` 用 `defoverridable` + `GoPort`（`port.exs` + `portctl`） |
-| Go | analyze only | 包级导出的自由函数，标量参数/结果和可选 trailing error；record 与 takeover 待接入 |
+| Go | analyze only | 包级导出的自由函数，标量参数/结果和可选 trailing error。P1 record/scaffold 基础已落地：包级 Go 录制（标量调用、trailing error、`--inputs`/`--only`、多文件指纹）与原生签名 scaffold 桩；gate/check CLI 闭环与 takeover 未接 |
 
 **Verified** = 在别人写的真实代码上端到端跑通过；**Tested** = 由本仓的测试与九语言 sweep 覆盖；
-**analyze only** = grammar 与导出提取已接、`analyze` 能读，录制器与接管还没做。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
+**analyze only** = grammar 与导出提取已接、`analyze` 能读；Go 另外有 P1 record/scaffold 工作，但 gate/CLI 闭环与接管还没接。**Planned** = grammar 已在 `smacker/go-tree-sitter` 里，导出提取、录制器与接管还没做——**没有接线之前不写进下面这张表**。
 
 ### 已经能接管调用方的十四种
 
@@ -249,24 +249,24 @@ Go 额外顶层入口共八条（`check` `fast` `promote` `scaffold` `shadow-rep
 | `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
 | `golang-anything cases <crate>` | 按函数汇总用例/错误率/错误类别（`--stats`、`--minimize`、`--json`） |
-| `golang-anything projects <folder>...` | 扫描项目根并汇总 analyze 单元数（`--depth`、`--json`） |
-| `golang-anything coverage <crate>` | 查看 record 记录的行覆盖率和每个函数的用例数（`--json`） |
+| `golang-anything projects <folder>...` | 扫描项目根并汇总 analyze 单元数（`--depth`、`--json`）；空目录或不存在的目录会报错 |
+| `golang-anything coverage <crate>` | 查看 record 记录的行覆盖率和每个函数的用例数（`--json`）；会校验 `coverage.json` 自洽 |
 | `golang-anything log <repo>` | 查看 enable/disable/gate 写入的审计条目（`--json`） |
-| `golang-anything rules <root>` | 列出或追加 `RULES.md` 中的端口规则（`--add`、`--json`） |
+| `golang-anything rules <root>` | 列出或追加 `RULES.md` 中的端口规则（`--add`、`--json`）；读取不创建文件，空规则被拒绝 |
 | `golang-anything contract [crate]` | 校验录制完整性并打印 contract digest（`--check`、`--json`） |
 | `golang-anything docs brief <crate>` / `docs explain [topic]` | 一屏 crate 摘要或文档主题 |
 | `golang-anything next [crate]` | 建议下一次 record/gate 步骤（`--json`） |
-| `golang-anything confidence [crate]` | 汇总已录制证据覆盖（`--json`） |
-| `golang-anything new <dir>` | 创建带 `spec/` 的 Go app 骨架 |
+| `golang-anything confidence [crate]` | 汇总已录制证据覆盖（`--json`）；会校验 `coverage.json` 自洽 |
+| `golang-anything new <dir>` | 创建带 `spec/` 的 Go app 骨架；拒绝非法名称并固定生成文件顺序 |
 | `golang-anything worth-it <repo> -- <workload>` | profile 后推荐可移植热点单元（`--target`、`--json`） |
 | `golang-anything obligations [repo]` | 列出源码 exports 作为 obligations（`--json`、`--write`） |
-| `golang-anything spec approve/check [dir]` | 审批/检查 `spec/cases/*.json`（`--case`、`--json`） |
-| `golang-anything selftest` | 运行内建证据自检（`--json`） |
-| `golang-anything result <id>` | 读取保存的 JSON 结果（`--pointer`、`--offset`、`--limit`、`--dir`） |
-| `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`） |
+| `golang-anything spec approve/check [dir]` | 审批/检查 `spec/cases/*.json`（`--case`、`--json`）；`check --json` 输出单个结构化文档（审批结果 + 可选运行结果），审批失败时不执行 cases |
+| `golang-anything selftest` | 运行内建证据自检（`--json`）；临时目录错误会返回，不再把文件漏进工作目录 |
+| `golang-anything result <id>` | 读取保存的 JSON 结果（`--pointer`、`--offset`、`--limit`、`--dir`）；拒绝路径穿越、尾随 JSON 和负切片，并正确处理 RFC 6901 空 key |
+| `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`）；拒绝负的 states 并稳定排序 |
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
 | `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
-| `golang-anything app record` / `replay` / `inspect` | 按 argv/stdin/env 录制/回放/过滤整程序 CLI（退出码、stdout、stderr）；不记录文件写入或 HTTP |
+| `golang-anything app record` / `replay` / `capture` / `inspect` / `shadow-replay` / `client-check` / `shadow` | CLI 按 argv/stdin/env 录制/回放并比对退出码、stdout、stderr（不记录文件写入）/ 环回 HTTP 抓包代理及 trace/fixture 检查 / 依赖调用 trace 回放 / 7 个 suite 或本地 client 检查 / 实时 HTTP shadow 并输出脱敏差异 |
 | `golang-anything front-door new` / `wire` / `lift` / `drift` | 顶层 Go 替身（不是这里的 `app` 子命令），对应上游 `app front-door`/`wire`/`lift`/`drift`；基础 argv 分发，部分实现 |
 | `golang-anything go <repo> -- <workload>` | profile（或 `--unit`）→ 挑单元 → scaffold → record → synth → bridge → gate → build → check → report；gate 失败即停止 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
@@ -282,10 +282,12 @@ Go 共 48 个顶层入口（8 个 Go 额外入口 + 40 个上游对应入口）�
 
 `profile` 与 `go` 都接受两种 workload 写法：`--command CMD` 或 `-- <workload>`；两种都已实现。
 
+顶层命令与 `app` 子命令的已知 flags 可以出现在位置参数前后；未知 flags 和 `--` 之后的参数保持原始顺序。
+
 ## 安全与隐私
 
 `record` 会**真跑原式的代码**。请在副本上工作，把服务指向测试库。`record` 写到 crate 目录；`app record` 写到
-`<repo>/golang-anything-cases/`，不是 crate 目录。
+`<repo>/golang-anything-cases/`，不是 crate 目录。`app capture` 的 `trace.jsonl` 只保留固定类别的元数据；`--save-cases` 只为通过跳过规则的交换写明文回放 fixture。`app shadow` 记录脱敏差异，`--keep` 保存的可回放请求会去掉凭据头。
 
 golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录制或结果发到任何地方，不收集遥测，也不需要账号。
 会联网的是你自己或你的助手跑的东西——`go install`、原式需要的包管理器。
@@ -301,7 +303,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 **我的代码会被上传吗？** 不会。CLI 与 MCP 服务器不发任何东西出去，没有遥测、不需要账号；会联网的只有你自己跑的
 `go install` 与原式需要的包管理器。
 
-**支持哪些语言？** 路线图上的十七种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir、Go；Go 目前仅 analyze；Scala 与 Elixir 有 record、fuzz、bench、profile 与 takeover），见 [语言](#语言)。
+**支持哪些语言？** 路线图上的十七种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir、Go；Go 仍为 analyze-only，另有 P1 record/scaffold 基础，gate/check 完整闭环与 takeover 未接；Scala 与 Elixir 有 record、fuzz、bench、profile 与 takeover），见 [语言](#语言)。
 
 **和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
 逐项对照见 [PARITY.md](../../PARITY.md)。

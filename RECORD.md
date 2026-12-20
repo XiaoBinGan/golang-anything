@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（471 条）
+## 四、让检查本身可信（472 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **docs: sync docs with current implementation**
+  - E1-DOCS2：校正 app 真实后端/CLI、Go P1 record/scaffold、spec JSON、flags 混排和 F1 加固的文档状态，避免把部分实现写成完成。
+  - 验证：build-site --check/doccheck 通过；未改代码。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: add negative controls for new commands**
   - F2-QA：为新命令补充 83–105 控制，使用正向守卫、flag 前置与内容断言；现为 133 controls。
   - 修复控制对 C-FRONT 重构后错误文案的字面量匹配；doccheck 与 negative 均通过。

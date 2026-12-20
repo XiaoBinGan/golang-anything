@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **文档同步到最新实现**：README/中文/manual/PARITY 更新 app capture/inspect/shadow-replay/client-check/shadow、Go record/scaffold P1、spec JSON、flags 混排与 F1 加固状态；保留未接 gate/CLI 的 Go 闭环缺口；站点通过 doccheck。
 - **新增 83–105 负向控制**：`scripts/negative.sh` 从 82 增至 133 controls，覆盖新命令/失败路径与若干内容断言；修正与重构后 front-door 错误文案的 grep 字面量。
 - **app front-door/wire/lift/drift 兼容入口**：app 子命令委派到顶层 front-door；顶层与 app 子命令各自独立 FlagSet，显式拒绝不适用/未知 flags，帮助与测试补齐。
 - **CLI flags 混排兼容**：新增 parseInterspersedFlags，top-level 命令与 app 子命令可在位置参数后识别本命令已知 flags；未知 flags/`--` workload 保留原始顺序；更新 worth-it usage 与 a2_flags_test.go。

@@ -4,13 +4,13 @@
 
 此前把上游 `app` 子命令与 Go 额外顶层混在同一套计数里的写法已作废。`front-door` 是 Go 用来承接上游 **app 子命令** `front-door` / `wire` / `lift` / `drift` 的顶层替身，**不是上游顶层命令**，因此单列为 Go 额外入口。
 
-下表只有 `cases` 标为 ✅；其余全部按 🟡 记录，说明写的是 Go 当前实现及仍未对齐的范围。上游 `app` 有 **11 个子命令**（`record` `replay` `capture` `inspect` `client-check` `shadow-replay` `shadow` `front-door` `wire` `lift` `drift`）；Go `app` 当前只有 `record` / `replay` / `inspect`，`capture` / `shadow-replay` / `client-check` 只是把调用转给 `record` / `replay` 的假别名，不是独立能力实现；`shadow` 仍未实现，`front-door` / `wire` / `lift` / `drift` 由额外的顶层 `front-door` 部分承接。`scripts/doccheck.sh` 从 `--help` 核对 Go 的顶层入口集合和本表行数；上游的 40 个顶层入口与 `app` 的 11 个子命令则按 v6.3.0 的 CLI 帮助/源码核对。它的 `invented` 输出按上游列做精确名字差集，因此还会列出 `docs`、`projects`、`equiv`：前一个是 `brief`/`explain` 的合并承接，后两个是 Go 侧补充。
+下表只有 `cases` 标为 ✅；其余全部按 🟡 记录，说明写的是 Go 当前实现及仍未对齐的范围。上游 `app` 有 **11 个子命令**（`record` `replay` `capture` `inspect` `client-check` `shadow-replay` `shadow` `front-door` `wire` `lift` `drift`）；Go `app` 已实现 7 个真实子命令：`record` / `replay`（CLI argv/stdin/env）、`capture`（环回 HTTP/1.x 抓包代理与 trace 元数据，`--save-cases` 写通过跳过规则的可回放明文 fixture）、`inspect`（读 CLI cases 或 capture `trace.jsonl`）、`shadow-replay`（依赖调用 trace 回放）、`client-check`（7 个离线 suite 与 `--local`）、`shadow`（实时 HTTP shadow，输出脱敏差异）；它们不是假别名。仍缺上游 `front-door` / `wire` / `lift` / `drift` 作为 `app` 子命令（由额外顶层 `front-door` 部分承接）；HTTP capture fixture 的回放后端已存在，但尚未接 CLI。`scripts/doccheck.sh` 从 `--help` 核对 Go 的顶层入口集合和本表行数；上游的 40 个顶层入口与 `app` 的 11 个子命令则按 v6.3.0 的 CLI 帮助/源码核对。它的 `invented` 输出按上游列做精确名字差集，因此还会列出 `docs`、`projects`、`equiv`：前一个是 `brief`/`explain` 的合并承接，后两个是 Go 侧补充。
 
 图例：`✅` 已实现并测过 · `🟡` 部分（说明差在哪） · `⬜` 未做
 
 | # | rust-anything | golang-anything | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| 1 | `analyze` | `analyze` | 🟡 | 已接入十六种语言的解析与移植计划，输出单元、导出、readiness 和风险；6.3.0 的 whole-app 计划、detail/package/include/exclude 等完整选项尚未对齐 |
+| 1 | `analyze` | `analyze` | 🟡 | 已接入十七种语言的解析与移植计划（Go 为 analyze-only），输出单元、导出、readiness 和风险；6.3.0 的 whole-app 计划、detail/package/include/exclude 等完整选项尚未对齐 |
 | 2 | `bridge` | `bridge` | 🟡 | 为单元生成 Go 绑定、驱动和宿主包装器；与 6.3.0 的 napi/wasm/PyO3 等完整绑定形态和参数不一一对应 |
 | 3 | `refresh` | `refresh` | 🟡 | 从 `port.go`/清单重生成 `wire.go`、驱动、清单和包装器，不动 `port.go`；6.3.0 的 batch/no-batch 等完整刷新语义尚未对齐 |
 | 4 | `record` | `record` | 🟡 | 按声明类型生成边界值；`--inputs` 回放真实调用；`--test-coverage` 跑原式测试找没人碰的导出；记录源指纹；6.3.0 的完整来源、筛选与采集语义尚未对齐 |
@@ -27,7 +27,7 @@
 | 15 | `shadow` | `shadow` | 🟡 | 生成 `shadow.cjs`：同一调用跑原式与端口，比对后返回原式的答案，差异写 `shadow.jsonl`；驱动仍只覆盖 TS/JS，6.3.0 的其他形态未移植 |
 | 16 | `gate` | `gate` | 🟡 | 每例匹配 + 每个 `throw` 必须有录到的失败用例 + 导出不缺 + 不许 panic，另有 known-diffs/held-out 等检查；6.3.0 的完整 gate 配置与证据要求尚未对齐 |
 | 17 | `package` | `package` | 🟡 | 三种形态（library / cli / service）的 npm 主包 + 平台子包 + Go module + Dockerfile + CI；6.3.0 的完整平台打包语义未完全等价 |
-| 18 | `app` | `app` | 🟡 | 见上：上游 11 个子命令；Go 只有 record/replay/inspect，外加 capture/shadow-replay/client-check 三个假别名；没有真正的 HTTP capture、client-check、shadow-replay、shadow；入口接管由顶层 front-door 部分承接 |
+| 18 | `app` | `app` | 🟡 | 见上：上游 11 个子命令；Go 有 7 个真实子命令：CLI `record`/`replay`、HTTP capture 代理、CLI/capture `inspect`、依赖 trace `shadow-replay`、离线 7-suite `client-check`（含 `--local`）、实时 HTTP `shadow`（脱敏差异，`--keep` 去凭据头）；仍缺 app 形态的 `front-door`/`wire`/`lift`/`drift`（由顶层 front-door 部分承接）与 capture fixture 的 CLI 回放接线 |
 | 19 | `setup` | `setup` | 🟡 | 把 MCP 服务器注册进已装 agent；6.3.0 的 agent/skill 完整注册、移除等流程尚未移植 |
 | 20 | `mcp` | `mcp` | 🟡 | JSON-RPC over stdio：**15 个工具**——`analyze` `map` `diff` `gate` `record` `fuzz` `doctor` `check` `bench` `shadow-report` `enable` `disable` `clean` `refresh` `profile`；其中部分通过捕获对应 CLI 的输出来回答。6.3.0 的完整工具集与输入 schema 尚未对齐 |
 | 21 | `map` | `map` | 🟡 | 写 `PORT-MAP.md`：每个单元、crate、用例数、上次 diff 与构建状态；6.3.0 的 MCP/义务/地图诊断字段与完整选项尚未移植 |
@@ -41,23 +41,25 @@
 | 29 | — | `wasm` | 🟡 | Go 额外入口。生成 wasm 包装（`index.wasm.mjs`）：类型化直调；不能承载时明确拒绝；上游没有顶层同名命令 |
 | 30 | — | `front-door` | 🟡 | Go 额外顶层入口，承接上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。当前有 new/wire/lift/drift 的基础实现，按录制 argv 分发；不是完整 server/HTTP front door，也不等于上游 app 子命令的全部语义 |
 | 31 | `cases` | `cases` | ✅ | 按函数汇总用例、错误率、错误类别；`--stats` 统计参数/结果/标记；`--minimize` 列出重复；`--write` 重写 `cases.jsonl` |
-| 32 | — | `projects` | 🟡 | Go 侧补充（上游 6.3.0 无同名命令）。递归发现项目根并运行 analyze 统计 ready/caution/blocked/keep、exports、files、lines；`--depth`/`--json`/`--results` 支持；完整 worth-it 缓存未对齐 |
-| 33 | `coverage` | `coverage` | 🟡 | 读取 record 写出的 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；支持 `--json` 与基础 `--interval` 输入区间审计；上游完整区间/mutation 证据语义未对齐 |
+| 32 | — | `projects` | 🟡 | Go 侧补充（上游 6.3.0 无同名命令）。递归发现项目根并运行 analyze 统计 ready/caution/blocked/keep、exports、files、lines；`--depth`/`--json`/`--results` 支持；空/不存在目录报错（F1 加固）；完整 worth-it 缓存未对齐 |
+| 33 | `coverage` | `coverage` | 🟡 | 读取 record 写出的 `coverage.json` 与 `cases.jsonl`，输出原式行覆盖率和每个函数的用例数；支持 `--json` 与基础 `--interval` 输入区间审计；校验 `coverage.json` 自洽（F1 加固）；上游完整区间/mutation 证据语义未对齐 |
 | 34 | `log` | `log` | 🟡 | 读取 crate 的 `work/audit.jsonl`，支持 `--json`；当前基础审计覆盖 enable/disable/gate 与部分 build/front-door 动作；上游完整审计记录与字段未对齐 |
-| 35 | `rules` | `rules` | 🟡 | 读写 `<root>/RULES.md`，`--add` 去重追加、`--json` 输出；agent prompt/gate 自动注入尚未移植 |
+| 35 | `rules` | `rules` | 🟡 | 读写 `<root>/RULES.md`，`--add` 去重追加、`--json` 输出；读取不创建文件、空规则被拒绝（F1 加固）；agent prompt/gate 自动注入尚未移植 |
 | 36 | `contract` | `contract` | 🟡 | 校验 manifest/cases 与 recorded-from 指纹，生成 contract digest（`--check` 校验、`--json`）；上游 bridge manifest/digest 语义尚未完全等价 |
 | 37 | `brief` / `explain` | `docs` | 🟡 | Go 用 `docs brief <crate>` 输出 unit/files/exports/cases/recording/coverage 摘要，`docs explain [topic]` 输出内置主题；上游完整主题与 rust 诊断库尚未移植 |
 | 38 | `next` | `next` | 🟡 | 读取 manifest/cases/coverage，建议下一次 `record` 或 `gate` 并给出原因；`--json` 支持；上游 evidence 诊断与区间建议尚未移植 |
-| 39 | `confidence` | `confidence` | 🟡 | 汇总 exports 有用例比例、cases/errors、coverage measured/percent 及缺失证据笔记；`--json` 支持；replay/held-out/mutation 证据链尚未移植 |
-| 40 | `new` | `new` | 🟡 | 创建 Go app 骨架：`go.mod`、`main.go`、`spec/SPEC.md`、`spec/cases/hello.json`；`--name`/`--json`；上游 Rust app/spec 工作流尚未完整移植 |
+| 39 | `confidence` | `confidence` | 🟡 | 汇总 exports 有用例比例、cases/errors、coverage measured/percent 及缺失证据笔记；`--json` 支持；校验 `coverage.json` 自洽（F1 加固）；replay/held-out/mutation 证据链尚未移植 |
+| 40 | `new` | `new` | 🟡 | 创建 Go app 骨架：`go.mod`、`main.go`、`spec/SPEC.md`、`spec/cases/hello.json`；`--name`/`--json`；拒绝非法名称、固定文件顺序并生成兼容 go.mod（F1 加固）；上游 Rust app/spec 工作流尚未完整移植 |
 | 41 | `worth-it` | `worth-it` | 🟡 | profile 后选最热可移植 unit 并给出 candidate/skip 判定；`--target`/`--json`/`--timeout`/`--top`；上游 token 成本与完整 verdict 模型尚未移植 |
 | 42 | `obligations` | `obligations` | 🟡 | 通过 analyze 列出 source exports/blocked，支持 `--json`/`--write`；commands/flags/routes/env/waive/attest/check 等完整 obligation 系统尚未移植 |
-| 43 | `spec` | `spec` | 🟡 | `spec approve/check [dir] [--case] [--json]` 记录/校验 `spec/cases/*.json` 指纹，check 可带基础 `--run` 执行；完整 SPEC.md 检查、构建/测试阻断与 approve hash 语义尚未对齐 |
-| 44 | `selftest` | `selftest` | 🟡 | 运行内建证据检查（contract 篡改拒绝、cases 去重、new+spec、rules 去重）；`--json` 支持；上游 planted-wrong-port 的 diff/gate 自测尚未移植 |
-| 45 | `result` | `result` | 🟡 | 从 `work/results/<id>.json` 读取结果，支持 JSON pointer、offset/limit；`--dir`；上游 delivery result_id store/分页预算尚未移植 |
-| 46 | `explore` | `explore` | 🟡 | 汇总 cases 中不同 args/outcome 状态，支持 `--states`/`--dot`/`--json`；上游 class 状态机探索与最短调用序列尚未移植 |
+| 43 | `spec` | `spec` | 🟡 | `spec approve/check [dir] [--case] [--json]` 记录/校验 `spec/cases/*.json` 指纹；`check --json` 输出单个结构化文档（审批结果 + 可选运行结果），审批失败时不执行 `--run`；检查已批准但缺失/未批准/变更的 case，并严格校验 case JSON 与 approved 字段（F1 加固）；完整 SPEC.md 检查、构建/测试阻断与 approve hash 语义尚未对齐 |
+| 44 | `selftest` | `selftest` | 🟡 | 运行内建证据检查（contract 篡改拒绝、cases 去重、new+spec、rules 去重）；`--json` 支持；临时目录错误不再被吞掉或污染 CWD（F1 加固）；上游 planted-wrong-port 的 diff/gate 自测尚未移植 |
+| 45 | `result` | `result` | 🟡 | 从 `work/results/<id>.json` 读取结果，支持 JSON pointer、offset/limit；`--dir`；拒绝路径穿越、尾随 JSON 和负切片，并修正 RFC 6901 空 key（F1 加固）；上游 delivery result_id store/分页预算尚未移植 |
+| 46 | `explore` | `explore` | 🟡 | 汇总 cases 中不同 args/outcome 状态，支持 `--states`/`--dot`/`--json`；拒绝负 `--states` 并稳定排序（F1 加固）；上游 class 状态机探索与最短调用序列尚未移植 |
 | 47 | — | `equiv` | 🟡 | Go 侧补充（上游 6.3.0 无同名命令）。复制 crate 并替换 `port.go` 为 reference，在 recorded cases 上运行 diff；`--reference`/`--json`；完整 base/commit reference 与新增输入尚未移植 |
 | 48 | `mutate` | `mutate` | 🟡 | 复制 crate 并改写 `port.go` 整数字面量（或 `--variant`），用 recorded cases 跑 diff，报告 killed/survived/error；`--limit`/`--json`；上游保活输入 hunting 与完整变异算子尚未移植 |
+
+**F1 加固已落地**：`selftest`、`result`、`rules`、`projects`、`explore`、`coverage`、`confidence`、`spec`、`new` 的输入校验与错误传播已补，详见各行。
 
 **当前：48 行（48 个 Go 顶层入口；其中 `cases` 是唯一标为 ✅ 的命令；8 个 Go 额外入口，其余均有待对齐的部分）。**
 
@@ -82,9 +84,9 @@
 Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言，在本工具引的 133 个包（`inittrace`
 合计 0.156 ms，几乎全是 stdlib）。确定性赢它需要拆「分发器 + 引擎」，代价是每条真命令 +2 ms。
 
-## 语言：十六种已全部接线，命令级对齐见上表
+## 语言：十七种已全部在 analyze 接线，Go 仍为 analyze-only（另有 P1 record/scaffold）
 
-十六种路线图语言都已经在 `analyze` 接线：十六种都能 `record → gate → check`，Scala 有 record/fuzz/bench/profile 与 takeover；Elixir 有 record/fuzz/bench/profile 与 takeover；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)）。当前 `enable` 覆盖十四种，`fuzz` 覆盖十六种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
+十七种路线图语言都已在 `analyze` 接线：十六种能端到端 `record → gate → check`；Go 仍为 analyze-only，但已有 P1 record/scaffold 基础（包级标量调用与 trailing error、`--inputs`/`--only`、多文件指纹、原生签名 stub），gate/check 完整闭环与 takeover 尚未接上。Scala 有 record/fuzz/bench/profile 与 takeover；Elixir 有 record/fuzz/bench/profile 与 takeover；`C`、`C++` 没有 takeover（原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)）。当前 `enable` 覆盖十四种，`fuzz` 覆盖十六种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |
@@ -104,6 +106,8 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 | **Elixir** | ✅ | 🟡 analyze / record / gate / check / fuzz / bench / profile / enable ✅（generated Elixir harness，需 `elixir`） |
 | Bash | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Bash xtrace/BASH_XTRACEFD ✅；`enable` ✅ |
 | Lua | ✅ | 🟡 analyze / record / gate / check / bench / fuzz / profile ✅；覆盖率 Lua debug hook ✅；`enable` ✅ |
+
+Go 在上表的 16 行上游对应语言之外单独说明（本工具路线图的第 17 种语言）：状态仍为 **analyze only**；P1 record/scaffold 基础已落地（包级标量参数/结果与 trailing error、`--inputs`/`--only`、多文件组合指纹、原生签名 stub），gate/check 完整闭环与 takeover 未接。
 
 ### 每种语言的实测（本机，`make smoke` 每次都会重跑）
 
@@ -131,8 +135,8 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 | 命令 | 覆盖 |
 | --- | --- |
-| analyze / map / scaffold | 全部 16 种 |
-| record / diff / gate / check | 16 种 |
+| analyze / map / scaffold | 全部 17 种（Go 的 scaffold 为 P1；`map` 走 analyze） |
+| record / diff / gate / check | 16 种（Go 仅 P1 record，未接 gate/check 闭环） |
 | bench | 16 种 |
 | fuzz | 16 种（TS/JS 共用 node） |
 | shadow / shadow-report | TS/JS |

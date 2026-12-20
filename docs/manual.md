@@ -75,15 +75,37 @@ golang-anything promote --unit f --revert go-ports/x-go
 
 ## 整程序
 
+CLI 录制/回放仍是 argv/stdin/env 进、退出码/stdout/stderr 出，不记录写入的文件；HTTP 有单独的 capture/shadow。
+
 ```sh
-# 黑盒录制整个 CLI：argv/stdin/env 进，退出码/stdout/stderr 出
+# CLI 用例
 golang-anything app record --command /tmp/textcli --inputs cases.jsonl /tmp/appcli
 golang-anything app replay --command /tmp/textcli /tmp/appcli
-# 当前不录制 HTTP 服务或写入的文件；也没有 --http
+
+# HTTP/1.x 环回代理抓包：trace.jsonl 只写固定元数据；--save-cases 才写通过跳过规则的明文 fixture
+golang-anything app capture --upstream 127.0.0.1:3000 --out /tmp/capture --listen 0 --save-cases
+golang-anything app inspect /tmp/capture --method GET --status 200 --limit 20 --json
+golang-anything app inspect /tmp/appcli --name login --exit 0 --json
 ```
 
-每个用例跑两次；两次之间输出不同（时间戳、pid）就标 `noisy`，回放只比退出码并说明原因。程序路径规范成
+每个 CLI 用例跑两次；两次之间输出不同（时间戳、pid）就标 `noisy`，回放只比退出码并说明原因。程序路径规范成
 `<prog>`，否则换个构建路径会被误判成行为变化。
+
+`app capture` 只接受数字环回 upstream 且有非零端口，`--out` 必须是新目录；`--requests 0` 表示直到被中断。`app inspect`
+按根目录自动分流：有 `trace.jsonl` 就是 capture 报告，否则读 CLI cases。`app record` 不记录 HTTP，`app capture`
+不录制 CLI。
+
+其余 `app` 子命令是真实后端，不是别名：
+
+| 子命令 | 做什么 |
+| --- | --- |
+| `app shadow-replay --build CMD [--inputs FILE] [--expected N] [--timeout D]` | 从 JSONL trace（默认 stdin）回放依赖调用/检查点，交给 `--build` 启动的适配器，逐例比对并报告结构化 failure |
+| `app client-check <suite> [--original FILE --candidate FILE]` | 7 个离线 suite：`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`；或比对两份 evidence JSON |
+| `app client-check --local` | 跑本地 HTTP 传输检查 |
+| `app shadow --build CMD [--upstream ADDR] [--listen PORT] [--path-prefix P] [--sample-every N] [--requests N] [--timeout D] [--keep] [--json]` | 实时 HTTP shadow：构建和原式两路跑同一请求；差异只记脱敏字段，`--keep` 保存可回放请求（去掉凭据头）；`--path-prefix` 或 `--sample-every` 一给就启用只读采样（GET/HEAD/OPTIONS） |
+
+`app capture` 录下的 HTTP fixture 目前已有回放后端（`internal/app/http_replay.go`），但 `app replay` CLI 还没接上它；
+`front-door` 的接管仍只覆盖已录 argv，不是 HTTP server 接管。
 
 接管入口：
 
@@ -112,6 +134,7 @@ golang-anything front-door lift /tmp/appcli     # 回落率为零后留下纯 Go
 | Bash | 有（generated harness） | 有（BashAnswersSource） | 有（BashBenchSource） | Bash xtrace/BASH_XTRACEFD（`PS4` 带源文件与行号） | 带 `EPOCHREALTIME` 的 xtrace 时间差归因到函数 | 有（重定义同名函数） |
 | Scala | 有（generated harness，scala-cli） | 有（ScalaAnswersSource） | 有（ScalaBenchSource） | Java ASM coverage agent（external ASM） | JFR（scala-cli --java-opt -Xint） | 有（重命名 + `GoPort`） |
 | Elixir | 有（generated harness，elixir） | 有（ElixirAnswersSource） | 有（ElixirBenchSource） | `:cover` 行覆盖（elixirc beam + compile_beam） | Erlang `eprof` | 有（`defoverridable` + `GoPort`） |
+| Go | P1 录制（未接 gate/check 闭环） | — | — | — | — | — |
 
 **覆盖率缺失 = 未测量，不是 0%**：`record` 只在对应工具可用时写 `coverage.json`，`gate` 不会把缺失的覆盖当成通过或失败。`profile` 的工具（dotnet-trace、xhprof、`sample`）与 `coverage` 的工具（llvm-profdata/llvm-cov、phpdbg、java/javac、dotnet、coverlet）都在本机检查，缺失时命令给出安装提示或跳过测量。
 
@@ -160,6 +183,13 @@ golang-anything clean   go-ports/text-go             # 清掉它写下的东西
 
 `map` 的 `Last diff` 与 `Built` 两列读的是**本机**留下的报告，所以跑过 `diff`/`build` 之后重跑 `map` 会让
 这两个提交过的文件变脏；干净克隆读到的是 `not run` 与 `no`。
+
+Go app 的 spec 用例用 `spec approve` / `spec check` 处理；`spec check --json` 输出单个结构化文档（审批结果 + 可选的
+`--run` 结果），审批不通过时不会执行 cases。
+
+证据辅助命令的输入校验已加固：`selftest` 返回临时目录错误而不把文件漏进 CWD；`result` 拒绝路径穿越、尾随 JSON 和
+负切片，并修正 RFC 6901 空 key；`rules` 读取不创建文件且拒绝空规则；`projects` 对空/不存在目录报错；`explore`
+拒绝负 `--states` 并稳定排序；`coverage`/`confidence` 校验 `coverage.json` 自洽；`new` 拒绝非法名称并固定文件顺序。
 
 ## `synth`：从源码翻译，翻不动就查表
 
@@ -228,6 +258,12 @@ golang-anything gate     go-ports/lib
 **`bench` / `report` 也能用**：每个导出生成一个计时 harness（同样的字面量、同样的 cargo 包），`report` 因此能给 Rust 单元出
 「原式 per call / Go per call / 加速比」。**`fuzz` 对独立 `.rs` 与 cargo crate 单元都可以**：独立 `.rs` 用 `RustAnswersSource` + `rustc` 编译运行原式 harness；crate 内单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`）。
 
+## Go 源语言：analyze 与 P1 record/scaffold
+
+Go 在路线图里的状态仍是 **analyze only**。P1 已落地包级录制与 scaffold 基础：标量参数/结果和可选 trailing
+error 的调用、`--inputs`/`--only`、多文件组合源指纹，以及保留原签名的 Go 原生 scaffold 桩。gate/check 的完整
+CLI 闭环与 Go takeover 还没接上，因此不要把 Go 原式按完整 record → gate → enable 链路使用。
+
 ## 给 agent 用
 
 ```sh
@@ -250,6 +286,7 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
 ## 常见坑
 
 - **`record` 会真跑原式**：在副本上工作，服务指向测试库。它只写 `<repo>/<crate>/`，`clean` 负责清掉。
+- **已知 flags 可以混排**：顶层命令与 `app` 子命令的已知 flags 可以出现在位置参数前后；未知 flags 和 `--` 之后的参数保持原顺序（workload 参数放 `--` 后）。
 - **`--inputs` 所有已接线的录制器都读**：驱动器式（Python / Ruby / JavaScript 等）在运行时读 `inputs.jsonl`，生成源码式（Java / C# / Kotlin / Swift / Rust / C / C++ / PowerShell 等）在生成时把调用写进 harness。
 - **`--only` 拼错名字会报错**并列出真实导出名（`record --only` 会**重写** `cases.jsonl`，其他函数的用例会消失）。
 - **PHP 单元要先装依赖**：记录器从单元目录向上找第一个 `vendor/autoload.php`；没有它，`symfony/console` 这种库连加载都过不去。
