@@ -38,6 +38,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
+	"github.com/XiaoBinGan/golang-anything/internal/projects"
 	"github.com/XiaoBinGan/golang-anything/internal/promote"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/report"
@@ -109,6 +110,8 @@ func realMain() {
 		err = runBench(os.Args[2:])
 	case "cases":
 		err = runCases(os.Args[2:])
+	case "projects":
+		err = runProjects(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -999,6 +1002,40 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runProjects(args []string) error {
+	fs := flag.NewFlagSet("projects", flag.ExitOnError)
+	depth := fs.Int("depth", 3, "how many folders deep to look")
+	jsonOut := fs.Bool("json", false, "print the list as JSON")
+	fs.Parse(args)
+	if fs.NArg() == 0 {
+		return fmt.Errorf("projects needs at least one folder")
+	}
+	list, err := projects.ListScan(projects.Options{Folders: fs.Args(), Depth: *depth})
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := list.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	if len(list.Projects) == 0 {
+		fmt.Println("no projects found")
+		return nil
+	}
+	for _, p := range list.Projects {
+		fmt.Printf("%s\t%s\tready=%d caution=%d blocked=%d keep=%d exports=%d files=%d lines=%d\n",
+			p.Root, p.Language, p.Units.Ready, p.Units.Caution, p.Units.Blocked, p.Units.Keep, p.Exports, p.Files, p.Lines)
+	}
+	for _, s := range list.Skipped {
+		fmt.Fprintf(os.Stderr, "skipped %s: %s\n", s.Path, s.Why)
+	}
+	return nil
+}
+
 func runCases(args []string) error {
 	fs := flag.NewFlagSet("cases", flag.ExitOnError)
 	stats := fs.Bool("stats", false, "count argument, result and marker kinds")

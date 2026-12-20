@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（424 条）
+## 四、让检查本身可信（425 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add projects discovery command**
+  - 与 rust-anything 的命令对齐：当前缺少 `projects`，无法一次扫描文件夹列出项目与可迁移单元数。
+  - 实现：`internal/projects/projects.go` 递归发现项目根并调用 `analyze.Run` 汇总 ready/caution/blocked/keep、exports、files、lines；main 新增 `projects <folder>... [--depth N] [--json]`；测试 `TestListScanFindsProject`。
+  - 文档：usage/README 中/英/PARITY 更新，PARITY 标注为部分实现（`--results`/worth-it 缓存未实现）；站点重建；CHANGELOG 新增 +1。
 - **feat: add cases summary command**
   - 与 rust-anything 的命令对齐：当前缺少 `cases`，无法查看每个函数的用例、错误率和参数/结果类型分布。
   - 实现：新增 `internal/cases/report.go`（`Summarize`/`Minimize`/`ReportJSON`）；main 新增 `cases <crate>`，支持 `--stats`（arg/result/marker kinds）、`--minimize`（exact duplicate/shape repeat，`--write` 重写）、`--json`。
