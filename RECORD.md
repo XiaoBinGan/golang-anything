@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（453 条）
+## 四、让检查本身可信（454 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: include intervals in coverage JSON**
+  - 问题：`coverage --interval --json` 只输出 lines/functions，区间审计结果只打印在文本模式。
+  - 修复：`coverage.Report` 增加 `Intervals`，main 将 `AuditIntervals` 结果写入 JSON。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add projects results annotation**
   - 深度补齐：上游 `projects --results` 可显示保存的 worth-it 答案；当前 projects 忽略 results。
   - 实现：`projects.Options.Results` 读取 JSON（repo/verdict），按 root 匹配并输出 worth-it；main 增加 repeatable `--results`。

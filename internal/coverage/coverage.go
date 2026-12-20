@@ -31,6 +31,7 @@ type Function struct {
 type Report struct {
 	Lines     Line       `json:"lines"`
 	Functions []Function `json:"functions"`
+	Intervals []Interval `json:"intervals,omitempty"`
 }
 
 func load(crateDir string) (Report, error) {

@@ -1623,6 +1623,7 @@ func runCoverage(args []string) error {
 		if err != nil {
 			return err
 		}
+		r.Intervals = ivs
 	}
 	if *jsonOut {
 		raw, err := r.JSON()
