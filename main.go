@@ -39,6 +39,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
+	"github.com/XiaoBinGan/golang-anything/internal/next"
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
@@ -127,6 +128,8 @@ func realMain() {
 		err = runContract(os.Args[2:])
 	case "docs":
 		err = runDocs(os.Args[2:])
+	case "next":
+		err = runNext(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -1018,6 +1021,36 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runNext(args []string) error {
+	fs := flag.NewFlagSet("next", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "print the suggestion as JSON")
+	fs.Parse(args)
+	dir := "."
+	if fs.NArg() > 0 {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("next takes at most one crate folder")
+		}
+		dir = fs.Arg(0)
+	}
+	s, err := next.Suggest(dir)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := s.JSON()
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Printf("next: %s\n", s.Command)
+	for _, r := range s.Reasons {
+		fmt.Printf("  %s\n", r)
+	}
+	return nil
+}
+
 func runDocs(args []string) error {
 	if len(args) == 0 {
 		text, _ := explain.Explain("")

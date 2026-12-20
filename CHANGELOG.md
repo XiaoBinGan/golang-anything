@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`next` 命令（基础版）**：`golang-anything next [--json] [crate]` 根据 manifest/cases/coverage 建议下一次 `record` 或 `gate` 并打印原因；新增 `internal/next` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`docs` 命令（基础版）**：`docs brief <crate>` 输出 unit/files/exports/cases/recording/coverage 摘要；`docs explain [topic]` 输出内置主题列表；新增 `internal/explain` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`contract` 命令（基础版）**：`golang-anything contract [--check SHA] [--json] [crate]` 校验 manifest/cases 与 recorded-from 指纹，生成可回传的 contract digest；新增 `internal/contract` 与测试；usage/README/PARITY 更新（标注部分实现）。
 - **`rules` 命令（基础版）**：`golang-anything rules [root] [--add TEXT] [--json]` 读写 `RULES.md`，规范化空白、去重追加；新增 `internal/rules` 与测试；usage/README/PARITY 更新（标注部分实现）。

@@ -257,6 +257,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 | `golang-anything rules <root>` | 列出或追加 `RULES.md` 中的端口规则（`--add`、`--json`） |
 | `golang-anything contract [crate]` | 校验录制完整性并打印 contract digest（`--check`、`--json`） |
 | `golang-anything docs brief <crate>` / `docs explain [topic]` | 一屏 crate 摘要或文档主题 |
+| `golang-anything next [crate]` | 建议下一次 record/gate 步骤（`--json`） |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
 | `golang-anything go <repo> -- <workload>` | 一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
@@ -268,7 +269,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
 `mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
-**27 条上游命令已对齐，`projects`/`coverage`/`log`/`rules`/`contract`/`docs` 部分实现**，另有 **7 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`）。
+**27 条上游命令已对齐，`projects`/`coverage`/`log`/`rules`/`contract`/`docs`/`next` 部分实现**，另有 **7 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`）。
 
 ## 安全与隐私
 
