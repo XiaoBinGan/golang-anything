@@ -507,9 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（423 条）
+## 四、让检查本身可信（424 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add cases summary command**
+  - 与 rust-anything 的命令对齐：当前缺少 `cases`，无法查看每个函数的用例、错误率和参数/结果类型分布。
+  - 实现：新增 `internal/cases/report.go`（`Summarize`/`Minimize`/`ReportJSON`）；main 新增 `cases <crate>`，支持 `--stats`（arg/result/marker kinds）、`--minimize`（exact duplicate/shape repeat，`--write` 重写）、`--json`。
+  - 测试：`internal/cases/report_test.go` 覆盖 summary、错误分类和 minimize；usage/README 补 commands 表；PARITY 更新行数。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **docs: update real-projects language count**
   - 文档残留：`docs/real-projects.md` 标题仍写“八门语言”，当前 README 已覆盖十六种语言。
   - 修复：标题改为“十六门语言”。

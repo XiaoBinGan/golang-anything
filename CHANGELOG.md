@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`cases` 命令**：`golang-anything cases [--stats] [--minimize] [--write] [--json] <crate>` 按函数汇总用例数、错误率、错误类别；`--stats` 统计参数/结果/`$number` 等标记；`--minimize` 去重并可用 `--write` 重写 cases.jsonl；新增 `internal/cases/report.go` 与测试；README/usage/PARITY 更新。
 - **takeover 集成测试走真实 bridge**：Elixir/Scala `switched` 测试不再用假 `GoPort`，改用 `bridge.ElixirSource`/`bridge.ScalaSource` + fake `portctl` 验证端到端返回 16，并保留 disable 字节一致断言。
 - **bridge fresh 正例测试**：`cli_test.go` 新增 `TestCheckElixirBridgeFreshAcceptsTemplate`/`TestCheckScalaBridgeFreshAcceptsTemplate`，验证桥接模板与 manifest exports 匹配时不被误报 stale。
 - **Scala record coverage**：Scala recorder 通过外部 ASM coverage agent（`scalaCoverageAgentJar`，从 Scala 安装目录取 asm jar、用 OpenJDK 27 javac 编译并打包）统计行命中，记录后由 `writeJavaCoverage` 写 `coverage.json`；`TestScalaRecorderRunsObjectMethod` 断言 `measured: true`；README 中/英、manual、ROADMAP 更新 Scala coverage。

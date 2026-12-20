@@ -188,7 +188,7 @@ Same method, six things on the Go side that [rust-anything](https://github.com/e
 | **`check`: replay through the real wrapper** | `diff` uses a stand-in; a stand-in matching does not mean the real call chain does | a scaffolded port reports `want <nil>, got not implemented` per case; only a wrapper that exits without speaking degrades to “still the scaffold” |
 | **`shadow` / `shadow-report`: run both sides before you switch** | `enable` is the risky last metre and the Rust side has no such step | both sides run, the **original's** answer is returned, differences are recorded and summarised per function |
 
-Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Six commands are ours (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); the item-by-item status against the 26 upstream commands is in [PARITY.md](PARITY.md).
+Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Seven commands are ours (`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`); the item-by-item status against the 27 upstream commands is in [PARITY.md](PARITY.md).
 
 ## Commands
 
@@ -206,17 +206,18 @@ Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed
 | `golang-anything shadow` / `shadow-report <crate>` | Run both sides before switching, return the original's answers, record differences |
 | `golang-anything promote --unit U [--revert] <repo>` | An entry point for a state-free instance method (Ruby/PHP/Java/Kotlin/C#) |
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md` + card / `PORT-MAP.md` / regenerate bindings / lay out a package |
+| `golang-anything cases <crate>` | Per-function case/error summary (`--stats`, `--minimize`, `--json`) |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | Record and replay a whole program; take over its entry point |
 | `golang-anything go <repo> -- <workload>` | Pick → bridge → record → hand over the port → build, diff, gate |
 | `golang-anything check` / `wasm` / `clean <crate>` | Self-check through the real wrapper / a wasm artifact / remove build output |
 | `golang-anything setup` / `doctor` / `mcp` | Register with agents / check runtimes / MCP server |
 
-Commands at a glance: `analyze` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
+Commands at a glance: `analyze` `cases` `synth` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go` `mcp` `setup`.
 
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
 
-Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **all 26 upstream commands are aligned**, plus **6 of our own**.
+Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — **all 27 upstream commands are aligned**, plus **7 of our own**.
 
 ## Security and privacy
 

@@ -107,6 +107,8 @@ func realMain() {
 		err = runBridge(os.Args[2:])
 	case "bench":
 		err = runBench(os.Args[2:])
+	case "cases":
+		err = runCases(os.Args[2:])
 	case "map":
 		err = runMap(os.Args[2:])
 	case "clean":
@@ -997,6 +999,93 @@ func runMap(args []string) error {
 }
 
 // runClean removes the build products and per-run work, and never touches a port's source.
+func runCases(args []string) error {
+	fs := flag.NewFlagSet("cases", flag.ExitOnError)
+	stats := fs.Bool("stats", false, "count argument, result and marker kinds")
+	minimize := fs.Bool("minimize", false, "list exact and shape/outcome duplicates")
+	write := fs.Bool("write", false, "with --minimize, rewrite cases.jsonl keeping only the kept cases")
+	jsonOut := fs.Bool("json", false, "print the report as JSON")
+	fs.Parse(args)
+	if *write && !*minimize {
+		return fmt.Errorf("--write requires --minimize")
+	}
+	if *stats && *minimize {
+		return fmt.Errorf("--stats and --minimize cannot be combined")
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("cases takes one crate folder")
+	}
+	path := filepath.Join(fs.Arg(0), "cases.jsonl")
+	list, err := cases.Read(path)
+	if err != nil {
+		return err
+	}
+	if *minimize {
+		kept, dropped := cases.Minimize(list)
+		if *jsonOut {
+			raw, _ := json.MarshalIndent(map[string]any{"kept": len(kept), "dropped": len(dropped), "cases": dropped}, "", "  ")
+			fmt.Println(string(raw))
+		} else {
+			fmt.Printf("%d cases, %d kept, %d dropped as duplicates/shape repeats\n", len(list), len(kept), len(dropped))
+			for _, c := range dropped {
+				fmt.Printf("  drop %s %s\n", c.Fn, argsText(c.Args))
+			}
+		}
+		if *write {
+			if err := cases.Write(path, kept); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "wrote %d cases to %s\n", len(kept), path)
+		}
+		return nil
+	}
+	summary := cases.Summarize(list, *stats)
+	if *jsonOut {
+		raw, err := cases.ReportJSON(summary)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	for _, s := range summary {
+		fmt.Printf("%s: %d cases, %d errors (%.1f%%)\n", s.Fn, s.Cases, s.Errors, s.ErrorRate)
+		for _, e := range s.TopErrors {
+			fmt.Printf("  error %s x%d\n", e.Message, e.Count)
+		}
+		if *stats {
+			for i, kinds := range s.Args {
+				fmt.Printf("  arg%d: %s\n", i, kindsText(kinds))
+			}
+			if len(s.Results) > 0 {
+				fmt.Printf("  results: %s\n", kindsText(s.Results))
+			}
+			if len(s.Markers) > 0 {
+				fmt.Printf("  markers: %s\n", kindsText(s.Markers))
+			}
+		}
+	}
+	return nil
+}
+
+func argsText(args []any) string {
+	raw, _ := json.Marshal(args)
+	return string(raw)
+}
+
+func kindsText(m map[string]int) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", k, m[k]))
+	}
+	return strings.Join(parts, " ")
+}
+
 func runClean(args []string) error {
 	fs := flag.NewFlagSet("clean", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "only say what would go")

@@ -233,7 +233,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 
 另外三件是门禁形状上的差别：`scaffold` 直接生成**带类型化入口**的 Go 桩（`args []any` → `func(string) int`），
 `--test-coverage` 用原式的测试找出「没人碰的导出」，`analyze` 对闭包/Promise/Map/Set/迭代器**直接拒绝**并说明理由。
-自创命令共六条（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`），与上游 26 条命令的逐项状态在 [PARITY.md](../../PARITY.md)。
+自创命令共七条（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`），与上游 27 条命令的逐项状态在 [PARITY.md](../../PARITY.md)。
 
 ## 命令
 
@@ -250,6 +250,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 | `golang-anything shadow` / `shadow-report <crate>` | 切之前先并行跑，返回原式答案并记差异 |
 | `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
+| `golang-anything cases <crate>` | 按函数汇总用例/错误率/错误类别（`--stats`、`--minimize`、`--json`） |
 | `golang-anything app record` / `app replay` / `front-door new` / `wire` / `lift` | 整程序黑盒录制、回放、接管入口 |
 | `golang-anything go <repo> -- <workload>` | 一条命令跑完「挑单元 → 建桥 → 录制 → 交端口 → 建、比、门禁」 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
@@ -261,7 +262,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
 `mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
-**26 条上游命令全部对齐**，另有 **6 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`）。
+**27 条上游命令全部对齐**，另有 **7 条自创**（`check` `fast` `scaffold` `shadow-report` `wasm` `promote` `synth`）。
 
 ## 安全与隐私
 
