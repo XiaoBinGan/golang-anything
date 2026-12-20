@@ -4,6 +4,7 @@ package coverage
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,11 +35,40 @@ type Report struct {
 	Intervals []Interval `json:"intervals,omitempty"`
 }
 
+// Validate checks that a recorded line report is internally consistent. A percent
+// outside 0..100, more covered lines than total lines, or a percent that disagrees
+// with covered/total is a corrupted or hand-edited coverage.json, not a result.
+func Validate(l Line) error {
+	if l.Covered < 0 || l.Total < 0 {
+		return fmt.Errorf("covered and total must not be negative (covered=%d total=%d)", l.Covered, l.Total)
+	}
+	if l.Covered > l.Total {
+		return fmt.Errorf("covered (%d) is greater than total (%d)", l.Covered, l.Total)
+	}
+	if l.Percent < 0 || l.Percent > 100 {
+		return fmt.Errorf("percent %.1f is outside 0..100", l.Percent)
+	}
+	if l.Total == 0 {
+		if l.Percent != 0 {
+			return fmt.Errorf("percent %.1f with zero total lines", l.Percent)
+		}
+		return nil
+	}
+	want := math.Round(float64(l.Covered)/float64(l.Total)*1000) / 10
+	if math.Abs(l.Percent-want) > 0.051 {
+		return fmt.Errorf("percent %.1f disagrees with covered/total %d/%d (want %.1f)", l.Percent, l.Covered, l.Total, want)
+	}
+	return nil
+}
+
 func load(crateDir string) (Report, error) {
 	var r Report
 	raw, err := os.ReadFile(filepath.Join(crateDir, "coverage.json"))
 	if err == nil {
 		if err := json.Unmarshal(raw, &r.Lines); err != nil {
+			return r, fmt.Errorf("coverage.json: %w", err)
+		}
+		if err := Validate(r.Lines); err != nil {
 			return r, fmt.Errorf("coverage.json: %w", err)
 		}
 	} else if !os.IsNotExist(err) {

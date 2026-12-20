@@ -22,3 +22,21 @@ func TestListScanFindsProject(t *testing.T) {
 		t.Fatalf("projects = %+v", list)
 	}
 }
+
+func TestListScanRefusesExistingButEmptyAndMissingFolders(t *testing.T) {
+	empty := t.TempDir()
+	if _, err := ListScan(Options{Folders: []string{empty}, Depth: 3}); err == nil {
+		t.Fatal("ListScan reported success for a folder with no projects")
+	}
+	missing := filepath.Join(t.TempDir(), "not-there")
+	if _, err := ListScan(Options{Folders: []string{missing}, Depth: 3}); err == nil {
+		t.Fatal("ListScan reported success for a missing folder")
+	}
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListScan(Options{Folders: []string{file}, Depth: 3}); err == nil {
+		t.Fatal("ListScan accepted a file as a folder")
+	}
+}

@@ -22,6 +22,9 @@ type State struct {
 
 // Run groups recorded cases by function and argument/outcome shape, returning at most max states.
 func Run(crateDir string, max int) ([]State, error) {
+	if max < 0 {
+		return nil, fmt.Errorf("explore: states must not be negative, got %d", max)
+	}
 	list, err := cases.Read(filepath.Join(crateDir, "cases.jsonl"))
 	if err != nil {
 		return nil, err
@@ -53,7 +56,10 @@ func Run(crateDir string, max int) ([]State, error) {
 		if out[i].Fn != out[j].Fn {
 			return out[i].Fn < out[j].Fn
 		}
-		return out[i].Args < out[j].Args
+		if out[i].Args != out[j].Args {
+			return out[i].Args < out[j].Args
+		}
+		return out[i].Outcome < out[j].Outcome
 	})
 	if max > 0 && len(out) > max {
 		out = out[:max]

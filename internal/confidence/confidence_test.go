@@ -19,3 +19,25 @@ func TestCheckSummarizesEvidence(t *testing.T) {
 		t.Fatalf("report=%+v err=%v", r, err)
 	}
 }
+
+func TestCheckRejectsInconsistentCoverage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"exports":[{"name":"f","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cases.jsonl"), []byte(`{"fn":"f","args":[1],"ok":2}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "coverage.json"), []byte(`{"covered":2,"total":3,"percent":99.9,"measured":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(dir); err == nil {
+		t.Fatal("Check accepted a coverage percent that disagrees with covered/total")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "coverage.json"), []byte(`{"covered":2`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(dir); err == nil {
+		t.Fatal("Check accepted malformed coverage.json")
+	}
+}

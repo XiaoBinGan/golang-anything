@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（461 条）
+## 四、让检查本身可信（462 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **fix: harden selftest, result and evidence validation**
+  - F1 审计高危：selftest 临时目录失败会写 CWD；result 可路径穿越/接受尾随垃圾/错误 RFC6901；rules 读取创建文件；projects/explore/coverage/confidence 静默错误。
+  - 修复：上述库级校验、错误传播和测试（F1-FIX 补丁），main 的 result 调用同步；定向 go test 全部通过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: stabilize shadow replay helper**
   - CI：Linux 上 helper 提前退出导致写 input 失败、报告 step 0，测试期望 step 1。
   - 修复：missing/badjson/dup/partial helper 先读取 input 再输出/退出，消除竞态；本地 `go test ./internal/app` 通过。

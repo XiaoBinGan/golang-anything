@@ -63,7 +63,7 @@ func Add(root string, adds []string) (Outcome, error) {
 	for _, raw := range adds {
 		r := strings.Join(strings.Fields(raw), " ")
 		if r == "" {
-			continue
+			return Outcome{}, fmt.Errorf("rules: --add needs a non-empty rule")
 		}
 		if seen[r] {
 			out.Skipped = append(out.Skipped, r)
@@ -73,7 +73,9 @@ func Add(root string, adds []string) (Outcome, error) {
 		out.Rules = append(out.Rules, r)
 		out.Added = append(out.Added, r)
 	}
-	if len(out.Added) > 0 || !fileExists(path) {
+	// Reading the list must not create RULES.md. Write only when an add actually
+	// changed the rules.
+	if len(out.Added) > 0 {
 		var b strings.Builder
 		b.WriteString(header)
 		for _, r := range out.Rules {
@@ -84,11 +86,6 @@ func Add(root string, adds []string) (Outcome, error) {
 		}
 	}
 	return out, nil
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // JSON renders an outcome.

@@ -135,7 +135,23 @@ func ListScan(opts Options) (List, error) {
 	if len(opts.Folders) == 0 {
 		return out, fmt.Errorf("projects needs at least one folder")
 	}
-	for _, root := range Discover(opts.Folders, opts.Depth) {
+	if opts.Depth < 0 {
+		return out, fmt.Errorf("projects: depth must not be negative")
+	}
+	for _, folder := range opts.Folders {
+		info, err := os.Stat(folder)
+		if err != nil {
+			return out, fmt.Errorf("projects: %s: %w", folder, err)
+		}
+		if !info.IsDir() {
+			return out, fmt.Errorf("projects: %s is not a folder", folder)
+		}
+	}
+	roots := Discover(opts.Folders, opts.Depth)
+	if len(roots) == 0 {
+		return out, fmt.Errorf("projects: no projects found under %s", strings.Join(opts.Folders, ", "))
+	}
+	for _, root := range roots {
 		rep, err := analyze.Run(root)
 		if err != nil {
 			out.Skipped = append(out.Skipped, Skipped{Path: root, Why: err.Error()})

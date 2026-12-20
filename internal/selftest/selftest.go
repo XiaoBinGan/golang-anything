@@ -4,6 +4,7 @@ package selftest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -22,22 +23,56 @@ type Result struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// Run executes the built-in checks.
+// tempDir makes the one per-check workspace. A failed MkdirTemp must stop the check: an
+// empty dir would make filepath.Join(dir, name) relative to the process CWD and could
+// overwrite real repository files.
+func tempDir(name string) (string, error) {
+	dir, err := os.MkdirTemp("", name)
+	if err != nil {
+		return "", fmt.Errorf("selftest: create temp directory: %w", err)
+	}
+	return dir, nil
+}
+
+func writeFile(path string, body []byte) error {
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		return fmt.Errorf("selftest: write %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+func failed(name string, err error) []Result {
+	return []Result{{Name: name, OK: false, Detail: err.Error()}}
+}
+
+// Run executes the built-in checks. Setup errors are reported as failed checks, never as
+// a silent pass.
 func Run() []Result {
 	var out []Result
 	// contract must accept a matching recording and reject a changed manifest.
-	dir, _ := os.MkdirTemp("", "ga-selftest-contract-")
+	dir, err := tempDir("ga-selftest-contract-")
+	if err != nil {
+		return failed("selftest contract fixture", err)
+	}
 	defer os.RemoveAll(dir)
 	manifest := []byte(`{"unit":"a.ts","exports":[{"name":"twice","blocked":""}]}`)
 	casesRaw := []byte(`{"fn":"twice","args":[2],"ok":4}` + "\n")
 	meta := []byte(`{"manifest_sha256":"` + fingerprint.Of(manifest) + `","cases_sha256":"` + fingerprint.Of(casesRaw) + `","unit":"a.ts"}`)
-	_ = os.WriteFile(filepath.Join(dir, "golang-anything.json"), manifest, 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "cases.jsonl"), casesRaw, 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "recorded-from.json"), meta, 0o644)
-	_, err := contract.Check(dir, "")
+	if err := writeFile(filepath.Join(dir, "golang-anything.json"), manifest); err != nil {
+		return failed("selftest contract fixture", err)
+	}
+	if err := writeFile(filepath.Join(dir, "cases.jsonl"), casesRaw); err != nil {
+		return failed("selftest contract fixture", err)
+	}
+	if err := writeFile(filepath.Join(dir, "recorded-from.json"), meta); err != nil {
+		return failed("selftest contract fixture", err)
+	}
+	_, err = contract.Check(dir, "")
 	changed := append([]byte{}, manifest...)
 	changed = append(changed, ' ')
-	_ = os.WriteFile(filepath.Join(dir, "golang-anything.json"), changed, 0o644)
+	if err := writeFile(filepath.Join(dir, "golang-anything.json"), changed); err != nil {
+		return failed("selftest contract fixture", err)
+	}
 	_, badErr := contract.Check(dir, "")
 	out = append(out, Result{Name: "contract detects a changed manifest", OK: err == nil && badErr != nil})
 
@@ -47,10 +82,10 @@ func Run() []Result {
 	out = append(out, Result{Name: "cases minimize exact duplicate", OK: len(kept) == 1 && len(dropped) == 1})
 
 	// new + spec approval must round-trip.
-	appDir := filepath.Join(dir, "app")
-	// dir is already used by files; make a fresh sibling.
-	_ = appDir
-	appDir, _ = os.MkdirTemp("", "ga-selftest-app-")
+	appDir, err := tempDir("ga-selftest-app-")
+	if err != nil {
+		return append(out, Result{Name: "selftest app fixture", OK: false, Detail: err.Error()})
+	}
 	defer os.RemoveAll(appDir)
 	_, newErr := newapp.New(appDir, "demo")
 	_, approveErr := spec.Approve(appDir, nil)
@@ -58,7 +93,10 @@ func Run() []Result {
 	out = append(out, Result{Name: "new + spec approve/check", OK: newErr == nil && approveErr == nil && checkErr == nil && checkOut.OK})
 
 	// rules must deduplicate.
-	rulesDir, _ := os.MkdirTemp("", "ga-selftest-rules-")
+	rulesDir, err := tempDir("ga-selftest-rules-")
+	if err != nil {
+		return append(out, Result{Name: "selftest rules fixture", OK: false, Detail: err.Error()})
+	}
 	defer os.RemoveAll(rulesDir)
 	o, ruleErr := rules.Add(rulesDir, []string{"keep zero", "keep zero"})
 	out = append(out, Result{Name: "rules deduplicate", OK: ruleErr == nil && len(o.Added) == 1 && len(o.Skipped) == 1})

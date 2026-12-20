@@ -25,3 +25,33 @@ func TestAddDeduplicatesAndWrites(t *testing.T) {
 		t.Fatalf("rules = %v", got)
 	}
 }
+
+func TestReadDoesNotCreateRulesFile(t *testing.T) {
+	dir := t.TempDir()
+	out, err := Add(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rules) != 0 || len(out.Added) != 0 {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if _, err := os.Stat(File(dir)); !os.IsNotExist(err) {
+		t.Fatalf("reading rules created %s (err=%v)", File(dir), err)
+	}
+	if got, err := Read(dir); err != nil || len(got) != 0 {
+		t.Fatalf("Read = %v, %v", got, err)
+	}
+	if _, err := os.Stat(File(dir)); !os.IsNotExist(err) {
+		t.Fatalf("Read created %s (err=%v)", File(dir), err)
+	}
+}
+
+func TestAddRejectsEmptyRule(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Add(dir, []string{"keep zero", "   "}); err == nil {
+		t.Fatal("Add accepted an empty rule")
+	}
+	if _, err := os.Stat(File(dir)); !os.IsNotExist(err) {
+		t.Fatalf("a rejected add wrote %s", File(dir))
+	}
+}

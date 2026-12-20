@@ -1303,7 +1303,10 @@ func runResult(args []string) error {
 			return err
 		}
 	}
-	v = result.Slice(v, *offset, *limit)
+	v, err = result.Slice(v, *offset, *limit)
+	if err != nil {
+		return err
+	}
 	raw, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

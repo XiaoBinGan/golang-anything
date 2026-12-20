@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 )
 
 // Report is the confidence evidence summary.
@@ -67,14 +68,17 @@ func Check(crateDir string) (Report, error) {
 		r.Notes = append(r.Notes, "exports with no recorded case: "+join(missing))
 	}
 	if raw, err := os.ReadFile(filepath.Join(crateDir, "coverage.json")); err == nil {
-		var cov struct {
-			Measured bool    `json:"measured"`
-			Percent  float64 `json:"percent"`
+		var cov coverage.Line
+		if err := json.Unmarshal(raw, &cov); err != nil {
+			return Report{}, fmt.Errorf("coverage.json: %w", err)
 		}
-		if json.Unmarshal(raw, &cov) == nil {
-			r.CoverageMeasured = cov.Measured
-			r.CoveragePercent = cov.Percent
+		if err := coverage.Validate(cov); err != nil {
+			return Report{}, fmt.Errorf("coverage.json: %w", err)
 		}
+		r.CoverageMeasured = cov.Measured
+		r.CoveragePercent = cov.Percent
+	} else if !os.IsNotExist(err) {
+		return Report{}, err
 	}
 	if !r.CoverageMeasured {
 		r.Notes = append(r.Notes, "original line coverage is not measured")
