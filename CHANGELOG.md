@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`fuzz --cases/--json`**：新增 `--cases` 作为 `--count` 兼容别名，`--json` 输出 fuzz.Result JSON；保持原有默认 50。
 - **`synth` 支持空结果/仅 error 函数**：当 export 的 recorded answer 为 null 且 returns 为空或 `error` 时生成 `return nil, nil` 表项，Go fixture 的 `Tick`/`Fail` 可被 synth 覆盖。
 - **Go package manifest freshness 修复**：`checkManifestFresh` 允许 `unit="."`/包目录的 files 为该目录下的源文件，不再把 Go 包误报为“files 不含 unit”。
 - **Go package unit 定位修复**：planRoot 跳过带 golang-anything.json 的生成 crate，修复 Go 包 unit 为 `.` 时 `record` 找不到源仓库的问题；新增回归测试。

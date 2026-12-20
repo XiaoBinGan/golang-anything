@@ -2813,11 +2813,16 @@ func runShadow(args []string, reportOnly bool) error {
 func runFuzz(args []string) error {
 	fs := flag.NewFlagSet("fuzz", flag.ExitOnError)
 	count := fs.Int("count", 50, "fresh calls per function")
+	cases := fs.Int("cases", 0, "fresh calls per function (alias for --count)")
 	seed := fs.Int64("seed", 0, "seed to replay a run; random when left out")
+	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout")
 	parseInterspersedFlags(fs, args)
+	if *cases > 0 {
+		*count = *cases
+	}
 	if fs.NArg() != 1 {
 		// Go's flag package stops at the first non-flag, so `fuzz <crate> -count 40` leaves the flag in the arguments and reads as two of them. Say which order works.
 		if fs.NArg() > 1 {
@@ -2831,6 +2836,17 @@ func runFuzz(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		if res.Calls-res.Skipped > 0 && res.Matched != res.Calls-res.Skipped {
+			return fmt.Errorf("fuzz: %d fresh calls differ", res.Calls-res.Skipped-res.Matched)
+		}
+		return nil
 	}
 	// A call the original declined is neither a match nor a difference: it is left out of the count, and
 	// said out loud, because "61 of 80" reads like nineteen regressions when nineteen calls were skipped.
