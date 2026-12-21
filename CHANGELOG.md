@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `fresh_missing.rs`**：新增 `internal/freshmissing`，从失败错误中识别仓库缺失路径、held-path 过滤、fresh 顶层路径与 warning 文本。
 - **源码级移植 `js_number.rs` / `path_params.rs`**：新增 `internal/jsnumber`（JS Number toString、Math.round）与 `internal/routeparams`（路径参数抽取与 percent decode）。
 - **源码级移植 `walk.rs` 路径核心**：新增 `internal/walk`，支持 Canonical/ResolveRoot/ResolveWorkloadRoot、file URL 判定与路径解码、Windows drive 判定、never-source 目录；完整 gitignore walker 仍待迁移。
 - **源码级移植 `sourcemap.rs` 核心**：新增 `internal/sourcemap`，支持 v3 map、sourceRoot、VLQ mappings、Original 查询、OnlySource、Changed 与 data/file URL；配套测试。

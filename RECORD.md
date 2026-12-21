@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（499 条）
+## 四、让检查本身可信（500 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port fresh missing path analysis to Go**
+  - 源码级迁移：按 upstream `src/fresh_missing.rs` 实现 Find、namedPaths、held-path 过滤、warning 与 fresh 列表。
+  - 实现：internal/freshmissing 与测试；后续接入 record 的 --fresh 提示。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port js_number and path_params helpers to Go**
   - 源码级迁移：按 upstream `src/js_number.rs` 与 `src/path_params.rs` 实现 NumberToString、MathRound、PathParams。
   - 实现：internal/jsnumber、internal/routeparams 与测试；保持 JS 舍入/字符串格式和 route 前缀/通配符语义。
