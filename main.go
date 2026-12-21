@@ -49,6 +49,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/next"
 	"github.com/XiaoBinGan/golang-anything/internal/obligations"
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
+	"github.com/XiaoBinGan/golang-anything/internal/personaldata"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
 	"github.com/XiaoBinGan/golang-anything/internal/projects"
@@ -593,6 +594,26 @@ func runRecord(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *inputs != "" {
+		if raw, err := os.ReadFile(*inputs); err == nil {
+			var supplied []map[string]any
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				var c map[string]any
+				if json.Unmarshal([]byte(line), &c) != nil {
+					continue
+				}
+				c["from"] = map[string]any{"source": "inputs"}
+				supplied = append(supplied, c)
+			}
+			if found := personaldata.InCases(supplied); found != nil {
+				fmt.Fprintln(os.Stderr, "warning: "+found.Warning)
+			}
+		}
 	}
 	if len(fnsBefore) > 0 {
 		fnsAfter := map[string]bool{}

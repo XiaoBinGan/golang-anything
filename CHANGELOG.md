@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record --inputs 接入 personal-data warning**：扫描 supplied JSONL 的 email/卡号/私钥/访问密钥，发现时向 stderr 输出不含原值的警告。
 - **contract digest 接入源码 fingerprint**：contract.Check 的 digest 改由 ContractFiles/presence-aware SHA-256 计算，包含 pinned.json 等契约输入，保留 manifest/cases 校验。
 - **gate history 接入**：成功 gate 向 `.golang-anything/progress.jsonl` 追加运行记录；`gate --history` 输出历史（`--json` 可用），`diff --history` 明确拒绝。
 - **源码级移植 `cache.rs` 路径/大小核心**：新增 `internal/cache`，实现 UserCache、SharedDir、Size 与 Human（含进位阈值）。

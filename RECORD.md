@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（518 条）
+## 四、让检查本身可信（519 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: warn about personal data in record inputs**
+  - 集成：record --inputs 读取 supplied JSONL，personaldata.InCases 扫描后向 stderr 输出 value-free warning。
+  - 边界：仅覆盖 --inputs 文件；生成/其他来源的 cases 扫描仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: use source fingerprint in contract check**
   - 集成：contract.Check 改用 ContractFiles 的 presence-aware SHA-256；digest 包含 manifest/cases/recorded-from/pinned。
   - 测试：现有 contract/CLI 回归通过；保留 recorded-from 校验。
