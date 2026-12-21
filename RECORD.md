@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（522 条）
+## 四、让检查本身可信（523 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS JSDoc parser to Go**
+  - 源码级迁移：按 upstream `src/ts/jsdoc.rs` 实现 LeadingJSDoc/ParseJSDoc/JSDocToTS、嵌套参数合成与 declaration file 查找。
+  - 边界：类型合法性使用保守语法校验，未接 oxc AST 验证。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port mismatch path redaction to Go**
   - 源码级迁移：按 upstream `src/mismatch.rs` 实现 RedactPath，JSON object key 使用 canonical hash 替换。
   - 测试：密码字段隐藏、普通路径保持。

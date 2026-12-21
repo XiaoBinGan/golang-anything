@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `ts/jsdoc.rs`**：internal/ts 新增 JSDoc @param/@returns 解析、嵌套字段对象类型合成、JSDoc→TS 类型归一化与 declaration file 查找。
 - **源码级移植 `mismatch.rs` redact_path**：internal/mismatch.RedactPath 将 JSON object key 替换为稳定 hash，保留非路径文本；新增测试。
 - **js_sort 完成 V8 TimSort 移植**：internal/jssort 用稳定合并/插入的 TimSort 替代通用 stable sort；NaN comparator 按 0，保留矛盾 comparator 的排序路径；补回归测试。
 - **源码级移植 `cache.rs` target 所有权**：internal/cache 增加 Target/TargetFor/TargetIn、Cargo 包名读取与 owners.json 分配、冲突时使用时/目标目录自身；新增回归测试。
