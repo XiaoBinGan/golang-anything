@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `canary.rs` plant 核心**：新增 `internal/canary`，实现 plain answer 范围、同函数答案交换、差异检测、sample 上限与 uncovered 统计；支持 listed 判定入口。
 - **源码级移植 `ts/jsdoc.rs`**：internal/ts 新增 JSDoc @param/@returns 解析、嵌套字段对象类型合成、JSDoc→TS 类型归一化与 declaration file 查找。
 - **源码级移植 `mismatch.rs` redact_path**：internal/mismatch.RedactPath 将 JSON object key 替换为稳定 hash，保留非路径文本；新增测试。
 - **js_sort 完成 V8 TimSort 移植**：internal/jssort 用稳定合并/插入的 TimSort 替代通用 stable sort；NaN comparator 按 0，保留矛盾 comparator 的排序路径；补回归测试。
