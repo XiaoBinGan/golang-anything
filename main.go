@@ -3870,6 +3870,8 @@ func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	agent := fs.String("agent", "all", "claude, cursor, or all; codex prints TOML to paste, any other name prints the block")
 	print := fs.Bool("print", false, "only print the configuration")
+	dryRun := fs.Bool("dry-run", false, "show what would be written without changing files")
+	jsonOut := fs.Bool("json", false, "print the setup result as JSON")
 	parseInterspersedFlags(fs, args)
 	exe, err := os.Executable()
 	if err != nil {
@@ -3898,6 +3900,7 @@ func runSetup(args []string) error {
 		{"cursor", filepath.Join(home, ".cursor", "mcp.json")},
 	}
 	var wrote []string
+	var planned []string
 	for _, t := range targets {
 		if *agent != "all" && *agent != t.name {
 			continue
@@ -3910,6 +3913,10 @@ func runSetup(args []string) error {
 				continue
 			}
 		}
+		planned = append(planned, t.name+" ("+t.path+")")
+		if *dryRun {
+			continue
+		}
 		if err := mergeServers(t.path, cfg); err != nil {
 			return fmt.Errorf("%s: %w", t.name, err)
 		}
@@ -3918,7 +3925,15 @@ func runSetup(args []string) error {
 	if *agent == "codex" {
 		return fmt.Errorf("codex reads TOML at ~/.codex/config.toml: add this by hand:\n%s", raw)
 	}
-	if len(wrote) == 0 {
+	if *jsonOut {
+		rawResult, err := json.MarshalIndent(map[string]any{"agent": *agent, "dry_run": *dryRun, "planned": planned, "wrote": wrote, "config": cfg}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(rawResult))
+		return nil
+	}
+	if len(wrote) == 0 && !*dryRun {
 		fmt.Println("No agent configuration found. Print the block and paste it where your agent keeps MCP servers:")
 		fmt.Println(string(raw))
 		return nil

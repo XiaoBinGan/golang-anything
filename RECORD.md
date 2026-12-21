@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（489 条）
+## 四、让检查本身可信（490 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add setup json and dry-run**
+  - A2 审计：上游 setup 支持 --dry-run/--json；当前只写盘/打印。
+  - 实现：--dry-run 只预览目标；--json 输出 agent/planned/wrote/config；保留 --print。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add package json and short output alias**
   - A2 审计：上游 package 支持 `-o/--out` 与 `--json`；当前只有 --out 文本。
   - 实现：--json 输出 pkg.Outcome，-o 作为 --out 别名；保留原文本与写包行为。
