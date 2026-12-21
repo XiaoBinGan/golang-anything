@@ -41,3 +41,23 @@ func TestListingAndPrune(t *testing.T) {
 		t.Fatalf("left entries: %+v", got)
 	}
 }
+
+func TestHistoryAppendAndSameTail(t *testing.T) {
+	dir := t.TempDir()
+	if err := Append(dir, Run{At: "a", Passing: 1, Total: 1, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(dir, Run{At: "b", Passing: 1, Total: 1, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	runs := ReadHistory(dir)
+	if len(runs) != 1 || runs[0].At != "b" {
+		t.Fatalf("runs=%+v", runs)
+	}
+	if err := Append(dir, Run{At: "c", Passing: 2, Total: 2, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ReadHistory(dir)) != 2 {
+		t.Fatal("new run not appended")
+	}
+}

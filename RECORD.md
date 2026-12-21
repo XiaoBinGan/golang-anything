@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（513 条）
+## 四、让检查本身可信（514 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port known-failures history to Go**
+  - 源码级迁移：补 known_failures.rs 的 Run、progress.jsonl 读取/追加、tail 替换、100 条上限与文本报告。
+  - 测试：历史 tail 替换与追加回归。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: wire known-failures write and prune flags**
   - A2/源码迁移：diff 接入 --write-known-failures 与 --prune-known-failures；write 使用 IgnoreKnown 收集全部 mismatch，prune 删除 Fixed 行。
   - 约束：两 flags 互斥，gate 拒绝更新 flags；保留已知失败 gate 语义。

@@ -207,3 +207,88 @@ func Prune(crateDir string, fixed []Fixed) (int, error) {
 	}
 	return len(drop), nil
 }
+
+// Run is one gate history entry.
+type Run struct {
+	At           string `json:"at"`
+	Commit       string `json:"commit,omitempty"`
+	Passing      int    `json:"passing"`
+	KnownFailing int    `json:"known_failing"`
+	Failing      int    `json:"failing"`
+	Total        int    `json:"total"`
+	Passed       bool   `json:"passed"`
+}
+
+func (r Run) sameCounts(o Run) bool {
+	return r.Commit == o.Commit && r.Passing == o.Passing && r.KnownFailing == o.KnownFailing &&
+		r.Failing == o.Failing && r.Total == o.Total && r.Passed == o.Passed
+}
+
+// ReadHistory reads progress.jsonl oldest first, skipping malformed lines.
+func ReadHistory(crateDir string) []Run {
+	raw, err := os.ReadFile(filepath.Join(crateDir, History))
+	if err != nil {
+		return nil
+	}
+	var runs []Run
+	for _, line := range strings.Split(string(raw), "\n") {
+		var r Run
+		if json.Unmarshal([]byte(line), &r) == nil {
+			runs = append(runs, r)
+		}
+	}
+	return runs
+}
+
+// Append records a run, replacing an identical tail and keeping only the last HistoryRuns.
+func Append(crateDir string, run Run) error {
+	runs := ReadHistory(crateDir)
+	if len(runs) > 0 && runs[len(runs)-1].sameCounts(run) {
+		runs[len(runs)-1] = run
+	} else {
+		runs = append(runs, run)
+	}
+	if len(runs) > HistoryRuns {
+		runs = runs[len(runs)-HistoryRuns:]
+	}
+	var b strings.Builder
+	for _, r := range runs {
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		b.Write(raw)
+		b.WriteByte('\n')
+	}
+	path := filepath.Join(crateDir, History)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
+}
+
+// HistoryReport is the JSON shape of gate history.
+type HistoryReport struct {
+	Schema string `json:"schema"`
+	File   string `json:"file"`
+	Runs   []Run  `json:"runs"`
+}
+
+// HistoryReport builds the gate-history report.
+func GetHistoryReport(crateDir string) HistoryReport {
+	return HistoryReport{Schema: "golang-anything/gate-history@1", File: History, Runs: ReadHistory(crateDir)}
+}
+
+// HistoryText renders the history table.
+func HistoryText(h HistoryReport) string {
+	if len(h.Runs) == 0 {
+		return "no gate runs in " + h.File + " yet\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d gate run(s) in %s (oldest first)\n", len(h.Runs), h.File)
+	var first, last Run
+	first, last = h.Runs[0], h.Runs[len(h.Runs)-1]
+	fmt.Fprintf(&b, "passing %d -> %d, known-failing %d -> %d, failing %d -> %d\n",
+		first.Passing, last.Passing, first.KnownFailing, last.KnownFailing, first.Failing, last.Failing)
+	return b.String()
+}
