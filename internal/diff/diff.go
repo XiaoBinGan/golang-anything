@@ -31,6 +31,8 @@ type Options struct {
 	Shown     int
 	// Messages compares full error messages instead of only the error class.
 	Messages bool
+	// IgnoreKnown lists every mismatch even when known-failures.txt lists it.
+	IgnoreKnown bool
 }
 
 // Mismatch is one case whose two answers differ, with the first difference found.
@@ -94,6 +96,9 @@ func Run(opts Options) (Outcome, error) {
 	knownEntries, err := knownfailures.Read(opts.CrateDir)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("known-failures.txt: %w", err)
+	}
+	if opts.IgnoreKnown {
+		knownEntries = nil
 	}
 	knownIndex := map[string]int{}
 	for i, e := range knownEntries {

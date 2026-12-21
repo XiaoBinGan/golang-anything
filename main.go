@@ -724,6 +724,8 @@ func runDiff(args []string, gate bool) error {
 	shown := fs.Int("shown", 20, "mismatches to print")
 	asJSON := fs.Bool("json", false, "print the outcome as JSON")
 	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
+	writeKnown := fs.Bool("write-known-failures", false, "replace known-failures.txt with every case that fails now")
+	pruneKnown := fs.Bool("prune-known-failures", false, "delete known-failure entries that no longer fail")
 	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
 	// accepting them there made a misspelled or copied command look successful while doing nothing.
 	if !gate {
@@ -760,6 +762,12 @@ func runDiff(args []string, gate bool) error {
 	if *floatTolerance > 0 {
 		*tolerance = *floatTolerance
 	}
+	if *writeKnown && *pruneKnown {
+		return fmt.Errorf("%s: --write-known-failures and --prune-known-failures cannot be combined", name)
+	}
+	if (*writeKnown || *pruneKnown) && gate {
+		return fmt.Errorf("%s: known-failure updates belong to diff, not gate", name)
+	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("gate --junit-from reads a saved JSON file and takes no crate argument")
@@ -791,7 +799,7 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	runShown := *shown
-	if len(known) > 0 || *asJSON {
+	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs, or to save a complete JUnit source
 	}
 	if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
@@ -877,9 +885,33 @@ func runDiff(args []string, gate bool) error {
 	if err := checkAddonFresh(crate); err != nil {
 		return err
 	}
-	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages})
+	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
 	if err != nil {
 		return err
+	}
+	if *writeKnown {
+		list := make([]knownfailures.Mismatch, 0, len(out.Mismatch))
+		for _, m := range out.Mismatch {
+			list = append(list, knownfailures.Mismatch{Fn: m.Fn, Args: m.Args})
+		}
+		n, err := knownfailures.Write(crate, list)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			fmt.Println("no case fails: known-failures.txt removed")
+		} else {
+			fmt.Printf("wrote %d failing case(s) to %s\n", n, knownfailures.File)
+		}
+		return nil
+	}
+	if *pruneKnown && len(out.Fixed) > 0 {
+		n, err := knownfailures.Prune(crate, out.Fixed)
+		if err != nil {
+			return err
+		}
+		out.Fixed = nil
+		fmt.Printf("deleted %d entry(s) that no longer fail from %s\n", n, knownfailures.File)
 	}
 	var staleKnown []string
 	if gate && len(known) > 0 {
