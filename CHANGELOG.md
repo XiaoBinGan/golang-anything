@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `mismatch.rs` hash**：新增 `internal/mismatch.Hash`，对 canonical JSON（对象键排序、无 HTML 转义）计算 16 位 FNV-64。
 - **源码级移植 `known_failures.rs` 核心**：新增 `internal/knownfailures`，实现 known-failures.txt 解析/重复与 hash 校验、Entry/Progress/Redact/Line/FixedLines。
 - **profile 接入 sourcemap**：Node CPU profile 的 generated JS frame 通过 sourcemap 映射回 TS 源文件/行号；新增 sourcemap profile 测试。
 - **`pin.rs` mulberry32 生成器移植**：internal/pin 增加 Generator.NextU32/Random/GetRandBits/RandBelow，含 per-case 重置语义与测试。
