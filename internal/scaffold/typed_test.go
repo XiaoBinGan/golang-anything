@@ -71,3 +71,39 @@ func TestJavaTypesMapToTheirWidth(t *testing.T) {
 		t.Errorf("a TypeScript int changed width:\n%s", kotlin)
 	}
 }
+
+// Go slice parameters and an optional trailing error keep their native signature in the typed stub.
+func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
+	e := analyze.Export{
+		Name:    "Sum",
+		Params:  []ts.Param{{Name: "xs", Type: "[]int"}, {Name: "limit", Type: "int"}},
+		Returns: "int",
+	}
+	sig := goSignature{
+		Params:       []goSignatureParam{{Name: "xs", Type: "[]int"}, {Name: "limit", Type: "int"}},
+		Returns:      "int",
+		ReturnsError: true,
+		HasResult:    true,
+		Valid:        true,
+	}
+	got := goTypedStub(e, sig, true, "portSum")
+	for _, want := range []string{
+		"func Sum(xs []int, limit int) (int, error) {",
+		"portSum([]any{xs, limit})",
+		"typed, ok := v.(int)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
+		}
+	}
+	for _, unsupported := range []string{"[]float64", "[][]int", "[]any", "[]rune"} {
+		if goNativeParam(unsupported) {
+			t.Errorf("goNativeParam(%q) accepted an unsupported slice", unsupported)
+		}
+	}
+	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+		if !goNativeParam(supported) {
+			t.Errorf("goNativeParam(%q) rejected a supported scalar slice", supported)
+		}
+	}
+}

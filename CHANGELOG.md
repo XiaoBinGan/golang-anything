@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Go 源语言标量切片支持（P2）**：支持 `[]int`、`[]int64`、`[]uint8`、`[]byte`、`[]string`、`[]bool` 参数，含 typed stub、record `--inputs` 切片字面量和 synth 表；Go fixture 端到端 gate 达 167/167，Sum 通过，Split/Generic 仍 blocked。
 - **`report -o` 短别名**：`-o` 与 `--out` 等价，输出目录/文件行为不变。
 - **`setup --json/--dry-run`**：JSON 输出 planned/wrote/config；dry-run 只列目标不写配置。
 - **`package --json/-o`**：支持输出 pkg.Outcome JSON 与 `-o` 作为 `--out` 别名。

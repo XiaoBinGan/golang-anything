@@ -527,7 +527,7 @@ func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) 
 		return ""
 	}
 	for _, p := range sig.Params {
-		if !goNativeScalar(p.Type) {
+		if !goNativeParam(p.Type) {
 			return ""
 		}
 	}
@@ -595,6 +595,20 @@ func goNativeScalar(t string) bool {
 		return true
 	}
 	return false
+}
+
+// goNativeSlice reports the scalar-slice parameter spellings the Go recorder and synth can carry.
+// Slice results remain outside the native scalar result check.
+func goNativeSlice(t string) bool {
+	switch t {
+	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
+		return true
+	}
+	return false
+}
+
+func goNativeParam(t string) bool {
+	return goNativeScalar(t) || goNativeSlice(t)
 }
 
 // goKeywords are the words a Go function cannot be called. `symfony/console`'s `TreeStyle::default()` produced

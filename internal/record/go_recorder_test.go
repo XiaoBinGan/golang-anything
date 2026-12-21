@@ -2,6 +2,7 @@ package record
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,8 +10,11 @@ import (
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
+	"github.com/XiaoBinGan/golang-anything/internal/synth"
 )
 
 func requireGo(t *testing.T) {
@@ -320,5 +324,406 @@ func TestGoDriverModulePathKeepsInternalImportable(t *testing.T) {
 	root := goDriverModulePath("example.com/mod", "example.com/mod", "/tmp/mod")
 	if !strings.HasPrefix(root, "example.com/mod/garecord-driver-") {
 		t.Errorf("root driver module path = %q", root)
+	}
+}
+
+// goValues must produce values goLiteral can spell for every supported slice spelling, and
+// goInputLiteral must accept JSON-decoded arrays while rejecting a wrong element, an overflow or
+// null. A single bad element rejects the call rather than dropping or truncating it.
+func TestGoRecorderScalarSliceLiteralsAndInputs(t *testing.T) {
+	cases := []struct {
+		typ    string
+		values []any
+		want   string
+		bad    any
+	}{
+		{"[]int", []any{float64(1), float64(-2)}, "[]int{1, -2}", []any{"1"}},
+		{"[]int64", []any{float64(1), float64(-2)}, "[]int64{1, -2}", []any{nil}},
+		{"[]uint8", []any{float64(0), float64(255)}, "[]uint8{0, 255}", []any{float64(256)}},
+		{"[]byte", []any{float64(0), float64(255)}, "[]byte{0, 255}", []any{float64(256)}},
+		{"[]string", []any{"a", "a\nb"}, `[]string{"a", "a\nb"}`, []any{float64(1)}},
+		{"[]bool", []any{true, false}, "[]bool{true, false}", []any{"true"}},
+	}
+	for _, c := range cases {
+		got, ok := goInputLiteral(c.values, c.typ)
+		if !ok || got != c.want {
+			t.Errorf("goInputLiteral(%v, %q) = %q, %v; want %q, true", c.values, c.typ, got, ok, c.want)
+		}
+		if _, ok := goInputLiteral(c.bad, c.typ); ok {
+			t.Errorf("goInputLiteral(%v, %q) accepted a bad element", c.bad, c.typ)
+		}
+		if _, ok := goInputLiteral(nil, c.typ); ok {
+			t.Errorf("goInputLiteral(nil, %q) accepted null", c.typ)
+		}
+		for _, value := range goValues(c.typ) {
+			if _, ok := goLiteral(value, c.typ); !ok {
+				t.Errorf("goLiteral(%#v, %q) rejected a generated sample", value, c.typ)
+			}
+		}
+	}
+	if goAllScalarTypes([]string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"}, goSignature{HasResult: true, Returns: "int"}) != true {
+		t.Error("all supported scalar slice parameters and a scalar result should be recordable")
+	}
+	if goAllScalarTypes([]string{"[]float64"}, goSignature{}) {
+		t.Error("an unsupported slice parameter was accepted")
+	}
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
+		t.Error("a slice result was accepted")
+	}
+	if got, ok := goLiteral([]int{1, 2}, "[]int64"); ok {
+		t.Errorf("goLiteral accepted the wrong slice type: %q", got)
+	}
+}
+
+func copyGoTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, 0o644)
+	})
+	if err != nil {
+		t.Fatalf("copying fixture %s: %v", src, err)
+	}
+}
+
+func goBuildTest(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go %s in %s: %v\n%s", strings.Join(args, " "), dir, err, out)
+	}
+}
+
+// The fixture's Sum([]int) int has to cross the whole chain, not just the parser: analyze reports
+// it bridgeable, scaffold writes its native stub, record calls it with slices, synth tables it,
+// bridge supplies the driver helpers, build compiles both binaries, and gate matches every case.
+func TestGoFixtureSumAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	copyGoTree(t, filepath.Join("..", "analyze", "testdata", "gopkg"), root)
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gopkgfixture\n\ngo 1.24\n")
+
+	rep, err := analyze.Run(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unit analyze.Unit
+	for _, u := range rep.Units {
+		if u.ID == "." {
+			unit = u
+		}
+	}
+	if unit.ID == "" {
+		t.Fatalf("analyze did not find the root package: %+v", rep.Units)
+	}
+	var sum analyze.Export
+	for _, e := range unit.Exports {
+		if e.Name == "Sum" {
+			sum = e
+		}
+	}
+	if sum.Blocked != "" || len(sum.Params) != 1 || sum.Params[0].Type != "[]int" || sum.Returns != "int" {
+		t.Fatalf("analyze Sum = %+v, want bridgeable ([]int) int", sum)
+	}
+
+	crate := filepath.Join(root, "go-ports", "gopkg-go")
+	cratePath := "example.com/gopkgfixture/go-ports/gopkg-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"func Sum(xs []int) int {", "func portSum(args []any) (any, error) {"} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+
+	sumRecord, err := Run(Options{CrateDir: crate, Unit: unit})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if sumRecord.Functions != unit.Bridgeable || sumRecord.Cases == 0 {
+		t.Fatalf("record summary = %+v, want %d bridgeable functions and cases", sumRecord, unit.Bridgeable)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundEmpty, foundSum := false, false
+	for _, c := range list {
+		if c.Fn != "Sum" {
+			continue
+		}
+		if args, _ := json.Marshal(c.Args); string(args) == "[[]]" && c.Err == "" && c.Ok == float64(0) {
+			foundEmpty = true
+		}
+		if args, _ := json.Marshal(c.Args); string(args) == "[[1,2,3]]" && c.Err == "" && c.Ok == float64(6) {
+			foundSum = true
+		}
+	}
+	if !foundEmpty || !foundSum {
+		t.Fatalf("Sum cases lack the empty and [1,2,3] calls: %+v", list)
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	generated := map[string]bool{}
+	for _, name := range synthResult.Generated {
+		generated[name] = true
+	}
+	if !generated["Sum"] {
+		t.Fatalf("synth did not generate Sum: generated=%v skipped=%+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(synthSource), `"Sum":`) {
+		t.Errorf("synth port.go has no Sum registry entry:\n%s", synthSource)
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		if e.Blocked == "" {
+			exports = append(exports, e.Name)
+		}
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		if e.Blocked == "" {
+			blocked[e.Name] = ""
+		}
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// All five scalar slice parameter spellings, including --inputs arrays and a trailing error, have
+// to survive scaffold -> record -> synth -> bridge -> build -> gate together.
+func TestGoRecordScalarSlicesAndTrailingErrorEndToEnd(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/goslices\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "slices", "slices.go"), `package slices
+
+import "errors"
+
+func Sum(xs []int) int {
+	total := 0
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+func Sum64(xs []int64) (int64, error) {
+	if len(xs) == 0 {
+		return 0, errors.New("empty")
+	}
+	var total int64
+	for _, x := range xs {
+		total += x
+	}
+	return total, nil
+}
+
+func ByteCount(xs []uint8) int {
+	total := 0
+	for _, x := range xs {
+		total += int(x)
+	}
+	return total
+}
+
+func ByteAlias(xs []byte) int { return len(xs) }
+
+func Join(xs []string) string {
+	out := ""
+	for _, x := range xs {
+		if out != "" {
+			out += ","
+		}
+		out += x
+	}
+	return out
+}
+
+func All(xs []bool) bool {
+	for _, x := range xs {
+		if !x {
+			return false
+		}
+	}
+	return true
+}
+
+func ClampSum(xs []int, limit int) (int, error) {
+	if limit < 0 {
+		return 0, errors.New("negative limit")
+	}
+	total := 0
+	for _, x := range xs {
+		total += x
+	}
+	if total > limit {
+		return limit, nil
+	}
+	return total, nil
+}
+`)
+	unit := findGoUnit(t, root, "slices")
+	if unit.Bridgeable != 7 {
+		t.Fatalf("slice fixture bridgeable = %d, want 7: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("slice function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "slices-go")
+	cratePath := "example.com/goslices/go-ports/slices-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func Sum(xs []int) int {",
+		"func Sum64(xs []int64) (int64, error) {",
+		"func ByteCount(xs []uint8) int {",
+		"func ByteAlias(xs []byte) int {",
+		"func Join(xs []string) string {",
+		"func All(xs []bool) bool {",
+		"func ClampSum(xs []int, limit int) (int, error) {",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Sum","args":[[4,5,-2]]}`,
+		`{"fn":"Sum64","args":[[10,20]]}`,
+		`{"fn":"ByteCount","args":[[1,2,255]]}`,
+		`{"fn":"ByteAlias","args":[[1,2,3]]}`,
+		`{"fn":"Join","args":[["a","b"]]}`,
+		`{"fn":"All","args":[[true,false]]}`,
+		`{"fn":"ClampSum","args":[[1,2,3],4]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 7 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		if c.Fn == "Sum64" && c.Err == "empty" {
+			seen["Sum64-empty-error"] = true
+		}
+		args, _ := json.Marshal(c.Args)
+		switch {
+		case c.Fn == "Sum" && string(args) == "[[4,5,-2]]" && c.Err == "" && c.Ok == float64(7):
+			seen["Sum-input"] = true
+		case c.Fn == "Sum64" && string(args) == "[[10,20]]" && c.Err == "" && c.Ok == float64(30):
+			seen["Sum64-input"] = true
+		case c.Fn == "ByteCount" && string(args) == "[[1,2,255]]" && c.Err == "" && c.Ok == float64(258):
+			seen["ByteCount-input"] = true
+		case c.Fn == "ByteAlias" && string(args) == "[[1,2,3]]" && c.Err == "" && c.Ok == float64(3):
+			seen["ByteAlias-input"] = true
+		case c.Fn == "Join" && string(args) == `[["a","b"]]` && c.Err == "" && c.Ok == "a,b":
+			seen["Join-input"] = true
+		case c.Fn == "All" && string(args) == "[[true,false]]" && c.Err == "" && c.Ok == false:
+			seen["All-input"] = true
+		case c.Fn == "ClampSum" && string(args) == "[[1,2,3],4]" && c.Err == "" && c.Ok == float64(4):
+			seen["ClampSum-input"] = true
+		}
+	}
+	for _, want := range []string{"Sum-input", "Sum64-input", "Sum64-empty-error", "ByteCount-input", "ByteAlias-input", "Join-input", "All-input", "ClampSum-input"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 7 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
 	}
 }

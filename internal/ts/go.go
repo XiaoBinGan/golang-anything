@@ -14,9 +14,9 @@ import (
 // dependency, so a Go-only plan works in both build modes, and build constraints are handled by the
 // caller that selects the files.
 //
-// P0 is deliberately narrow: exported package-level free functions, scalar parameters, 0 or 1
-// non-error result, and an optional trailing error. Every other shape is kept in the plan with a
-// reason instead of being silently dropped.
+// P0 is deliberately narrow: exported package-level free functions, scalar or supported scalar-slice
+// parameters, 0 or 1 non-error result, and an optional trailing error. Every other shape is kept in
+// the plan with a reason instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Named types are not here
 // even when their underlying type is scalar: the signature does not say what values are legal.
@@ -26,6 +26,14 @@ var goScalarTypes = map[string]bool{
 	"uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true,
 	"uintptr": true, "byte": true, "rune": true,
 	"float32": true, "float64": true, "complex64": true, "complex128": true,
+}
+
+// goScalarSliceTypes are the scalar element types the Go bridge carries as slice parameters.
+// Only the element types the recorder can spell with JSON-compatible literals without losing the
+// element values are listed; floats, complex numbers, named types and nested collections stay
+// blocked. byte is uint8's predeclared alias, so []byte crosses by the same array shape.
+var goScalarSliceTypes = map[string]bool{
+	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
 }
 
 // parseGoSource reads one Go file. Syntax errors leave ParseOK false and return the partial tree's
@@ -78,7 +86,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 		out.Blocked = "has no body: the implementation is outside the Go source"
 	}
 	for _, field := range fn.Type.Params.List {
-		typ, scalar := goScalarType(field.Type)
+		typ, supported := goParamType(field.Type)
 		_, variadic := field.Type.(*ast.Ellipsis)
 		names := field.Names
 		if len(names) == 0 {
@@ -96,8 +104,8 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 			switch {
 			case variadic:
 				out.Blocked = fmt.Sprintf("has variadic parameter %s: P0 carries fixed scalar parameters only", goParamName(p))
-			case !scalar:
-				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar parameters only", goParamName(p), typ)
+			case !supported:
+				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar or supported scalar slice parameters only", goParamName(p), typ)
 			}
 		}
 	}
@@ -159,6 +167,18 @@ func goIsErrorType(expr ast.Expr) bool {
 	expr = goUnparen(expr)
 	id, ok := expr.(*ast.Ident)
 	return ok && id.Name == "error"
+}
+
+// goParamType accepts a predeclared scalar type or a slice of one of the supported scalar element
+// types. A slice result is still rejected by goFn: only parameters cross as slices.
+func goParamType(expr ast.Expr) (string, bool) {
+	expr = goUnparen(expr)
+	if slice, ok := expr.(*ast.ArrayType); ok && slice.Len == nil {
+		if elem, ok := goUnparen(slice.Elt).(*ast.Ident); ok && goScalarSliceTypes[elem.Name] {
+			return "[]" + elem.Name, true
+		}
+	}
+	return goScalarType(expr)
 }
 
 // goScalarType answers the source spelling of a scalar type and whether it is one of the

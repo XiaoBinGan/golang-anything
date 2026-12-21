@@ -160,3 +160,40 @@ func TestWireMarkersBecomeTheDriversOwnValues(t *testing.T) {
 		t.Errorf("answer literal for $utf16: %q %s", got, why)
 	}
 }
+
+// A Go scalar-slice parameter arrives as a JSON array, and a trailing error becomes the Registry's
+// second return value. The table has to carry both without needing a Go-source translation.
+func TestGenerateTableHandlesScalarSliceArgsAndTrailingError(t *testing.T) {
+	manifest := `{"unit":"src/slices.go","exports":[{"name":"Sum","params":["[]int"],"returns":"int","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Sum","args":[[1,2,3]],"ok":6}`,
+		`{"fn":"Sum","args":[[]],"ok":0}`,
+		`{"fn":"Sum","args":[[-1,2]],"error":"negative total"}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 1 || res.Generated[0] != "Sum" {
+		t.Fatalf("generated %v, skipped: %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		"func Sum(args []any) (any, error) {",
+		`if len(args) != 1 {`,
+		"return 6, nil",
+		"return 0, nil",
+		`return nil, fmt.Errorf("%s", "negative total")`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+	if n := strings.Count(src, "case join(args) =="); n != 3 {
+		t.Errorf("%d slice case(s) generated, want 3:\n%s", n, src)
+	}
+}

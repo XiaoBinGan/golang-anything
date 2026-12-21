@@ -407,6 +407,14 @@ func wire(v any) any {
 			return map[string]any{"$number": "-0"}
 		}
 		return x
+	case []uint8:
+		// encoding/json spells []uint8 as base64, a string, but a scalar slice argument crosses as
+		// a JSON array. Convert it here so recorded uint8 inputs keep the shape the port compares.
+		out := make([]any, len(x))
+		for i, b := range x {
+			out[i] = b
+		}
+		return out
 	}
 	return v
 }
@@ -550,7 +558,7 @@ func goWriteCall(b *strings.Builder, name string, sig goSignature, lits []string
 
 func goAllScalarTypes(params []string, sig goSignature) bool {
 	for _, typ := range params {
-		if !goRecorderScalar(typ) {
+		if !goRecorderParam(typ) {
 			return false
 		}
 	}
@@ -569,6 +577,21 @@ func goRecorderScalar(t string) bool {
 		return true
 	}
 	return false
+}
+
+// goRecorderSlice reports the scalar-slice parameter spellings the recorder can build and record.
+// Only element types whose sample values round-trip through JSON without losing their values are
+// included; a slice result is still refused by goAllScalarTypes.
+func goRecorderSlice(t string) bool {
+	switch t {
+	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
+		return true
+	}
+	return false
+}
+
+func goRecorderParam(t string) bool {
+	return goRecorderScalar(t) || goRecorderSlice(t)
 }
 
 // goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
@@ -682,6 +705,16 @@ func goValues(typ string) []any {
 			out[i] = v
 		}
 		return out
+	case "[]int":
+		return []any{[]int{}, []int{0}, []int{1, -1, 2}, []int{7, -13, 100}, []int{1, 2, 3}}
+	case "[]int64":
+		return []any{[]int64{}, []int64{0}, []int64{1, -1, 2}, []int64{1 << 20, -(1 << 20)}, []int64{7, -13, 100}}
+	case "[]uint8", "[]byte":
+		return []any{[]uint8{}, []uint8{0}, []uint8{1, 2, 7}, []uint8{9, 10, 100}, []uint8{0, 127, 255}}
+	case "[]string":
+		return []any{[]string{}, []string{""}, []string{"a", "abc"}, []string{"a b  c", "  ", "héllo"}, []string{"中文 字", "a\nb", "$(id)"}}
+	case "[]bool":
+		return []any{[]bool{}, []bool{false}, []bool{true, false}, []bool{true, true, false}}
 	}
 	return nil
 }
@@ -699,6 +732,9 @@ func goLiterals(values []any, types []string) ([]string, bool) {
 }
 
 func goLiteral(value any, typ string) (string, bool) {
+	if goRecorderSlice(typ) {
+		return goSliceLiteral(value, typ)
+	}
 	switch typ {
 	case "bool":
 		v, ok := value.(bool)
@@ -734,6 +770,146 @@ func goLiteral(value any, typ string) (string, bool) {
 	return "", false
 }
 
+// goSliceLiteral writes one generated slice argument as a composite literal. The elements come from
+// goValues and have already been chosen to fit the element type; an empty slice is a non-nil literal
+// so JSON records it as [] rather than null.
+func goSliceLiteral(value any, typ string) (string, bool) {
+	var parts []string
+	switch typ {
+	case "[]int":
+		values, ok := value.([]int)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, strconv.Itoa(v))
+		}
+	case "[]int64":
+		values, ok := value.([]int64)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, strconv.FormatInt(v, 10))
+		}
+	case "[]uint8", "[]byte":
+		values, ok := value.([]uint8)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, strconv.FormatUint(uint64(v), 10))
+		}
+	case "[]string":
+		values, ok := value.([]string)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, strconv.Quote(v))
+		}
+	case "[]bool":
+		values, ok := value.([]bool)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, strconv.FormatBool(v))
+		}
+	default:
+		return "", false
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+// goSliceElements accepts the []any JSON decoding produces and the typed slices a caller can
+// construct directly, so goInputLiteral has one element walk for both.
+func goSliceElements(value any) ([]any, bool) {
+	switch x := value.(type) {
+	case []any:
+		return x, true
+	case []int:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
+	case []int64:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
+	case []uint8:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
+	case []string:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
+	case []bool:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// goInputSliceLiteral turns one JSON-decoded --inputs argument into a typed Go slice literal. Every
+// element is range-checked for its element type; one bad element rejects the whole argument rather
+// than silently truncating or dropping it.
+func goInputSliceLiteral(value any, typ string) (string, bool) {
+	elems, ok := goSliceElements(value)
+	if !ok {
+		return "", false
+	}
+	parts := make([]string, len(elems))
+	for i, elem := range elems {
+		switch typ {
+		case "[]int":
+			n, ok := goInputSigned(elem)
+			if !ok || !goSignedFits("int", n) {
+				return "", false
+			}
+			parts[i] = strconv.FormatInt(n, 10)
+		case "[]int64":
+			n, ok := goInputSigned(elem)
+			if !ok || !goSignedFits("int64", n) {
+				return "", false
+			}
+			parts[i] = strconv.FormatInt(n, 10)
+		case "[]uint8", "[]byte":
+			n, ok := goInputUnsigned(elem)
+			if !ok || !goUnsignedFits("uint8", n) {
+				return "", false
+			}
+			parts[i] = strconv.FormatUint(n, 10)
+		case "[]string":
+			v, ok := elem.(string)
+			if !ok {
+				return "", false
+			}
+			parts[i] = strconv.Quote(v)
+		case "[]bool":
+			v, ok := elem.(bool)
+			if !ok {
+				return "", false
+			}
+			parts[i] = strconv.FormatBool(v)
+		default:
+			return "", false
+		}
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
 func goFloatLiteral(v float64, typ string) string {
 	core := ""
 	switch {
@@ -752,6 +928,9 @@ func goFloatLiteral(v float64, typ string) string {
 }
 
 func goInputLiteral(value any, typ string) (string, bool) {
+	if goRecorderSlice(typ) {
+		return goInputSliceLiteral(value, typ)
+	}
 	switch typ {
 	case "bool":
 		v, ok := value.(bool)

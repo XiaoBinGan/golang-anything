@@ -34,8 +34,8 @@ func TestGoPackagesAggregateByDirectoryAndSkipNonSource(t *testing.T) {
 	if got, want := rootUnit.Files, []string{"extra.go", "root.go"}; !equalStrings(got, want) {
 		t.Errorf("root package files = %v, want %v", got, want)
 	}
-	if rootUnit.Loc == 0 || rootUnit.Bridgeable != 5 {
-		t.Errorf("root package loc=%d bridgeable=%d, want a non-zero loc and 5 bridgeable", rootUnit.Loc, rootUnit.Bridgeable)
+	if rootUnit.Loc == 0 || rootUnit.Bridgeable != 6 {
+		t.Errorf("root package loc=%d bridgeable=%d, want a non-zero loc and 6 bridgeable", rootUnit.Loc, rootUnit.Bridgeable)
 	}
 	if rootUnit.ParseErrors {
 		t.Errorf("fixture should parse cleanly: %+v", rootUnit)
@@ -66,8 +66,8 @@ func TestGoPackagesAggregateByDirectoryAndSkipNonSource(t *testing.T) {
 	if e := exports["Fail"]; e.Blocked != "" || e.Returns != "" {
 		t.Errorf("Fail (only error): %+v", e)
 	}
-	if e := exports["Sum"]; !strings.Contains(e.Blocked, "[]int") || !strings.Contains(e.Blocked, "scalar") {
-		t.Errorf("Sum should be blocked for its slice parameter: %q", e.Blocked)
+	if e := exports["Sum"]; e.Blocked != "" || len(e.Params) != 1 || e.Params[0].Type != "[]int" || e.Returns != "int" {
+		t.Errorf("Sum([]int) int should be bridgeable: %+v", e)
 	}
 	if e := exports["Split"]; !strings.Contains(e.Blocked, "at most one non-error") {
 		t.Errorf("Split should be blocked for its result count: %q", e.Blocked)
@@ -90,8 +90,8 @@ func TestGoPackagesAggregateByDirectoryAndSkipNonSource(t *testing.T) {
 		t.Errorf("files = %d, want 3 (two root files and one sub file)", rep.Files)
 	}
 	reasons := rep.Reasons()
-	if reasons[exports["Sum"].Blocked] != 1 || reasons[exports["Split"].Blocked] != 1 || reasons[exports["Generic"].Blocked] != 1 {
-		t.Errorf("reasons tally should count each blocked Go export once: %+v", reasons)
+	if reasons[exports["Split"].Blocked] != 1 || reasons[exports["Generic"].Blocked] != 1 || reasons[""] != 0 {
+		t.Errorf("reasons tally should count each blocked Go export once and none for Sum: %+v", reasons)
 	}
 }
 

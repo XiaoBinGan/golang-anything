@@ -37,7 +37,13 @@ func Kinds(b bool, s string, i int, i8 int8, i16 int16, i32 int32, i64 int64,
 
 func Wide(a int) (int, int) { return a, a }
 
-func BadParam(xs []string) int { return len(xs) }
+func Sum(xs []int) int { return len(xs) }
+
+func SliceKinds(a []int, b []int64, c []uint8, d []byte, e []string, f []bool) (int, error) {
+	return len(a) + len(b) + len(c) + len(d) + len(e), nil
+}
+
+func BadParam(xs [][]string) int { return len(xs) }
 
 func BadResult() []int { return nil }
 
@@ -67,7 +73,7 @@ func NoBody(x int) int
 			t.Errorf("%s must not be an export: %+v", name, fns[name])
 		}
 	}
-	for _, name := range []string{"Add", "Greet", "Tick", "Fail", "Kinds", "Wide", "BadParam", "BadResult", "Generic", "NoBody"} {
+	for _, name := range []string{"Add", "Greet", "Tick", "Fail", "Kinds", "Wide", "Sum", "SliceKinds", "BadParam", "BadResult", "Generic", "NoBody"} {
 		if _, ok := fns[name]; !ok {
 			t.Errorf("missing exported free function %s: %+v", name, f.Fns)
 		}
@@ -97,7 +103,19 @@ func NoBody(x int) int
 	if w := fns["Wide"]; !strings.Contains(w.Blocked, "at most one non-error") {
 		t.Errorf("Wide: %q", w.Blocked)
 	}
-	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[]string") || !strings.Contains(b.Blocked, "scalar") {
+	if sum := fns["Sum"]; sum.Blocked != "" || len(sum.Params) != 1 || sum.Params[0].Type != "[]int" || sum.Returns != "int" {
+		t.Errorf("Sum([]int) int should be bridgeable: %+v", sum)
+	}
+	if slices := fns["SliceKinds"]; slices.Blocked != "" || len(slices.Params) != 6 || slices.Returns != "int" {
+		t.Errorf("SliceKinds should accept the supported scalar slice types with a trailing error: %+v", slices)
+	} else {
+		for i, want := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+			if slices.Params[i].Type != want {
+				t.Errorf("SliceKinds param %d type = %q, want %q", i, slices.Params[i].Type, want)
+			}
+		}
+	}
+	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[][]string") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadParam: %q", b.Blocked)
 	}
 	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]int") || !strings.Contains(b.Blocked, "scalar") {
@@ -117,7 +135,9 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 	}{
 		{"variadic", "func Variadic(xs ...int) int { return 0 }", "variadic"},
 		{"pointer", "func Pointer(p *int) int { return 0 }", "*int"},
-		{"slice", "func Slice(xs []string) {}", "[]string"},
+		{"nested-slice", "func Slice(xs [][]string) {}", "[][]string"},
+		{"float-slice", "func FloatSlice(xs []float64) {}", "[]float64"},
+		{"slice-result", "func SliceResult() []int { return nil }", "[]int"},
 		{"map", "func Map(m map[string]int) {}", "map[string]int"},
 		{"func", "func Fn(f func(int) int) {}", "func(int) int"},
 		{"chan", "func Chan(c chan int) {}", "chan int"},
