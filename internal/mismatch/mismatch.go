@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 const (
@@ -32,4 +33,28 @@ func Hash(v any) string {
 	}
 	raw := bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 	return fmt.Sprintf("%016x", fnv(raw))
+}
+
+// RedactPath replaces JSON object keys in a mismatch path with stable hashes.
+func RedactPath(path string) string {
+	var out strings.Builder
+	rest := path
+	for {
+		i := strings.Index(rest, `["`)
+		if i < 0 {
+			out.WriteString(rest)
+			return out.String()
+		}
+		out.WriteString(rest[:i])
+		raw := rest[i+1:]
+		var key string
+		dec := json.NewDecoder(strings.NewReader(raw))
+		if err := dec.Decode(&key); err != nil {
+			out.WriteString(rest[i:])
+			return out.String()
+		}
+		consumed := int(dec.InputOffset())
+		out.WriteString(`["#` + Hash(key) + `"`)
+		rest = raw[consumed:]
+	}
 }

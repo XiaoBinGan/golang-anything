@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（521 条）
+## 四、让检查本身可信（522 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port mismatch path redaction to Go**
+  - 源码级迁移：按 upstream `src/mismatch.rs` 实现 RedactPath，JSON object key 使用 canonical hash 替换。
+  - 测试：密码字段隐藏、普通路径保持。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: complete js_sort TimSort port**
   - 源码级迁移：internal/jssort 改为 V8 风格 TimSort（run 检测、binary insertion、merge collapse/low/high、gallop）。
   - 修复：binary insertion 的 low==start 起始偏移；NaN 比较结果按 0。

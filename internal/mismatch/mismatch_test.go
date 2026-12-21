@@ -1,6 +1,9 @@
 package mismatch
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHashCanonical(t *testing.T) {
 	a := Hash(map[string]any{"b": 1, "a": 2})
@@ -10,5 +13,15 @@ func TestHashCanonical(t *testing.T) {
 	}
 	if Hash("x") == Hash("y") {
 		t.Fatal("distinct strings collided")
+	}
+}
+
+func TestRedactPath(t *testing.T) {
+	got := RedactPath(`args["password"]["nested"]`)
+	if !strings.HasPrefix(got, "args[\"#") || strings.Contains(got, "password") || !strings.HasSuffix(got, `"]`) {
+		t.Fatalf("got=%q", got)
+	}
+	if RedactPath("plain") != "plain" {
+		t.Fatal("plain path changed")
 	}
 }
