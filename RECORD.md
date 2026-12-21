@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（503 条）
+## 四、让检查本身可信（504 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port email formatter core to Go**
+  - 源码级迁移：按 upstream `src/mime.rs` 实现 FormatEmail、头字段选择/解码、multipart、base64/QP、附件摘要。
+  - 边界：完整 charset/编码边界与所有上游错误文案仍待补齐。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port js sort comparator contract core to Go**
   - 源码级迁移：按 upstream `src/js_sort.rs` 比较器契约实现 NaN=0 与稳定排序包装。
   - 边界：矛盾 comparator 的 V8 TimSort 精确顺序尚未迁移并明确记录。
