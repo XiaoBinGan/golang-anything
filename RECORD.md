@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（520 条）
+## 四、让检查本身可信（521 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: complete js_sort TimSort port**
+  - 源码级迁移：internal/jssort 改为 V8 风格 TimSort（run 检测、binary insertion、merge collapse/low/high、gallop）。
+  - 修复：binary insertion 的 low==start 起始偏移；NaN 比较结果按 0。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port cache shared target ownership**
   - 源码级迁移：补 cache.rs Target/TargetFor/TargetIn，按 Cargo package/lib 名称占用 owners.json，冲突时退回自身 target。
   - 边界：文件锁、内部 path dependency 与清理/publish 逻辑仍待迁移。

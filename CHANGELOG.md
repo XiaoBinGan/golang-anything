@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **js_sort 完成 V8 TimSort 移植**：internal/jssort 用稳定合并/插入的 TimSort 替代通用 stable sort；NaN comparator 按 0，保留矛盾 comparator 的排序路径；补回归测试。
 - **源码级移植 `cache.rs` target 所有权**：internal/cache 增加 Target/TargetFor/TargetIn、Cargo 包名读取与 owners.json 分配、冲突时使用时/目标目录自身；新增回归测试。
 - **record --inputs 接入 personal-data warning**：扫描 supplied JSONL 的 email/卡号/私钥/访问密钥，发现时向 stderr 输出不含原值的警告。
 - **contract digest 接入源码 fingerprint**：contract.Check 的 digest 改由 ContractFiles/presence-aware SHA-256 计算，包含 pinned.json 等契约输入，保留 manifest/cases 校验。
