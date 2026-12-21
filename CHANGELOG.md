@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`report -o` 短别名**：`-o` 与 `--out` 等价，输出目录/文件行为不变。
 - **`setup --json/--dry-run`**：JSON 输出 planned/wrote/config；dry-run 只列目标不写配置。
 - **`package --json/-o`**：支持输出 pkg.Outcome JSON 与 `-o` 作为 `--out` 别名。
 - **`map --check`**：比较生成的 PORT-MAP.md 与现有文件，缺失或过期时返回非零；`--dry-run` 与 `--check` 互斥。

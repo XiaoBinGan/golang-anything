@@ -3030,6 +3030,7 @@ func buildBridge(dir string, m manifest) error {
 func runReport(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
 	out := fs.String("out", "", "output folder; defaults to the crate")
+	shortOut := fs.String("o", "", "alias for --out")
 	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
 	jsonOut := fs.Bool("json", false, "print the report card as JSON")
@@ -3037,8 +3038,12 @@ func runReport(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("report takes one crate folder")
 	}
+	outDir := *out
+	if outDir == "" {
+		outDir = *shortOut
+	}
 	card, err := report.Run(report.Options{
-		CrateDir: fs.Arg(0), Out: *out, MinMS: *minMS, SkipBench: *skip,
+		CrateDir: fs.Arg(0), Out: outDir, MinMS: *minMS, SkipBench: *skip,
 	})
 	if err != nil {
 		return err
