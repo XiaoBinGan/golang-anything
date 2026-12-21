@@ -1,11 +1,39 @@
 package cache
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestHuman(t *testing.T) {
 	for bytes, want := range map[uint64]string{0: "0 B", 1023: "1023 B", 1024: "1.0 KB", 1048575: "1.0 MB", 1073741824: "1.0 GB"} {
 		if got := Human(bytes); got != want {
 			t.Errorf("Human(%d)=%q want %q", bytes, got, want)
 		}
+	}
+}
+
+func TestTargetOwnership(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "shared")
+	for _, d := range []string{"a", "b"} {
+		dir := filepath.Join(root, d)
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte("[package]\nname = \"same-pkg\"\nversion = \"0.1.0\"\n"), 0o644)
+	}
+	a, err := TargetIn(shared, filepath.Join(root, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Shared || a.Dir != shared {
+		t.Fatalf("a=%+v", a)
+	}
+	b, err := TargetIn(shared, filepath.Join(root, "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Shared || b.Dir != filepath.Join(root, "b", "target") {
+		t.Fatalf("b=%+v", b)
 	}
 }

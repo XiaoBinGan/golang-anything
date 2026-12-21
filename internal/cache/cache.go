@@ -2,10 +2,12 @@
 package cache
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // UserCache returns the user's cache root on the current platform.
@@ -71,4 +73,106 @@ func Human(bytes uint64) string {
 		return fmt.Sprintf("%d B", bytes)
 	}
 	return fmt.Sprintf("%.1f %s", value, units[unit])
+}
+
+// Target is the Cargo target directory chosen for a crate.
+type Target struct {
+	Dir    string `json:"dir"`
+	Shared bool   `json:"shared"`
+}
+
+// TargetFor returns TargetIn(SharedDir(), crateDir).
+func TargetFor(crateDir string) (Target, error) { return TargetIn(SharedDir(), crateDir) }
+
+// TargetIn chooses the shared target when the crate's package/lib names are free, otherwise its own target.
+func TargetIn(shared, crateDir string) (Target, error) {
+	abs, err := filepath.Abs(crateDir)
+	if err != nil {
+		return Target{}, err
+	}
+	own := Target{Dir: filepath.Join(abs, "target"), Shared: false}
+	names := crateNames(abs)
+	if len(names) == 0 {
+		return own, nil
+	}
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		return Target{}, err
+	}
+	path := filepath.Join(shared, "owners.json")
+	owners := map[string]string{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(raw, &owners) != nil {
+			return own, nil
+		}
+	}
+	for name, dir := range owners {
+		if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err != nil && !sameOwner(dir, abs) {
+			delete(owners, name)
+		}
+	}
+	for _, name := range names {
+		if owner, ok := owners[name]; ok && !sameOwner(owner, abs) {
+			return own, nil
+		}
+	}
+	for _, name := range names {
+		owners[name] = abs
+	}
+	raw, _ := json.MarshalIndent(owners, "", "  ")
+	raw = append(raw, '\n')
+	tmp := filepath.Join(shared, fmt.Sprintf("owners.json.%d.tmp", os.Getpid()))
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return Target{}, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return Target{}, err
+	}
+	return Target{Dir: shared, Shared: true}, nil
+}
+
+func sameOwner(a, b string) bool {
+	x, _ := filepath.Abs(a)
+	y, _ := filepath.Abs(b)
+	return filepath.Clean(x) == filepath.Clean(y)
+}
+
+func crateNames(dir string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
+	if err != nil {
+		return nil
+	}
+	section, pkg, lib := "", "", ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
+		if strings.HasPrefix(line, "[") {
+			section = strings.Trim(line, "[]")
+			continue
+		}
+		if key, val, ok := strings.Cut(line, "="); ok {
+			val = strings.Trim(strings.TrimSpace(val), `"'`)
+			if strings.TrimSpace(key) == "name" {
+				if section == "package" {
+					pkg = val
+				}
+				if section == "lib" {
+					lib = val
+				}
+			}
+			if strings.TrimSpace(key) == "path" && strings.Contains(section, "dependencies") {
+				if strings.Contains(val, ".") { /* internal path decided by caller */
+				}
+			}
+		}
+	}
+	if pkg == "" {
+		return nil
+	}
+	if lib == "" {
+		lib = strings.ReplaceAll(pkg, "-", "_")
+	}
+	if lib == pkg {
+		return []string{pkg}
+	}
+	return []string{pkg, lib}
 }
