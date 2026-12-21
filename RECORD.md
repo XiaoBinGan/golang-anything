@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（516 条）
+## 四、让检查本身可信（517 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire gate history**
+  - 源码迁移/集成：gate 成功后 Append progress.jsonl（passing/known-failing/failing/total/passed）。
+  - CLI：gate --history 文本/JSON 输出；diff --history 明确拒绝。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port cache path and size helpers to Go**
   - 源码级迁移：按 upstream `src/cache.rs` 实现 UserCache/SharedDir/Size/Human。
   - 边界：共享 target 所有权/清理算法仍待迁移。

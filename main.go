@@ -727,6 +727,7 @@ func runDiff(args []string, gate bool) error {
 	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
 	writeKnown := fs.Bool("write-known-failures", false, "replace known-failures.txt with every case that fails now")
 	pruneKnown := fs.Bool("prune-known-failures", false, "delete known-failure entries that no longer fail")
+	historyOut := fs.Bool("history", false, "print gate run history")
 	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
 	// accepting them there made a misspelled or copied command look successful while doing nothing.
 	if !gate {
@@ -766,6 +767,9 @@ func runDiff(args []string, gate bool) error {
 	if *writeKnown && *pruneKnown {
 		return fmt.Errorf("%s: --write-known-failures and --prune-known-failures cannot be combined", name)
 	}
+	if *historyOut && !gate {
+		return fmt.Errorf("diff does not support --history; gate run history belongs to gate")
+	}
 	if (*writeKnown || *pruneKnown) && gate {
 		return fmt.Errorf("%s: known-failure updates belong to diff, not gate", name)
 	}
@@ -791,6 +795,19 @@ func runDiff(args []string, gate bool) error {
 		return fmt.Errorf("%s takes one crate folder", name)
 	}
 	crate := fs.Arg(0)
+	if *historyOut {
+		rep := knownfailures.GetHistoryReport(crate)
+		if *asJSON {
+			raw, err := json.MarshalIndent(rep, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		fmt.Print(knownfailures.HistoryText(rep))
+		return nil
+	}
 	var known map[string]string
 	var err error
 	if gate {
@@ -1048,6 +1065,13 @@ func runDiff(args []string, gate bool) error {
 	}
 	if !*asJSON {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
+	}
+	if err := knownfailures.Append(crate, knownfailures.Run{
+		At:      time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		Passing: out.Matched + out.KnownFailing, KnownFailing: out.KnownFailing,
+		Failing: out.Cases - out.Matched - out.KnownFailing, Total: out.Cases, Passed: true,
+	}); err != nil {
+		return fmt.Errorf("gate: recording history: %w", err)
 	}
 	_ = audit.Append(crate, "gate", "ok", "")
 	return nil
