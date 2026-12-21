@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `pin.rs` 核心**：新增 `internal/pin`，实现 Pin 默认值/读写/禁用、Supported、ApplyEnviron 与 pinned 环境常量；helper 生成与 record 接入仍待迁移。
 - **源码级移植 `personal_data.rs` 核心**：新增 `internal/personaldata`，识别 email/卡号/私钥/访问密钥，按 supplied cases 生成不含原值的 warning；含 Luhn/卡组织/reserved-domain 过滤。
 - **源码级移植 `fresh_missing.rs`**：新增 `internal/freshmissing`，从失败错误中识别仓库缺失路径、held-path 过滤、fresh 顶层路径与 warning 文本。
 - **源码级移植 `js_number.rs` / `path_params.rs`**：新增 `internal/jsnumber`（JS Number toString、Math.round）与 `internal/routeparams`（路径参数抽取与 percent decode）。

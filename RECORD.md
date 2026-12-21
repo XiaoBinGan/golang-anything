@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（501 条）
+## 四、让检查本身可信（502 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port pinned clock configuration core to Go**
+  - 源码级迁移：按 upstream `src/pin.rs` 实现 Pin、Load/Save/Disable、Supported、ApplyEnviron 与常量。
+  - 边界：helper 文件生成、JS/Python 注入与 record/diff/gate 接入仍待后续迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port personal data scanner core to Go**
   - 源码级迁移：按 upstream `src/personal_data.rs` 实现 Likely/InCases、四类数据识别、Luhn/卡组织/reserved-domain 过滤与 value-free warning。
   - 实现：internal/personaldata 与测试；后续接入 record 隐私提示。
