@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（493 条）
+## 四、让检查本身可信（494 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port tolerance rules to Go**
+  - 源码级迁移首个独立模块：按 rust-anything `src/tolerance.rs` 实现 Check/CheckBounded/Near/SplitNumbers/LineClose。
+  - 集成：diff 数值比较改用 tolerance.Near，保留 -0/NaN 特殊处理；新增包测试与 diff 回归测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add package dry-run**
   - A2 审计：上游 package 支持 `--dry-run`；当前直接写盘。
   - 实现：pkg.Options.DryRun 跳过 write/removeStale/stamp，main 增加 --dry-run；保留 --json/文本。

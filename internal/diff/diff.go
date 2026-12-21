@@ -17,6 +17,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	tolpkg "github.com/XiaoBinGan/golang-anything/internal/tolerance"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/wire"
 )
@@ -277,11 +278,7 @@ func compare(path string, want, got any, tolerance float64) string {
 		if w == g || (math.IsNaN(w) && math.IsNaN(g)) {
 			return ""
 		}
-		scale := math.Max(math.Abs(w), math.Abs(g))
-		if scale < 1 {
-			scale = 1
-		}
-		if math.Abs(w-g) <= tolerance*scale {
+		if tolpkg.Near(w, g, tolerance) {
 			return ""
 		}
 		return at() + " differs"
