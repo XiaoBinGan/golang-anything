@@ -1,0 +1,88 @@
+// Package state ports the result-stamp and last-result storage part of rust-anything's src/state.rs.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Last-result locations, kept per crate like the upstream .rust-anything files.
+const (
+	LastMutation = ".golang-anything/last-mutation.json"
+	LastGate     = ".golang-anything/last-gate.json"
+	LastDiff     = ".golang-anything/last-diff.json"
+)
+
+// Schema names the JSON schema for a command result.
+func Schema(command string) string { return "golang-anything/" + command + "@1" }
+
+// Stamp identifies the time, schema and port version of a saved result.
+type Stamp struct {
+	Schema     string `json:"schema"`
+	At         string `json:"at"`
+	Port       string `json:"port"`
+	VerifierID string `json:"verifier_id,omitempty"`
+}
+
+// Now returns UTC time to the second.
+func Now() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
+
+// NewStamp builds a stamp for a run.
+func NewStamp(port, command string) Stamp {
+	return Stamp{Schema: Schema(command), At: Now(), Port: port}
+}
+
+func writeWhole(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".state-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	_, werr := tmp.Write(raw)
+	cerr := tmp.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(name, path)
+	}
+	if werr != nil {
+		_ = os.Remove(name)
+	}
+	return werr
+}
+
+// Save writes value as pretty JSON atomically. A write failure is reported as a warning and false.
+func Save(crateDir, rel string, value any) bool {
+	path := filepath.Join(crateDir, rel)
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err == nil {
+		raw = append(raw, '\n')
+		err = writeWhole(path, raw)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %s was not written: %v\n", path, err)
+		return false
+	}
+	return true
+}
+
+// Load reads a saved JSON value; a missing or malformed file is reported as an error.
+func Load(crateDir, rel string, value any) error {
+	raw, err := os.ReadFile(filepath.Join(crateDir, rel))
+	if err != nil {
+		return err
+	}
+	if len(raw) == 0 {
+		return errors.New("empty saved result")
+	}
+	return json.Unmarshal(raw, value)
+}

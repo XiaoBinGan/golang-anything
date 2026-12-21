@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（495 条）
+## 四、让检查本身可信（496 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port result state core to Go**
+  - 源码级迁移：按 upstream `src/state.rs` 实现 Schema、UTC Now、Stamp、原子 Save 与 Load；路径常量映射到 `.golang-anything`。
+  - 实现：internal/state/state.go + state_test.go；后续可接入各命令 last-result 持久化。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port rules parsing and encoding behavior**
   - 源码级迁移：按 upstream `src/rules.rs` 补 bullet 续行、空白折叠、BOM/UTF-16 编码、保留手工内容与 prompt section。
   - 实现：internal/rules/rules.go + rules_extra_test.go；保留原有 File/Add/Outcome API。
