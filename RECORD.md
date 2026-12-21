@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（483 条）
+## 四、让检查本身可信（484 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add analyze output file option**
+  - A2 审计：上游 analyze 支持 `-o/--out`；当前只写 stdout。
+  - 实现：runAnalyze 缓冲输出，支持 --out 与 -o；未指定时仍写 stdout。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: support go root flag**
   - A2 审计：上游 `go` 支持 `--root` 且路径可省略；当前要求恰好一个路径。
   - 实现：runGo 增加 --root，位置与 flag 互斥、默认当前目录，并加入 flagValueFlags。

@@ -230,7 +230,7 @@ var flagValueFlags = map[string]bool{
 	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
 	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
 	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
-	"unit": true, "version": true, "float-tolerance": true, "root": true,
+	"unit": true, "version": true, "float-tolerance": true, "root": true, "o": true,
 }
 
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
@@ -316,6 +316,8 @@ func parseInterspersedFlags(fs *flag.FlagSet, args []string) error {
 func runAnalyze(args []string) error {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print the report as JSON")
+	out := fs.String("out", "", "write the report to this file")
+	short := fs.String("o", "", "alias for --out")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("analyze takes one repository root")
@@ -324,15 +326,24 @@ func runAnalyze(args []string) error {
 	if err != nil {
 		return err
 	}
+	var buf bytes.Buffer
 	if *asJSON {
 		b, err := json.MarshalIndent(rep, "", "  ")
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(b))
-		return nil
+		fmt.Fprintln(&buf, string(b))
+		outPath := *out
+		if outPath == "" {
+			outPath = *short
+		}
+		if outPath != "" {
+			return os.WriteFile(outPath, buf.Bytes(), 0o644)
+		}
+		_, err = os.Stdout.Write(buf.Bytes())
+		return err
 	}
-	fmt.Printf("# Port plan: %s (%s)\n\n", filepath.Base(rep.Root), rep.Language)
+	fmt.Fprintf(&buf, "# Port plan: %s (%s)\n\n", filepath.Base(rep.Root), rep.Language)
 	// What is here that this tool cannot read, before the table: an empty plan with no explanation reads
 	// as an empty repository.
 	if len(rep.Unsupported) > 0 {
@@ -345,16 +356,16 @@ func runAnalyze(args []string) error {
 			total += n
 		}
 		sort.Strings(kinds)
-		fmt.Printf("%d source file(s) in languages this tool does not read: %s\n"+
+		fmt.Fprintf(&buf, "%d source file(s) in languages this tool does not read: %s\n"+
 			"  it reads %s.\n", total, strings.Join(kinds, ", "), strings.Join(analyze.ReadableExtensions, " "))
 		// A language whose grammar already ships in the parser dependency is not a dead end, it is work not done yet:
 		// saying so is the difference between "this tool cannot" and "this tool has not". The list is the one ROADMAP's
 		// sixth section names, and it is checked against nothing but that section — wiring one of them has to delete
 		// the row here in the same commit, which is exactly the reminder this line exists for.
 		if pending := analyze.Planned(exts); len(pending) > 0 {
-			fmt.Printf("  on the roadmap, grammar already in the parser: %s — see ROADMAP 第六节.\n", strings.Join(pending, ", "))
+			fmt.Fprintf(&buf, "  on the roadmap, grammar already in the parser: %s — see ROADMAP 第六节.\n", strings.Join(pending, ", "))
 		}
-		fmt.Println()
+		fmt.Fprintln(&buf)
 	}
 	// `rep.Units` holds units with at least one export, blocked ones included: counting them as "carryable" would call a
 	// companion object's member carryable, so the sentence names both.
@@ -373,16 +384,16 @@ func runAnalyze(args []string) error {
 		}
 	}
 	if blocked > 0 {
-		fmt.Printf("%d units with something a bridge can carry, %d with only blocked exports.\n\n", carryable, blocked)
+		fmt.Fprintf(&buf, "%d units with something a bridge can carry, %d with only blocked exports.\n\n", carryable, blocked)
 	} else {
-		fmt.Printf("%d units with something a bridge can carry.\n\n", carryable)
+		fmt.Fprintf(&buf, "%d units with something a bridge can carry.\n\n", carryable)
 	}
-	fmt.Printf("| Unit | Lines | Exports | Wave | Readiness | Priority |\n| --- | ---: | ---: | ---: | ---: | ---: |\n")
+	fmt.Fprintf(&buf, "| Unit | Lines | Exports | Wave | Readiness | Priority |\n| --- | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, u := range rep.Units {
-		fmt.Printf("| `%s` | %d | %d | %d | %d | %d |\n", u.ID, u.Loc, len(u.Exports), u.Wave, u.Readiness, u.Priority)
+		fmt.Fprintf(&buf, "| `%s` | %d | %d | %d | %d | %d |\n", u.ID, u.Loc, len(u.Exports), u.Wave, u.Readiness, u.Priority)
 	}
 	if len(rep.StartHere) > 0 {
-		fmt.Printf("\nStart here: %s\n", strings.Join(rep.StartHere, ", "))
+		fmt.Fprintf(&buf, "\nStart here: %s\n", strings.Join(rep.StartHere, ", "))
 	}
 	// What cannot be ported, and why, before a thousand per-file sections: this is the list a person
 	// acts on when the repository is large.
@@ -401,9 +412,9 @@ func runAnalyze(args []string) error {
 			}
 			return rows[i].why < rows[j].why
 		})
-		fmt.Printf("\n## Why exports stay behind\n\n| Reason | Exports |\n| --- | ---: |\n")
+		fmt.Fprintf(&buf, "\n## Why exports stay behind\n\n| Reason | Exports |\n| --- | ---: |\n")
 		for _, r := range rows {
-			fmt.Printf("| %s | %d |\n", r.why, r.n)
+			fmt.Fprintf(&buf, "| %s | %d |\n", r.why, r.n)
 		}
 	}
 	// The notes were computed and only ever read in JSON: a person looking at the table saw "0 exports" with
@@ -415,10 +426,10 @@ func runAnalyze(args []string) error {
 		}
 	}
 	if noteLines > 0 {
-		fmt.Printf("\n## Notes\n\n")
+		fmt.Fprintf(&buf, "\n## Notes\n\n")
 		for _, u := range rep.Units {
 			for _, n := range u.Notes {
-				fmt.Printf("- `%s`: %s\n", u.ID, n)
+				fmt.Fprintf(&buf, "- `%s`: %s\n", u.ID, n)
 			}
 		}
 	}
@@ -426,7 +437,7 @@ func runAnalyze(args []string) error {
 		if len(u.Exports) == 0 {
 			continue
 		}
-		fmt.Printf("\n## Exports in `%s`\n", u.ID)
+		fmt.Fprintf(&buf, "\n## Exports in `%s`\n", u.ID)
 		for _, e := range u.Exports {
 			var params []string
 			for _, p := range e.Params {
@@ -453,25 +464,33 @@ func runAnalyze(args []string) error {
 			if len(e.ThrowLines) > 0 {
 				line += fmt.Sprintf(" — %d throw path(s) at %s", len(e.ThrowLines), joinInts(e.ThrowLines))
 			}
-			fmt.Println(line)
+			fmt.Fprintln(&buf, line)
 		}
 	}
 	for _, u := range rep.Units {
 		if len(u.Risks) == 0 {
 			continue
 		}
-		fmt.Printf("\n## Risks in `%s`\n", u.ID)
+		fmt.Fprintf(&buf, "\n## Risks in `%s`\n", u.ID)
 		seen := map[string]bool{}
 		for _, r := range u.Risks {
 			if seen[r.Kind] {
 				continue
 			}
 			seen[r.Kind] = true
-			fmt.Printf("- %s (weight %g): %s\n", r.Kind, r.Weight, strings.Join(r.Lines, ", "))
+			fmt.Fprintf(&buf, "- %s (weight %g): %s\n", r.Kind, r.Weight, strings.Join(r.Lines, ", "))
 		}
 	}
-	fmt.Printf("\nExports, types and risks come from a tree-sitter parse; a blocked export says why in its details.\n")
-	return nil
+	fmt.Fprintf(&buf, "\nExports, types and risks come from a tree-sitter parse; a blocked export says why in its details.\n")
+	outPath := *out
+	if outPath == "" {
+		outPath = *short
+	}
+	if outPath != "" {
+		return os.WriteFile(outPath, buf.Bytes(), 0o644)
+	}
+	_, err = os.Stdout.Write(buf.Bytes())
+	return err
 }
 
 // unitFrom finds the unit the manifest or the plan names.
