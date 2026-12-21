@@ -18,6 +18,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
+	"github.com/XiaoBinGan/golang-anything/internal/sourcemap"
 )
 
 // Options is one profiling run.
@@ -514,10 +515,23 @@ func summarise(prof cpuProfile, repo string) ([]Hot, int) {
 			// same rule the Python summariser applies. Keeping them made a noop script show up as "(top level)".
 			continue
 		}
+		line := n.CallFrame.LineNumber + 1
+		if !strings.HasPrefix(url, "node:") {
+			if abs, err := filepath.Abs(url); err == nil {
+				if sm, smErr := sourcemap.ForScript(abs); smErr == nil && sm != nil {
+					if orig := sm.Original(n.CallFrame.LineNumber, 0); orig != nil {
+						if mappedFile := relTo(repo, orig.File); mappedFile != "<outside>" {
+							file = mappedFile
+							line = orig.Line + 1
+						}
+					}
+				}
+			}
+		}
 		key := name + "|" + file
 		h, ok := merged[key]
 		if !ok {
-			h = &Hot{Function: name, File: file, Line: n.CallFrame.LineNumber + 1}
+			h = &Hot{Function: name, File: file, Line: line}
 			merged[key] = h
 		}
 		h.Share += float64(c) / float64(total) * 100
