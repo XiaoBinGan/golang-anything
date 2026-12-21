@@ -77,8 +77,10 @@ func Check(crateDir, expected string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	all := append(append(append([]byte("golang-anything/contract@1\x00"), manifestRaw...), casesRaw...), metaRaw...)
-	digest := fingerprint.Of(all)
+	digest, err := Fingerprint(crateDir, ContractFiles)
+	if err != nil {
+		return Result{}, fmt.Errorf("contract: fingerprint: %w", err)
+	}
 	if expected != "" && expected != digest {
 		return Result{}, fmt.Errorf("contract: digest mismatch: got %s, want %s", digest, expected)
 	}

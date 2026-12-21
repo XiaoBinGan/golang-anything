@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **contract digest 接入源码 fingerprint**：contract.Check 的 digest 改由 ContractFiles/presence-aware SHA-256 计算，包含 pinned.json 等契约输入，保留 manifest/cases 校验。
 - **gate history 接入**：成功 gate 向 `.golang-anything/progress.jsonl` 追加运行记录；`gate --history` 输出历史（`--json` 可用），`diff --history` 明确拒绝。
 - **源码级移植 `cache.rs` 路径/大小核心**：新增 `internal/cache`，实现 UserCache、SharedDir、Size 与 Human（含进位阈值）。
 - **`record --pin-clock` 接线**：Python/JS/TS 录制器写入并读取 pinned.json、应用 NOW_MS/SEED/TZ 环境；其他语言明确拒绝；保留已选 pin 值。
