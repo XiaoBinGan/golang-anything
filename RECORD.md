@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（507 条）
+## 四、让检查本身可信（508 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port known failures parser core to Go**
+  - 源码级迁移：按 upstream `src/known_failures.rs` 实现 known-failures.txt 解析、16 位 hash、重复检测、Progress 与 FixedLines。
+  - 边界：DiffOutcome 应用/写回/历史报告仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: map Node profile frames through source maps**
   - 集成：profile.summarise 对生成的 JS frame 调用 sourcemap.ForScript/Original，映射回 TS 源文件与 0-based 行+1。
   - 测试：新增 sourcemap profile 测试；自定义 source map 之外的 frame 保持原行为。
