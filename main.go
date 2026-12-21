@@ -3142,7 +3142,8 @@ func runAppRecord(args []string) error {
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
 	inputs := fs.String("inputs", "", "JSONL of extra cases: {\"name\":…, \"argv\":[…], \"stdin\":…}")
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
-	timeout := fs.Duration("timeout", 30*time.Second, "how long one run may take")
+	timeout := 30 * time.Second
+	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration)")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
@@ -3156,7 +3157,7 @@ func runAppRecord(args []string) error {
 	}
 	res, err := app.Record(app.Options{
 		Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
-		Runs: *runs, Timeout: *timeout,
+		Runs: *runs, Timeout: timeout,
 	})
 	if err != nil {
 		return err
@@ -3184,7 +3185,8 @@ func runAppReplay(args []string) error {
 	command := fs.String("command", "", "the program to run")
 	build := fs.String("build", "", "HTTP replay build command")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
-	timeout := fs.Duration("timeout", 30*time.Second, "how long one run may take")
+	timeout := 30 * time.Second
+	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration)")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
@@ -3201,7 +3203,7 @@ func runAppReplay(args []string) error {
 		if b == "" {
 			b = *command
 		}
-		res, err := app.ReplayHTTP(pos[0], app.HTTPReplayOptions{Build: b, Timeout: *timeout})
+		res, err := app.ReplayHTTP(pos[0], app.HTTPReplayOptions{Build: b, Timeout: timeout})
 		if err != nil {
 			return err
 		}
@@ -3219,7 +3221,7 @@ func runAppReplay(args []string) error {
 		argv = strings.Split(*prefix, ",")
 	}
 	res, err := app.Replay(app.Options{
-		Repo: pos[0], Command: *command, Args: argv, Timeout: *timeout,
+		Repo: pos[0], Command: *command, Args: argv, Timeout: timeout,
 	})
 	if err != nil {
 		return err
@@ -3240,7 +3242,8 @@ func runAppCapture(args []string) error {
 	outDir := fs.String("out", "", "new capture directory (must not exist)")
 	listen := fs.Int("listen", 0, "IPv4 loopback port to listen on; 0 picks an ephemeral port")
 	requests := fs.Int("requests", 0, "stop after this many well-formed requests; 0 runs until interrupted")
-	timeout := fs.Duration("timeout", 30*time.Second, "bound per read phase and the upstream exchange")
+	timeout := 30 * time.Second
+	fs.Var(durationValue{&timeout}, "timeout", "bound per read phase and the upstream exchange (seconds or duration)")
 	saveCases := fs.Bool("save-cases", false, "write plaintext replay fixtures for exchanges that pass the skip rules")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	// Legacy CLI recording options, kept as an explicit split rather than an alias of HTTP capture.
@@ -3273,7 +3276,7 @@ func runAppCapture(args []string) error {
 		}
 		res, err := app.Record(app.Options{
 			Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
-			Runs: *runs, Timeout: *timeout,
+			Runs: *runs, Timeout: timeout,
 		})
 		if err != nil {
 			return err
@@ -3296,7 +3299,7 @@ func runAppCapture(args []string) error {
 	}
 	opts := app.CaptureOptions{
 		Upstream: *upstream, Out: *outDir, Listen: *listen, Requests: *requests,
-		Timeout: *timeout, SaveCases: *saveCases,
+		Timeout: timeout, SaveCases: *saveCases,
 	}
 	outcome, err := app.Capture(opts, func(ev app.CaptureEvent) {
 		if ev.Listening != "" {
@@ -3515,6 +3518,31 @@ func runAppClientCheck(args []string) error {
 }
 
 // runProfile runs a workload under the profiler and prints what it found.
+type durationValue struct{ p *time.Duration }
+
+func (d durationValue) String() string {
+	if d.p == nil {
+		return ""
+	}
+	return d.p.String()
+}
+
+func (d durationValue) Set(s string) error {
+	if n, err := strconv.Atoi(s); err == nil {
+		if n < 0 {
+			return fmt.Errorf("negative duration %q", s)
+		}
+		*d.p = time.Duration(n) * time.Second
+		return nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d.p = v
+	return nil
+}
+
 func splitWorkload(args []string) (pre, workload []string) {
 	for i, a := range args {
 		if a == "--" {

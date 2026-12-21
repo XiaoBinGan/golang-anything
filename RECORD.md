@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（484 条）
+## 四、让检查本身可信（485 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: accept numeric seconds for app timeouts**
+  - A2 审计：上游 app timeout 用整数秒；当前 flag.Duration 要求 Go duration 单位。
+  - 实现：durationValue 同时解析整数秒和 duration，接入 app record/replay/capture。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add analyze output file option**
   - A2 审计：上游 analyze 支持 `-o/--out`；当前只写 stdout。
   - 实现：runAnalyze 缓冲输出，支持 --out 与 -o；未指定时仍写 stdout。

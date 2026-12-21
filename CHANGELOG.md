@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`app record/replay/capture --timeout` 数值秒兼容**：同时接受上游的整数秒（如 `30`）与 Go duration（如 `30s`）。
 - **`analyze --out/-o`**：报告写入指定文件，保留 stdout；JSON/文本两种格式都可落盘。
 - **Go 命令 --root 兼容**：命令支持 `--root REPO` 或位置路径，路径可省略（默认 `.`）；两者同时给出时报错。
 - **`coverage --interval` 校验**：拒绝 lower>upper 和（manifest 可知时）未知函数，不再静默输出 0/0；新增解析校验测试路径。
