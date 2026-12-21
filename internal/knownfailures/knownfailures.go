@@ -2,10 +2,13 @@
 package knownfailures
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	mh "github.com/XiaoBinGan/golang-anything/internal/mismatch"
 )
 
 const (
@@ -125,3 +128,82 @@ func Parse(text string) ([]Entry, error) {
 
 // Header returns the file header for a new known-failures.txt.
 func Header() string { return header }
+
+// Mismatch is the subset of a diff mismatch needed to write known-failures.txt.
+type Mismatch struct {
+	Fn   string `json:"fn"`
+	Args any    `json:"args"`
+}
+
+func preview(name string, args any) string {
+	raw, _ := json.Marshal(args)
+	text := name + "(" + string(raw) + ")"
+	rs := []rune(text)
+	if len(rs) > 60 {
+		text = string(rs[:60]) + "..."
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\n", " "), "\r", " ")
+}
+
+// Listing renders every unique failing mismatch as a known-failures list.
+func Listing(mismatches []Mismatch) (string, int) {
+	var b strings.Builder
+	b.WriteString(Header())
+	seen := map[string]bool{}
+	for _, m := range mismatches {
+		if m.Fn == "" || strings.ContainsAny(m.Fn, " \t\r\n#") {
+			continue
+		}
+		h := mh.Hash(m.Args)
+		key := m.Fn + " " + h
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		fmt.Fprintf(&b, "%s  # %s\n", key, preview(m.Fn, m.Args))
+	}
+	return b.String(), len(seen)
+}
+
+// Write replaces known-failures.txt with mismatches, removing it when nothing fails.
+func Write(crateDir string, mismatches []Mismatch) (int, error) {
+	text, n := Listing(mismatches)
+	path := filepath.Join(crateDir, File)
+	if n == 0 {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return 0, err
+		}
+		return 0, nil
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// Prune deletes fixed entries from known-failures.txt by line number, preserving other lines.
+func Prune(crateDir string, fixed []Fixed) (int, error) {
+	if len(fixed) == 0 {
+		return 0, nil
+	}
+	path := filepath.Join(crateDir, File)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	lines := strings.Split(string(raw), "\n")
+	drop := map[int]bool{}
+	for _, f := range fixed {
+		drop[f.Line] = true
+	}
+	out := make([]string, 0, len(lines))
+	for i, line := range lines {
+		if !drop[i+1] {
+			out = append(out, line)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644); err != nil {
+		return 0, err
+	}
+	return len(drop), nil
+}

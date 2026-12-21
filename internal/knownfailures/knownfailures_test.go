@@ -1,6 +1,9 @@
 package knownfailures
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseAndProgress(t *testing.T) {
 	text := "# h\nf 0123456789abcdef # comment\n\n"
@@ -18,5 +21,23 @@ func TestParseAndProgress(t *testing.T) {
 	p.Redact()
 	if p.Line() != "passing 2, known-failing 1, failing 3 of 6 cases" || p.Fixed[0].Entry != "f abc" || len(p.FixedLines()) != 1 {
 		t.Fatalf("p=%+v", p)
+	}
+}
+
+func TestListingAndPrune(t *testing.T) {
+	text, n := Listing([]Mismatch{{Fn: "f", Args: []any{"x"}}, {Fn: "f", Args: []any{"x"}}, {Fn: "g", Args: 1}})
+	if n != 2 || !strings.Contains(text, "f ") || !strings.Contains(text, "# f([") {
+		t.Fatalf("n=%d text=%q", n, text)
+	}
+	dir := t.TempDir()
+	if _, err := Write(dir, []Mismatch{{Fn: "f", Args: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Prune(dir, []Fixed{{Line: 5}}); err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	got, _ := Read(dir)
+	if len(got) != 0 {
+		t.Fatalf("left entries: %+v", got)
 	}
 }
