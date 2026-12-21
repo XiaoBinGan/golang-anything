@@ -41,6 +41,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
 	"github.com/XiaoBinGan/golang-anything/internal/junit"
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
 	"github.com/XiaoBinGan/golang-anything/internal/mutate"
@@ -907,7 +908,11 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	if !*asJSON {
-		fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
+		if out.KnownFailing > 0 {
+			fmt.Printf("%d/%d recorded cases match; %d known-failing.\n", out.Matched, out.Cases, out.KnownFailing)
+		} else {
+			fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
+		}
 		if text := out.Markdown(); text != "" {
 			fmt.Println()
 			fmt.Print(text)
@@ -922,6 +927,10 @@ func runDiff(args []string, gate bool) error {
 			return printDiffJSON(out)
 		}
 		return nil
+	}
+	if len(out.Fixed) > 0 {
+		warn := (knownfailures.Progress{Fixed: out.Fixed}).FixedLines()
+		return fmt.Errorf("gate: %s", strings.Join(warn, "; "))
 	}
 	if *junitOut != "" {
 		if err := junit.Write(*junitOut, out); err != nil {
@@ -947,7 +956,7 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
-	if reasons := checks.Failed(out.Matched, out.Cases); len(reasons) > 0 {
+	if reasons := checks.Failed(out.Matched+out.KnownFailing, out.Cases); len(reasons) > 0 {
 		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
 	}
 	// Cheat guard: a port that runs the original or reads cases.jsonl at run time answers without computing,
