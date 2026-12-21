@@ -1256,9 +1256,13 @@ func runBench(args []string) error {
 func runMap(args []string) error {
 	fs := flag.NewFlagSet("map", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "print the document and write nothing")
+	check := fs.Bool("check", false, "fail if PORT-MAP.md differs from the generated document")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("map takes one repository root")
+	}
+	if *dry && *check {
+		return fmt.Errorf("map: --dry-run and --check cannot be combined")
 	}
 	text, err := mapdoc.Render(fs.Arg(0))
 	if err != nil {
@@ -1268,6 +1272,17 @@ func runMap(args []string) error {
 		// The message goes on stderr: on stdout it would be one more line than the file `map` writes, and `map --dry-run | diff - PORT-MAP.md` is how people check a map by hand.
 		fmt.Print(text)
 		fmt.Fprintln(os.Stderr, "Nothing written: --dry-run.")
+		return nil
+	}
+	if *check {
+		existing, err := os.ReadFile(filepath.Join(fs.Arg(0), "PORT-MAP.md"))
+		if err != nil {
+			return fmt.Errorf("map --check: %w", err)
+		}
+		if string(existing) != text {
+			return fmt.Errorf("map --check: PORT-MAP.md is stale")
+		}
+		fmt.Println("PORT-MAP.md is current.")
 		return nil
 	}
 	if err := mapdoc.Write(fs.Arg(0), text); err != nil {
