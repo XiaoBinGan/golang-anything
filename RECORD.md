@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（494 条）
+## 四、让检查本身可信（495 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port rules parsing and encoding behavior**
+  - 源码级迁移：按 upstream `src/rules.rs` 补 bullet 续行、空白折叠、BOM/UTF-16 编码、保留手工内容与 prompt section。
+  - 实现：internal/rules/rules.go + rules_extra_test.go；保留原有 File/Add/Outcome API。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port tolerance rules to Go**
   - 源码级迁移首个独立模块：按 rust-anything `src/tolerance.rs` 实现 Check/CheckBounded/Near/SplitNumbers/LineClose。
   - 集成：diff 数值比较改用 tolerance.Near，保留 -0/NaN 特殊处理；新增包测试与 diff 回归测试。

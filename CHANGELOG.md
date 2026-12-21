@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `rules.rs` 行为**：rules 支持 bullet 续行与空白折叠、UTF-8 BOM/UTF-16LE/BE 读取并保持编码追加、保留手工文件内容、`Section` 渲染；新增 rules 测试。
 - **源码级移植 `tolerance.rs` 核心**：新增 `internal/tolerance`（Check/CheckBounded/Near/SplitNumbers/LineClose）并让 diff 数值比较使用 `tolerance.Near`；保留 diff 的 -0/NaN 既有语义。
 - **`package --dry-run`**：只生成/列出将要写入的包文件路径，不改磁盘、不删旧 stamp。
 - **Go 源语言标量切片支持（P2）**：支持 `[]int`、`[]int64`、`[]uint8`、`[]byte`、`[]string`、`[]bool` 参数，含 typed stub、record `--inputs` 切片字面量和 synth 表；Go fixture 端到端 gate 达 167/167，Sum 通过，Split/Generic 仍 blocked。
