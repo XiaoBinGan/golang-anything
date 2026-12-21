@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（485 条）
+## 四、让检查本身可信（486 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: accept positional bench compare files**
+  - A2 审计：上游 `bench --compare BEFORE AFTER`；当前只接受重复旗标。
+  - 实现：len(compare)==1 且有一个位置参数时补成 before/after；其余参数校验保持不变。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: accept numeric seconds for app timeouts**
   - A2 审计：上游 app timeout 用整数秒；当前 flag.Duration 要求 Go duration 单位。
   - 实现：durationValue 同时解析整数秒和 duration，接入 app record/replay/capture。

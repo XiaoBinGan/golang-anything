@@ -85,7 +85,7 @@ func TestBenchCompareRejectsExtraPositionalsAndRunFlags(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--compare", "before.json", "--compare", "after.json", "crate"}, "takes no positional arguments"},
+		{[]string{"--compare", "before.json", "--compare", "after.json", "crate"}, "needs two files"},
 		{[]string{"--compare", "before.json", "--compare", "after.json", "--min-ms", "5"}, "does not accept run flags"},
 		{[]string{"--compare", "before.json", "--compare", "after.json", "--repeat", "2"}, "does not accept run flags"},
 	} {

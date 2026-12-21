@@ -1183,11 +1183,11 @@ func runBench(args []string) error {
 	fs.Var(&compare, "compare", "two saved bench JSON files to compare (before, after)")
 	parseInterspersedFlags(fs, args)
 	if len(compare) > 0 {
-		if len(compare) != 2 {
-			return fmt.Errorf("bench --compare needs two files: before and after")
+		if len(compare) == 1 && fs.NArg() == 1 {
+			compare = append(compare, fs.Arg(0))
 		}
-		if fs.NArg() != 0 {
-			return fmt.Errorf("bench --compare takes no positional arguments; pass the two files with --compare before --compare after")
+		if len(compare) != 2 || fs.NArg() != 0 {
+			return fmt.Errorf("bench --compare needs two files: --compare BEFORE AFTER or --compare BEFORE --compare AFTER")
 		}
 		var runFlags []string
 		fs.Visit(func(f *flag.Flag) {
