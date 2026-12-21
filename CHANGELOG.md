@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`record --pin-clock` 接线**：Python/JS/TS 录制器写入并读取 pinned.json、应用 NOW_MS/SEED/TZ 环境；其他语言明确拒绝；保留已选 pin 值。
 - **源码级移植 known_failures 历史**：internal/knownfailures 增加 Run、ReadHistory、Append（同 tail 替换、保留最近 100 条）、GetHistoryReport 与 HistoryText。
 - **diff known-failures 更新 flags**：新增 `--write-known-failures`（列出当前全部失败、替换列表）与 `--prune-known-failures`（删除已失效条目）；gate 不接受更新 flags，两者互斥。
 - **源码级移植 known_failures 写回/裁剪**：internal/knownfailures 增加 Listing、Write、Prune，保留手工注释并按行删除 fixed 条目。

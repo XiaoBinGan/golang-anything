@@ -550,6 +550,7 @@ func runRecord(args []string) error {
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
+	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() > 1 {
 		return fmt.Errorf("record takes at most one crate folder")
@@ -588,7 +589,7 @@ func runRecord(args []string) error {
 		}
 	}
 	sum, err := record.Run(record.Options{
-		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command, Timeout: *timeout,
+		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
 	})
 	if err != nil {
 		return err

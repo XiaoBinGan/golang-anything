@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（514 条）
+## 四、让检查本身可信（515 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire pinned clock into record**
+  - 集成：record.Options.PinClock、main record --pin-clock；仅 Python/JS/TS，写/复用 pinned.json 并应用 pinned 环境。
+  - 工具：已有 pin 包 Load/Save/ApplyEnviron；未实现语言明确报错。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port known-failures history to Go**
   - 源码级迁移：补 known_failures.rs 的 Run、progress.jsonl 读取/追加、tail 替换、100 条上限与文本报告。
   - 测试：历史 tail 替换与追加回归。

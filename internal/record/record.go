@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
+	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,6 +236,8 @@ type Options struct {
 	TestCommand []string
 	// Timeout bounds the whole run; a pathological case must not hang it.
 	Timeout time.Duration
+	// PinClock writes pinned.json and passes the pinned clock/PRNG environment to the recorder.
+	PinClock bool
 }
 
 // Summary is what `record` prints.
@@ -940,6 +943,27 @@ func Run(opts Options) (Summary, error) {
 		// V8 writes one coverage file per process; reading it after the run says how much of the unit the
 		// recorded cases actually reached.
 		cmd.Env = append(os.Environ(), "NODE_V8_COVERAGE="+nodeCovDir)
+	}
+	var pinCfg *pin.Pin
+	if opts.PinClock {
+		ext := strings.ToLower(filepath.Ext(opts.Unit.Files[0]))
+		if ext != ".py" && ext != ".ts" && ext != ".js" {
+			return Summary{}, fmt.Errorf("record --pin-clock covers Python and JS/TS units only, not %s", ext)
+		}
+		pinCfg, err = pin.Load(opts.CrateDir)
+		if err != nil {
+			return Summary{}, err
+		}
+		if pinCfg == nil {
+			p := pin.Default()
+			if err := pin.Save(opts.CrateDir, p); err != nil {
+				return Summary{}, err
+			}
+			pinCfg = &p
+		}
+	}
+	if pinCfg != nil {
+		cmd.Env = pin.ApplyEnviron(cmd.Env, pinCfg)
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
