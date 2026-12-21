@@ -231,6 +231,7 @@ var flagValueFlags = map[string]bool{
 	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
 	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
 	"unit": true, "version": true, "float-tolerance": true, "root": true, "o": true,
+	"profile": true, "api": true, "ndk": true, "jni-libs": true,
 }
 
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
@@ -1083,11 +1084,23 @@ func runBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
 	fast := fs.Bool("fast", false, "also build the in-process bridge (c-shared library + N-API addon)")
 	nodeInclude := fs.String("node-include", "", "folder holding node_api.h (found automatically)")
+	profile := fs.String("profile", "host", "build profile: host or android")
+	var abis multiValue
+	fs.Var(&abis, "abi", "Android ABI (repeatable)")
+	api := fs.Int("api", 0, "Android API level")
+	ndk := fs.String("ndk", "", "Android NDK root")
+	jniLibs := fs.String("jni-libs", "", "Android JNI library output directory")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("build takes one crate folder")
 	}
 	dir := fs.Arg(0)
+	if *profile != "host" && *profile != "android" {
+		return fmt.Errorf("build: unknown --profile %q (host or android)", *profile)
+	}
+	if *profile == "android" || len(abis) > 0 || *api != 0 || *ndk != "" || *jniLibs != "" {
+		return fmt.Errorf("build: --profile android and Android flags are not implemented yet; host build is available")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "cmd", "portctl")); err != nil {
 		// bridge writes cmd/portctl and answer.go; before that `go build ./cmd/portctl` answered
 		// "stat .../cmd/portctl: directory not found" wrapped in "building the port: exit status 1".

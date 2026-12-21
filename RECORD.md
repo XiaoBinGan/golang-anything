@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（486 条）
+## 四、让检查本身可信（487 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add build profile compatibility flags**
+  - A2 审计：上游 build 支持 profile/abi/api/ndk/jni-libs；当前无这些 flags。
+  - 实现：解析 flags，host 延续现有构建；android/相关 flags 返回明确未实现；不静默忽略。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: accept positional bench compare files**
   - A2 审计：上游 `bench --compare BEFORE AFTER`；当前只接受重复旗标。
   - 实现：len(compare)==1 且有一个位置参数时补成 before/after；其余参数校验保持不变。
