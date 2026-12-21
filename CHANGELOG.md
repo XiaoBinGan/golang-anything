@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`package --json/-o`**：支持输出 pkg.Outcome JSON 与 `-o` 作为 `--out` 别名。
 - **`map --check`**：比较生成的 PORT-MAP.md 与现有文件，缺失或过期时返回非零；`--dry-run` 与 `--check` 互斥。
 - **`build --profile/--abi/--api/--ndk/--jni-libs` 兼容入口**：接受 host/android profile 与 Android flags；android 明确报未实现，host 仍执行原构建。
 - **`bench --compare BEFORE AFTER` 兼容**：除重复 `--compare` 外，支持上游两个位置值形式；仍拒绝运行 flags 和多余位置参数。

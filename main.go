@@ -3060,20 +3060,34 @@ func runReport(args []string) error {
 func runPackage(args []string) error {
 	fs := flag.NewFlagSet("package", flag.ExitOnError)
 	out := fs.String("out", "", "output folder; defaults to <crate>/package")
+	short := fs.String("o", "", "alias for --out")
 	name := fs.String("name", "", "package name; defaults to the crate folder")
 	version := fs.String("version", "", "package version; defaults to 0.1.0 with a note")
 	shape := fs.String("shape", "library", "library, cli or service")
 	original := fs.String("original", "", "for a CLI: the npm package to fall back to, as name@version")
+	jsonOut := fs.Bool("json", false, "print the package outcome as JSON")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("package takes one crate folder")
 	}
+	outDir := *out
+	if outDir == "" {
+		outDir = *short
+	}
 	res, err := pkg.Run(pkg.Options{
-		CrateDir: fs.Arg(0), Out: *out, Name: *name, Version: *version,
+		CrateDir: fs.Arg(0), Out: outDir, Name: *name, Version: *version,
 		Shape: *shape, Original: *original,
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
 	}
 	fmt.Printf("%s %s (%s) → %s\n", res.Name, res.Version, res.Shape, res.Out)
 	for _, f := range res.Files {
