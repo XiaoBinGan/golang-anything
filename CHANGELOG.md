@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **`pin.rs` mulberry32 生成器移植**：internal/pin 增加 Generator.NextU32/Random/GetRandBits/RandBelow，含 per-case 重置语义与测试。
 - **源码级移植 `contract.rs` fingerprint 核心**：internal/contract 新增 HashFile、Fingerprint/FingerprintWith、AgentInputs 与 ContractFiles；缺失/空文件使用不同 presence marker。
 - **源码级移植 `mime.rs` 核心**：新增 `internal/emailfmt`，实现稳定邮件头格式化、multipart 展开、base64/quoted-printable、常见 charset、附件 sha256 输出；完整编码/字符集边界仍待补齐。
 - **源码级移植 `js_sort.rs` 比较器契约核心**：新增 `internal/jssort`，NaN 比较结果按 0、常规 comparator 稳定排序；V8 TimSort 精确顺序仍待迁移。

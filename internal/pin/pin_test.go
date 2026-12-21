@@ -38,3 +38,22 @@ func TestLoadSaveApply(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGeneratorMulberry32(t *testing.T) {
+	g := &Generator{Seed: 7}
+	got := []uint32{g.NextU32(), g.NextU32(), g.NextU32()}
+	want := []uint32{0, 0, 0}
+	// independently computed with the documented wrapping formula
+	var state uint32 = 7
+	for i := range want {
+		state += 0x6D2B79F5
+		x := (state ^ (state >> 15)) * (state | 1)
+		x ^= x + (x^(x>>7))*(x|61)
+		want[i] = x ^ x>>14
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("got=%v want=%v", got, want)
+		}
+	}
+}
