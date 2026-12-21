@@ -17,6 +17,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
+	"github.com/XiaoBinGan/golang-anything/internal/mismatch"
 	tolpkg "github.com/XiaoBinGan/golang-anything/internal/tolerance"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/wire"
@@ -53,10 +55,16 @@ type Outcome struct {
 	// Cases counts, per function, the recorded cases: an export with none of these is a port nothing
 	// ever asked a question about.
 	PerFn map[string]int `json:"cases_by_fn,omitempty"`
+	// KnownFailing counts failures listed in known-failures.txt.
+	KnownFailing int `json:"known_failing,omitempty"`
+	// Fixed lists listed failures that now pass or are absent; gate still rejects them.
+	Fixed []knownfailures.Fixed `json:"fixed_known_failures,omitempty"`
 }
 
 // Passed is the sentence `gate` and a person both want.
-func (o Outcome) Passed() bool { return len(o.Missing) == 0 && o.Matched == o.Cases && o.Cases > 0 }
+func (o Outcome) Passed() bool {
+	return len(o.Missing) == 0 && len(o.Fixed) == 0 && o.Matched+o.KnownFailing == o.Cases && o.Cases > 0
+}
 
 // Run builds nothing: it runs the generated driver over the recorded cases and compares.
 func Run(opts Options) (Outcome, error) {
@@ -83,6 +91,15 @@ func Run(opts Options) (Outcome, error) {
 		byCall[callKey(a.Fn, a.Args)] = a
 	}
 	out := Outcome{Cases: len(recorded), ErrorCases: map[string]int{}, PerFn: map[string]int{}}
+	knownEntries, err := knownfailures.Read(opts.CrateDir)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("known-failures.txt: %w", err)
+	}
+	knownIndex := map[string]int{}
+	for i, e := range knownEntries {
+		knownIndex[e.Name+" "+e.Case] = i
+	}
+	usedKnown := make([]bool, len(knownEntries))
 	for _, want := range recorded {
 		if want.Err != "" {
 			out.ErrorCases[want.Fn]++
@@ -101,6 +118,9 @@ func Run(opts Options) (Outcome, error) {
 		if why := sameWith(want, got, tolerance, opts.Messages); why == "" {
 			out.Matched++
 			continue
+		} else if idx, ok := knownIndex[want.Fn+" "+mismatch.Hash(want.Args)]; ok {
+			out.KnownFailing++
+			usedKnown[idx] = true
 		} else if len(out.Mismatch) < shown {
 			out.Mismatch = append(out.Mismatch, Mismatch{
 				Fn:       want.Fn,
@@ -119,6 +139,11 @@ func Run(opts Options) (Outcome, error) {
 	}
 	sort.Strings(keys)
 	out.Missing = keys
+	for i, e := range knownEntries {
+		if !usedKnown[i] {
+			out.Fixed = append(out.Fixed, knownfailures.Fixed{Line: e.Line, Entry: e.Written})
+		}
+	}
 	return out, nil
 }
 

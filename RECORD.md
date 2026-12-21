@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（509 条）
+## 四、让检查本身可信（510 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: apply known failures in diff**
+  - 集成：diff.Run 读取 known-failures.txt，按 fn + mismatch canonical hash 匹配，KnownFailing 计数并移出 mismatch。
+  - 语义：listed-but-fixed 进入 Fixed，Outcome.Passed 继续失败；新增 known-failure 回归测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port mismatch canonical hash to Go**
   - 源码级迁移：按 upstream `src/mismatch.rs` 实现 canonical JSON + FNV-64 + 16 位 hash。
   - 测试：对象键顺序不影响结果，字符串可区分。

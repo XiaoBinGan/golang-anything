@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"strings"
 	"testing"
 
@@ -131,5 +132,21 @@ func TestIsPanicMismatchDoesNotAcceptPanics(t *testing.T) {
 	}
 	if IsPanicMismatch(Mismatch{Got: "7"}) {
 		t.Error("a normal answer was called a panic")
+	}
+}
+
+func TestKnownFailuresCountAsPassedOnlyWhenListed(t *testing.T) {
+	o := Outcome{Cases: 2, KnownFailing: 1, Matched: 1}
+	if !o.Passed() {
+		t.Fatal("known failing case should count as accepted")
+	}
+	o.Matched = 0
+	if o.Passed() {
+		t.Fatal("unlisted failing case passed")
+	}
+	o.KnownFailing = 2
+	o.Fixed = []knownfailures.Fixed{{Line: 1, Entry: "f abc"}}
+	if o.Passed() {
+		t.Fatal("fixed known failure must fail gate")
 	}
 }
