@@ -54,6 +54,8 @@ type Options struct {
 	Platforms []Platform
 	// Original is the npm package the CLI front door falls back to, as name@version.
 	Original string
+	// DryRun lists the files that would be written without touching disk.
+	DryRun bool
 }
 
 // Outcome lists what was written.
@@ -104,13 +106,15 @@ func Run(opts Options) (Outcome, error) {
 	}
 
 	prev, _ := readStamp(out)
-	files, err := write(out, m, name, version, shape, platforms, opts.Original)
+	files, err := write(out, m, name, version, shape, platforms, opts.Original, opts.DryRun)
 	if err != nil {
 		return Outcome{}, err
 	}
 	// A rerun replaces only what the previous run wrote: a person's own files stay.
-	if err := removeStale(out, prev.Files, files); err != nil {
-		return Outcome{}, err
+	if !opts.DryRun {
+		if err := removeStale(out, prev.Files, files); err != nil {
+			return Outcome{}, err
+		}
 	}
 
 	names := make([]string, len(platforms))
@@ -118,6 +122,10 @@ func Run(opts Options) (Outcome, error) {
 		names[i] = p.NPM
 	}
 	res := Outcome{Out: out, Name: name, Version: version, Shape: shape, Platforms: names, Files: files, Notes: notes}
+	if opts.DryRun {
+		res.Notes = append(res.Notes, "dry run: no files were written")
+		return res, nil
+	}
 	raw, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return Outcome{}, err
@@ -129,15 +137,17 @@ func Run(opts Options) (Outcome, error) {
 }
 
 // write lays out every file the shape needs and returns their paths relative to out.
-func write(out string, m manifest, name, version, shape string, platforms []Platform, original string) ([]string, error) {
+func write(out string, m manifest, name, version, shape string, platforms []Platform, original string, dry bool) ([]string, error) {
 	var files []string
 	write := func(rel, body string) error {
-		path := filepath.Join(out, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			return err
+		if !dry {
+			path := filepath.Join(out, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				return err
+			}
 		}
 		files = append(files, rel)
 		return nil

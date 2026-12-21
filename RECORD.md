@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（492 条）
+## 四、让检查本身可信（493 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add package dry-run**
+  - A2 审计：上游 package 支持 `--dry-run`；当前直接写盘。
+  - 实现：pkg.Options.DryRun 跳过 write/removeStale/stamp，main 增加 --dry-run；保留 --json/文本。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: support Go scalar slice parameters**
   - D1-P2：Go 源语言标量切片参数与 trailing error 端到端支持；拒绝切片返回、[]float64、[]rune、[][]T、[]any 等。
   - 实现：internal/ts/go.go、scaffold、record/go_recorder.go 与测试；Go fixture gate 167/167，Sum 通过。
