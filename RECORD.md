@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（497 条）
+## 四、让检查本身可信（498 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port walk path helpers to Go**
+  - 源码级迁移：按 upstream `src/walk.rs` 实现 Canonical、ResolveRoot/ResolveWorkloadRoot、file URL、drive 与 never-source 目录。
+  - 实现：internal/walk/walk.go + 测试；完整 gitignore/parallel walker 仍待迁移并明确记录。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port source map v3 reader to Go**
   - 源码级迁移：按 upstream `src/sourcemap.rs` 实现 v3 map 解析、VLQ、sourceRoot/file URL、Original 与 Changed。
   - 实现：internal/sourcemap/sourcemap.go + 测试；保留 index map 未读取等错误语义。

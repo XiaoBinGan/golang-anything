@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `walk.rs` 路径核心**：新增 `internal/walk`，支持 Canonical/ResolveRoot/ResolveWorkloadRoot、file URL 判定与路径解码、Windows drive 判定、never-source 目录；完整 gitignore walker 仍待迁移。
 - **源码级移植 `sourcemap.rs` 核心**：新增 `internal/sourcemap`，支持 v3 map、sourceRoot、VLQ mappings、Original 查询、OnlySource、Changed 与 data/file URL；配套测试。
 - **源码级移植 `state.rs` 核心**：新增 `internal/state`，实现 schema、UTC timestamp、Stamp、原子 Save 与 Load；覆盖 last-gate/last-diff/last-mutation 路径常量。
 - **源码级移植 `rules.rs` 行为**：rules 支持 bullet 续行与空白折叠、UTF-8 BOM/UTF-16LE/BE 读取并保持编码追加、保留手工文件内容、`Section` 渲染；新增 rules 测试。
