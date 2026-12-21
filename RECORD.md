@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（504 条）
+## 四、让检查本身可信（505 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port contract fingerprint core to Go**
+  - 源码级迁移：按 upstream `src/contract.rs` 实现 HashFile、Fingerprint/FingerprintWith、AgentInputs 与 ContractFiles。
+  - 语义：missing 与 empty 使用不同 presence marker；新增 digest cache 参数与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port email formatter core to Go**
   - 源码级迁移：按 upstream `src/mime.rs` 实现 FormatEmail、头字段选择/解码、multipart、base64/QP、附件摘要。
   - 边界：完整 charset/编码边界与所有上游错误文案仍待补齐。
