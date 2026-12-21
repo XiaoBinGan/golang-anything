@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（515 条）
+## 四、让检查本身可信（516 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port cache path and size helpers to Go**
+  - 源码级迁移：按 upstream `src/cache.rs` 实现 UserCache/SharedDir/Size/Human。
+  - 边界：共享 target 所有权/清理算法仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: wire pinned clock into record**
   - 集成：record.Options.PinClock、main record --pin-clock；仅 Python/JS/TS，写/复用 pinned.json 并应用 pinned 环境。
   - 工具：已有 pin 包 Load/Save/ApplyEnviron；未实现语言明确报错。
