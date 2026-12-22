@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `analyze/order.rs` 计划类型**：internal/analyze 新增 Action、Check、Evidence、Plan 常量和 JSON 结构；排序/评分逻辑仍待迁移。
 - **ts/scan platform_of 迁移**：internal/ts 增加 node builtins/UI packages 表与 PlatformOf（node:、源码 builtin 子路径、vscode、UI 包）。
 - **源码级移植 `ts/scan.rs` 事实类型核心**：internal/ts 新增 FileFacts、Decoded、Platform 与 DecodedInputAdvice，并给 Import 增加 type_only；实际 AST 扫描逻辑仍待迁移。
 - **源码级移植 `ts/mod.rs` component 核心**：internal/ts 新增 IsComponent 与 ScriptOf（Vue/Svelte/Astro script 抽取并保留行号）。
