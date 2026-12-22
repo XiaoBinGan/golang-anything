@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Port TS export effects and constructor stdout tracking**：TS export effects 与 constructor stdout 跟踪：新增 Mutates/Prints/Calls/Warnings，AST effect blocker、参数回调、构造器/类/CommonJS effects、ObservedEffects/ClassesWithStdout 等测试。
+- **feat: port audit writers and switch policy**：audit writers/policy：record/dirty、relative/unitEntry、Switched、Gate、Wired、Lifted、LastSwitch 与相关测试；未接 CLI。
+- **walk: port parallel walks and remaining ignore boundaries**：walk 并行遍历与剩余边界：64 目录后并行、线程/排序、without_ignore/NEVER、bridge/port 排除、.jj/Git worktree、全局 excludes/配置优先级与并发测试。
 - **wire: port typed schemas and binary codec**：internal/wire 新增 Ty/Schema（15 变体）与 SchemaExpr、小端二进制 Reader/Writer、Schema 驱动 ReadValue/WriteValue、Struct/Map/List/Opt/Tuple/Num/Str16/OptJs/Obj/Map16/Dyn 及 JS tagged dynamic 编解码；保留原 Decode API。
 - **feat: port analyze next pick and ranking**：NextSteps 推荐/排序：按 StartHere 产出 Next，推导 Plan/Check/Advice、look_at、deferred 汇总与并列排序测试。
 - **feat: port analyze runtime plan ordering**：Plans/PlanFor 运行时计划排序：InternalDeps 图、Tarjan SCC、wave、最近检查传播、风险/冲突 Evidence 与排序测试。

@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（571 条）
+## 四、让检查本身可信（574 条）
 
+- **Port TS export effects and constructor stdout tracking**
+  - 源码级迁移：TS export effects 与 constructor stdout 跟踪：新增 Mutates/Prints/Calls/Warnings，AST effect blocker、参数回调、构造器/类/CommonJS effects、ObservedEffects/ClassesWithStdout 等测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port audit writers and switch policy**
+  - 源码级迁移：audit writers/policy：record/dirty、relative/unitEntry、Switched、Gate、Wired、Lifted、LastSwitch 与相关测试；未接 CLI。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **walk: port parallel walks and remaining ignore boundaries**
+  - 源码级迁移：walk 并行遍历与剩余边界：64 目录后并行、线程/排序、without_ignore/NEVER、bridge/port 排除、.jj/Git worktree、全局 excludes/配置优先级与并发测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **wire: port typed schemas and binary codec**
   - 源码级迁移：internal/wire 新增 Ty/Schema（15 变体）与 SchemaExpr、小端二进制 Reader/Writer、Schema 驱动 ReadValue/WriteValue、Struct/Map/List/Opt/Tuple/Num/Str16/OptJs/Obj/Map16/Dyn 及 JS tagged dynamic 编解码；保留原 Decode API。
   - 边界：未移植 Rust 源码生成器/辅助函数与 wrapper 接线；现有 Decode JSON 协议保持兼容。
