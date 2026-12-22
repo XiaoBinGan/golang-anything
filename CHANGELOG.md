@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **fix: update capture negative probe for upstream listener output**：负向探针兼容 app capture 新版 `Capturing on http://...` 输出，并从监听地址剥离协议前缀；避免 gate 在 capture 控制项挂起。
 - **frontdoor: port HTTP route parsing and overlap checks**：frontdoor HTTP routes：ParseRoute、Route.Key/HasParams、CheckRoutes 跨 unit/同次重叠拒绝、参数冲突与路由测试。
 - **recording: port saved invocation helpers**：recording invocation：Invocation/SaveInvocation/SavedInvocation、recorded-from 保序保存、相对 cwd 解析与诊断测试。
 - **obligations: add semantic code digests and owner helpers**：obligations code：FNV fingerprint、IDOwner、CodeSource/Owner/Digest、Go body token 归一化与 cgo/无 cgo 测试。

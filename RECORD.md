@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（599 条）
+## 四、让检查本身可信（600 条）
 
+- **fix: update capture negative probe for upstream listener output**
+  - 修复：负向探针兼容 app capture 新版 `Capturing on http://...` 输出，并从监听地址剥离协议前缀；避免 gate 在 capture 控制项挂起。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **frontdoor: port HTTP route parsing and overlap checks**
   - 源码级迁移：frontdoor HTTP routes：ParseRoute、Route.Key/HasParams、CheckRoutes 跨 unit/同次重叠拒绝、参数冲突与路由测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

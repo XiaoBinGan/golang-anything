@@ -1867,8 +1867,8 @@ p = subprocess.Popen([go, "app", "capture", "--upstream", "127.0.0.1:%d" % port,
                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 addr = None
 for line in p.stderr:
-    if "capture listening on" in line:
-        addr = line.strip().split()[-1]
+    if "Capturing on" in line or "capture listening on" in line:
+        addr = line.strip().split()[-1].removeprefix("http://")
         break
 if not addr:
     o, e = p.communicate(timeout=10)
