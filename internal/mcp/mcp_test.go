@@ -228,3 +228,126 @@ func TestDoctorAsksTheParserLookup(t *testing.T) {
 		t.Error("a helper sits beside the test binary but ParserPath does not find it")
 	}
 }
+
+// initialize negotiates the revision: one the server speaks is echoed, one it does not (or no
+// string at all) is answered with the server's own protocolVersion.
+func TestInitializeNegotiatesProtocolVersion(t *testing.T) {
+	replies := run(t,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"initialize","params":{"protocolVersion":42}}`,
+	)
+	want := []string{"2025-06-18", "2025-03-26", "2024-11-05", protocolVersion, protocolVersion, protocolVersion}
+	if len(replies) != len(want) {
+		t.Fatalf("want %d replies, got %d: %+v", len(want), len(replies), replies)
+	}
+	for i, version := range want {
+		got := replies[i]["result"].(map[string]any)["protocolVersion"]
+		if got != version {
+			t.Errorf("reply %d: protocolVersion is %v, want %s", i, got, version)
+		}
+	}
+}
+
+const statelessMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+	`"io.modelcontextprotocol/clientInfo":{"name":"test","version":"0"},` +
+	`"io.modelcontextprotocol/clientCapabilities":{}}`
+
+// A client of the stateless revision sends no initialize: server/discover names the versions and
+// capabilities, tools/list and tools/call work with the version in _meta, and every result says it
+// is complete and names the server.
+func TestStatelessClientsDiscoverListAndCallToolsWithoutInitialize(t *testing.T) {
+	replies := run(t,
+		`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{`+statelessMeta+`}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{`+statelessMeta+`}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope","arguments":{},`+statelessMeta+`}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"ping","params":{`+statelessMeta+`}}`,
+	)
+	if len(replies) != 4 {
+		t.Fatalf("want 4 replies, got %d: %+v", len(replies), replies)
+	}
+	discover := replies[0]["result"].(map[string]any)
+	if discover["capabilities"].(map[string]any)["tools"] == nil {
+		t.Errorf("discover does not advertise tools: %+v", discover)
+	}
+	versions := discover["supportedVersions"].([]any)
+	if len(versions) != 4 || versions[0] != "2026-07-28" || versions[3] != "2024-11-05" {
+		t.Errorf("supportedVersions: %+v", versions)
+	}
+	list := replies[1]["result"].(map[string]any)
+	if len(list["tools"].([]any)) == 0 {
+		t.Errorf("tools/list is empty: %+v", list)
+	}
+	call := replies[2]["result"].(map[string]any)
+	if call["isError"] != true {
+		t.Errorf("an unknown tool should fail in the content: %+v", call)
+	}
+	for i, cached := range []bool{true, true, false, false} {
+		result := replies[i]["result"].(map[string]any)
+		if result["resultType"] != "complete" {
+			t.Errorf("reply %d has no complete resultType: %+v", i, result)
+		}
+		meta, _ := result["_meta"].(map[string]any)
+		info, _ := meta["io.modelcontextprotocol/serverInfo"].(map[string]any)
+		if info["name"] != "golang-anything" {
+			t.Errorf("reply %d does not name the server in _meta: %+v", i, result)
+		}
+		_, hasTTL := result["ttlMs"]
+		_, hasScope := result["cacheScope"]
+		if hasTTL != cached || hasScope != cached {
+			t.Errorf("reply %d: cache fields present ttl=%v scope=%v, want %v: %+v", i, hasTTL, hasScope, cached, result)
+		}
+	}
+}
+
+// Stateless requests whose _meta lacks a required field are invalid params; an unsupported version
+// is -32022 with the versions the server speaks. Legacy requests and initialize are unchanged.
+func TestStatelessRequestsWithBadMetaAreRefused(t *testing.T) {
+	full := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+		`"io.modelcontextprotocol/clientCapabilities":{}}`
+	replies := run(t,
+		// unsupported version
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		// no clientCapabilities object
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+		// server/discover without _meta
+		`{"jsonrpc":"2.0","id":3,"method":"server/discover","params":{}}`,
+		// legacy tools/list: no _meta, no stateless envelope
+		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`,
+		// initialize stays legacy even with stateless _meta; its requested 2026-07-28 is not an
+		// initialize revision, so the server's own protocolVersion is the answer
+		`{"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":"2026-07-28",`+full+`}}`,
+	)
+	if len(replies) != 5 {
+		t.Fatalf("want 5 replies, got %d: %+v", len(replies), replies)
+	}
+	old := replies[0]["error"].(map[string]any)
+	if old["code"].(float64) != -32022 {
+		t.Errorf("unsupported version: %+v", old)
+	}
+	data := old["data"].(map[string]any)
+	if data["requested"] != "1900-01-01" {
+		t.Errorf("requested: %+v", data)
+	}
+	supported := data["supported"].([]any)
+	if len(supported) != 4 || supported[0] != "2026-07-28" {
+		t.Errorf("supported: %+v", supported)
+	}
+	if replies[1]["error"].(map[string]any)["code"].(float64) != -32602 {
+		t.Errorf("missing clientCapabilities should be invalid params: %+v", replies[1])
+	}
+	if replies[2]["error"].(map[string]any)["code"].(float64) != -32602 {
+		t.Errorf("server/discover without _meta should be invalid params: %+v", replies[2])
+	}
+	legacy := replies[3]["result"].(map[string]any)
+	if _, ok := legacy["_meta"]; ok {
+		t.Errorf("legacy tools/list grew a stateless envelope: %+v", legacy)
+	}
+	init := replies[4]["result"].(map[string]any)
+	if init["protocolVersion"] != protocolVersion || init["resultType"] != nil {
+		t.Errorf("initialize should stay legacy: %+v", init)
+	}
+}

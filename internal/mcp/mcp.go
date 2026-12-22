@@ -29,6 +29,37 @@ import (
 // Version is what the server reports at initialize.
 const Version = "0.5.0"
 
+// The MCP revisions this server speaks. A client's initialize may ask for any of them; one this
+// server does not speak is answered with protocolVersion, as the spec says. The stateless revision
+// has no initialize: every request carries its version in params._meta.
+const (
+	protocolVersion          = "2025-06-18"
+	statelessProtocolVersion = "2026-07-28"
+	versionMetaKey           = "io.modelcontextprotocol/protocolVersion"
+	capabilitiesMetaKey      = "io.modelcontextprotocol/clientCapabilities"
+	serverInfoMetaKey        = "io.modelcontextprotocol/serverInfo"
+)
+
+// supportedProtocolVersions lists the initialize revisions, newest first.
+var supportedProtocolVersions = []string{protocolVersion, "2025-03-26", "2024-11-05"}
+
+// supportedVersions is every revision the server speaks, the stateless one first.
+func supportedVersions() []string {
+	return append([]string{statelessProtocolVersion}, supportedProtocolVersions...)
+}
+
+func serverInfo() map[string]any {
+	return map[string]any{"name": "golang-anything", "version": Version}
+}
+
+// fresh is a result with the cache fields the stateless revision lets a client cache.
+func fresh(result map[string]any) map[string]any {
+	result["resultType"] = "complete"
+	result["ttlMs"] = 300000
+	result["cacheScope"] = "public"
+	return result
+}
+
 // request is one JSON-RPC call.
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -48,6 +79,7 @@ type response struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 // tool is one exposed command.
@@ -291,18 +323,97 @@ func answerLine(line []byte, enc *json.Encoder, log io.Writer) (error, bool) {
 	return nil, true
 }
 
+// paramsObject is params as an object, or nil when it is missing or not an object.
+func paramsObject(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var params map[string]any
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil
+	}
+	return params
+}
+
+// metaOf returns params._meta when it is an object.
+func metaOf(params map[string]any) map[string]any {
+	meta, _ := params["_meta"].(map[string]any)
+	return meta
+}
+
+// statelessRefusal checks the fields a stateless request's _meta must carry: its version string
+// (-32602 when missing) and the clientCapabilities object (-32602), and answers -32022 with the
+// versions this server speaks when the version is not one of them.
+func statelessRefusal(meta map[string]any) *rpcError {
+	version, ok := meta[versionMetaKey].(string)
+	if !ok {
+		return &rpcError{Code: -32602, Message: fmt.Sprintf("`params._meta` has no `%s` string", versionMetaKey)}
+	}
+	if _, ok := meta[capabilitiesMetaKey].(map[string]any); !ok {
+		return &rpcError{Code: -32602, Message: fmt.Sprintf("`params._meta` has no `%s` object", capabilitiesMetaKey)}
+	}
+	versions := supportedVersions()
+	for _, supported := range versions {
+		if supported == version {
+			return nil
+		}
+	}
+	return &rpcError{
+		Code:    -32022,
+		Message: "Unsupported protocol version",
+		Data:    map[string]any{"supported": versions, "requested": version},
+	}
+}
+
+// statelessResult wraps a result for the stateless revision: every result says it is complete and
+// names the server, and the list results carry the cache fields a client may honour.
+func statelessResult(method string, result map[string]any) {
+	switch method {
+	case "server/discover", "tools/list":
+		fresh(result)
+	}
+	result["resultType"] = "complete"
+	meta, _ := result["_meta"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[serverInfoMetaKey] = serverInfo()
+	result["_meta"] = meta
+}
+
 // handle answers one request; ok is false for notifications.
 func handle(req request, log io.Writer) (response, bool) {
 	reply := response{JSONRPC: "2.0", ID: req.ID}
+	params := paramsObject(req.Params)
+	meta := metaOf(params)
+	// A client that speaks the stateless revision sends no initialize: server/discover, or any
+	// request carrying the version in _meta, is answered without a handshake and refuses _meta
+	// that is missing a required field or names a version this server does not speak.
+	stateless := req.Method != "initialize" && (req.Method == "server/discover" || hasVersionMeta(meta))
+	if stateless && len(req.ID) > 0 {
+		if refused := statelessRefusal(meta); refused != nil {
+			reply.Error = refused
+			return reply, true
+		}
+	}
 	switch req.Method {
 	case "initialize":
+		version := protocolVersion
+		if asked, ok := params["protocolVersion"].(string); ok && hasString(supportedProtocolVersions, asked) {
+			version = asked
+		}
 		reply.Result = map[string]any{
-			"protocolVersion": "2024-11-05",
-			"serverInfo":      map[string]any{"name": "golang-anything", "version": Version},
+			"protocolVersion": version,
+			"serverInfo":      serverInfo(),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 		}
 	case "notifications/initialized", "initialized":
 		return response{}, false
+	case "server/discover":
+		reply.Result = map[string]any{
+			"supportedVersions": supportedVersions(),
+			"capabilities":      map[string]any{"tools": map[string]any{}},
+		}
 	case "ping":
 		reply.Result = map[string]any{}
 	case "tools/list":
@@ -332,7 +443,28 @@ func handle(req request, log io.Writer) (response, bool) {
 		}
 		reply.Error = &rpcError{Code: -32601, Message: "unknown method " + req.Method}
 	}
+	if stateless && reply.Error == nil {
+		if result, ok := reply.Result.(map[string]any); ok {
+			statelessResult(req.Method, result)
+		}
+	}
 	return reply, true
+}
+
+// hasVersionMeta reports whether _meta names a protocol version at all, whatever its type: its
+// presence marks the request as stateless, and statelessRefusal says what is wrong with it.
+func hasVersionMeta(meta map[string]any) bool {
+	_, ok := meta[versionMetaKey]
+	return ok
+}
+
+func hasString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
 
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
