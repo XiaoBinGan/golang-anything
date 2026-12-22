@@ -1,6 +1,9 @@
 package ts
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Platform is a runtime a TS/JS file depends on.
 type Platform string
@@ -58,7 +61,7 @@ func Scan(path, source string) FileFacts {
 	if err != nil {
 		return FileFacts{ParseErrors: 1}
 	}
-	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0}
+	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0, Loops: countLoops(source)}
 	if !parsed.ParseOK {
 		f.ParseErrors = 1
 	}
@@ -84,4 +87,9 @@ func Scan(path, source string) FileFacts {
 		}
 	}
 	return f
+}
+
+func countLoops(source string) int {
+	re := regexp.MustCompile(`\b(for|while)\s*\(|\bdo\s*\{`)
+	return len(re.FindAllStringIndex(source, -1))
 }

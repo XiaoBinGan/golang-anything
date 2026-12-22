@@ -33,3 +33,10 @@ func TestScanImportsAndPlatforms(t *testing.T) {
 		t.Fatalf("f=%+v", f)
 	}
 }
+
+func TestScanCountsLoops(t *testing.T) {
+	f := Scan("x.ts", "for (let i=0;i<2;i++) {}\nwhile (false) {}\n")
+	if f.Loops != 2 {
+		t.Fatalf("loops=%d f=%+v", f.Loops, f)
+	}
+}
