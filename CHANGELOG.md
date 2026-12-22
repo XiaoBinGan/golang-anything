@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `audit.rs` commit 辅助**：internal/audit 新增 Commit，读取 repo 的 short HEAD（失败返回空）；新增非仓库测试。
 - **ts/exports `ExportLocals` 核心**：internal/ts 合并 CommonJSLocals、ESM 命名导出与函数声明，返回 exported/local 名称对；复杂重赋值/类型导出仍待迁移。
 - **ts/exports `CommonJSLocals` 核心**：internal/ts 识别 exports.foo = local、module.exports.foo 与简单对象导出，返回 exported/local 对；复杂 AST/重赋值逻辑仍待迁移。
 - **ts/exports `IsCommonJS` 核心**：internal/ts 识别 `.mjs/.mts`、ESM export 与 module.exports/exports/require 形式；完整 CommonJS binding/effect AST 仍待迁移。

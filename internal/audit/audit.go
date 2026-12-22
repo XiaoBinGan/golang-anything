@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -85,4 +86,13 @@ func Read(repo string) ([]Entry, error) {
 // UTC formats seconds since the Unix epoch like rust-anything's audit::utc.
 func UTC(secs uint64) string {
 	return time.Unix(int64(secs), 0).UTC().Format("2006-01-02T15:04:05Z")
+}
+
+// Commit returns the short HEAD commit of repo, or empty when unavailable.
+func Commit(repo string) string {
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

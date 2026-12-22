@@ -7,3 +7,9 @@ func TestUTC(t *testing.T) {
 		t.Fatalf("got=%q", got)
 	}
 }
+
+func TestCommitEmptyOnNonRepo(t *testing.T) {
+	if Commit(t.TempDir()) != "" {
+		t.Fatal("expected empty commit")
+	}
+}
