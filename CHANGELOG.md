@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `analyze/next.rs` 建议核心**：internal/analyze 新增 Next 结构、Advice 的所有 Check 文案与 FormatNext；pick 决策逻辑仍待迁移。
 - **ts/scan `Scan` 接线**：internal/ts 新增 Scan，复用现有 TS 解析结果生成 imports/platforms/risks/parse errors 的 FileFacts；完整 AST decoded/循环统计仍待迁移。
 - **源码级移植 `cache.rs` clean 核心**：internal/cache 增加 Cleaned/Clean，支持 CARGO_TARGET_DIR 保护、force/dry-run、统计字节并保留 owners/lock。
 - **源码级移植 `cache.rs` publish 核心**：internal/cache 新增 Publish，将共享 target release 的 cdylib/staticlib 常见产物复制到 crate target/release；时间戳校验仍待迁移。
