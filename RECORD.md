@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（527 条）
+## 四、让检查本身可信（528 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS Node engine metadata reader core**
+  - 源码级迁移：按 upstream `src/ts/engines.rs` 实现 Wanted、包/版本文件读取与 alias 判定。
+  - 边界：ParseVersion/Satisfies 的完整 semver 逻辑仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port tsconfig path alias candidates to Go**
   - 源码级迁移：按 upstream `src/ts/tsconfig.rs` 实现 PathAlias/PathAliases.Candidates、最长前缀与 star 替换。
   - 边界：JSON5/extends/nearest 配置加载仍待迁移。

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `ts/engines.rs` Wanted 核心**：internal/ts 增加 package.json engines.node、.nvmrc/.node-version、mise.toml、.tool-versions 的 Node 版本范围读取与 alias 判断；完整 semver 解析仍待迁移。
 - **源码级移植 `ts/tsconfig.rs` candidates 核心**：internal/ts 新增 PathAlias/PathAliases 与最长前缀匹配、star 替换的 Candidates；完整 JSON5 extends/nearest 仍待迁移。
 - **源码级移植 `ts/discover.rs` 核心**：internal/ts 新增 Package/SourceFile/Workspace、Skips、ClassifyFile、Discover、package.json 依赖读取与 owning package 归属。
 - **源码级移植 `ts/deps.rs` 包名核心**：internal/ts 增加 Fit 常量与 PackageName（scope/子路径拆分）；完整 crates lookup 表仍待迁移。
