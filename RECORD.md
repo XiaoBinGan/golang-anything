@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（604 条）
+## 四、让检查本身可信（608 条）
 
+- **recording: port case outcome inspection and per-export checks**
+  - 源码级迁移：recording case inspection：OutcomeProblem、python_initialized 校验、classResult/CNotRerun、InspectCases、per-export 覆盖与诊断截断测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: manage the original server process on loopback**
+  - 源码级迁移：frontdoor original process：双栈 loopback 空闲端口、命令/Port 传递、TCP/HTTP readiness、超时重试、进程组停止与生命周期测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): trace Python modules and prove hot nesting**
+  - 源码级迁移：profile Python：cProfile module/script runner、调用者/调用图/inclusive time、Python 解析与 hot ancestor 完整性校验及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded Typer and Django/Starlette/aiohttp routes**
+  - 源码级迁移：obligations Python surfaces：Typer 命令/选项、Django path/re_path/url、Starlette/APIRouter、aiohttp routes、Blueprint/router 前缀组合与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **app: add case selection and fixed port to HTTP replay CLI**
   - 源码级迁移：app HTTP replay CLI：支持 --case 选择 capture、--port 固定端口与范围/占用预检，跨模式 flags 拒绝，新增根与 app 测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

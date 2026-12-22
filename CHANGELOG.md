@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording: port case outcome inspection and per-export checks**：recording case inspection：OutcomeProblem、python_initialized 校验、classResult/CNotRerun、InspectCases、per-export 覆盖与诊断截断测试。
+- **frontdoor: manage the original server process on loopback**：frontdoor original process：双栈 loopback 空闲端口、命令/Port 传递、TCP/HTTP readiness、超时重试、进程组停止与生命周期测试。
+- **feat(profile): trace Python modules and prove hot nesting**：profile Python：cProfile module/script runner、调用者/调用图/inclusive time、Python 解析与 hot ancestor 完整性校验及测试。
+- **obligations: port bounded Typer and Django/Starlette/aiohttp routes**：obligations Python surfaces：Typer 命令/选项、Django path/re_path/url、Starlette/APIRouter、aiohttp routes、Blueprint/router 前缀组合与测试。
 - **app: add case selection and fixed port to HTTP replay CLI**：app HTTP replay CLI：支持 --case 选择 capture、--port 固定端口与范围/占用预检，跨模式 flags 拒绝，新增根与 app 测试。
 - **harness: port batch-sweep run orchestration**：harness sweep run：BenchOptions、目标选择、SweepHost seam、锁/校验/快照/构建/计时/报告编排与失败短路测试。
 - **obligations: port bounded Python surface detectors**：obligations Python surfaces：argparse/click 命令与选项、Flask/FastAPI 路由、getenv/env、argv 检测与 unresolved 站点；纯 Python Build 接入。
