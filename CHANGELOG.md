@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat(app): group live shadow mismatches by shape**：app shadow groups：按字段/形状对 live shadow mismatch 分组，稳定计数排序、FNV group ID、空组省略与 HTTP e2e 测试。
+- **feat: port bounded whole-app planning into analyze**：analyze whole-app：EntryPoint/Dependency/Piece/Decision、Go/pyproject/composer 入口检测、运行时波形/环组件、`analyze --whole-app` 与 MCP/CLI 测试。
+- **diff: port bounded trust-change guard for cases and exports**：diff trust guard：相对 git base 检查 cases/export 修改、删除、签名变化、unit/manifest 丢失，接受列表、摘要/转义与测试。
+- **go: carry bounded string-keyed scalar maps end to end**：Go 语言支持：string-keyed scalar map 的 analyze、record、scaffold、synth、gate 端到端接入与拒绝理由测试。
 - **profile: run live Go test cpuprofile workloads**：profile Go live：识别 go test workload、注入 -cpuprofile、读取 pprof 并映射源文件/单元；拒绝非 test Go 命令与测试。
 - **obligations: port ADR journal parsing and validation**：obligations ADR：Markdown 段落/代码围栏解析、ADR-NNN 查找/下一 ID、渲染、写前验证、UTC 日历与测试。
 - **frontdoor: wire HTTP routes and dispatch them before the proxy**：frontdoor HTTP 路由：HTTPMux 匹配/参数/kill switch、WireRoute(s) 状态注册、ServerOptions.Routes 分发、CLI --route/--call 与测试。

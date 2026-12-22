@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（620 条）
+## 四、让检查本身可信（624 条）
 
+- **feat(app): group live shadow mismatches by shape**
+  - 源码级迁移：app shadow groups：按字段/形状对 live shadow mismatch 分组，稳定计数排序、FNV group ID、空组省略与 HTTP e2e 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port bounded whole-app planning into analyze**
+  - 源码级迁移：analyze whole-app：EntryPoint/Dependency/Piece/Decision、Go/pyproject/composer 入口检测、运行时波形/环组件、`analyze --whole-app` 与 MCP/CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **diff: port bounded trust-change guard for cases and exports**
+  - 源码级迁移：diff trust guard：相对 git base 检查 cases/export 修改、删除、签名变化、unit/manifest 丢失，接受列表、摘要/转义与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry bounded string-keyed scalar maps end to end**
+  - 源码级迁移：Go 语言支持：string-keyed scalar map 的 analyze、record、scaffold、synth、gate 端到端接入与拒绝理由测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **profile: run live Go test cpuprofile workloads**
   - 源码级迁移：profile Go live：识别 go test workload、注入 -cpuprofile、读取 pprof 并映射源文件/单元；拒绝非 test Go 命令与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
