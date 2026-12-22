@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `ts/discover.rs` 核心**：internal/ts 新增 Package/SourceFile/Workspace、Skips、ClassifyFile、Discover、package.json 依赖读取与 owning package 归属。
 - **源码级移植 `ts/deps.rs` 包名核心**：internal/ts 增加 Fit 常量与 PackageName（scope/子路径拆分）；完整 crates lookup 表仍待迁移。
 - **源码级移植 `canary.rs` plant 核心**：新增 `internal/canary`，实现 plain answer 范围、同函数答案交换、差异检测、sample 上限与 uncovered 统计；支持 listed 判定入口。
 - **源码级移植 `ts/jsdoc.rs`**：internal/ts 新增 JSDoc @param/@returns 解析、嵌套字段对象类型合成、JSDoc→TS 类型归一化与 declaration file 查找。

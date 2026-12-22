@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（525 条）
+## 四、让检查本身可信（526 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS workspace discovery core to Go**
+  - 源码级迁移：按 upstream `src/ts/discover.rs` 实现 Package/Workspace、目录跳过、文件分类、package.json 依赖读取与包归属。
+  - 边界：未接入完整 walker/ignore 规则；作为后续 analyze 主链的基础。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port TS package name helper to Go**
   - 源码级迁移：按 upstream `src/ts/deps.rs` 实现 Fit 常量与 PackageName（scope 与子路径）。
   - 边界：crates lookup 表与完整依赖映射仍待迁移。
