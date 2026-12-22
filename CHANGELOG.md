@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `ts/mod.rs` component 核心**：internal/ts 新增 IsComponent 与 ScriptOf（Vue/Svelte/Astro script 抽取并保留行号）。
 - **源码级移植 `mismatch.rs` redact_mismatch 核心**：internal/mismatch 新增 RedactMismatch，输出 fn/case/expected_hash/actual_hash 并对 path 中的 key 和 context 脱敏。
 - **ts/shape ResolveShape 迁移**：internal/ts 增加 LocalType 与 ResolveShape，解析 Array/Set/Map/Record/Partial、特殊类型和局部 alias/interface。
 - **源码级移植 `ts/shape.rs` 常见类型核心**：internal/ts 新增 Shape/Prop 与 TS 类型表达式解析（union、array、tuple、object、泛型 Array/Set/Map/Record/Partial、字面量）；完整 oxc 类型语义仍待迁移。

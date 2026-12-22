@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（535 条）
+## 四、让检查本身可信（536 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS component script extraction to Go**
+  - 源码级迁移：按 upstream `src/ts/mod.rs` 实现 IsComponent 与 ScriptOf，保留行号并隔离多个 script block。
+  - 测试：Vue 行号与 Svelte 双 script 不粘连。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port mismatch redaction helper to Go**
   - 源码级迁移：按 upstream `src/mismatch.rs` 实现 RedactMismatch，生成 hash-only 报告并脱敏 path/context。
   - 测试：敏感 path 隐藏、expected/actual hash 生成。
