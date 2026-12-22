@@ -165,3 +165,50 @@ func TestOtherLanguagesIgnoreImports(t *testing.T) {
 		t.Fatal("a language without an import reader owns no package")
 	}
 }
+
+func TestTSClosureReadsReachedSkippedFilesOnceAndRecordsSites(t *testing.T) {
+	root := t.TempDir()
+	writeClosureFile(t, root, "src/main.ts", "import { db } from '../config/database.config'\nimport { util } from './util'\nimport 'node:fs'\nimport './data.json'\n")
+	writeClosureFile(t, root, "config/database.config.ts", "import { util } from '../src/util'\nimport { generated } from './missing'\nimport type { Hidden } from './hidden'\n")
+	writeClosureFile(t, root, "src/util.ts", "import { main } from './main'\nexport const util = 1\n")
+	writeClosureFile(t, root, "src/data.json", "{}\n")
+	r := &Resolver{Root: root, Lang: LangTS}
+
+	got, err := r.TSClosure([]string{"src/main.ts", "./src/main.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFiles := []string{"src/main.ts", "config/database.config.ts", "src/util.ts"}
+	if !reflect.DeepEqual(got.Files, wantFiles) {
+		t.Fatalf("files = %v, want %v", got.Files, wantFiles)
+	}
+	if len(got.Sites) != len(AllFamilies) {
+		t.Fatalf("sites = %+v, want one per family", got.Sites)
+	}
+	for i, family := range AllFamilies {
+		site := got.Sites[i]
+		if site.Family != family || site.File != "config/database.config.ts" || site.Line != 2 || !strings.Contains(site.Reason, "./missing") {
+			t.Fatalf("site %d = %+v", i, site)
+		}
+	}
+}
+
+func TestClosureQueueErrorsOnUnreadableSourceAndRejectsNonTS(t *testing.T) {
+	root := t.TempDir()
+	r := &Resolver{Root: root, Lang: LangTS}
+	if _, err := r.TSClosure([]string{"missing.ts"}); err == nil || !strings.Contains(err.Error(), "missing.ts") {
+		t.Fatalf("missing start error = %v", err)
+	}
+	if _, err := (&Resolver{Root: root, Lang: LangPython}).TSClosure(nil); err == nil {
+		t.Fatal("TSClosure on Python must report the wrong scanner")
+	}
+	if _, err := r.Closure(nil, nil); err == nil {
+		t.Fatal("Closure with a nil reader must fail")
+	}
+	writeClosureFile(t, root, "a.py", "print(1)\n")
+	py := &Resolver{Root: root, Lang: LangPython}
+	got, err := py.Closure([]string{"a.py"}, func(string, string) []ClosureImport { return nil })
+	if err != nil || !reflect.DeepEqual(got.Files, []string{"a.py"}) {
+		t.Fatalf("custom reader result = %+v, %v", got, err)
+	}
+}

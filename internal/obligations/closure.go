@@ -1,6 +1,7 @@
 package obligations
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -115,6 +116,109 @@ func (r *Resolver) Owns(from, packageName string, specs []string) bool {
 	default:
 		return false
 	}
+}
+
+// ClosureImport is one literal import read from a source file, as the closure queue sees it.
+// TypeOnly imports are followed when they resolve but never become unresolved sites.
+type ClosureImport struct {
+	Specifier string
+	TypeOnly  bool
+	Line      uint32
+}
+
+// ClosureReader extracts the literal imports of one already-read source file. The path is
+// root-relative with slash separators; source is the file's text.
+type ClosureReader func(path, source string) []ClosureImport
+
+// ClosureResult is the files read by the closure queue, in read order (the starting inventory
+// first, then newly reached files in breadth-first order), and the sites an import could not be
+// followed from. Each unresolved site is listed under every family, as in upstream's
+// Depth::Whole: an unread file may hold exports as well as commands, flags, routes, environment
+// reads and error paths.
+type ClosureResult struct {
+	Files []string
+	Sites []Site
+}
+
+// Closure reads starts and every repository file their literal imports reach, including files
+// discovery skipped. A file is queued and read once; a cycle therefore terminates and the first
+// occurrence in the queue wins. A file that cannot be read is an error, not an empty result.
+//
+// This is the queue half of upstream's obligations build loop; the registry stays responsible
+// for turning files into inventory drafts. TSClosure supplies the scanner for TS/JS sources.
+func (r *Resolver) Closure(starts []string, read ClosureReader) (ClosureResult, error) {
+	if read == nil {
+		return ClosureResult{}, fmt.Errorf("closure: nil import reader")
+	}
+	result := ClosureResult{}
+	scheduled := map[string]bool{}
+	queue := make([]string, 0, len(starts))
+	for _, start := range starts {
+		path, ok := normalizePath(start)
+		if !ok {
+			return result, fmt.Errorf("closure: start path %q leaves the repository", start)
+		}
+		if !scheduled[path] {
+			scheduled[path] = true
+			queue = append(queue, path)
+		}
+	}
+	for len(queue) > 0 {
+		path := queue[0]
+		queue = queue[1:]
+		raw, err := os.ReadFile(filepath.Join(r.Root, filepath.FromSlash(path)))
+		if err != nil {
+			return result, fmt.Errorf("closure: read %s: %w", path, err)
+		}
+		result.Files = append(result.Files, path)
+		for _, imp := range read(path, string(raw)) {
+			switch followed := r.Follow(path, imp.Specifier, imp.TypeOnly); followed.Kind {
+			case FollowFile:
+				if !scheduled[followed.File] {
+					scheduled[followed.File] = true
+					queue = append(queue, followed.File)
+				}
+			case FollowUnfollowed:
+				line := imp.Line
+				if line == 0 {
+					line = 1
+				}
+				for _, family := range AllFamilies {
+					result.Sites = append(result.Sites, Site{
+						Family: family,
+						File:   path,
+						Line:   line,
+						Reason: followed.Reason,
+					})
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
+// TSClosure runs Closure over TS/JS sources with this repository's ts.Scanner. It is available
+// only for Resolver.Lang == LangTS; other languages need a ClosureReader for their imports.
+func (r *Resolver) TSClosure(starts []string) (ClosureResult, error) {
+	if r.Lang != LangTS {
+		return ClosureResult{}, fmt.Errorf("closure: TSClosure needs language %s, got %q", LangTS, r.Lang)
+	}
+	return r.Closure(starts, func(path, source string) []ClosureImport {
+		facts := ts.Scan(path, source)
+		out := make([]ClosureImport, 0, len(facts.Imports))
+		for _, imp := range facts.Imports {
+			line := imp.Line
+			if line < 0 {
+				line = 0
+			}
+			out = append(out, ClosureImport{
+				Specifier: imp.Specifier,
+				TypeOnly:  imp.TypeOnly,
+				Line:      uint32(line),
+			})
+		}
+		return out
+	})
 }
 
 // namespacePackage reports whether a folder of the repository without __init__.py holds the
