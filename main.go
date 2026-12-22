@@ -3053,6 +3053,8 @@ func runFuzz(args []string) error {
 	count := fs.Int("count", 50, "fresh calls per function")
 	cases := fs.Int("cases", 0, "fresh calls per function (alias for --count)")
 	seed := fs.Int64("seed", 0, "seed to replay a run; random when left out")
+	var budget time.Duration
+	fs.Var(durationValue{&budget}, "time", "keep starting rounds until this much time has passed (seconds or duration; 0 runs one round)")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
@@ -3069,7 +3071,7 @@ func runFuzz(args []string) error {
 		return fmt.Errorf("fuzz takes one crate folder")
 	}
 	res, err := fuzz.Run(fuzz.Options{
-		CrateDir: fs.Arg(0), Count: *count, Seed: *seed, Keep: *keep, Tolerance: *tolerance,
+		CrateDir: fs.Arg(0), Count: *count, Seed: *seed, TimeBudget: budget, Keep: *keep, Tolerance: *tolerance,
 		Generator: strings.Fields(*generator),
 	})
 	if err != nil {
@@ -3089,7 +3091,11 @@ func runFuzz(args []string) error {
 	// A call the original declined is neither a match nor a difference: it is left out of the count, and
 	// said out loud, because "61 of 80" reads like nineteen regressions when nineteen calls were skipped.
 	compared := res.Calls - res.Skipped
-	fmt.Printf("%d/%d fresh calls match (seed %d).\n", res.Matched, compared, res.Seed)
+	if res.Rounds > 1 {
+		fmt.Printf("%d/%d fresh calls match (seed %d, %d rounds).\n", res.Matched, compared, res.Seed, res.Rounds)
+	} else {
+		fmt.Printf("%d/%d fresh calls match (seed %d).\n", res.Matched, compared, res.Seed)
+	}
 	if res.Skipped > 0 {
 		fmt.Printf("%d call(s) skipped: the original would not answer them within the limits.\n", res.Skipped)
 	}
@@ -3108,6 +3114,10 @@ func runFuzz(args []string) error {
 		fmt.Printf("kept %d failing call(s) in cases.jsonl: `diff` and `gate` now check them.\n", res.Kept)
 	}
 	if compared > 0 && res.Matched != compared {
+		if res.Rounds > 1 {
+			return fmt.Errorf("fuzz: %d of %d fresh calls differ (replay with --seed %d --time %s)",
+				compared-res.Matched, compared, res.Seed, budget)
+		}
 		return fmt.Errorf("fuzz: %d of %d fresh calls differ (replay with --seed %d)",
 			compared-res.Matched, compared, res.Seed)
 	}

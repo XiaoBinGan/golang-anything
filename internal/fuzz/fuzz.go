@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
@@ -26,12 +27,16 @@ import (
 
 // Options is one fuzz run.
 type Options struct {
-	CrateDir  string
-	Count     int
-	Seed      int64
-	Keep      bool
-	Tolerance float64
-	Shown     int
+	CrateDir string
+	Count    int
+	Seed     int64
+	// TimeBudget keeps starting rounds with the next seed until this much time has passed.
+	// Zero (or negative) runs exactly one round. A round that starts before the budget expires
+	// is always finished, so a tight budget still runs one complete round.
+	TimeBudget time.Duration
+	Keep       bool
+	Tolerance  float64
+	Shown      int
 	// Generator is an external command whose JSONL stdout supplies the calls (`{"fn":...,"args":[...]}`).
 	// It runs with GOLANG_ANYTHING_SEED/GOLANG_ANYTHING_CASES (and the upstream RUST_ANYTHING_
 	// names) set to this run's seed and per-export count, so it can replay a run exactly.
@@ -41,6 +46,7 @@ type Options struct {
 // Result is what a run found.
 type Result struct {
 	Seed     int64           `json:"seed"`
+	Rounds   int             `json:"rounds"`
 	Calls    int             `json:"calls"`
 	Matched  int             `json:"matched"`
 	Mismatch []diff.Mismatch `json:"mismatches"`
@@ -117,8 +123,112 @@ type rustExport struct {
 	Receiver string   `json:"receiver"`
 }
 
-// Run generates calls, answers them on both sides, and compares.
+// errEmptyRound means a later round had no call the recording or an earlier round did not
+// already hold. With a time budget that ends the run cleanly; without one, runRound reports
+// the more specific "no fresh calls" error instead.
+var errEmptyRound = fmt.Errorf("fuzz: no fresh calls this round")
+
+// roundOptions is the per-round half of a run: the public options plus the call identities
+// already seen and whether an empty round may end the loop instead of failing it.
+type roundOptions struct {
+	Options
+	seen       map[string]bool
+	dedupe     bool
+	allowEmpty bool
+}
+
+// Run generates calls, answers them on both sides, and compares. With TimeBudget it starts
+// another round from the next seed until the budget has passed or a round has nothing fresh.
 func Run(opts Options) (Result, error) {
+	dir, err := filepath.Abs(opts.CrateDir)
+	if err != nil {
+		return Result{}, err
+	}
+	if opts.Count <= 0 {
+		opts.Count = 50
+	}
+	if opts.Seed == 0 {
+		opts.Seed = rand.Int63()
+		if opts.Seed == 0 {
+			opts.Seed = 1 // keep zero meaning "random" at the public boundary only
+		}
+	}
+	seen := map[string]bool{}
+	recorded, err := cases.Read(filepath.Join(dir, "cases.jsonl"))
+	if err != nil && !os.IsNotExist(err) {
+		return Result{}, err
+	}
+	for _, c := range recorded {
+		seen[diff.CallKey(c.Fn, c.Args)] = true
+	}
+	shown := opts.Shown
+	if shown <= 0 {
+		shown = 10
+	}
+	out := Result{Seed: opts.Seed}
+	rounds, err := runRounds(opts.TimeBudget, time.Now, func(round int) (bool, error) {
+		roundOpts := roundOptions{
+			Options:    opts,
+			seen:       seen,
+			dedupe:     opts.TimeBudget > 0, // a single plain run keeps the built-in generator's requested count
+			allowEmpty: opts.TimeBudget > 0 && round > 0,
+		}
+		roundOpts.Seed = opts.Seed + int64(round) // later rounds count up from the first seed
+		res, err := runRound(roundOpts)
+		if err == errEmptyRound {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		out.Calls += res.Calls
+		out.Matched += res.Matched
+		out.Skipped += res.Skipped
+		out.Kept += res.Kept
+		if room := shown - len(out.Mismatch); room > 0 {
+			if len(res.Mismatch) > room {
+				res.Mismatch = res.Mismatch[:room]
+			}
+			out.Mismatch = append(out.Mismatch, res.Mismatch...)
+		}
+		for _, name := range res.Untouched {
+			if !contains(out.Untouched, name) {
+				out.Untouched = append(out.Untouched, name)
+			}
+		}
+		return false, nil
+	})
+	if err != nil {
+		if rounds > 1 {
+			return Result{}, fmt.Errorf("round %d failed: %w", rounds, err)
+		}
+		return Result{}, err
+	}
+	out.Rounds = rounds
+	return out, nil
+}
+
+// runRounds runs round 0, then, with a time budget, round 1 and upward until the budget has
+// elapsed or a round reports that it had nothing fresh. The round that crosses the budget is
+// never cut short. With no budget the loop runs exactly one round.
+func runRounds(budget time.Duration, now func() time.Time, round func(int) (bool, error)) (int, error) {
+	started := now()
+	for n := 0; ; n++ {
+		empty, err := round(n)
+		if err != nil {
+			return n + 1, err
+		}
+		if budget <= 0 {
+			return n + 1, nil
+		}
+		if empty || !now().Before(started.Add(budget)) {
+			return n + 1, nil
+		}
+	}
+}
+
+// runRound generates one round of calls, answers them on both sides, and compares.
+func runRound(opts roundOptions) (Result, error) {
 	dir, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
 		return Result{}, err
@@ -158,17 +268,6 @@ func Run(opts Options) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		// A generator may print calls the recording already holds: they are not fresh, and asking
-		// both sides about them again proves nothing new. The built-in generator keeps its
-		// requested count; the external contract describes fresh calls, so filter only here.
-		recorded, readErr := cases.Read(filepath.Join(dir, "cases.jsonl"))
-		if readErr != nil && !os.IsNotExist(readErr) {
-			return Result{}, readErr
-		}
-		calls = dropRecorded(calls, recorded)
-		if len(calls) == 0 {
-			return Result{}, fmt.Errorf("fuzz --generator produced no calls the recording does not already hold (seed %d)", seed)
-		}
 	} else {
 		for _, e := range m.Exports {
 			if e.Blocked != "" {
@@ -198,8 +297,25 @@ func Run(opts Options) (Result, error) {
 			}
 		}
 	}
+	// A generator may print calls the recording already holds: they are not fresh, and asking
+	// both sides about them again proves nothing new. The built-in single-round path keeps its
+	// requested count, as it always has; with a time budget both generators share the recording
+	// and earlier rounds so a small domain runs out instead of repeating forever.
+	rawCalls := len(calls)
+	if opts.seen != nil && (len(opts.Generator) > 0 || opts.dedupe) {
+		calls = freshCalls(calls, opts.seen)
+	}
 	if len(calls) == 0 {
-		return Result{}, fmt.Errorf("every export is blocked: there is nothing to fuzz")
+		if opts.allowEmpty {
+			return Result{}, errEmptyRound
+		}
+		if len(opts.Generator) > 0 {
+			return Result{}, fmt.Errorf("fuzz --generator produced no calls the recording does not already hold (seed %d)", seed)
+		}
+		if rawCalls == 0 {
+			return Result{}, fmt.Errorf("every export is blocked: there is nothing to fuzz")
+		}
+		return Result{}, fmt.Errorf("fuzz produced no fresh calls (seed %d)", seed)
 	}
 	root, err := planRoot(dir, m.Unit)
 	if err != nil {
@@ -1095,6 +1211,12 @@ func dropRecorded(calls, recorded []cases.Case) []cases.Case {
 	for _, c := range recorded {
 		seen[diff.CallKey(c.Fn, c.Args)] = true
 	}
+	return freshCalls(calls, seen)
+}
+
+// freshCalls keeps calls whose identity is not already in seen and adds every kept identity,
+// so the same map carries the recording and all earlier rounds through a multi-round run.
+func freshCalls(calls []cases.Case, seen map[string]bool) []cases.Case {
 	out := make([]cases.Case, 0, len(calls))
 	for _, c := range calls {
 		key := diff.CallKey(c.Fn, c.Args)
@@ -1105,6 +1227,16 @@ func dropRecorded(calls, recorded []cases.Case) []cases.Case {
 		out = append(out, c)
 	}
 	return out
+}
+
+// contains reports whether a short string list already holds name.
+func contains(list []string, name string) bool {
+	for _, item := range list {
+		if item == name {
+			return true
+		}
+	}
+	return false
 }
 
 // parseGenerator reads JSONL calls from an external generator's stdout.
