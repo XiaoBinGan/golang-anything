@@ -54,3 +54,10 @@ func TestScanComponentScript(t *testing.T) {
 		t.Fatalf("f=%+v", f)
 	}
 }
+
+func TestScanDecodedAlias(t *testing.T) {
+	f := Scan("x.ts", "export function parseIt(x: string) { const raw = JSON.parse(x); return raw; }\n")
+	if len(f.Decoded) != 1 {
+		t.Fatalf("decoded=%+v", f.Decoded)
+	}
+}

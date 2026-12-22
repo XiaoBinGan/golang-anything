@@ -101,6 +101,8 @@ func countLoops(source string) int {
 	return len(re.FindAllStringIndex(source, -1))
 }
 
+var decodeAliasRE = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:JSON\.parse|atob|decodeURIComponent|Buffer\.from)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
+
 var decodeCallRE = regexp.MustCompile(`(?:JSON\.parse|atob|decodeURIComponent|new\s+URLSearchParams)\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)|Buffer\.from\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*['"](?:base64|base64url|hex)['"]`)
 
 func decodedParams(source string, fns []Fn) []Decoded {
@@ -115,6 +117,16 @@ func decodedParams(source string, fns []Fn) []Decoded {
 			}
 		}
 		start, end := fn.Line-1, fn.EndLine
+		if end > len(lines) {
+			end = len(lines)
+		}
+		for i := start; i < end; i++ {
+			for _, m := range decodeAliasRE.FindAllStringSubmatch(lines[i], -1) {
+				if params[m[2]] {
+					params[m[1]] = true
+				}
+			}
+		}
 		if start < 0 {
 			start = 0
 		}
