@@ -70,6 +70,18 @@ type PprofInfo struct {
 	Warnings   []string `json:"warnings"`
 }
 
+// goTestWorkload recognizes the live Go runner. Go has no profiler to attach from outside, so
+// the workload must be `go test`; the runner inserts -cpuprofile before the other test arguments.
+func goTestWorkload(command []string) (bool, error) {
+	if len(command) == 0 || filepath.Base(command[0]) != "go" {
+		return false, nil
+	}
+	if len(command) < 2 || command[1] != "test" {
+		return true, fmt.Errorf("for Go, profile a benchmark or test: `go test -run XXX -bench . ./pkg` (Go profiles only from inside the process; the runner adds -cpuprofile)")
+	}
+	return true, nil
+}
+
 // Run profiles the workload and maps its hot functions onto the plan's units.
 func Run(opts Options) (Report, error) {
 	if len(opts.Command) == 0 {
@@ -96,6 +108,10 @@ func Run(opts Options) (Report, error) {
 		timeout = 5 * time.Minute
 	}
 
+	isGo, err := goTestWorkload(opts.Command)
+	if err != nil {
+		return Report{}, err
+	}
 	script, scriptArgs, isPy := isPythonWorkload(opts.Command)
 	luaScript, luaArgs, isLua := isLuaWorkload(opts.Command)
 	bashScript, bashArgs, isBash := isBashWorkload(opts.Command)
@@ -107,7 +123,7 @@ func Run(opts Options) (Report, error) {
 	isDotnet := isDotnetWorkload(opts.Command)
 	isPhp := isPhpWorkload(opts.Command)
 	isSwift := isSwiftWorkload(opts.Command)
-	isNative := !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isScala && !isDotnet && !isPhp && !isSwift &&
+	isNative := !isGo && !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isScala && !isDotnet && !isPhp && !isSwift &&
 		isNativeWorkload(opts.Command)
 	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
@@ -128,9 +144,16 @@ func Run(opts Options) (Report, error) {
 	var bashTracePath string
 	var psTracePath string
 	var elixirTracePath string
+	var goProfilePath string
 	var nesting *Nesting
 	var cmd *exec.Cmd
-	if isElixir {
+	if isGo {
+		goProfilePath = filepath.Join(profDir, "cpu.pprof")
+		// Go profiles only from inside the process. The runner owns -cpuprofile so the test flags
+		// after `go test` keep their order; everything else reaches go test unchanged.
+		args := append([]string{"test", "-cpuprofile=" + goProfilePath}, opts.Command[2:]...)
+		cmd = exec.Command(opts.Command[0], args...)
+	} else if isElixir {
 		scriptPath := elixirScript
 		if !filepath.IsAbs(scriptPath) {
 			scriptPath = filepath.Join(repo, scriptPath)
@@ -265,6 +288,29 @@ func Run(opts Options) (Report, error) {
 	var hot []Hot
 	var samples int
 	var path string
+	if isGo {
+		profileFile, err := os.Open(goProfilePath)
+		if err != nil {
+			return Report{}, fmt.Errorf("no Go test CPU profile at %s: %w", goProfilePath, err)
+		}
+		prof, readErr := readPprof(profileFile)
+		closeErr := profileFile.Close()
+		if readErr != nil {
+			return Report{}, fmt.Errorf("reading the Go test CPU profile %s: %w", goProfilePath, readErr)
+		}
+		if closeErr != nil {
+			return Report{}, closeErr
+		}
+		rep, err := importedPprof(repo, prof, map[string]bool{"go": true}, true, "")
+		if err != nil {
+			return Report{}, fmt.Errorf("reading the Go test CPU profile %s: %w", goProfilePath, err)
+		}
+		rep.Command = opts.Command
+		rep.Seconds = elapsed
+		rep.Written = goProfilePath
+		annotateUnits(repo, &rep, opts.Top)
+		return rep, nil
+	}
 	if isJava || isScala {
 		path = jfrPath
 		jraw, err := exec.Command("jfr", "print", "--json", "--events", "jdk.ExecutionSample", jfrPath).Output()
