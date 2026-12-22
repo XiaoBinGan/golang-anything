@@ -1,10 +1,10 @@
-// Package recording ports the recorded-case wire contract and source provenance helpers from
-// rust-anything's src/recording.rs.
+// Package recording ports the recorded-case wire contract, source provenance, and known-difference
+// helpers from rust-anything's src/recording.rs.
 //
 // A recording is a JSONL stream of cases. Each case records either one function answer or one class
 // scenario, and may carry a "from" object saying where the call came from. These helpers validate
-// the fields a recorder may write, format source labels, and attach source metadata without
-// re-encoding the rest of a case line.
+// the fields a recorder may write, stamp and label sources without re-encoding the rest of a case
+// line, and read and match the reviewed exceptions in known-diffs.jsonl.
 package recording
 
 import (
