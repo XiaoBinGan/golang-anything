@@ -334,9 +334,21 @@ type captureCases struct {
 	dir     string
 	httpDir string
 	pending string
+	config  Config
 }
 
-func newCaptureCases(out string) (*captureCases, error) {
+func captureConfigTimeoutSecs(timeout time.Duration) uint64 {
+	if timeout <= 0 {
+		return DefaultTimeoutSecs
+	}
+	seconds := uint64(timeout / time.Second)
+	if timeout%time.Second != 0 {
+		seconds++
+	}
+	return seconds
+}
+
+func newCaptureCases(out string, timeout time.Duration) (*captureCases, error) {
 	dir := CasesDir(out)
 	httpDir := filepath.Join(dir, HTTPDir)
 	pending := filepath.Join(dir, ".pending")
@@ -346,7 +358,28 @@ func newCaptureCases(out string) (*captureCases, error) {
 	if err := os.Mkdir(pending, 0o700); err != nil {
 		return nil, err
 	}
-	return &captureCases{dir: dir, httpDir: httpDir, pending: pending}, nil
+	config := NewConfig("capture")
+	config.HTTP = json.RawMessage(`{}`)
+	config.TimeoutSecs = captureConfigTimeoutSecs(timeout)
+	return &captureCases{dir: dir, httpDir: httpDir, pending: pending, config: config}, nil
+}
+
+// writeConfig publishes the manifest through a sibling pending file, so replay never
+// observes a partially written config. The caller updates the in-memory record first.
+func (c *captureCases) writeConfig() error {
+	data, err := json.Marshal(c.config)
+	if err != nil {
+		return err
+	}
+	pending := filepath.Join(c.dir, "config.pending")
+	if err := writeNewCaptureFile(pending, data); err != nil {
+		return err
+	}
+	if err := os.Rename(pending, filepath.Join(c.dir, ConfigFile)); err != nil {
+		_ = os.Remove(pending)
+		return err
+	}
+	return nil
 }
 
 func writeNewCaptureFile(path string, data []byte) error {
@@ -390,6 +423,11 @@ func (c *captureCases) save(index int, req *wireRequest, resp *wireResponse) (st
 		return "", err
 	}
 	cleanupStaged = false
+	c.config.Recorded = append(c.config.Recorded, name)
+	if err := c.writeConfig(); err != nil {
+		c.config.Recorded = c.config.Recorded[:len(c.config.Recorded)-1]
+		return "", err
+	}
 	return name, nil
 }
 
@@ -514,7 +552,7 @@ func Capture(opts CaptureOptions, progress func(CaptureEvent)) (CaptureOutcome, 
 		progress: progress,
 	}
 	if opts.SaveCases {
-		cases, err := newCaptureCases(opts.Out)
+		cases, err := newCaptureCases(opts.Out, timeout)
 		if err != nil {
 			return outcome, err
 		}

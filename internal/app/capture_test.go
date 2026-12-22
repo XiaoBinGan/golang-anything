@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -235,6 +237,106 @@ func TestCaptureSavesInspectableCaseWithoutLeakingTraceFields(t *testing.T) {
 	if _, err := InspectCapture(session.out, CaptureFilter{Limit: 10, ShowCase: 2}); err == nil ||
 		!strings.Contains(err.Error(), "no matching saved exchange") {
 		t.Fatalf("show-case 2 should have no match: %v", err)
+	}
+}
+
+func TestCaptureWritesReplayConfigForSavedCases(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+	host := strings.TrimPrefix(upstream.URL, "http://")
+	session := startCaptureSession(t, host, func(opts *CaptureOptions) {
+		opts.Requests = 2
+		opts.Timeout = 5 * time.Second
+	})
+	client := captureHTTPClient()
+	for _, path := range []string{"/one", "/two"} {
+		status, body, _ := captureRequest(t, client, "GET", "http://"+session.addr+path, nil, nil)
+		if status != http.StatusOK || string(body) != "ok" {
+			t.Fatalf("%s: status=%d body=%q", path, status, body)
+		}
+	}
+	outcome := session.finish(t)
+	if outcome.Saved != 2 || outcome.Skipped != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+
+	config, err := LoadConfig(session.out)
+	if err != nil || config == nil {
+		t.Fatalf("LoadConfig: config=%+v err=%v", config, err)
+	}
+	want := NewConfig("capture")
+	want.HTTP = json.RawMessage(`{}`)
+	want.TimeoutSecs = 5
+	want.Recorded = []string{"capture-0000000001", "capture-0000000002"}
+	if !reflect.DeepEqual(*config, want) {
+		t.Fatalf("capture config=%#v, want %#v", *config, want)
+	}
+	if _, err := os.Stat(filepath.Join(CasesDir(session.out), "config.pending")); !os.IsNotExist(err) {
+		t.Fatalf("config.pending was left behind: %v", err)
+	}
+
+	manifest, err := loadHTTPReplayManifest(ConfigPath(session.out))
+	if err != nil {
+		t.Fatalf("loadHTTPReplayManifest: %v", err)
+	}
+	names, err := httpReplayFixtureNames(CasesDir(session.out), manifest)
+	if err != nil {
+		t.Fatalf("httpReplayFixtureNames: %v", err)
+	}
+	wantNames := []string{"capture-0000000001.toml", "capture-0000000002.toml"}
+	if !reflect.DeepEqual(names, wantNames) {
+		t.Fatalf("replay fixtures=%v, want %v", names, wantNames)
+	}
+}
+
+func TestCaptureFailedPublishDoesNotListCaseInConfig(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "capture")
+	if err := os.Mkdir(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := newCaptureCases(out, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &wireRequest{Method: "GET", Target: "/"}
+	resp := &wireResponse{Code: http.StatusOK, Body: []byte("ok")}
+	if name, err := cases.save(1, req, resp); err != nil || name != "capture-0000000001" {
+		t.Fatalf("first save: name=%q err=%v", name, err)
+	}
+	blocked := filepath.Join(cases.httpDir, "capture-0000000002.toml")
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cases.save(2, req, resp); err == nil {
+		t.Fatal("save with a blocked TOML destination succeeded")
+	}
+	config, err := LoadConfig(out)
+	if err != nil || config == nil {
+		t.Fatalf("LoadConfig: config=%+v err=%v", config, err)
+	}
+	if want := []string{"capture-0000000001"}; !reflect.DeepEqual(config.Recorded, want) {
+		t.Fatalf("recorded=%v, want %v", config.Recorded, want)
+	}
+	if _, err := os.Stat(filepath.Join(CasesDir(out), "config.pending")); !os.IsNotExist(err) {
+		t.Fatalf("config.pending was left behind: %v", err)
+	}
+}
+
+func TestCaptureConfigTimeoutSecs(t *testing.T) {
+	for _, tc := range []struct {
+		timeout time.Duration
+		want    uint64
+	}{
+		{0, DefaultTimeoutSecs},
+		{time.Nanosecond, 1},
+		{1500 * time.Millisecond, 2},
+		{5 * time.Second, 5},
+	} {
+		if got := captureConfigTimeoutSecs(tc.timeout); got != tc.want {
+			t.Errorf("captureConfigTimeoutSecs(%v)=%d, want %d", tc.timeout, got, tc.want)
+		}
 	}
 }
 
