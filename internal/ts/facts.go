@@ -1,5 +1,7 @@
 package ts
 
+import "strings"
+
 // Platform is a runtime a TS/JS file depends on.
 type Platform string
 
@@ -31,3 +33,21 @@ type FileFacts struct {
 
 // DecodedInputAdvice is the warning shown when generated strings bypass decoding paths.
 const DecodedInputAdvice = "generated strings may miss cases that depend on the decoded content. Record real payloads with `--inputs`."
+
+var nodeBuiltins = map[string]bool{"assert": true, "async_hooks": true, "buffer": true, "child_process": true, "cluster": true, "console": true, "constants": true, "crypto": true, "dgram": true, "diagnostics_channel": true, "dns": true, "domain": true, "events": true, "fs": true, "http": true, "http2": true, "https": true, "inspector": true, "module": true, "net": true, "os": true, "path": true, "perf_hooks": true, "process": true, "punycode": true, "querystring": true, "readline": true, "repl": true, "stream": true, "string_decoder": true, "sys": true, "timers": true, "tls": true, "trace_events": true, "tty": true, "url": true, "util": true, "v8": true, "vm": true, "wasi": true, "worker_threads": true, "zlib": true}
+var uiPackages = map[string]bool{"vue": true, "react": true, "react-dom": true, "preact": true, "solid-js": true, "svelte": true, "nuxt": true, "#app": true, "#imports": true, "vue-router": true}
+
+// PlatformOf reports the runtime an import specifier pins a file to.
+func PlatformOf(specifier string) (Platform, bool) {
+	root := strings.SplitN(specifier, "/", 2)[0]
+	if strings.HasPrefix(specifier, "node:") || nodeBuiltins[root] {
+		return PlatformNode, true
+	}
+	if specifier == "vscode" {
+		return PlatformEditor, true
+	}
+	if uiPackages[specifier] {
+		return PlatformUI, true
+	}
+	return "", false
+}

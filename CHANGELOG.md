@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **ts/scan platform_of 迁移**：internal/ts 增加 node builtins/UI packages 表与 PlatformOf（node:、源码 builtin 子路径、vscode、UI 包）。
 - **源码级移植 `ts/scan.rs` 事实类型核心**：internal/ts 新增 FileFacts、Decoded、Platform 与 DecodedInputAdvice，并给 Import 增加 type_only；实际 AST 扫描逻辑仍待迁移。
 - **源码级移植 `ts/mod.rs` component 核心**：internal/ts 新增 IsComponent 与 ScriptOf（Vue/Svelte/Astro script 抽取并保留行号）。
 - **源码级移植 `mismatch.rs` redact_mismatch 核心**：internal/mismatch 新增 RedactMismatch，输出 fn/case/expected_hash/actual_hash 并对 path 中的 key 和 context 脱敏。

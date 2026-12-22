@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（537 条）
+## 四、让检查本身可信（538 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS platform classification core**
+  - 源码级迁移：按 upstream `src/ts/scan.rs` 实现 PlatformOf 与 Node builtin/UI package 表。
+  - 测试：node:、builtin 子路径、vue-router 与未知包。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port TS scan fact types to Go**
   - 源码级迁移：按 upstream `src/ts/scan.rs` 增加 FileFacts/Decoded/Platform/DecodedInputAdvice，并扩展 Import.type_only。
   - 边界：AST 风险/平台/循环扫描与 decoded 参数识别仍待迁移。
