@@ -45,12 +45,18 @@ const (
 // the manifest value, then 30s). ReadyTimeout bounds process start and readiness
 // polling (zero reuses Timeout). The build receives the selected loopback port
 // in PORT; {PORT}, ${PORT} and $PORT in its arguments are replaced as well.
+//
+// Port fixes the loopback port instead of picking a free one; it must be free.
+// Case replays only the named capture fixture (without the .toml suffix); the
+// empty value replays every fixture in order.
 type HTTPReplayOptions struct {
 	Config       string
 	Build        string
 	Timeout      time.Duration
 	ReadyTimeout time.Duration
 	Context      context.Context
+	Port         uint16
+	Case         string
 }
 
 type httpReplayManifest struct {
@@ -171,6 +177,10 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	if len(names) == 0 {
 		return outcome, fmt.Errorf("no HTTP capture fixtures in %s", filepath.Join(casesDir, HTTPDir))
 	}
+	names, err = selectHTTPReplayCase(names, opts.Case)
+	if err != nil {
+		return outcome, err
+	}
 	outcome.Cases = len(names)
 
 	fixtures := make([]*httpReplayFixture, 0, len(names))
@@ -194,8 +204,13 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	if err := ctx.Err(); err != nil {
 		return outcome, err
 	}
-	port, err := freeHTTPReplayPort()
-	if err != nil {
+	port := int(opts.Port)
+	if port == 0 {
+		port, err = freeHTTPReplayPort()
+		if err != nil {
+			return outcome, err
+		}
+	} else if err := checkHTTPReplayPortFree(port); err != nil {
 		return outcome, err
 	}
 	for i := range argv {
@@ -744,6 +759,39 @@ func freeHTTPReplayPort() (int, error) {
 		return 0, err
 	}
 	return port, nil
+}
+
+// selectHTTPReplayCase keeps one recorded capture by its case name. The name is
+// the fixture file stem, as HTTP capture listings show it; an unknown name is an
+// error that lists what can be replayed.
+func selectHTTPReplayCase(names []string, selected string) ([]string, error) {
+	if selected == "" {
+		return names, nil
+	}
+	for _, name := range names {
+		if strings.TrimSuffix(name, ".toml") == selected {
+			return []string{name}, nil
+		}
+	}
+	available := make([]string, 0, len(names))
+	for _, name := range names {
+		available = append(available, strings.TrimSuffix(name, ".toml"))
+	}
+	return nil, fmt.Errorf("no HTTP replay case named %q; the cases are: %s", selected, strings.Join(available, ", "))
+}
+
+// checkHTTPReplayPortFree refuses a fixed port before the build starts. Without
+// this check a server already listening on that port would answer readiness and
+// the replay would send recorded requests to the wrong process.
+func checkHTTPReplayPortFree(port int) error {
+	listener, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return fmt.Errorf("port %d is already in use on 127.0.0.1: %w", port, err)
+	}
+	if err := listener.Close(); err != nil {
+		return fmt.Errorf("release port %d: %w", port, err)
+	}
+	return nil
 }
 
 func substituteHTTPReplayPort(arg string, port int) string {
