@@ -777,22 +777,24 @@ func runDiff(args []string, gate bool) error {
 				flagName = flagName[:i]
 			}
 			switch flagName {
-			case "heldout", "heldout-seed", "junit-from", "junit-out":
-				return fmt.Errorf("diff does not support --%s; held-out checks and JUnit reports belong to gate", flagName)
+			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs":
+				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference review and JUnit reports belong to gate", flagName)
 			}
 		}
 	}
 	var (
-		heldout     *int
-		heldoutSeed *int64
-		junitFrom   *string
-		junitOut    *string
+		heldout          *int
+		heldoutSeed      *int64
+		junitFrom        *string
+		junitOut         *string
+		acceptKnownDiffs *int
 	)
 	if gate {
 		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
 		heldoutSeed = fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
 		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
+		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
 	}
 	parseInterspersedFlags(fs, args)
 	if *floatTolerance > 0 {
@@ -806,6 +808,9 @@ func runDiff(args []string, gate bool) error {
 	}
 	if (*writeKnown || *pruneKnown) && gate {
 		return fmt.Errorf("%s: known-failure updates belong to diff, not gate", name)
+	}
+	if gate && *acceptKnownDiffs < 0 {
+		return fmt.Errorf("gate: --accept-known-diffs needs a count of 0 or more")
 	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
@@ -990,7 +995,11 @@ func runDiff(args []string, gate bool) error {
 		}
 		sort.Strings(staleKnown)
 		if accepted > 0 && !*asJSON {
-			fmt.Printf("known differences accepted: %d (see known-diffs.json)\n", accepted)
+			if *acceptKnownDiffs > 0 {
+				fmt.Printf("known differences accepted: %d (see known-diffs.json); %d named with --accept-known-diffs\n", accepted, *acceptKnownDiffs)
+			} else {
+				fmt.Printf("known differences accepted: %d (see known-diffs.json)\n", accepted)
+			}
 		}
 	}
 	if !*asJSON {
@@ -1052,6 +1061,21 @@ func runDiff(args []string, gate bool) error {
 		audit.GateCheck{Name: "error cases", Passed: len(checks.Uncovered) == 0},
 		audit.GateCheck{Name: "panics", Passed: checks.Panicked == 0},
 	)
+	// More than a tenth of the cases accepted as known differences is a different port, not an
+	// intended change. The count-only slice of upstream's accepted-diffs check requires the owner
+	// to name how many entries were reviewed; review-by-identity since the last passing gate is
+	// not tracked by this Go gate.
+	acceptedReview := checkAcceptedDiffs(crate, len(known), acceptedKnown, out.Cases, *acceptKnownDiffs)
+	if acceptedReview != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "accepted diffs", Passed: acceptedReview.Passed})
+		if acceptedReview.Passed && *acceptKnownDiffs > 0 {
+			word := "differences"
+			if *acceptKnownDiffs == 1 {
+				word = "difference"
+			}
+			auditNotes = append(auditNotes, fmt.Sprintf("%d known %s accepted with --accept-known-diffs", *acceptKnownDiffs, word))
+		}
+	}
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
 	if !*asJSON {
@@ -1061,7 +1085,11 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
-	if reasons := checks.Failed(out.Matched+out.KnownFailing, out.Cases); len(reasons) > 0 {
+	reasons := checks.Failed(out.Matched+out.KnownFailing, out.Cases)
+	if acceptedReview != nil && !acceptedReview.Passed {
+		reasons = append(reasons, "accepted diffs: "+acceptedReview.failureLine())
+	}
+	if len(reasons) > 0 {
 		recordGate(false)
 		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
 	}

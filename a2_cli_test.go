@@ -27,6 +27,7 @@ func TestDiffRejectsGateOnlyFlags(t *testing.T) {
 		{"--heldout-seed=2", "crate"},
 		{"--junit-from", "saved.json", "crate"},
 		{"--junit-out", "out.xml", "crate"},
+		{"--accept-known-diffs", "1", "crate"},
 	} {
 		err := runDiff(args, false)
 		if err == nil {
