@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（556 条）
+## 四、让检查本身可信（557 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: detect CommonJS in TS exports core**
+  - 源码级迁移：按 upstream `src/ts/exports.rs` 增加 IsCommonJS 基础判断。
+  - 测试：module.exports/require 与 ESM/.mjs 区分。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: scan TS local type declarations**
   - 源码级迁移：按 upstream `src/ts/exports.rs` 增加 LocalTypes 的 alias/interface 形式。
   - 测试：type alias 与 interface 字段。

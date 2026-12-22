@@ -123,3 +123,14 @@ func LocalTypes(path, source string) []LocalType {
 	}
 	return out
 }
+
+// IsCommonJS reports whether source uses CommonJS module bindings.
+func IsCommonJS(path, source string) bool {
+	if strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".mts") {
+		return false
+	}
+	if strings.HasPrefix(strings.TrimSpace(source), "export ") {
+		return false
+	}
+	return regexp.MustCompile(`\bmodule\.exports\b|\bexports\.\w+\s*=|\brequire\s*\(`).MatchString(source)
+}

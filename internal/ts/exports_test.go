@@ -39,3 +39,12 @@ func TestLocalTypes(t *testing.T) {
 		t.Fatalf("ts=%+v", ts)
 	}
 }
+
+func TestIsCommonJS(t *testing.T) {
+	if !IsCommonJS("x.js", "module.exports = { a: 1 };\n") || !IsCommonJS("x.js", "const x = require('x');\n") {
+		t.Fatal("expected CommonJS")
+	}
+	if IsCommonJS("x.ts", "export function f() {}\n") || IsCommonJS("x.mjs", "module.exports = {}") {
+		t.Fatal("unexpected CommonJS")
+	}
+}
