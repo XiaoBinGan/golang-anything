@@ -8,15 +8,18 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/XiaoBinGan/golang-anything/internal/app"
+	"github.com/XiaoBinGan/golang-anything/internal/spec"
 )
 
 func TestNewCreatesSkeleton(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "my-tool")
 	out, err := New(dir, "")
-	if err != nil || out.Name != "my-tool" || len(out.Files) != 4 {
+	if err != nil || out.Name != "my-tool" || len(out.Files) != 5 {
 		t.Fatalf("outcome=%+v err=%v", out, err)
 	}
-	want := []string{"go.mod", "main.go", "spec/SPEC.md", "spec/cases/hello.json"}
+	want := []string{"go.mod", "main.go", "spec/SPEC.md", "spec/cases/hello.json", "spec/cases/golang-anything.json"}
 	if !reflect.DeepEqual(out.Files, want) {
 		t.Fatalf("files=%v want %v", out.Files, want)
 	}
@@ -32,8 +35,49 @@ func TestNewCreatesSkeleton(t *testing.T) {
 	if got, want := string(raw), "module example.com/my-tool\n\ngo 1.24\n"; got != want {
 		t.Fatalf("go.mod=%q want %q", got, want)
 	}
+	config, err := app.LoadConfig(dir)
+	if err != nil || config == nil {
+		t.Fatalf("LoadConfig: config=%+v err=%v", config, err)
+	}
+	if want := app.NewConfig("my-tool"); !reflect.DeepEqual(*config, want) {
+		t.Fatalf("config=%#v want %#v", *config, want)
+	}
 	if _, err := New(dir, ""); err == nil {
 		t.Fatal("non-empty directory accepted")
+	}
+}
+
+func TestNewConfigSelectsSpecCasesAndIsIgnoredBySpec(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "demo")
+	out, err := New(dir, "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	specDir := filepath.Join(dir, "spec", "cases")
+	if got := app.CasesDir(dir); got != specDir {
+		t.Fatalf("CasesDir=%q want %q", got, specDir)
+	}
+	if got := app.ConfigPath(dir); got != filepath.Join(specDir, app.ConfigFile) {
+		t.Fatalf("ConfigPath=%q", got)
+	}
+	config, err := app.LoadConfig(dir)
+	if err != nil || config == nil || config.Name != out.Name {
+		t.Fatalf("LoadConfig: config=%+v err=%v", config, err)
+	}
+	config.Name = "renamed"
+	if err := app.SaveConfig(dir, *config); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, app.Dir, app.ConfigFile)); !os.IsNotExist(err) {
+		t.Fatalf("SaveConfig wrote the legacy folder: %v", err)
+	}
+	config, err = app.LoadConfig(dir)
+	if err != nil || config == nil || config.Name != "renamed" {
+		t.Fatalf("reloaded config=%+v err=%v", config, err)
+	}
+	files, err := spec.CaseFiles(dir)
+	if err != nil || !reflect.DeepEqual(files, []string{"hello"}) {
+		t.Fatalf("CaseFiles=%v err=%v", files, err)
 	}
 }
 

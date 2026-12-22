@@ -17,6 +17,26 @@ func writeCase(t *testing.T, dir, name, body string) {
 	}
 }
 
+func TestCaseFilesIgnoresAppConfigManifestAndMetadata(t *testing.T) {
+	dir := t.TempDir()
+	writeCase(t, dir, "hello", `{"name":"hello"}`+"\n")
+	for _, name := range []string{"golang-anything.json", "cases.json", "meta.json"} {
+		if err := os.WriteFile(filepath.Join(dir, "spec", "cases", name), []byte("{not a case}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := CaseFiles(dir)
+	if err != nil || !reflect.DeepEqual(files, []string{"hello"}) {
+		t.Fatalf("CaseFiles=%v err=%v", files, err)
+	}
+	if o, err := Approve(dir, nil); err != nil || !o.OK || !reflect.DeepEqual(o.Approved, []string{"hello"}) {
+		t.Fatalf("Approve=%+v err=%v", o, err)
+	}
+	if o, err := Check(dir, nil); err != nil || !o.OK || !reflect.DeepEqual(o.Checked, []string{"hello"}) {
+		t.Fatalf("Check=%+v err=%v", o, err)
+	}
+}
+
 func TestApproveAndCheck(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "spec", "cases", "hello.json")

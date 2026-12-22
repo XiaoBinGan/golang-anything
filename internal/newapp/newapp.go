@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/app"
 )
 
 // validName allows names that are safe as a module path element and a file
@@ -36,8 +38,8 @@ func validateName(name string) error {
 // modulePath derives a go.mod module path from a validated name.
 func modulePath(name string) string { return "example.com/" + strings.ToLower(name) }
 
-// New creates dir with go.mod, main.go and spec/SPEC.md plus an example case. An existing non-empty
-// folder is refused.
+// New creates dir with go.mod, main.go and spec/SPEC.md, an example case and the app config. An
+// existing non-empty folder is refused.
 func New(dir, name string) (Outcome, error) {
 	if strings.TrimSpace(dir) == "" {
 		return Outcome{}, fmt.Errorf("new: target folder is required")
@@ -51,10 +53,9 @@ func New(dir, name string) (Outcome, error) {
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 		return Outcome{}, fmt.Errorf("new: %s is not empty", dir)
 	}
-	for _, sub := range []string{"spec/cases"} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
-			return Outcome{}, err
-		}
+	specDir := filepath.Join(dir, filepath.FromSlash(app.NewAppDir))
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		return Outcome{}, err
 	}
 	files := []struct {
 		rel  string
@@ -73,6 +74,12 @@ func New(dir, name string) (Outcome, error) {
 		}
 		out.Files = append(out.Files, f.rel)
 	}
+	// Write the config only after the skeleton exists and the target was found
+	// empty. Its presence makes app.CasesDir choose spec/cases for recordings.
+	if err := app.NewConfig(name).Save(specDir); err != nil {
+		return Outcome{}, err
+	}
+	out.Files = append(out.Files, filepath.ToSlash(filepath.Join(app.NewAppDir, app.ConfigFile)))
 	return out, nil
 }
 

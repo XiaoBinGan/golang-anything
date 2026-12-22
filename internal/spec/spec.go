@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
 )
 
@@ -25,7 +26,9 @@ type Outcome struct {
 	OK         bool     `json:"ok"`
 }
 
-// CaseFiles returns spec/cases/*.json names (without extension), sorted.
+// CaseFiles returns spec/cases/*.json names (without extension), sorted. The
+// app config and the app recording's manifest and metadata share the folder,
+// but they are not runnable cases.
 func CaseFiles(dir string) ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, "spec", "cases", "*.json"))
 	if err != nil {
@@ -33,7 +36,11 @@ func CaseFiles(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, m := range matches {
-		out = append(out, strings.TrimSuffix(filepath.Base(m), ".json"))
+		base := filepath.Base(m)
+		if base == app.ConfigFile || base == "cases.json" || base == "meta.json" {
+			continue
+		}
+		out = append(out, strings.TrimSuffix(base, ".json"))
 	}
 	sort.Strings(out)
 	return out, nil
