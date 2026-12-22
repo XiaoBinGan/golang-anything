@@ -1,5 +1,7 @@
 // Package walk ports rust-anything's src/walk.rs: path identity helpers, root
-// resolution and recursive directory walks that respect ignore files.
+// resolution, recursive and parallel directory walks that respect ignore
+// files (including Git's global excludes and .jj boundaries), source-folder
+// filtering, and generated bridge/port exclusions.
 package walk
 
 import (

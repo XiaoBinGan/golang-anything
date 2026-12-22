@@ -6,8 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Entry is one filesystem object visited by a walk. Path uses the same form as
@@ -82,9 +84,11 @@ type Builder struct {
 	requireGit  bool
 	gitIgnore   bool
 	gitExclude  bool
+	gitGlobal   bool
 	dotIgnore   bool
 	maxDepth    int
 	filter      func(Entry) bool
+	threads     int
 }
 
 // NewBuilder creates a walk builder rooted at root.
@@ -95,6 +99,7 @@ func NewBuilder(root string) *Builder {
 		requireGit: true,
 		gitIgnore:  true,
 		gitExclude: true,
+		gitGlobal:  true,
 		dotIgnore:  true,
 		maxDepth:   -1,
 	}
@@ -120,9 +125,19 @@ func (b *Builder) GitIgnore(enabled bool) *Builder {
 	return b
 }
 
-// GitExclude controls reading <repository>/.git/info/exclude.
+// GitExclude controls reading <repository>/.git/info/exclude. For a linked
+// worktree this is the common Git directory's info/exclude, not the worktree's
+// .git file.
 func (b *Builder) GitExclude(enabled bool) *Builder {
 	b.gitExclude = enabled
+	return b
+}
+
+// GitGlobal controls reading Git's global excludes file. As in Git, it only
+// applies to a repository (or when RequireGit is false), and has lower
+// precedence than .ignore, .gitignore and .git/info/exclude.
+func (b *Builder) GitGlobal(enabled bool) *Builder {
+	b.gitGlobal = enabled
 	return b
 }
 
@@ -150,9 +165,22 @@ func (b *Builder) MaxDepth(depth int) *Builder {
 }
 
 // Filter keeps only entries for which keep returns true. Filtering a directory
-// prunes its children. The root is never filtered.
+// prunes its children. The root is never filtered. The callback may run on
+// several goroutines when the walk is parallel, so it must be safe for
+// concurrent use.
 func (b *Builder) Filter(keep func(Entry) bool) *Builder {
 	b.filter = keep
+	return b
+}
+
+// Threads sets the number of walker goroutines. Zero chooses
+// min(runtime.NumCPU, 4), like rust-anything's entries iterator. One keeps the
+// walk serial. Small trees are always walked on the calling goroutine.
+func (b *Builder) Threads(n int) *Builder {
+	if n < 0 {
+		n = 0
+	}
+	b.threads = n
 	return b
 }
 
@@ -208,6 +236,7 @@ func (w *Walker) Entries() []Result {
 type ignoreLayer struct {
 	dir        string
 	hasGit     bool
+	hasGitDir  bool
 	ignore     *ignoreRuleSet
 	gitignore  *ignoreRuleSet
 	gitExclude *ignoreRuleSet
@@ -221,6 +250,14 @@ type walkState struct {
 	repoRoot    string
 	parentDirs  []string
 	results     []Result
+
+	rulesOff   bool
+	global     *ignoreRuleSet
+	globalRoot string
+	stopSerial bool
+	stop       bool
+	dirCount   int
+	threads    int
 }
 
 func newWalkState(b *Builder) *walkState {
@@ -240,26 +277,196 @@ func newWalkState(b *Builder) *walkState {
 		absRoot:     absRoot,
 		matchRoot:   matchRoot,
 		repoRoot:    repoRoot,
+		rulesOff:    ignoreRulesDisabled(),
 	}
 	if hasRepo && matchRoot != repoRoot {
 		state.parentDirs = directoriesBetween(repoRoot, matchRoot)
 	}
+	if b.threads > 0 {
+		state.threads = b.threads
+	} else {
+		state.threads = runtime.NumCPU()
+		if state.threads > parallelThreads {
+			state.threads = parallelThreads
+		}
+	}
+	if state.threads < 1 {
+		state.threads = 1
+	}
+	if b.gitGlobal && !state.rulesOff {
+		state.global, state.globalRoot = loadGlobalIgnoreRules()
+	}
 	return state
 }
 
-func (s *walkState) run() {
-	s.walk("", 0, nil, map[string]string{})
+const (
+	// rust-anything walks serially until the 65th directory, then lets the
+	// ignore crate fan the rest out over at most four workers.
+	serialDirs      = 64
+	parallelThreads = 4
+)
+
+type walkTask struct {
+	rel       string
+	depth     int
+	layers    []ignoreLayer
+	ancestors map[string]string
 }
 
-func (s *walkState) walk(rel string, depth int, layers []ignoreLayer, ancestors map[string]string) {
+func (s *walkState) run() {
+	if s.threads <= 1 {
+		s.runSerial(false)
+		return
+	}
+	// Probe serially until the 65th directory. Small trees therefore keep
+	// their errors in place and never start a worker goroutine.
+	s.runSerial(true)
+	if !s.stop {
+		return
+	}
+	// The serial probe is discarded: the parallel walk starts at the root so
+	// its output is the complete tree, not a continuation of partial output.
+	s.results = nil
+	s.stop = false
+	s.stopSerial = false
+	s.dirCount = 0
+	s.runParallel()
+}
+
+func (s *walkState) runSerial(stopAfterDirs bool) {
+	s.stopSerial = stopAfterDirs
+	stack := []walkTask{{ancestors: map[string]string{}}}
+	for len(stack) > 0 && !s.stop {
+		last := len(stack) - 1
+		task := stack[last]
+		stack = stack[:last]
+		batch, children := s.processTask(task)
+		s.results = append(s.results, batch...)
+		if s.stop {
+			break
+		}
+		// Push in reverse so the first name is popped first, preserving the
+		// depth-first, file-name order of the non-parallel walk.
+		for i := len(children) - 1; i >= 0; i-- {
+			stack = append(stack, children[i])
+		}
+	}
+}
+
+type taskResult struct {
+	results  []Result
+	children []walkTask
+}
+
+func (s *walkState) runParallel() {
+	jobs := make(chan walkTask)
+	finished := make(chan taskResult)
+	var workers sync.WaitGroup
+	for i := 0; i < s.threads; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for task := range jobs {
+				batch, children := s.processTask(task)
+				finished <- taskResult{results: batch, children: children}
+			}
+		}()
+	}
+
+	queue := []walkTask{{ancestors: map[string]string{}}}
+	pending := 1
+	for pending > 0 {
+		var send chan<- walkTask
+		var next walkTask
+		if len(queue) > 0 {
+			send = jobs
+			next = queue[0]
+		}
+		select {
+		case send <- next:
+			queue = queue[1:]
+		case result := <-finished:
+			pending--
+			s.results = append(s.results, result.results...)
+			if len(result.children) > 0 {
+				queue = append(queue, result.children...)
+				pending += len(result.children)
+			}
+		}
+	}
+	close(jobs)
+	workers.Wait()
+	sortParallelResults(s.results)
+}
+
+// sortParallelResults restores the serial walk's observable order. Rust
+// compares Path values component by component, which keeps a directory's
+// descendants before a similarly named sibling ("a/inner" precedes "a-b").
+// Errors follow all entries, as in rust-anything's parallel collector.
+func sortParallelResults(results []Result) {
+	sort.SliceStable(results, func(i, j int) bool {
+		left, right := results[i], results[j]
+		switch {
+		case left.Err == nil && right.Err == nil:
+			return comparePathComponents(left.Entry.Rel, right.Entry.Rel) < 0
+		case left.Err == nil:
+			return true
+		case right.Err == nil:
+			return false
+		default:
+			return false
+		}
+	})
+}
+
+func comparePathComponents(left, right string) int {
+	if left == "." {
+		left = ""
+	}
+	if right == "." {
+		right = ""
+	}
+	ls := strings.Split(left, "/")
+	rs := strings.Split(right, "/")
+	if left == "" {
+		ls = nil
+	}
+	if right == "" {
+		rs = nil
+	}
+	for i := 0; i < len(ls) && i < len(rs); i++ {
+		if ls[i] < rs[i] {
+			return -1
+		}
+		if ls[i] > rs[i] {
+			return 1
+		}
+	}
+	switch {
+	case len(ls) < len(rs):
+		return -1
+	case len(ls) > len(rs):
+		return 1
+	default:
+		return 0
+	}
+}
+
+// processTask visits one entry. A directory task also reads that directory
+// and returns its children as independent tasks, so workers never share a
+// mutable directory stack.
+func (s *walkState) processTask(task walkTask) ([]Result, []walkTask) {
+	var batch []Result
+	rel, depth := task.rel, task.depth
+	layers, ancestors := task.layers, task.ancestors
 	displayPath := joinRel(s.displayRoot, rel)
 	actualPath := joinRel(s.absRoot, rel)
 	matchPath := joinRel(s.matchRoot, rel)
 
 	info, err := os.Lstat(actualPath)
 	if err != nil {
-		s.addError(displayPath, depth, "lstat", err)
-		return
+		batch = append(batch, errorResult(displayPath, depth, "lstat", err))
+		return batch, nil
 	}
 
 	isRoot := depth == 0
@@ -273,91 +480,154 @@ func (s *walkState) walk(rel string, depth int, layers []ignoreLayer, ancestors 
 	}
 
 	if entry.Symlink && s.builder.followLinks {
-		// Hidden and basename rules can suppress a broken symlink before it is
+		// Hidden and basename rules suppress a broken symlink before it is
 		// followed, just as the ignore crate does.
 		if !isRoot {
 			if s.skipHidden(entry.Name) || s.skippedByIgnore(matchPath, false, layers) {
-				return
+				return nil, nil
 			}
 		}
 		targetInfo, err := os.Stat(actualPath)
 		if err != nil {
-			s.addError(displayPath, depth, "stat", err)
-			return
+			batch = append(batch, errorResult(displayPath, depth, "stat", err))
+			return batch, nil
 		}
 		if !isRoot && s.skippedByIgnore(matchPath, targetInfo.IsDir(), layers) {
-			return
+			return nil, nil
 		}
 		entry.Mode = targetInfo.Mode()
 		if targetInfo.IsDir() {
 			canonical, err := filepath.EvalSymlinks(actualPath)
 			if err != nil {
-				s.addError(displayPath, depth, "stat", err)
-				return
+				batch = append(batch, errorResult(displayPath, depth, "stat", err))
+				return batch, nil
 			}
 			if ancestor, loop := ancestors[canonical]; loop {
-				s.addError(displayPath, depth, "walk", &LoopError{Ancestor: ancestor, Child: displayPath})
-				return
+				batch = append(batch, errorResult(displayPath, depth, "walk", &LoopError{Ancestor: ancestor, Child: displayPath}))
+				return batch, nil
 			}
 		}
 	}
 
-	if !isRoot && !(entry.Symlink && s.builder.followLinks) {
-		if s.skipHidden(entry.Name) ||
-			s.skippedByIgnore(matchPath, entry.IsDir(), layers) ||
-			(s.builder.filter != nil && !s.builder.filter(entry)) {
-			return
+	if !isRoot {
+		if !(entry.Symlink && s.builder.followLinks) {
+			if s.skipHidden(entry.Name) || s.skippedByIgnore(matchPath, entry.IsDir(), layers) {
+				return nil, nil
+			}
 		}
-	} else if !isRoot && s.builder.filter != nil && !s.builder.filter(entry) {
-		return
+		if s.projectSkipped(entry, actualPath) {
+			return nil, nil
+		}
+		if s.rulesOff && neverFolder(rel) {
+			return nil, nil
+		}
+		if s.builder.filter != nil && !s.builder.filter(entry) {
+			return nil, nil
+		}
 	}
 
-	s.results = append(s.results, Result{Entry: entry})
+	batch = append(batch, Result{Entry: entry})
 	if !entry.IsDir() {
-		return
+		return batch, nil
+	}
+	if s.stopSerial {
+		s.dirCount++
+		if s.dirCount >= serialDirs+1 {
+			s.stop = true
+			return batch, nil
+		}
 	}
 	if s.builder.maxDepth >= 0 && depth >= s.builder.maxDepth {
-		return
+		return batch, nil
 	}
 
-	// Read first: an unreadable directory must yield its own readdir error,
-	// not noisy errors from probing .ignore/.gitignore inside it.
+	// Read first: an unreadable directory yields its own readdir error, not
+	// noisy errors from probing ignore files inside it.
 	children, err := os.ReadDir(actualPath)
 	if err != nil {
-		s.addError(displayPath, depth, "readdir", err)
-		return
+		batch = append(batch, errorResult(displayPath, depth, "readdir", err))
+		return batch, nil
 	}
 
-	canonicalDir := ""
+	nextAncestors := ancestors
 	if canonical, err := filepath.EvalSymlinks(actualPath); err == nil {
-		canonicalDir = canonical
-	}
-	if canonicalDir != "" {
-		if _, exists := ancestors[canonicalDir]; exists && entry.Symlink && s.builder.followLinks {
-			s.addError(displayPath, depth, "walk", &LoopError{Ancestor: ancestors[canonicalDir], Child: displayPath})
-			return
+		if ancestor, exists := ancestors[canonical]; exists && entry.Symlink && s.builder.followLinks {
+			batch = append(batch, errorResult(displayPath, depth, "walk", &LoopError{Ancestor: ancestor, Child: displayPath}))
+			return batch, nil
 		}
-		ancestors[canonicalDir] = displayPath
-		defer delete(ancestors, canonicalDir)
+		nextAncestors = copyAncestors(ancestors)
+		nextAncestors[canonical] = displayPath
 	}
 
-	if isRoot {
+	if isRoot && !s.rulesOff {
 		parentLayers, parentErrs := s.loadParentLayers()
-		s.results = append(s.results, parentErrs...)
+		batch = append(batch, parentErrs...)
 		layers = parentLayers
 	}
-	layer, layerErrs := s.loadDirLayer(matchPath, actualPath, displayPath, layers, depth)
-	s.results = append(s.results, layerErrs...)
-	layers = appendLayers(layers, layer)
+	if !s.rulesOff {
+		layer, layerErrs := s.loadDirLayer(matchPath, actualPath, displayPath, layers, depth)
+		batch = append(batch, layerErrs...)
+		layers = appendLayers(layers, layer)
+	}
 
 	sort.Slice(children, func(i, j int) bool { return children[i].Name() < children[j].Name() })
+	tasks := make([]walkTask, 0, len(children))
 	for _, child := range children {
 		childRel := child.Name()
 		if rel != "" {
 			childRel = rel + "/" + child.Name()
 		}
-		s.walk(childRel, depth+1, layers, ancestors)
+		tasks = append(tasks, walkTask{
+			rel:       childRel,
+			depth:     depth + 1,
+			layers:    layers,
+			ancestors: nextAncestors,
+		})
 	}
+	return batch, tasks
+}
+
+func copyAncestors(source map[string]string) map[string]string {
+	copy := make(map[string]string, len(source)+1)
+	for path, display := range source {
+		copy[path] = display
+	}
+	return copy
+}
+
+func (s *walkState) projectSkipped(entry Entry, actualPath string) bool {
+	if entry.Depth == 0 || !entry.IsDir() {
+		return false
+	}
+	// A generated bridge crate reuses the original's names. Walking a crate
+	// directly (depth 0 above) still sees every file in it.
+	if manifestIsFile(filepath.Join(actualPath, "rust-anything.json")) {
+		return true
+	}
+	// Once rust-anything records an app or front door in a repository, its
+	// top-level rust/ folder is all generated state and port output.
+	if entry.Depth != 1 || entry.Name != "rust" {
+		return false
+	}
+	return manifestIsFile(filepath.Join(actualPath, "app-cases", "rust-anything.json")) ||
+		manifestIsFile(filepath.Join(actualPath, "app", "rust-anything.json"))
+}
+
+func manifestIsFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func neverFolder(rel string) bool {
+	if rel == "" {
+		return false
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if NeverHoldsSource(part) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *walkState) skipHidden(name string) bool {
@@ -365,16 +635,23 @@ func (s *walkState) skipHidden(name string) bool {
 }
 
 func (s *walkState) skippedByIgnore(matchPath string, isDir bool, layers []ignoreLayer) bool {
-	return ignoredByLayers(layers, matchPath, isDir, s.builder.requireGit)
+	if s.rulesOff {
+		return false
+	}
+	return ignoredByLayersWithGlobal(layers, matchPath, isDir, s.builder.requireGit, s.global, s.globalRoot)
 }
 
 // ignoredByLayers checks directories from the entry's parent up to the walk's
 // outermost loaded layer. The nearest .ignore match beats every .gitignore
-// match, which beats <git>/info/exclude, matching the ignore crate's
-// precedence. Within each file the last matching line wins. Once a directory
-// containing .git is reached, Git files above it no longer apply; .ignore
-// files still do.
+// match, which beats <git>/info/exclude, which beats Git's global excludes,
+// matching the ignore crate's precedence. Within each file the last matching
+// line wins. Once a directory containing .git or .jj is reached, Git files
+// above it no longer apply; .ignore files still do.
 func ignoredByLayers(layers []ignoreLayer, absPath string, isDir, requireGit bool) bool {
+	return ignoredByLayersWithGlobal(layers, absPath, isDir, requireGit, nil, "")
+}
+
+func ignoredByLayersWithGlobal(layers []ignoreLayer, absPath string, isDir, requireGit bool, global *ignoreRuleSet, globalRoot string) bool {
 	anyGit := !requireGit
 	for _, layer := range layers {
 		if layer.hasGit {
@@ -413,6 +690,16 @@ func ignoredByLayers(layers []ignoreLayer, absPath string, isDir, requireGit boo
 			sawGit = true
 		}
 	}
+	globalResult := ignoreNoMatch
+	if anyGit && globalResult == ignoreNoMatch && global != nil {
+		candidate := absPath
+		if globalRoot != "" {
+			if rel, ok := relativeUnder(globalRoot, absPath); ok {
+				candidate = rel
+			}
+		}
+		globalResult = global.match(filepath.ToSlash(candidate), isDir)
+	}
 	switch {
 	case ignoreResult != ignoreNoMatch:
 		return ignoreResult == ignoreExcluded
@@ -420,6 +707,8 @@ func ignoredByLayers(layers []ignoreLayer, absPath string, isDir, requireGit boo
 		return gitResult == ignoreExcluded
 	case excludeResult != ignoreNoMatch:
 		return excludeResult == ignoreExcluded
+	case globalResult != ignoreNoMatch:
+		return globalResult == ignoreExcluded
 	default:
 		return false
 	}
@@ -429,7 +718,11 @@ func (s *walkState) loadParentLayers() ([]ignoreLayer, []Result) {
 	var layers []ignoreLayer
 	var results []Result
 	for _, dir := range s.parentDirs {
-		layer := ignoreLayer{dir: dir, hasGit: dir == s.repoRoot}
+		layer := ignoreLayer{
+			dir:       dir,
+			hasGit:    dir == s.repoRoot,
+			hasGitDir: hasGitDirMarker(dir),
+		}
 		if s.builder.gitIgnore {
 			rules, err := loadIgnoreRules(filepath.Join(dir, ".gitignore"))
 			if err != nil {
@@ -437,13 +730,14 @@ func (s *walkState) loadParentLayers() ([]ignoreLayer, []Result) {
 			}
 			layer.gitignore = rules
 		}
-		if layer.hasGit && s.builder.gitExclude {
-			exclude := filepath.Join(dir, ".git", "info", "exclude")
-			rules, err := loadIgnoreRules(exclude)
-			if err != nil {
-				results = append(results, errorResult(exclude, 0, "read-ignore", err))
+		if layer.hasGitDir && s.builder.gitExclude {
+			if exclude, ok := gitExcludeFile(dir); ok {
+				rules, err := loadIgnoreRules(exclude)
+				if err != nil {
+					results = append(results, errorResult(exclude, 0, "read-ignore", err))
+				}
+				layer.gitExclude = rules
 			}
-			layer.gitExclude = rules
 		}
 		layers = append(layers, layer)
 	}
@@ -451,7 +745,11 @@ func (s *walkState) loadParentLayers() ([]ignoreLayer, []Result) {
 }
 
 func (s *walkState) loadDirLayer(matchDir, actualDir, displayDir string, layers []ignoreLayer, depth int) (ignoreLayer, []Result) {
-	layer := ignoreLayer{dir: matchDir, hasGit: hasGitMarker(matchDir)}
+	layer := ignoreLayer{
+		dir:       matchDir,
+		hasGit:    hasGitMarker(matchDir),
+		hasGitDir: hasGitDirMarker(matchDir),
+	}
 	var results []Result
 
 	read := func(rel string) *ignoreRuleSet {
@@ -469,10 +767,68 @@ func (s *walkState) loadDirLayer(matchDir, actualDir, displayDir string, layers 
 	if s.builder.gitIgnore && gitActive {
 		layer.gitignore = read(".gitignore")
 	}
-	if layer.hasGit && s.builder.gitExclude {
-		layer.gitExclude = read(".git/info/exclude")
+	if layer.hasGitDir && s.builder.gitExclude {
+		if exclude, ok := gitExcludeFile(matchDir); ok {
+			rules, err := loadIgnoreRules(exclude)
+			if err != nil {
+				results = append(results, errorResult(exclude, depth, "read-ignore", err))
+			}
+			layer.gitExclude = rules
+		}
 	}
 	return layer, results
+}
+
+// gitExcludeFile finds the info/exclude belonging to a repository or linked
+// worktree. The ignore crate reads GIT_COMMON_DIR recorded by a .git file's
+// gitdir and commondir rather than GIT_DIR/GIT_COMMON_DIR process variables.
+func gitExcludeFile(dir string) (string, bool) {
+	gitPath := filepath.Join(dir, ".git")
+	info, err := os.Stat(gitPath)
+	if err != nil {
+		return "", false
+	}
+	common := gitPath
+	if !info.IsDir() {
+		if !info.Mode().IsRegular() {
+			return "", false
+		}
+		data, err := os.ReadFile(gitPath)
+		if err != nil {
+			return "", false
+		}
+		line := firstLine(string(data))
+		rest, ok := strings.CutPrefix(line, "gitdir: ")
+		if !ok || strings.TrimSpace(rest) == "" {
+			return "", false
+		}
+		gitDir := strings.TrimSpace(rest)
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(dir, gitDir)
+		}
+		commondirData, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+		if err != nil {
+			// The ignore crate treats a .git file without commondir as having
+			// no usable local exclude, even if the target git dir has one.
+			return "", false
+		}
+		common = strings.TrimSpace(firstLine(string(commondirData)))
+		if common == "" {
+			return "", false
+		}
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(gitDir, common)
+		}
+	}
+	return filepath.Join(filepath.Clean(common), "info", "exclude"), true
+}
+
+func firstLine(text string) string {
+	line := text
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = line[:i]
+	}
+	return strings.TrimSuffix(line, "\r")
 }
 
 func layersHaveGit(layers []ignoreLayer) bool {
@@ -491,13 +847,23 @@ func appendLayers(layers []ignoreLayer, layer ignoreLayer) []ignoreLayer {
 	return next
 }
 
-func hasGitMarker(dir string) bool {
+func hasGitDirMarker(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, ".git"))
 	return err == nil
 }
 
-// findRepoRoot returns the nearest directory containing a .git file or
-// directory. Ignore files above that directory never apply to the walk.
+// hasGitMarker includes Jujutsu workspaces, which the ignore crate treats as
+// a Git-ignore boundary even when no colocated .git directory exists.
+func hasGitMarker(dir string) bool {
+	if hasGitDirMarker(dir) {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(dir, ".jj"))
+	return err == nil
+}
+
+// findRepoRoot returns the nearest directory containing a .git or .jj marker.
+// Ignore files above that directory never apply to the walk.
 func findRepoRoot(start string) (string, bool) {
 	dir := start
 	for {
