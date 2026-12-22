@@ -58,3 +58,46 @@ func RedactPath(path string) string {
 		rest = raw[consumed:]
 	}
 }
+
+// RedactMismatch returns a value-free shape of a mismatch map.
+func RedactMismatch(m map[string]any) map[string]any {
+	out := map[string]any{"fn": m["fn"], "case": Hash(m["args"])}
+	if v, ok := m["known_failure"].(bool); ok && v {
+		out["known_failure"] = true
+	}
+	for _, side := range []struct{ key, field string }{{"expected_hash", "expected"}, {"actual_hash", "actual"}} {
+		obj, _ := m[side.field].(map[string]any)
+		inner := obj["ok"]
+		if inner == nil {
+			inner = obj["error"]
+		}
+		switch inner.(type) {
+		case string, []any, map[string]any:
+			out[side.key] = Hash(inner)
+		}
+	}
+	if at, ok := m["at"]; ok {
+		out["at"] = redactAt(at)
+	}
+	return out
+}
+func redactAt(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := map[string]any{}
+	for k, x := range m {
+		if k == "context" {
+			continue
+		}
+		if k == "path" {
+			if s, ok := x.(string); ok {
+				out[k] = RedactPath(s)
+				continue
+			}
+		}
+		out[k] = x
+	}
+	return out
+}

@@ -25,3 +25,14 @@ func TestRedactPath(t *testing.T) {
 		t.Fatal("plain path changed")
 	}
 }
+
+func TestRedactMismatch(t *testing.T) {
+	m := map[string]any{"fn": "f", "args": []any{"secret"}, "expected": map[string]any{"ok": "secret"}, "actual": map[string]any{"ok": "other"}, "at": map[string]any{"path": "args[\"password\"]", "context": "x"}}
+	r := RedactMismatch(m)
+	if r["case"] == "" || strings.Contains(r["at"].(map[string]any)["path"].(string), "password") {
+		t.Fatalf("r=%v", r)
+	}
+	if r["expected_hash"] == nil || r["actual_hash"] == nil {
+		t.Fatalf("r=%v", r)
+	}
+}
