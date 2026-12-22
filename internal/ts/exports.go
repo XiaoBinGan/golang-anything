@@ -56,10 +56,16 @@ type ExportedFn struct {
 	IsGenerator bool     `json:"is_generator,omitempty"`
 	TypeParams  []string `json:"type_params,omitempty"`
 	// UsesInstanceof says the body checks class identity with `instanceof`.
-	UsesInstanceof bool     `json:"uses_instanceof,omitempty"`
-	WholeModule    bool     `json:"whole_module,omitempty"`
-	Blocker        string   `json:"blocker,omitempty"`
-	Warnings       []string `json:"-"`
+	UsesInstanceof bool   `json:"uses_instanceof,omitempty"`
+	WholeModule    bool   `json:"whole_module,omitempty"`
+	Blocker        string `json:"blocker,omitempty"`
+	// Mutates names the parameters the body changes in place.
+	Mutates []string `json:"mutates,omitempty"`
+	// Prints says the body writes to standard output.
+	Prints bool `json:"prints,omitempty"`
+	// Calls names functions the body calls; the bridge fills this while following calls.
+	Calls    []string `json:"-"`
+	Warnings []string `json:"-"`
 }
 
 // ExportedClass groups exported methods by their constructor.

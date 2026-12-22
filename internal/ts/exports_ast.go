@@ -18,6 +18,8 @@ type exportTree struct {
 	root   *sitter.Node
 	src    []byte
 	path   string
+	// nodeAliases maps local names imported or destructured from `process` to their module name.
+	nodeAliases map[string]string
 }
 
 func newExportTree(path, source string) (*exportTree, error) {
@@ -37,7 +39,9 @@ func newExportTree(path, source string) (*exportTree, error) {
 		p.Close()
 		return nil, err
 	}
-	return &exportTree{parser: p, tree: tree, root: tree.RootNode(), src: src, path: path}, nil
+	t := &exportTree{parser: p, tree: tree, root: tree.RootNode(), src: src, path: path}
+	t.nodeAliases = t.processAliases()
+	return t, nil
 }
 
 func (t *exportTree) Close() {
@@ -606,6 +610,311 @@ func (t *exportTree) functionReturns(fn *sitter.Node, doc *JsDoc, body *sitter.N
 	return "unknown"
 }
 
+// paramPatterns returns the binding pattern of each parameter, in the same order as paramsOf.
+func paramPatterns(params *sitter.Node) []*sitter.Node {
+	if params == nil {
+		return nil
+	}
+	out := make([]*sitter.Node, 0, params.NamedChildCount())
+	for i := 0; i < int(params.NamedChildCount()); i++ {
+		p := params.NamedChild(i)
+		pattern := p.ChildByFieldName("pattern")
+		if p.Type() == "assignment_pattern" {
+			if pattern == nil {
+				pattern = p.ChildByFieldName("left")
+			}
+		}
+		if pattern == nil {
+			switch p.Type() {
+			case "rest_pattern", "identifier":
+				pattern = p
+			default:
+				for j := 0; j < int(p.NamedChildCount()); j++ {
+					c := p.NamedChild(j)
+					if c.Type() == "identifier" || c.Type() == "rest_pattern" ||
+						c.Type() == "object_pattern" || c.Type() == "array_pattern" {
+						pattern = c
+						break
+					}
+				}
+			}
+		}
+		out = append(out, pattern)
+	}
+	return out
+}
+
+// patternBindingNames lists the identifiers a destructuring pattern binds, in source order.
+func (t *exportTree) patternBindingNames(n *sitter.Node) []string {
+	var out []string
+	var walk func(*sitter.Node)
+	walk = func(x *sitter.Node) {
+		if x == nil {
+			return
+		}
+		if x.Type() == "identifier" || x.Type() == "shorthand_property_identifier_pattern" {
+			out = append(out, t.text(x))
+			return
+		}
+		for i := 0; i < int(x.NamedChildCount()); i++ {
+			walk(x.NamedChild(i))
+		}
+	}
+	walk(n)
+	return out
+}
+
+// patternRestCopies records bindings that own a shallow copy: `{...copy}` and `[...copy]`.
+func (t *exportTree) patternRestCopies(n *sitter.Node, out *[]string) {
+	if n == nil {
+		return
+	}
+	if n.Type() == "rest_pattern" && n.NamedChildCount() > 0 && n.NamedChild(0).Type() == "identifier" {
+		*out = append(*out, t.text(n.NamedChild(0)))
+		return
+	}
+	for i := 0; i < int(n.NamedChildCount()); i++ {
+		t.patternRestCopies(n.NamedChild(i), out)
+	}
+}
+
+func (t *exportTree) effectNames(params []Param, bindings *sitter.Node) []string {
+	names := make([]string, 0, len(params)+2)
+	for _, p := range params {
+		names = append(names, p.Name)
+	}
+	for _, name := range []string{"process", "os"} {
+		if !containsString(names, name) && bindsName(bindings, t.src, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (t *exportTree) effectBlocker(params []Param, bindings *sitter.Node, code string) string {
+	names := t.effectNames(params, bindings)
+	var untyped []string
+	for _, p := range params {
+		if p.Type == "unknown" && !p.Rest {
+			untyped = append(untyped, p.Name)
+		}
+	}
+	if why := tsCalledParam(untyped, code); why != "" {
+		return why
+	}
+	return tsFunctionReason(names, code)
+}
+
+// observedFnEffects reports in-place changes of the wire parameters and standard output writes.
+// A destructured parameter is reported once, by its wire name, when any binding it owns changes.
+func (t *exportTree) observedFnEffects(params []Param, bindings *sitter.Node, code string) ([]string, bool) {
+	patterns := paramPatterns(bindings)
+	// The rest parameter is not one of the formal parameter items upstream: when every item is
+	// a plain identifier the simple path covers it too, and the complex path ignores it.
+	simple := len(patterns) == len(params)
+	if simple {
+		for _, p := range patterns {
+			if p == nil || (p.Type() != "identifier" && p.Type() != "rest_pattern") {
+				simple = false
+				break
+			}
+		}
+	}
+	if simple {
+		return t.observedEffects(params, code)
+	}
+	var copies, names, owners []string
+	for i, p := range params {
+		if i >= len(patterns) || patterns[i] == nil || patterns[i].Type() == "rest_pattern" {
+			continue
+		}
+		t.patternRestCopies(patterns[i], &copies)
+		switch p.Type {
+		case "string", "number", "boolean", "bigint":
+			continue
+		}
+		for _, binding := range t.patternBindingNames(patterns[i]) {
+			names = append(names, binding)
+			owners = append(owners, p.Name)
+		}
+	}
+	mutates, prints := tsObserved(names, code, copies)
+	var out []string
+	for i, binding := range names {
+		owner := owners[i]
+		if (len(out) == 0 || out[len(out)-1] != owner) && containsString(mutates, binding) {
+			out = append(out, owner)
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, prints
+}
+
+func (t *exportTree) observedEffects(params []Param, code string) ([]string, bool) {
+	names := make([]string, 0, len(params))
+	for _, p := range params {
+		switch p.Type {
+		case "string", "number", "boolean", "bigint":
+			continue
+		}
+		names = append(names, p.Name)
+	}
+	mutates, prints := tsObserved(names, code, nil)
+	if mutates == nil {
+		mutates = []string{}
+	}
+	return mutates, prints
+}
+
+// processAliases mirrors the file's imports and local destructuring of `process`, so
+// process.emitWarning is recognized through `import { emitWarning as warn } from 'process'`.
+func (t *exportTree) processAliases() map[string]string {
+	out := map[string]string{}
+	isProcess := func(name string) bool { return name == "process" || name == "node:process" }
+	addImports := func(stmt *sitter.Node) {
+		if hasToken(stmt, "type") || exportIsTypeOnly(stmt) {
+			// `import type` has no runtime binding. A named `type` specifier is checked below.
+			if !strings.Contains(t.text(stmt), "import {") {
+				return
+			}
+		}
+		from := t.firstStringChild(stmt, "source")
+		if !isProcess(from) {
+			return
+		}
+		clause := directNamed(stmt, "import_clause")
+		if clause == nil {
+			return
+		}
+		for i := 0; i < int(clause.NamedChildCount()); i++ {
+			part := clause.NamedChild(i)
+			switch part.Type() {
+			case "identifier":
+				out[t.text(part)] = "process"
+			case "namespace_import":
+				for j := 0; j < int(part.NamedChildCount()); j++ {
+					if id := part.NamedChild(j); id.Type() == "identifier" {
+						out[t.text(id)] = "process"
+					}
+				}
+			case "named_imports":
+				for j := 0; j < int(part.NamedChildCount()); j++ {
+					spec := part.NamedChild(j)
+					if spec.Type() != "import_specifier" {
+						continue
+					}
+					if hasToken(spec, "type") {
+						continue
+					}
+					nameNode := spec.ChildByFieldName("name")
+					if nameNode == nil {
+						continue
+					}
+					imported := t.text(nameNode)
+					local := imported
+					if alias := spec.ChildByFieldName("alias"); alias != nil {
+						local = t.text(alias)
+					}
+					switch imported {
+					case "emitWarning":
+						out[local] = "process.emitWarning"
+					case "default":
+						out[local] = "process"
+					}
+				}
+			}
+		}
+	}
+	addDecl := func(decl *sitter.Node) {
+		if decl == nil {
+			return
+		}
+		for i := 0; i < int(decl.NamedChildCount()); i++ {
+			d := decl.NamedChild(i)
+			if d.Type() != "variable_declarator" {
+				continue
+			}
+			init := d.ChildByFieldName("value")
+			pattern := d.ChildByFieldName("name")
+			if init == nil || pattern == nil {
+				continue
+			}
+			fromProcess := false
+			callInit := false
+			switch init.Type() {
+			case "identifier":
+				fromProcess = t.text(init) == "process"
+			case "call_expression":
+				fn := init.ChildByFieldName("function")
+				args := directNamed(init, "arguments")
+				if fn != nil && t.text(fn) == "require" && args != nil && args.NamedChildCount() > 0 {
+					arg := args.NamedChild(0)
+					fromProcess = arg.Type() == "string" && isProcess(t.stringValue(arg))
+					callInit = true
+				}
+			}
+			if !fromProcess {
+				continue
+			}
+			switch pattern.Type() {
+			case "identifier":
+				if callInit {
+					out[t.text(pattern)] = "process"
+				}
+			case "object_pattern":
+				var visit func(*sitter.Node)
+				visit = func(p *sitter.Node) {
+					if p == nil {
+						return
+					}
+					switch p.Type() {
+					case "pair_pattern":
+						key := p.ChildByFieldName("key")
+						value := p.ChildByFieldName("value")
+						if key != nil && t.text(key) == "emitWarning" {
+							if names := t.patternBindingNames(value); len(names) > 0 {
+								out[names[0]] = "process.emitWarning"
+							}
+						}
+					case "shorthand_property_identifier_pattern":
+						if t.text(p) == "emitWarning" {
+							out["emitWarning"] = "process.emitWarning"
+						}
+					case "object_assignment_pattern":
+						left := p.ChildByFieldName("left")
+						if left != nil && t.text(left) == "emitWarning" {
+							out["emitWarning"] = "process.emitWarning"
+						}
+					default:
+						for j := 0; j < int(p.NamedChildCount()); j++ {
+							visit(p.NamedChild(j))
+						}
+					}
+				}
+				visit(pattern)
+			}
+		}
+	}
+	for i := 0; i < int(t.root.NamedChildCount()); i++ {
+		stmt := t.root.NamedChild(i)
+		switch stmt.Type() {
+		case "import_statement":
+			addImports(stmt)
+		case "lexical_declaration", "variable_declaration":
+			addDecl(stmt)
+		case "export_statement":
+			if decl := t.declarationNode(stmt); decl != nil {
+				if decl.Type() == "lexical_declaration" || decl.Type() == "variable_declaration" {
+					addDecl(decl)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (t *exportTree) functionEntry(fn *sitter.Node, doc *JsDoc, exported string) *ExportedFn {
 	name := exported
 	if name == "" {
@@ -621,11 +930,14 @@ func (t *exportTree) functionEntry(fn *sitter.Node, doc *JsDoc, exported string)
 	if returns == "unknown" && body != nil && !generator && !hasValueReturn(body) {
 		returns = "void"
 	}
+	code := t.text(fn)
 	blocker := ""
 	if anyRest(params) {
 		blocker = "takes a rest parameter"
+	} else if body != nil {
+		blocker = t.effectBlocker(params, fn.ChildByFieldName("parameters"), code)
 	}
-	code := t.text(fn)
+	mutates, prints := t.observedFnEffects(params, fn.ChildByFieldName("parameters"), code)
 	return &ExportedFn{
 		Name:           name,
 		File:           t.path,
@@ -637,6 +949,9 @@ func (t *exportTree) functionEntry(fn *sitter.Node, doc *JsDoc, exported string)
 		TypeParams:     t.functionTypeParams(fn),
 		UsesInstanceof: usesInstanceofCode(code),
 		Blocker:        blocker,
+		Mutates:        mutates,
+		Prints:         prints,
+		Warnings:       tsPortWarnings(code, t.nodeAliases),
 	}
 }
 
@@ -668,11 +983,14 @@ func (t *exportTree) expressionFnEntry(localName string, init *sitter.Node, doc 
 	if returns == "unknown" && blockBody && !generator && !hasValueReturn(body) {
 		returns = "void"
 	}
+	code := t.text(init)
 	blocker := ""
 	if anyRest(params) {
 		blocker = "takes a rest parameter"
+	} else {
+		blocker = t.effectBlocker(params, init.ChildByFieldName("parameters"), code)
 	}
-	code := t.text(init)
+	mutates, prints := t.observedFnEffects(params, init.ChildByFieldName("parameters"), code)
 	return &ExportedFn{
 		Name:           name,
 		File:           t.path,
@@ -684,6 +1002,9 @@ func (t *exportTree) expressionFnEntry(localName string, init *sitter.Node, doc 
 		TypeParams:     t.functionTypeParams(init),
 		UsesInstanceof: usesInstanceofCode(code),
 		Blocker:        blocker,
+		Mutates:        mutates,
+		Prints:         prints,
+		Warnings:       tsPortWarnings(code, t.nodeAliases),
 	}
 }
 
@@ -1751,9 +2072,10 @@ func classHasHeritage(class *sitter.Node) bool {
 	return directNamed(class, "class_heritage") != nil || hasToken(class, "extends")
 }
 
-func (t *exportTree) classEntry(node *sitter.Node, binding, exportName string, duplicate bool) ExportedClass {
+func (t *exportTree) classEntry(node *sitter.Node, binding, exportName string, duplicate bool) (ExportedClass, *uint32) {
 	entry := ExportedClass{Name: exportName, File: t.path, Line: t.line(node)}
 	var blockers []string
+	var stdout *uint32
 	if duplicate {
 		blockers = append(blockers, "multiple export names share one constructor")
 	}
@@ -1784,6 +2106,14 @@ func (t *exportTree) classEntry(node *sitter.Node, binding, exportName string, d
 					entry.Constructor = t.paramsOf(el, doc)
 					if anyRest(entry.Constructor) {
 						blockers = append(blockers, "the constructor takes a rest parameter")
+					}
+					names := t.effectNames(entry.Constructor, el.ChildByFieldName("parameters"))
+					if why := tsConstructorReason(names, t.text(el)); why != "" {
+						blockers = append(blockers, "constructor: "+why)
+					}
+					if stdout == nil && constructorPrints(t, el) {
+						line := t.line(el)
+						stdout = &line
 					}
 					if hasPublicParameterProperty(t, el) {
 						blockers = append(blockers, "public parameter properties")
@@ -1818,14 +2148,25 @@ func (t *exportTree) classEntry(node *sitter.Node, binding, exportName string, d
 					blockers = append(blockers, fmt.Sprintf("method `%s` takes a rest parameter", name))
 				}
 				if fn := t.functionEntry(el, doc, name); fn != nil {
-					// Rest parameters are a class-level blocker on methods; effect blockers would be
-					// filled by the effects engine when this bridge grows one.
-					fn.Blocker = ""
+					// Rest parameters stay a class-level blocker on methods. Printing and changing
+					// an argument are not observed by the class recording, so they block the method.
+					fn.Blocker = tsReason(t.effectNames(params, el.ChildByFieldName("parameters")), t.text(el))
+					fn.Mutates = nil
+					fn.Prints = false
+					fn.Warnings = nil
 					methods = append(methods, *fn)
 				}
 			case "public_field_definition":
 				if hasToken(el, "declare") {
 					continue
+				}
+				if !hasToken(el, "static") && stdout == nil {
+					if value := el.ChildByFieldName("value"); value != nil {
+						if _, prints := tsObserved(nil, t.text(value), nil); prints {
+							line := t.line(el)
+							stdout = &line
+						}
+					}
 				}
 				name := t.classElementName(el)
 				if t.classElementHidden(el) {
@@ -1861,13 +2202,65 @@ func (t *exportTree) classEntry(node *sitter.Node, binding, exportName string, d
 	if len(blockers) > 0 {
 		entry.Blocker = strings.Join(blockers, ", ")
 	}
-	return entry
+	return entry, stdout
+}
+
+// constructorPrints reports whether a constructor or a parameter default writes to standard
+// output. Recordings of a class observe calls and arguments, not stdout from its constructor.
+func constructorPrints(t *exportTree, ctor *sitter.Node) bool {
+	if params := ctor.ChildByFieldName("parameters"); params != nil {
+		for i := 0; i < int(params.NamedChildCount()); i++ {
+			p := params.NamedChild(i)
+			init := p.ChildByFieldName("value")
+			if init == nil && p.Type() == "assignment_pattern" {
+				init = p.ChildByFieldName("right")
+			}
+			if init != nil {
+				if _, prints := tsObserved(nil, t.text(init), nil); prints {
+					return true
+				}
+			}
+		}
+	}
+	if body := functionBody(ctor); body != nil {
+		if _, prints := tsObserved(nil, t.text(body), nil); prints {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassWithStdout pairs an exported class with the line of its first constructor/field write
+// to standard output, which the class recording never captures.
+type ClassWithStdout struct {
+	Class  ExportedClass
+	Stdout *uint32
+}
+
+// ClassesWithStdout returns exported classes together with the source line of the first
+// constructor or field initializer that writes to standard output.
+func ClassesWithStdout(path, source string) []ClassWithStdout {
+	return classesWithStdoutImpl(path, source)
+}
+
+func classesWithStdoutImpl(path, source string) []ClassWithStdout {
+	classes, stdouts := classesImpl(path, source)
+	out := make([]ClassWithStdout, len(classes))
+	for i := range classes {
+		out[i] = ClassWithStdout{Class: classes[i], Stdout: stdouts[i]}
+	}
+	return out
 }
 
 func exportedClassesImpl(path, source string) []ExportedClass {
+	classes, _ := classesImpl(path, source)
+	return classes
+}
+
+func classesImpl(path, source string) ([]ExportedClass, []*uint32) {
 	tree, err := newExportTree(path, source)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer tree.Close()
 	type classLocal struct{ node *sitter.Node }
@@ -1935,12 +2328,15 @@ func exportedClassesImpl(path, source string) []ExportedClass {
 		counts[item.binding]++
 	}
 	var out []ExportedClass
+	var stdouts []*uint32
 	for _, item := range listed {
 		local, ok := locals[item.binding]
 		if !ok {
 			continue
 		}
-		out = append(out, tree.classEntry(local.node, item.binding, item.name, counts[item.binding] > 1))
+		class, stdout := tree.classEntry(local.node, item.binding, item.name, counts[item.binding] > 1)
+		out = append(out, class)
+		stdouts = append(stdouts, stdout)
 	}
-	return out
+	return out, stdouts
 }
