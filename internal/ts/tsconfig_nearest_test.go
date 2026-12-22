@@ -16,3 +16,15 @@ func TestNearestTsconfigAliases(t *testing.T) {
 		t.Fatalf("got=%+v candidates=%v", got, got.Candidates("@/helper"))
 	}
 }
+
+func TestPackageExtends(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "node_modules", "shared-config"), 0o755)
+	os.MkdirAll(filepath.Join(root, "web"), 0o755)
+	os.WriteFile(filepath.Join(root, "node_modules", "shared-config", "tsconfig.json"), []byte(`{"compilerOptions":{"baseUrl":".","paths":{"@/*":["src/*"]}}}`), 0o644)
+	os.WriteFile(filepath.Join(root, "web", "tsconfig.json"), []byte(`{"extends":"shared-config/tsconfig"}`), 0o644)
+	got := (PathAliases{}).Nearest(root, "web")
+	if got.Candidates("@/x")[0] != "node_modules/shared-config/src/x" {
+		t.Fatalf("got=%+v cand=%v", got, got.Candidates("@/x"))
+	}
+}

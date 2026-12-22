@@ -112,55 +112,102 @@ func loadAliases(root, rel string, depth int, visited, active map[string]bool) (
 			own.baseURL = joined
 		}
 	}
-	var parent loadedConfig
-	if cfg.Extends != "" && !strings.Contains(cfg.Extends, "/") && !strings.HasPrefix(cfg.Extends, ".") {
-		cfg.Extends = "./" + cfg.Extends
-	}
+	var parent PathAliases
 	if cfg.Extends != "" {
 		target := ""
 		if strings.HasPrefix(cfg.Extends, ".") {
 			target, _ = joinChecked(dir, cfg.Extends)
 		} else {
-			target = cfg.Extends
+			target, _ = resolvePackageConfig(root, dir, cfg.Extends)
 		}
 		if target != "" {
 			for _, cand := range []string{target, target + ".json", target + ".jsonc"} {
 				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(cand))); err == nil {
 					if pa, ok := loadAliases(root, cand, depth+1, visited, active); ok {
-						parent = loadedConfig{baseURL: "", paths: map[string][]string{}, pathsDir: dir}
-						for _, e := range pa.Entries {
-							parent.paths[e.Pattern] = e.Targets
-						}
+						parent = pa
 					}
 					break
 				}
 			}
 		}
 	}
-	merged := map[string][]string{}
-	var base string
-	if parent.paths != nil {
-		merged = parent.paths
-		base = parent.baseURL
-	}
+	entries := append([]PathAlias{}, parent.Entries...)
 	if own.paths != nil {
-		merged = own.paths
-		base = own.baseURL
-	}
-	if base == "" {
-		base = own.pathsDir
-	}
-	var entries []PathAlias
-	for pattern, targets := range merged {
-		var valid []string
-		for _, t := range targets {
-			if p, ok := projectTarget(root, base, t); ok {
-				valid = append(valid, p)
-			}
+		base := own.baseURL
+		if base == "" {
+			base = own.pathsDir
 		}
-		entries = append(entries, PathAlias{Pattern: pattern, Targets: valid})
+		entries = nil
+		for pattern, targets := range own.paths {
+			var valid []string
+			for _, t := range targets {
+				if p, ok := projectTarget(root, base, t); ok {
+					valid = append(valid, p)
+				}
+			}
+			entries = append(entries, PathAlias{Pattern: pattern, Targets: valid})
+		}
 	}
 	return PathAliases{Entries: entries}, true
+}
+
+func resolvePackageConfig(root, dir, spec string) (string, bool) {
+	if spec == "" || strings.HasPrefix(spec, "/") || strings.Contains(spec, "\\") {
+		return "", false
+	}
+	parts := strings.Split(spec, "/")
+	pkgLen := 1
+	if strings.HasPrefix(parts[0], "@") {
+		pkgLen = 2
+	}
+	if len(parts) < pkgLen {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return "", false
+		}
+	}
+	pkg, sub := strings.Join(parts[:pkgLen], "/"), strings.Join(parts[pkgLen:], "/")
+	cur := dir
+	for {
+		base := "node_modules/" + pkg
+		if cur != "" {
+			base = cur + "/" + base
+		}
+		if sub != "" {
+			for _, ext := range []string{"", ".json", ".jsonc"} {
+				cand := base + "/" + sub + ext
+				if fileExists(filepath.Join(root, filepath.FromSlash(cand))) {
+					return cand, true
+				}
+			}
+		} else {
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(base), "package.json"))
+			if err == nil {
+				var p struct {
+					Tsconfig string `json:"tsconfig"`
+				}
+				if json.Unmarshal([]byte(stripBOM(string(raw))), &p) == nil && p.Tsconfig != "" {
+					if cand, ok := joinChecked(base, p.Tsconfig); ok && fileExists(filepath.Join(root, filepath.FromSlash(cand))) {
+						return cand, true
+					}
+				}
+			}
+			if fileExists(filepath.Join(root, filepath.FromSlash(base), "tsconfig.json")) {
+				return base + "/tsconfig.json", true
+			}
+		}
+		if cur == "" {
+			break
+		}
+		if i := strings.LastIndexByte(cur, '/'); i >= 0 {
+			cur = cur[:i]
+		} else {
+			cur = ""
+		}
+	}
+	return "", false
 }
 
 var trailingCommaRE = regexp.MustCompile(`,\s*([}\]])`)

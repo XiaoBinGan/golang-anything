@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **tsconfig extends 继承修复**：支持 package-style `extends` 查找并在子配置没有 paths 时保留父级已解析 alias；裸包名按 package 解析，不再误加相对前缀。
 - **ts/engines `Mismatches`/`Check` 完成**：按运行时 Node 版本对 package/版本文件范围校验并生成提示，支持 tool-versions 多版本范围；新增测试。
 - **ts/tsconfig 完成 nearest/JSONC aliases 核心**：internal/ts 补 Nearest、JSONC 注释/尾逗号解析、baseUrl/paths 继承、绝对 target 限制与相对别名加载；新增 tsconfig 测试。
 - **ts/engines semver 完成**：internal/ts 补 ParseVersion、Satisfies、tool-versions 范围、comparator 与 partial/bump 逻辑；新增 semver 测试。
