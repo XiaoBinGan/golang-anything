@@ -7,6 +7,16 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat: port analyze next pick and ranking**：NextSteps 推荐/排序：按 StartHere 产出 Next，推导 Plan/Check/Advice、look_at、deferred 汇总与并列排序测试。
+- **feat: port analyze runtime plan ordering**：Plans/PlanFor 运行时计划排序：InternalDeps 图、Tarjan SCC、wave、最近检查传播、风险/冲突 Evidence 与排序测试。
+- **feat: port MIME header and charset decoding parity**：emailfmt 补齐 MIME 头反折叠、RFC 2047 encoded-words、multipart、base64/quoted-printable、RFC 2231、charset 解码与附件 hash 测试。
+- **feat: port audit log model and formatting**：audit 补齐 Entry/Count/GateResult/Log、AppendEntry/ReadLog、文件锁、损坏行统计、Summary/Text 与 UTC/Commit 完整行为测试。
+- **feat: port gitignore-aware directory walker**：walk 补齐嵌套 .gitignore/.ignore/.git/info/exclude、否定规则、仓库边界、隐藏文件、symlink/循环、MaxDepth/Filter 与迭代器测试。
+- **feat: port TS scan facts AST collector**：ts/scan 通过 tree-sitter AST 收集 imports、type-only、platforms、结构化 risks、循环、decoded 参数、parse errors，并保留无 cgo 回退。
+- **feat: port TS export metadata walk**：ts/exports 补齐声明/导出函数、类与 constructor、JSDoc、默认参数、ESM/CommonJS、重导出、本地类型及 cgo/无 cgo 路径测试。
+- **feat: port tsconfig loading semantics from upstream**：ts/tsconfig 补齐 JSON5 有序解析、extends 数组合并、node_modules package extends、baseUrl/paths 继承、绝对路径 containment、nearest 配置与边界测试。
+- **feat: port complete shared Cargo cache behavior**：cache 补齐 Target/Cargo 解析、owners 锁与原子写入、InstallDated/PublishDated、workspace Cargo.lock、Clean/Forget/Size、符号链接边界与跨平台锁测试。
+- **feat: inject pinned JS and Python helpers**：pin 补齐 JS/Python helper 源码与注入，record 在调用前重置 PIN_CASE、fuzz 保留继承环境并注入原脚本；新增 Node/Python 真实执行测试。
 - **源码级移植 `audit.rs` commit 辅助**：internal/audit 新增 Commit，读取 repo 的 short HEAD（失败返回空）；新增非仓库测试。
 - **ts/exports `ExportLocals` 核心**：internal/ts 合并 CommonJSLocals、ESM 命名导出与函数声明，返回 exported/local 名称对；复杂重赋值/类型导出仍待迁移。
 - **ts/exports `CommonJSLocals` 核心**：internal/ts 识别 exports.foo = local、module.exports.foo 与简单对象导出，返回 exported/local 对；复杂 AST/重赋值逻辑仍待迁移。

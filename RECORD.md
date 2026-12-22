@@ -507,8 +507,38 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（560 条）
+## 四、让检查本身可信（570 条）
 
+- **feat: port analyze next pick and ranking**
+  - 源码级迁移：NextSteps 推荐/排序：按 StartHere 产出 Next，推导 Plan/Check/Advice、look_at、deferred 汇总与并列排序测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port analyze runtime plan ordering**
+  - 源码级迁移：Plans/PlanFor 运行时计划排序：InternalDeps 图、Tarjan SCC、wave、最近检查传播、风险/冲突 Evidence 与排序测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port MIME header and charset decoding parity**
+  - 源码级迁移：emailfmt 补齐 MIME 头反折叠、RFC 2047 encoded-words、multipart、base64/quoted-printable、RFC 2231、charset 解码与附件 hash 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port audit log model and formatting**
+  - 源码级迁移：audit 补齐 Entry/Count/GateResult/Log、AppendEntry/ReadLog、文件锁、损坏行统计、Summary/Text 与 UTC/Commit 完整行为测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port gitignore-aware directory walker**
+  - 源码级迁移：walk 补齐嵌套 .gitignore/.ignore/.git/info/exclude、否定规则、仓库边界、隐藏文件、symlink/循环、MaxDepth/Filter 与迭代器测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port TS scan facts AST collector**
+  - 源码级迁移：ts/scan 通过 tree-sitter AST 收集 imports、type-only、platforms、结构化 risks、循环、decoded 参数、parse errors，并保留无 cgo 回退。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port TS export metadata walk**
+  - 源码级迁移：ts/exports 补齐声明/导出函数、类与 constructor、JSDoc、默认参数、ESM/CommonJS、重导出、本地类型及 cgo/无 cgo 路径测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port tsconfig loading semantics from upstream**
+  - 源码级迁移：ts/tsconfig 补齐 JSON5 有序解析、extends 数组合并、node_modules package extends、baseUrl/paths 继承、绝对路径 containment、nearest 配置与边界测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port complete shared Cargo cache behavior**
+  - 源码级迁移：cache 补齐 Target/Cargo 解析、owners 锁与原子写入、InstallDated/PublishDated、workspace Cargo.lock、Clean/Forget/Size、符号链接边界与跨平台锁测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: inject pinned JS and Python helpers**
+  - 源码级迁移：pin 补齐 JS/Python helper 源码与注入，record 在调用前重置 PIN_CASE、fuzz 保留继承环境并注入原脚本；新增 Node/Python 真实执行测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
 - **feat: port audit commit helper**
   - 源码级迁移：按 upstream `src/audit.rs` 增加 Commit(repo) short HEAD 读取。
