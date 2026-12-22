@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording: port file digest freshness helpers**：recording file freshness：FileDigests、FileChanges/FileChangesFrom、DigestKey、changed/added/removed 列表、路径归一化与不可读输入测试。
+- **feat(fuzz): give generators this run's seed and filter recorded calls**：fuzz generator：按外部 generator 传递 seed/cases 环境、stderr/seed 错误、过滤已录制与重复调用、零 fresh 报错及测试。
+- **obligations: port call effect and reachability helpers**：obligations effects：Effect/Words、CallMode.Writes、Reached 调用图、OutsideEffects 去重排序、TS/Python effect 分类与测试。
+- **feat(profile): import offline Go pprof CPU profiles**：profile pprof：离线 protobuf/gzip 导入、采样时间/self-total、caller 边、Go 名称简化、--pprof/--lang/--strip-prefix、路径/预算校验与测试。
 - **recording: port case outcome inspection and per-export checks**：recording case inspection：OutcomeProblem、python_initialized 校验、classResult/CNotRerun、InspectCases、per-export 覆盖与诊断截断测试。
 - **frontdoor: manage the original server process on loopback**：frontdoor original process：双栈 loopback 空闲端口、命令/Port 传递、TCP/HTTP readiness、超时重试、进程组停止与生命周期测试。
 - **feat(profile): trace Python modules and prove hot nesting**：profile Python：cProfile module/script runner、调用者/调用图/inclusive time、Python 解析与 hot ancestor 完整性校验及测试。

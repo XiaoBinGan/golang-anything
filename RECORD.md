@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（608 条）
+## 四、让检查本身可信（612 条）
 
+- **recording: port file digest freshness helpers**
+  - 源码级迁移：recording file freshness：FileDigests、FileChanges/FileChangesFrom、DigestKey、changed/added/removed 列表、路径归一化与不可读输入测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(fuzz): give generators this run's seed and filter recorded calls**
+  - 源码级迁移：fuzz generator：按外部 generator 传递 seed/cases 环境、stderr/seed 错误、过滤已录制与重复调用、零 fresh 报错及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port call effect and reachability helpers**
+  - 源码级迁移：obligations effects：Effect/Words、CallMode.Writes、Reached 调用图、OutsideEffects 去重排序、TS/Python effect 分类与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): import offline Go pprof CPU profiles**
+  - 源码级迁移：profile pprof：离线 protobuf/gzip 导入、采样时间/self-total、caller 边、Go 名称简化、--pprof/--lang/--strip-prefix、路径/预算校验与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **recording: port case outcome inspection and per-export checks**
   - 源码级迁移：recording case inspection：OutcomeProblem、python_initialized 校验、classResult/CNotRerun、InspectCases、per-export 覆盖与诊断截断测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
