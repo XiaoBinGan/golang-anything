@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（533 条）
+## 四、让检查本身可信（534 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS shape resolve core to Go**
+  - 源码级迁移：按 upstream `src/ts/shape.rs` 实现 LocalType 与 ResolveShape 常用容器、特殊类型和局部类型。
+  - 边界：复杂 AST 类型语法仍使用简化解析。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port TS type shape parser core to Go**
   - 源码级迁移：按 upstream `src/ts/shape.rs` 实现 Shape/Prop 与常见类型表达式解析。
   - 边界：基于词法/结构化解析，oxc AST 的完整类型语法与 resolve 仍待迁移。

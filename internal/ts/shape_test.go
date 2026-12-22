@@ -16,3 +16,12 @@ func TestParseShapeCore(t *testing.T) {
 		t.Fatalf("s=%+v", s)
 	}
 }
+
+func TestResolveShape(t *testing.T) {
+	if s := ResolveShape("Array", []Shape{{Kind: "str"}}, nil); s.Kind != "array" || s.Item.Kind != "str" {
+		t.Fatalf("s=%+v", s)
+	}
+	if s := ResolveShape("Date", nil, []LocalType{{Name: "Date", Text: "{native: boolean}", Alias: false}}); s.Kind != "object" {
+		t.Fatalf("s=%+v", s)
+	}
+}

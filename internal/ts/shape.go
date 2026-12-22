@@ -253,3 +253,82 @@ func atoi(s string) int {
 	}
 	return n
 }
+
+// LocalType is a named type visible in a file, used by ResolveShape.
+type LocalType struct {
+	Name, Text string
+	Alias      bool
+}
+
+// ResolveShape resolves a named generic/alias shape against types in scope.
+func ResolveShape(name string, args []Shape, types []LocalType) Shape {
+	switch name {
+	case "Array", "ReadonlyArray":
+		if len(args) == 1 {
+			return Shape{Kind: "array", Item: &args[0]}
+		}
+	case "Set", "ReadonlySet":
+		if len(args) == 1 {
+			return Shape{Kind: "set", Item: &args[0]}
+		}
+	case "Map", "ReadonlyMap":
+		if len(args) == 2 {
+			return Shape{Kind: "map", Key: &args[0], Item: &args[1]}
+		}
+	case "Record":
+		if len(args) == 2 {
+			return Shape{Kind: "object", Index: &args[1]}
+		}
+	case "Readonly", "Promise", "NonNullable":
+		if len(args) == 1 {
+			return args[0]
+		}
+	case "Partial":
+		if len(args) == 1 && args[0].Kind == "object" {
+			s := args[0]
+			for i := range s.Props {
+				s.Props[i].Optional = true
+			}
+			return s
+		}
+	case "int":
+		return Shape{Kind: "int"}
+	case "pybytes":
+		return Shape{Kind: "bytes"}
+	case "pypath":
+		return Shape{Kind: "path"}
+	case "Uint8Array":
+		if !hasLocalType(types, name) {
+			return Shape{Kind: "bytes"}
+		}
+	case "Date":
+		if !hasLocalType(types, name) {
+			return Shape{Kind: "date"}
+		}
+	case "RegExp":
+		if !hasLocalType(types, name) {
+			return Shape{Kind: "regexp"}
+		}
+	}
+	for _, t := range types {
+		if t.Name != name {
+			continue
+		}
+		if t.Alias {
+			return ParseShape(t.Text)
+		}
+		if i := strings.IndexByte(t.Text, '{'); i >= 0 {
+			return ParseShape(t.Text[i:])
+		}
+		return Shape{Kind: "any"}
+	}
+	return Shape{Kind: "any"}
+}
+func hasLocalType(types []LocalType, name string) bool {
+	for _, t := range types {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
