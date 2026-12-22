@@ -176,3 +176,34 @@ func crateNames(dir string) []string {
 	}
 	return []string{pkg, lib}
 }
+
+// Publish copies built library artifacts from release into the crate's own target/release.
+// Shared-target builds are copied; a crate-local target returns its own release directory.
+func Publish(target Target, crateDir, lib, release string) (string, error) {
+	own := filepath.Join(crateDir, "target", "release")
+	if !target.Shared {
+		return own, nil
+	}
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		return "", err
+	}
+	names := []string{
+		"lib" + lib + ".so", "lib" + lib + ".dylib", lib + ".dll", lib + ".dll.lib",
+		"lib" + lib + ".a", lib + ".lib",
+	}
+	for _, name := range names {
+		src := filepath.Join(release, name)
+		st, err := os.Stat(src)
+		if err != nil || st.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(own, name), raw, 0o644); err != nil {
+			return "", err
+		}
+	}
+	return own, nil
+}

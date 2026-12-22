@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（539 条）
+## 四、让检查本身可信（540 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port cache publish core to Go**
+  - 源码级迁移：按 upstream `src/cache.rs` 增加 Publish（shared target 产物复制到 crate target/release）。
+  - 边界：crate-type 精确筛选与 install_dated 时间戳/原子策略仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port analyze order plan types to Go**
   - 源码级迁移：按 upstream `src/analyze/order.rs` 增加 Action/Check/Evidence/Plan 结构与常量。
   - 边界：Plan 计算、依赖 wave 与风险检查逻辑仍待迁移。

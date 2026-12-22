@@ -37,3 +37,19 @@ func TestTargetOwnership(t *testing.T) {
 		t.Fatalf("b=%+v", b)
 	}
 }
+
+func TestPublishArtifacts(t *testing.T) {
+	root := t.TempDir()
+	crate := filepath.Join(root, "crate")
+	release := filepath.Join(root, "release")
+	os.MkdirAll(release, 0o755)
+	os.WriteFile(filepath.Join(release, "libdemo.so"), []byte("lib"), 0o644)
+	got, err := Publish(Target{Dir: filepath.Join(root, "shared"), Shared: true}, crate, "demo", release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(got, "libdemo.so"))
+	if err != nil || string(raw) != "lib" {
+		t.Fatalf("got=%q err=%v", raw, err)
+	}
+}
