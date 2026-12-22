@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（612 条）
+## 四、让检查本身可信（616 条）
 
+- **obligations: port strict fallback journal reader**
+  - 源码级迁移：obligations fallback journal：严格 JSONL 读取、未知/重复键和类型错误、CLI/HTTP/skipped/truncated identity、FNV ID、Served/Summary/StoredLine、MergeFallbacks 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port verify options, settings, loosening and snapshots**
+  - 源码级迁移：recording verify/settings：VerifyOptions/Manifest/Verify、snapshot FNV/SHA 摘要、Settings/Save/PutBack、Loosening、stale/tamper/legacy 诊断与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(fuzz): add time-budgeted multi-round runs**
+  - 源码级迁移：fuzz 多轮：--time 时间预算、轮次 seed 增量、跨轮去重/fresh 过滤、结果 rounds、预算/错误/空轮调度与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: serve the original through the HTTP proxy from the CLI**
+  - 源码级迁移：frontdoor serve CLI：StartServer 组合 original process+HTTPProxy+ServeHTTP、loopback/状态校验、journal/fallback/body 选项、信号优雅退出与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **recording: port file digest freshness helpers**
   - 源码级迁移：recording file freshness：FileDigests、FileChanges/FileChangesFrom、DigestKey、changed/added/removed 列表、路径归一化与不可读输入测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

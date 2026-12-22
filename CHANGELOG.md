@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: port strict fallback journal reader**：obligations fallback journal：严格 JSONL 读取、未知/重复键和类型错误、CLI/HTTP/skipped/truncated identity、FNV ID、Served/Summary/StoredLine、MergeFallbacks 与测试。
+- **recording: port verify options, settings, loosening and snapshots**：recording verify/settings：VerifyOptions/Manifest/Verify、snapshot FNV/SHA 摘要、Settings/Save/PutBack、Loosening、stale/tamper/legacy 诊断与测试。
+- **feat(fuzz): add time-budgeted multi-round runs**：fuzz 多轮：--time 时间预算、轮次 seed 增量、跨轮去重/fresh 过滤、结果 rounds、预算/错误/空轮调度与测试。
+- **frontdoor: serve the original through the HTTP proxy from the CLI**：frontdoor serve CLI：StartServer 组合 original process+HTTPProxy+ServeHTTP、loopback/状态校验、journal/fallback/body 选项、信号优雅退出与端到端测试。
 - **recording: port file digest freshness helpers**：recording file freshness：FileDigests、FileChanges/FileChangesFrom、DigestKey、changed/added/removed 列表、路径归一化与不可读输入测试。
 - **feat(fuzz): give generators this run's seed and filter recorded calls**：fuzz generator：按外部 generator 传递 seed/cases 环境、stderr/seed 错误、过滤已录制与重复调用、零 fresh 报错及测试。
 - **obligations: port call effect and reachability helpers**：obligations effects：Effect/Words、CallMode.Writes、Reached 调用图、OutsideEffects 去重排序、TS/Python effect 分类与测试。
