@@ -126,6 +126,23 @@ func Scaffold(opts Options) (Outcome, error) {
 		}
 		written = append(written, rel)
 	}
+	// The state is the front door's own record of what it routes and who answers it; wire and lift
+	// update it beside the generated files, wherever --out placed the front door.
+	keys := make([]string, 0, len(commands))
+	for _, c := range commands {
+		keys = append(keys, c.Key)
+	}
+	state := State{
+		Schema:   StateSchema,
+		Name:     name,
+		Commands: keys,
+		Units:    []WiredUnit{},
+		Kind:     AppCLI,
+	}
+	if err := saveStateDir(out, state); err != nil {
+		return Outcome{}, err
+	}
+	written = append(written, StateFile)
 	sort.Strings(written)
 	return Outcome{Dir: out, Module: module, Original: original, Commands: commands, Files: written}, nil
 }
@@ -282,6 +299,18 @@ func Wire(frontDoor, key, handlerName, unit string, portModule, portFunc string)
 	if err != nil {
 		return "", err
 	}
+	state, hasState, err := loadOptionalState(dir)
+	if err != nil {
+		return "", err
+	}
+	if hasState {
+		if state.Lifted {
+			return "", fmt.Errorf("the front door in %s is lifted: there is no fallback left to wire around", frontDoor)
+		}
+		if !state.Kind.IsCLI() {
+			return "", fmt.Errorf("the front door in %s is a %s app: golang-anything wire only wires cli front doors", frontDoor, state.Kind)
+		}
+	}
 	path := filepath.Join(dir, "hooks_wired.go")
 	existing := ""
 	if raw, err := os.ReadFile(path); err == nil {
@@ -304,7 +333,58 @@ func Wire(frontDoor, key, handlerName, unit string, portModule, portFunc string)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return "", err
 	}
+	if hasState {
+		if err := saveStateDir(dir, stateWithWiring(state, key, handlerName, unit, portModule)); err != nil {
+			return "", err
+		}
+	}
 	return path, nil
+}
+
+// stateWithWiring adds one command to the unit a handler owns, replacing that unit's fields when it
+// is wired again. A handler name is the Go port's unit name; the optional unit and port module are
+// kept when the caller has them, and a legacy wiring with neither stays a valid state entry.
+func stateWithWiring(state State, key, handlerName, unit, portModule string) State {
+	for i := range state.Units {
+		u := &state.Units[i]
+		if u.Name != handlerName {
+			continue
+		}
+		if unit != "" && u.Crate != "" && u.Crate != unit {
+			continue
+		}
+		if unit != "" {
+			u.Crate = unit
+			u.Switch = KillSwitch(unit)
+		}
+		if portModule != "" {
+			u.Path = portModule
+		}
+		if !containsString(u.Commands, key) {
+			u.Commands = append(u.Commands, key)
+		}
+		return state
+	}
+	entry := WiredUnit{
+		Name:     handlerName,
+		Crate:    unit,
+		Path:     portModule,
+		Commands: []string{key},
+	}
+	if unit != "" {
+		entry.Switch = KillSwitch(unit)
+	}
+	state.Units = append(state.Units, entry)
+	return state
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 // setHandler fills in the handler of one table row, and nothing else: the row also carries the
@@ -380,12 +460,24 @@ func Lift(frontDoor string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	state, hasState, err := loadOptionalState(dir)
+	if err != nil {
+		return "", err
+	}
 	path := filepath.Join(dir, "main.go")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
 	if strings.Contains(string(raw), "lifted") {
+		// A door lifted before it kept state, or one whose state save failed, is still lifted: make
+		// the record say so, and keep a second lift successful the way it has always been.
+		if hasState && !state.Lifted {
+			state.Lifted = true
+			if err := saveStateDir(dir, state); err != nil {
+				return "", err
+			}
+		}
 		return path, nil
 	}
 	text := liftMain(string(raw))
@@ -394,6 +486,14 @@ func Lift(frontDoor string) (string, error) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return "", err
+	}
+	if hasState {
+		// Written after main.go: a failed state save leaves a lifted door whose record is repaired by
+		// running lift again, never a state that claims a fallback was removed while it is still there.
+		state.Lifted = true
+		if err := saveStateDir(dir, state); err != nil {
+			return "", err
+		}
 	}
 	return path, nil
 }

@@ -297,13 +297,20 @@ func StatePath(repo string) string {
 // front door command that creates it; unreadable and malformed files name the
 // path. A leading UTF-8 byte order mark is stripped before parsing.
 func LoadState(repo string) (State, error) {
-	path := StatePath(repo)
+	return loadStateFrom(filepath.Join(repo, AppDir), repo)
+}
+
+// loadStateFrom reads the state in dir and names hint in the error a missing
+// state produces: LoadState names the repository, while a command that was
+// given a front door folder names that folder.
+func loadStateFrom(dir, hint string) (State, error) {
+	path := filepath.Join(dir, StateFile)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return State{}, fmt.Errorf(
 				"no front door in %s: run `golang-anything app front-door %s` first",
-				app.CLIPath(filepath.Join(repo, AppDir)), app.CLIPath(repo))
+				app.CLIPath(dir), app.CLIPath(hint))
 		}
 		return State{}, fmt.Errorf("reading %s: %w", path, err)
 	}
@@ -315,11 +322,41 @@ func LoadState(repo string) (State, error) {
 	return state, nil
 }
 
+// loadStateDir reads the state in a front door folder. new puts the state
+// beside the generated files, including when --out puts them outside go-app.
+func loadStateDir(dir string) (State, error) {
+	return loadStateFrom(dir, dir)
+}
+
+// loadOptionalState reads the state when there is one. A front door scaffolded
+// before the state file existed stays usable: absent means no state to update,
+// while a state that is there but unreadable is reported rather than replaced.
+func loadOptionalState(dir string) (State, bool, error) {
+	path := filepath.Join(dir, StateFile)
+	if _, err := os.Lstat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return State{}, false, nil
+		}
+		return State{}, false, fmt.Errorf("reading %s: %w", path, err)
+	}
+	state, err := loadStateDir(dir)
+	if err != nil {
+		return State{}, true, err
+	}
+	return state, true, nil
+}
+
 // SaveState writes the state as indented JSON with a final newline, replacing
 // the file through a temporary file in the same directory. A failed write
 // removes the temporary file and names the destination path.
 func SaveState(repo string, state State) error {
-	path := StatePath(repo)
+	return saveStateDir(filepath.Join(repo, AppDir), state)
+}
+
+// saveStateDir writes the state into a front door folder. The temporary file
+// lives in the same directory, so the rename replaces the state atomically.
+func saveStateDir(dir string, state State) error {
+	path := filepath.Join(dir, StateFile)
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
