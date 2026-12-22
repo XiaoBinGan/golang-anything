@@ -107,3 +107,44 @@ func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
 		}
 	}
 }
+
+// Bounded map parameters and results keep their concrete Go signature. A map result's error zero
+// is nil, and the typed entry point asserts the concrete map the table now returns.
+func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
+	e := analyze.Export{
+		Name:    "Counts",
+		Params:  []ts.Param{{Name: "m", Type: "map[string]int"}},
+		Returns: "map[string]int",
+	}
+	sig := goSignature{
+		Params:       []goSignatureParam{{Name: "m", Type: "map[string]int"}},
+		Returns:      "map[string]int",
+		ReturnsError: true,
+		HasResult:    true,
+		Valid:        true,
+	}
+	got := goTypedStub(e, sig, true, "portCounts")
+	for _, want := range []string{
+		"func Counts(m map[string]int) (map[string]int, error) {",
+		"portCounts([]any{m})",
+		"return nil, err",
+		"typed, ok := v.(map[string]int)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
+		}
+	}
+	for _, supported := range []string{"map[string]int", "map[string]int64", "map[string]uint8", "map[string]byte", "map[string]string", "map[string]bool"} {
+		if !goNativeParam(supported) {
+			t.Errorf("goNativeParam(%q) rejected a supported map", supported)
+		}
+	}
+	for _, unsupported := range []string{"map[int]int", "map[string][]int", "map[string]float64", "map[string]any"} {
+		if goNativeParam(unsupported) || goNativeResult(unsupported) {
+			t.Errorf("map spelling %q was accepted", unsupported)
+		}
+	}
+	if goNativeResult("[]int") {
+		t.Error("slice results must remain outside the native typed result check")
+	}
+}

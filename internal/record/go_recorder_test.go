@@ -727,3 +727,316 @@ func ClampSum(xs []int, limit int) (int, error) {
 			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
 	}
 }
+
+// Bounded map inputs are JSON objects, so the recorder validates every scalar value against the
+// map's Go element type and emits a typed composite literal. Generated samples must round-trip
+// through goValues -> goLiteral for every accepted spelling, including byte/uint8 aliases.
+func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
+	good := []struct {
+		typ  string
+		in   any
+		want string
+	}{
+		{"map[string]int", map[string]any{"b": float64(-2), "a": float64(1)}, `map[string]int{"a": int(1), "b": int(-2)}`},
+		{"map[string]int64", map[string]any{"n": float64(1048576)}, `map[string]int64{"n": int64(1048576)}`},
+		{"map[string]uint8", map[string]any{"max": float64(255)}, `map[string]uint8{"max": uint8(255)}`},
+		{"map[string]byte", map[string]any{"z": float64(0)}, `map[string]byte{"z": byte(0)}`},
+		{"map[string]string", map[string]any{"k": "a\nb"}, `map[string]string{"k": "a\nb"}`},
+		{"map[string]bool", map[string]any{}, `map[string]bool{}`},
+	}
+	for _, c := range good {
+		got, ok := goInputLiteral(c.in, c.typ)
+		if !ok || got != c.want {
+			t.Errorf("goInputLiteral(%v, %q) = %q, %v; want %q, true", c.in, c.typ, got, ok, c.want)
+		}
+	}
+	bad := []struct {
+		typ string
+		in  any
+	}{
+		{"map[string]int", map[string]any{"a": "1"}},
+		{"map[string]uint8", map[string]any{"a": float64(256)}},
+		{"map[string]int", []any{float64(1)}},
+		{"map[string]int", nil},
+		{"map[string]int", map[string]any{"a": nil}},
+		{"map[string]string", map[string]any{"a": map[string]any{}}},
+	}
+	for _, c := range bad {
+		if got, ok := goInputLiteral(c.in, c.typ); ok {
+			t.Errorf("goInputLiteral(%v, %q) accepted a bad map as %q", c.in, c.typ, got)
+		}
+	}
+	for typ := range goRecorderMapTypes {
+		for _, value := range goValues(typ) {
+			if _, ok := goLiteral(value, typ); !ok {
+				t.Errorf("goLiteral(%#v, %q) rejected a generated map sample", value, typ)
+			}
+		}
+	}
+	if !goAllScalarTypes([]string{"map[string]int"}, goSignature{HasResult: true, Returns: "map[string]int"}) {
+		t.Error("supported map parameters and result should be recordable")
+	}
+	if goAllScalarTypes([]string{"map[string]float64"}, goSignature{}) {
+		t.Error("an unsupported map parameter was accepted")
+	}
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "map[string][]int"}) {
+		t.Error("a nested map result was accepted")
+	}
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
+		t.Error("a slice result was accepted; slice results stay blocked")
+	}
+}
+
+// The bounded map shape crosses analyze -> scaffold -> record -> synth -> bridge -> build -> gate.
+// Typed entry points also have to return concrete maps, which the synth table now emits.
+func TestGoMapsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gomaps\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "maps", "maps.go"), `package maps
+
+import (
+	"errors"
+	"sort"
+	"strings"
+)
+
+func Count(m map[string]int) int {
+	total := 0
+	for k, v := range m {
+		total += len(k) + v
+	}
+	return total
+}
+
+func Copy(m map[string]int) map[string]int {
+	out := make(map[string]int, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func Maybe(n int) map[string]int {
+	if n < 0 {
+		return nil
+	}
+	return map[string]int{"n": n}
+}
+
+func Labels(m map[string]string) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + "=" + m[k]
+	}
+	return strings.Join(parts, ",")
+}
+
+func Flags(m map[string]bool) bool {
+	for _, v := range m {
+		if !v {
+			return false
+		}
+	}
+	return true
+}
+
+func Offset(m map[string]int64, base int64) int64 {
+	total := base
+	for _, v := range m {
+		total += v
+	}
+	return total
+}
+
+func ByteSum(m map[string]byte) int {
+	total := 0
+	for _, v := range m {
+		total += int(v)
+	}
+	return total
+}
+
+func FromUint8(m map[string]uint8) int {
+	total := 0
+	for _, v := range m {
+		total += int(v)
+	}
+	return total
+}
+
+func Make(n int) (map[string]int, error) {
+	if n < 0 {
+		return nil, errors.New("negative")
+	}
+	return map[string]int{"n": n, "double": 2 * n}, nil
+}
+`)
+	unit := findGoUnit(t, root, "maps")
+	if unit.Bridgeable != 9 {
+		t.Fatalf("map fixture bridgeable = %d, want 9: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("map function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "maps-go")
+	cratePath := "example.com/gomaps/go-ports/maps-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func Count(m map[string]int) int {",
+		"func Copy(m map[string]int) map[string]int {",
+		"func Labels(m map[string]string) string {",
+		"func Offset(m map[string]int64, base int64) int64 {",
+		"func ByteSum(m map[string]byte) int {",
+		"func Make(n int) (map[string]int, error) {",
+		"return nil, err",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_maps_compile_test.go"), `package port
+
+import "testing"
+
+// The scaffold's native entry points keep concrete map signatures. synth later replaces them with
+// the generic decision-table registry, which is what build/gate drive.
+func TestTypedMapSignaturesCompile(t *testing.T) {
+	var _ func(map[string]int) map[string]int = Copy
+	var _ func(map[string]int) int = Count
+	var _ func(map[string]string) string = Labels
+	var _ func(map[string]bool) bool = Flags
+	var _ func(map[string]int64, int64) int64 = Offset
+	var _ func(map[string]byte) int = ByteSum
+	var _ func(map[string]uint8) int = FromUint8
+	var _ func(int) (map[string]int, error) = Make
+	var _ func(int) map[string]int = Maybe
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Count","args":[{"a":1,"b":2}]}`,
+		`{"fn":"Copy","args":[{"a":1,"b":2}]}`,
+		`{"fn":"Labels","args":[{"b":"x","a":"y"}]}`,
+		`{"fn":"Flags","args":[{"yes":true,"no":false}]}`,
+		`{"fn":"Offset","args":[{"a":1000000,"b":-2},5]}`,
+		`{"fn":"ByteSum","args":[{"a":1,"b":255}]}`,
+		`{"fn":"FromUint8","args":[{"x":7}]}`,
+		`{"fn":"Make","args":[3]}`,
+		`{"fn":"Make","args":[-1]}`,
+		`{"fn":"Maybe","args":[4]}`,
+		`{"fn":"Maybe","args":[-1]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 9 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		args, _ := json.Marshal(c.Args)
+		switch {
+		case c.Fn == "Count" && string(args) == `[{"a":1,"b":2}]` && c.Err == "" && c.Ok == float64(5):
+			seen["Count-input"] = true
+		case c.Fn == "Copy" && string(args) == `[{"a":1,"b":2}]` && c.Err == "":
+			if m, ok := c.Ok.(map[string]any); ok && m["a"] == float64(1) && m["b"] == float64(2) {
+				seen["Copy-input"] = true
+			}
+		case c.Fn == "Labels" && string(args) == `[{"a":"y","b":"x"}]` && c.Err == "" && c.Ok == "a=y,b=x":
+			seen["Labels-input"] = true
+		case c.Fn == "Flags" && string(args) == `[{"no":false,"yes":true}]` && c.Err == "" && c.Ok == false:
+			seen["Flags-input"] = true
+		case c.Fn == "Offset" && string(args) == `[{"a":1000000,"b":-2},5]` && c.Err == "" && c.Ok == float64(1000003):
+			seen["Offset-input"] = true
+		case c.Fn == "ByteSum" && string(args) == `[{"a":1,"b":255}]` && c.Err == "" && c.Ok == float64(256):
+			seen["ByteSum-input"] = true
+		case c.Fn == "FromUint8" && string(args) == `[{"x":7}]` && c.Err == "" && c.Ok == float64(7):
+			seen["FromUint8-input"] = true
+		case c.Fn == "Make" && string(args) == `[3]` && c.Err == "":
+			if m, ok := c.Ok.(map[string]any); ok && m["n"] == float64(3) && m["double"] == float64(6) {
+				seen["Make-input"] = true
+			}
+		case c.Fn == "Make" && string(args) == `[-1]` && c.Err == "negative":
+			seen["Make-error"] = true
+		case c.Fn == "Maybe" && string(args) == `[4]` && c.Err == "":
+			if m, ok := c.Ok.(map[string]any); ok && m["n"] == float64(4) {
+				seen["Maybe-value"] = true
+			}
+		case c.Fn == "Maybe" && string(args) == `[-1]` && c.Err == "" && c.Ok == nil:
+			seen["Maybe-nil"] = true
+		}
+	}
+	for _, want := range []string{"Count-input", "Copy-input", "Labels-input", "Flags-input", "Offset-input", "ByteSum-input", "FromUint8-input", "Make-input", "Make-error", "Maybe-value", "Maybe-nil"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 9 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(synthSource), `return map[string]int{"double": 6, "n": 3}, nil`) {
+		t.Errorf("synth did not emit a concrete map result for Make(3):\n%s", synthSource)
+	}
+	if !strings.Contains(string(synthSource), `return map[string]int(nil), nil`) {
+		t.Errorf("synth did not emit a nil map result for Maybe(-1):\n%s", synthSource)
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}

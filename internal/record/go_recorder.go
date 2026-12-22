@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -480,7 +481,7 @@ func main() {
 			return "", fmt.Errorf("Go function %s signature changed while planning", name)
 		}
 		if !goAllScalarTypes(types, sig) {
-			fmt.Fprintf(os.Stderr, "golang-anything: Go function %s uses a scalar spelling the recorder cannot write; it is skipped\n", name)
+			fmt.Fprintf(os.Stderr, "golang-anything: Go function %s uses a type spelling the recorder cannot write; it is skipped\n", name)
 			continue
 		}
 		for _, args := range goPlanCalls(types) {
@@ -534,7 +535,7 @@ func main() {
 		}
 	}
 	if !wroteCall {
-		return "", fmt.Errorf("no scalar Go calls could be generated for this package")
+		return "", fmt.Errorf("no supported Go calls could be generated for this package")
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
@@ -562,7 +563,7 @@ func goAllScalarTypes(params []string, sig goSignature) bool {
 			return false
 		}
 	}
-	if sig.HasResult && !goRecorderScalar(sig.Returns) {
+	if sig.HasResult && !goRecorderResult(sig.Returns) {
 		return false
 	}
 	return true
@@ -590,8 +591,24 @@ func goRecorderSlice(t string) bool {
 	return false
 }
 
+// goRecorderMap reports the bounded string-keyed scalar-map spellings the recorder can build.
+var goRecorderMapTypes = map[string]bool{
+	"map[string]int": true, "map[string]int64": true, "map[string]uint8": true,
+	"map[string]byte": true, "map[string]string": true, "map[string]bool": true,
+}
+
+func goRecorderMap(t string) bool { return goRecorderMapTypes[t] }
+
+// goRecorderMapElem returns the scalar value spelling of a supported map type.
+func goRecorderMapElem(t string) string { return strings.TrimPrefix(t, "map[string]") }
+
+// goRecorderResult keeps slice results blocked, while scalar and bounded-map results cross.
+func goRecorderResult(t string) bool {
+	return goRecorderScalar(t) || goRecorderMap(t)
+}
+
 func goRecorderParam(t string) bool {
-	return goRecorderScalar(t) || goRecorderSlice(t)
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t)
 }
 
 // goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
@@ -715,6 +732,46 @@ func goValues(typ string) []any {
 		return []any{[]string{}, []string{""}, []string{"a", "abc"}, []string{"a b  c", "  ", "héllo"}, []string{"中文 字", "a\nb", "$(id)"}}
 	case "[]bool":
 		return []any{[]bool{}, []bool{false}, []bool{true, false}, []bool{true, true, false}}
+	case "map[string]int":
+		return []any{
+			map[string]int{},
+			map[string]int{"a": 0},
+			map[string]int{"a": 1, "b": -1},
+			map[string]int{"count": 7, "neg": -13},
+			map[string]int{"a\nb": 2, "中文 字": 100},
+		}
+	case "map[string]int64":
+		return []any{
+			map[string]int64{},
+			map[string]int64{"a": 0},
+			map[string]int64{"a": 1, "b": -1},
+			map[string]int64{"big": 1 << 20, "neg": -(1 << 20)},
+			map[string]int64{"a\nb": 2, "中文 字": 100},
+		}
+	case "map[string]uint8", "map[string]byte":
+		return []any{
+			map[string]uint8{},
+			map[string]uint8{"a": 0},
+			map[string]uint8{"a": 1, "b": 255},
+			map[string]uint8{"max": 255, "zero": 0},
+			map[string]uint8{"a\nb": 2, "中文 字": 100},
+		}
+	case "map[string]string":
+		return []any{
+			map[string]string{},
+			map[string]string{"a": ""},
+			map[string]string{"a": "abc"},
+			map[string]string{"a b  c": "  ", "héllo": "中文 字"},
+			map[string]string{"a\nb": "$(id)", "quote": "a\"b"},
+		}
+	case "map[string]bool":
+		return []any{
+			map[string]bool{},
+			map[string]bool{"a": false},
+			map[string]bool{"a": true, "b": false},
+			map[string]bool{"yes": true, "no": false},
+			map[string]bool{"a\nb": true},
+		}
 	}
 	return nil
 }
@@ -734,6 +791,9 @@ func goLiterals(values []any, types []string) ([]string, bool) {
 func goLiteral(value any, typ string) (string, bool) {
 	if goRecorderSlice(typ) {
 		return goSliceLiteral(value, typ)
+	}
+	if goRecorderMap(typ) {
+		return goMapLiteral(value, typ)
 	}
 	switch typ {
 	case "bool":
@@ -768,6 +828,89 @@ func goLiteral(value any, typ string) (string, bool) {
 		return goFloatLiteral(v, typ), true
 	}
 	return "", false
+}
+
+// goMapLiteral writes one generated map argument as a typed composite literal. Keys are sorted so
+// generated source is deterministic; each value goes through the scalar literal writer.
+func goMapLiteral(value any, typ string) (string, bool) {
+	if !goRecorderMap(typ) {
+		return "", false
+	}
+	rv := reflect.ValueOf(value)
+	wantType := typ
+	if typ == "map[string]byte" {
+		// byte is an alias for uint8, so reflection spells both map types map[string]uint8.
+		wantType = "map[string]uint8"
+	}
+	if !rv.IsValid() || rv.Kind() != reflect.Map || rv.Type().String() != wantType {
+		return "", false
+	}
+	keys := make([]string, 0, rv.Len())
+	for _, key := range rv.MapKeys() {
+		k, ok := key.Interface().(string)
+		if !ok {
+			return "", false
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	elem := goRecorderMapElem(typ)
+	parts := make([]string, len(keys))
+	for i, key := range keys {
+		lit, ok := goMapElemLiteral(rv.MapIndex(reflect.ValueOf(key)).Interface(), elem)
+		if !ok {
+			return "", false
+		}
+		parts[i] = strconv.Quote(key) + ": " + lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+// goMapElemLiteral renders a concrete scalar map element. The generated scalar writers use the
+// recorder's wider sample types (int64/uint64), so the element is widened before that writer runs.
+func goMapElemLiteral(value any, elem string) (string, bool) {
+	switch elem {
+	case "int":
+		v, ok := value.(int)
+		if !ok {
+			return "", false
+		}
+		return goLiteral(int64(v), elem)
+	case "uint8", "byte":
+		v, ok := value.(uint8)
+		if !ok {
+			return "", false
+		}
+		return goLiteral(uint64(v), elem)
+	}
+	return goLiteral(value, elem)
+}
+
+// goInputMapLiteral turns one JSON-decoded --inputs object into a typed Go map literal. Every key
+// is a JSON string and each value is range-checked by the scalar input writer.
+func goInputMapLiteral(value any, typ string) (string, bool) {
+	if !goRecorderMap(typ) {
+		return "", false
+	}
+	entries, ok := value.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	keys := make([]string, 0, len(entries))
+	for key := range entries {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	elem := goRecorderMapElem(typ)
+	parts := make([]string, len(keys))
+	for i, key := range keys {
+		lit, ok := goInputLiteral(entries[key], elem)
+		if !ok {
+			return "", false
+		}
+		parts[i] = strconv.Quote(key) + ": " + lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
 }
 
 // goSliceLiteral writes one generated slice argument as a composite literal. The elements come from
@@ -930,6 +1073,9 @@ func goFloatLiteral(v float64, typ string) string {
 func goInputLiteral(value any, typ string) (string, bool) {
 	if goRecorderSlice(typ) {
 		return goInputSliceLiteral(value, typ)
+	}
+	if goRecorderMap(typ) {
+		return goInputMapLiteral(value, typ)
 	}
 	switch typ {
 	case "bool":

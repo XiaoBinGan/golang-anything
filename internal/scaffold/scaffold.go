@@ -531,7 +531,7 @@ func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) 
 			return ""
 		}
 	}
-	if sig.HasResult && !goNativeScalar(sig.Returns) {
+	if sig.HasResult && !goNativeResult(sig.Returns) {
 		return ""
 	}
 	params := make([]string, len(sig.Params))
@@ -556,12 +556,7 @@ func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) 
 	}
 	zero := "0"
 	if sig.HasResult {
-		switch sig.Returns {
-		case "string":
-			zero = `""`
-		case "bool":
-			zero = "false"
-		}
+		zero = goNativeZero(sig.Returns)
 	}
 	var body string
 	switch {
@@ -607,8 +602,38 @@ func goNativeSlice(t string) bool {
 	return false
 }
 
+// goNativeMap reports the bounded string-keyed scalar-map spellings the recorder and synth carry.
+func goNativeMap(t string) bool {
+	switch t {
+	case "map[string]int", "map[string]int64", "map[string]uint8", "map[string]byte",
+		"map[string]string", "map[string]bool":
+		return true
+	}
+	return false
+}
+
+// goNativeResult keeps slice results blocked while allowing scalar and bounded-map results.
+func goNativeResult(t string) bool {
+	return goNativeScalar(t) || goNativeMap(t)
+}
+
 func goNativeParam(t string) bool {
-	return goNativeScalar(t) || goNativeSlice(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeMap(t)
+}
+
+// goNativeZero returns a valid zero value for a supported native return type. Maps are nilable;
+// numeric scalars keep 0 and string/bool keep their familiar empty values.
+func goNativeZero(t string) string {
+	switch t {
+	case "string":
+		return `""`
+	case "bool":
+		return "false"
+	}
+	if goNativeMap(t) {
+		return "nil"
+	}
+	return "0"
 }
 
 // goKeywords are the words a Go function cannot be called. `symfony/console`'s `TreeStyle::default()` produced

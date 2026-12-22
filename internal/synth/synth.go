@@ -344,7 +344,7 @@ func table(e Entry, cases []Case) (string, string, error) {
 		b.WriteString("\tswitch {\n")
 	}
 	for _, c := range cases {
-		answer, reason := literal(c.OK, c.Error)
+		answer, reason := literal(c.OK, c.Error, e.Returns)
 		if answer == "" && c.Error == "" {
 			trimmed := strings.TrimSpace(string(c.OK))
 			if (trimmed == "" || trimmed == "null") && (e.Returns == "error" || e.ReturnsError != nil) {
@@ -384,7 +384,7 @@ func statement(answer string) string {
 }
 
 // literal turns a recorded answer into a Go expression, or explains why it cannot be one.
-func literal(ok json.RawMessage, recordedErr string) (string, string) {
+func literal(ok json.RawMessage, recordedErr, returns string) (string, string) {
 	if recordedErr != "" {
 		// An error is a behaviour too, and gate compares it. The recorded text is the whole contract here.
 		b, _ := json.Marshal(recordedErr)
@@ -392,6 +392,10 @@ func literal(ok json.RawMessage, recordedErr string) (string, string) {
 	}
 	trimmed := strings.TrimSpace(string(ok))
 	if trimmed == "" || trimmed == "null" {
+		// A Go map has no undefined: null is its nil map, which still marshals to the recorded null.
+		if elem, mapped := mapResultElems[returns]; mapped {
+			return "map[string]" + elem + "(nil)", ""
+		}
 		// `undefined` and a null answer both arrive as null; a Go port has no undefined, so this export is
 		// left to a person who knows which one the original meant.
 		return "", "its recorded answer is undefined or null, which a generated Go value cannot stand for"
@@ -402,7 +406,41 @@ func literal(ok json.RawMessage, recordedErr string) (string, string) {
 	if err := dec.Decode(&v); err != nil {
 		return "", "its recorded answer is not JSON"
 	}
-	return goValue(v)
+	return goResultValue(v, returns)
+}
+
+// mapResultElems are the bounded map result spellings analyze/scaffold carry. A map answer is
+// emitted with its concrete Go type instead of map[string]any, so any Go caller that asserts the
+// recorded return type gets the value the original returned. A recorded null is a nil map, not
+// the ambiguous undefined the generic null rule rejects.
+var mapResultElems = map[string]string{
+	"map[string]int": "int", "map[string]int64": "int64", "map[string]uint8": "uint8",
+	"map[string]byte": "byte", "map[string]string": "string", "map[string]bool": "bool",
+}
+
+func goResultValue(v any, returns string) (string, string) {
+	elem, ok := mapResultElems[returns]
+	if !ok {
+		return goValue(v)
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return "", fmt.Sprintf("its answer is not a JSON object for %s", returns)
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		lit, why := goValue(obj[k])
+		if lit == "" {
+			return "", why
+		}
+		parts = append(parts, fmt.Sprintf("%q: %s", k, lit))
+	}
+	return "map[string]" + elem + "{" + strings.Join(parts, ", ") + "}", ""
 }
 
 // goValue writes a JSON value as a Go expression.

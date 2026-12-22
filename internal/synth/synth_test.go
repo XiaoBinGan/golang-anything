@@ -197,3 +197,41 @@ func TestGenerateTableHandlesScalarSliceArgsAndTrailingError(t *testing.T) {
 		t.Errorf("%d slice case(s) generated, want 3:\n%s", n, src)
 	}
 }
+
+// A bounded map answer crosses the table as a concrete Go map, not map[string]any: the generated
+// native typed entry point asserts the concrete type, and the generic registry driver marshals the
+// same value back to the recorded JSON object.
+func TestGenerateTableEmitsTypedMapResults(t *testing.T) {
+	manifest := `{"unit":"src/maps.go","exports":[{"name":"Counts","params":["map[string]int"],"returns":"map[string]int","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Counts","args":[{"b":2,"a":1}],"ok":{"b":2,"a":1}}`,
+		`{"fn":"Counts","args":[{}],"ok":{}}`,
+		`{"fn":"Counts","args":[{"nil":1}],"ok":null}`,
+		`{"fn":"Counts","args":[{"negative":-1}],"error":"negative count"}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 1 || res.Generated[0] != "Counts" {
+		t.Fatalf("generated %v, skipped: %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		`return map[string]int{"a": 1, "b": 2}, nil`,
+		`return map[string]int{}, nil`,
+		`return map[string]int(nil), nil`,
+		`return nil, fmt.Errorf("%s", "negative count")`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, `return map[string]any{`) {
+		t.Errorf("a bounded map answer fell back to map[string]any:\n%s", src)
+	}
+}

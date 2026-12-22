@@ -14,9 +14,10 @@ import (
 // dependency, so a Go-only plan works in both build modes, and build constraints are handled by the
 // caller that selects the files.
 //
-// P0 is deliberately narrow: exported package-level free functions, scalar or supported scalar-slice
-// parameters, 0 or 1 non-error result, and an optional trailing error. Every other shape is kept in
-// the plan with a reason instead of being silently dropped.
+// P0 is deliberately narrow: exported package-level free functions, scalar, supported scalar-slice or
+// bounded string-keyed scalar-map parameters, 0 or 1 non-error result, and an optional trailing error.
+// Map results use the same bounded spelling. Every other shape is kept in the plan with a reason
+// instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Named types are not here
 // even when their underlying type is scalar: the signature does not say what values are legal.
@@ -34,6 +35,14 @@ var goScalarTypes = map[string]bool{
 // blocked. byte is uint8's predeclared alias, so []byte crosses by the same array shape.
 var goScalarSliceTypes = map[string]bool{
 	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
+}
+
+// goScalarMapTypes are the string-keyed map spellings the bridge carries. The key is always the
+// predeclared string type and the value is one of the scalar types the recorder can spell as a Go
+// literal without losing its value. Nested maps, non-string keys, floats and named types stay blocked.
+var goScalarMapTypes = map[string]bool{
+	"map[string]int": true, "map[string]int64": true, "map[string]uint8": true,
+	"map[string]byte": true, "map[string]string": true, "map[string]bool": true,
 }
 
 // parseGoSource reads one Go file. Syntax errors leave ParseOK false and return the partial tree's
@@ -105,7 +114,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 			case variadic:
 				out.Blocked = fmt.Sprintf("has variadic parameter %s: P0 carries fixed scalar parameters only", goParamName(p))
 			case !supported:
-				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar or supported scalar slice parameters only", goParamName(p), typ)
+				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
 			}
 		}
 	}
@@ -121,10 +130,10 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 			out.Blocked = fmt.Sprintf("returns %d values: P0 carries at most one non-error result, with an optional trailing error", len(results))
 		}
 	case len(nonError) == 1:
-		typ, scalar := goScalarType(nonError[0])
+		typ, supported := goResultType(nonError[0])
 		out.Returns = typ
-		if !scalar && out.Blocked == "" {
-			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar results only", typ)
+		if !supported && out.Blocked == "" {
+			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar or string-keyed scalar map results only", typ)
 		}
 	default:
 		// No non-error result: either no results at all, or a single trailing error. Both cross as a
@@ -169,16 +178,49 @@ func goIsErrorType(expr ast.Expr) bool {
 	return ok && id.Name == "error"
 }
 
-// goParamType accepts a predeclared scalar type or a slice of one of the supported scalar element
-// types. A slice result is still rejected by goFn: only parameters cross as slices.
+// goParamType accepts a predeclared scalar, a slice of one of the supported scalar element types,
+// or one of the bounded string-keyed scalar maps. A slice result is still rejected by goFn: only
+// parameters cross as slices.
 func goParamType(expr ast.Expr) (string, bool) {
 	expr = goUnparen(expr)
+	if typ, ok := goMapType(expr); ok {
+		return typ, true
+	}
 	if slice, ok := expr.(*ast.ArrayType); ok && slice.Len == nil {
 		if elem, ok := goUnparen(slice.Elt).(*ast.Ident); ok && goScalarSliceTypes[elem.Name] {
 			return "[]" + elem.Name, true
 		}
 	}
 	return goScalarType(expr)
+}
+
+// goResultType accepts the scalar results P0 always carried and the bounded map results. Slice
+// results stay blocked, keeping their existing behavior.
+func goResultType(expr ast.Expr) (string, bool) {
+	expr = goUnparen(expr)
+	if typ, ok := goMapType(expr); ok {
+		return typ, true
+	}
+	return goScalarType(expr)
+}
+
+// goMapType recognizes exactly the map spellings goScalarMapTypes lists. Unsupported maps return
+// false and are named by goScalarType's source-spelling fallback in the blocking reason.
+func goMapType(expr ast.Expr) (string, bool) {
+	m, ok := goUnparen(expr).(*ast.MapType)
+	if !ok {
+		return "", false
+	}
+	key, ok := goUnparen(m.Key).(*ast.Ident)
+	if !ok || key.Name != "string" {
+		return "", false
+	}
+	elem, ok := goUnparen(m.Value).(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	spelling := "map[string]" + elem.Name
+	return spelling, goScalarMapTypes[spelling]
 }
 
 // goScalarType answers the source spelling of a scalar type and whether it is one of the
