@@ -110,6 +110,7 @@ type ShadowOutcome struct {
 	OriginalErrors int             `json:"original_errors"`
 	BuildErrors    int             `json:"build_errors"`
 	Mismatches     []ShadowFailure `json:"mismatches"`
+	Groups         []ShadowGroup   `json:"groups,omitempty"`
 	Log            string          `json:"log"`
 	Inputs         string          `json:"inputs,omitempty"`
 }
@@ -891,5 +892,6 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 			break
 		}
 	}
+	outcome.Groups = groupShadowMismatches(outcome.Mismatches)
 	return outcome, nil
 }
