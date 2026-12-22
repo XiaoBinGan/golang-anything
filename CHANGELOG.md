@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat(obligations): port closure import queue**：obligations closure queue：Resolver.Closure 广度优先遍历导入、去重/环、FollowUnfollowed 站点与 TSClosure 接入，新增测试。
+- **feat(frontdoor): record front door state through new, wire and lift**：frontdoor state 接线：Scaffold 写 state、Wire 合并 WiredUnit、Lift 标记/幂等与测试；原有 legacy door 兼容。
+- **feat: connect new app config with spec cases**：newapp/spec 配置接线：newapp 生成 spec/cases/golang-anything.json，spec.CaseFiles 忽略 manifest/config，相关测试通过。
+- **recording: port diff-history trend and stall tracking**：recording diff history：track/trend/stall、连续后缀兼容、port hash、profile、10-run 上限与测试。
 - **record: refuse recordings that leak environment secrets**：record 接入 secret 拒绝/回滚：捕获旧 cases，录制发布后扫描环境秘密，干净时恢复或清除并阻止摘要输出；新增 Node 路径回滚测试。
 - **feat(app): consume config in record, replay and HTTP error comparison**：app 配置消费：Record/Replay 读取 Config 的 run fallback、timeout、normalizers/error text，HTTP 错误 body 对比及配置测试；未配置输出/未知 normalizer 报错。
 - **feat: record CLI gate, switch, wire and lift through audit writers**：CLI audit 接线：gate/switch/wire/lift 写入 audit 新格式，log 使用 audit.Summary，保留旧 build/front-door-new 记录，并新增 CLI 审计测试。

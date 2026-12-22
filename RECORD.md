@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（587 条）
+## 四、让检查本身可信（591 条）
 
+- **feat(obligations): port closure import queue**
+  - 源码级迁移：obligations closure queue：Resolver.Closure 广度优先遍历导入、去重/环、FollowUnfollowed 站点与 TSClosure 接入，新增测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(frontdoor): record front door state through new, wire and lift**
+  - 源码级迁移：frontdoor state 接线：Scaffold 写 state、Wire 合并 WiredUnit、Lift 标记/幂等与测试；原有 legacy door 兼容。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: connect new app config with spec cases**
+  - 源码级迁移：newapp/spec 配置接线：newapp 生成 spec/cases/golang-anything.json，spec.CaseFiles 忽略 manifest/config，相关测试通过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port diff-history trend and stall tracking**
+  - 源码级迁移：recording diff history：track/trend/stall、连续后缀兼容、port hash、profile、10-run 上限与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **record: refuse recordings that leak environment secrets**
   - 源码级迁移：record 接入 secret 拒绝/回滚：捕获旧 cases，录制发布后扫描环境秘密，干净时恢复或清除并阻止摘要输出；新增 Node 路径回滚测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
