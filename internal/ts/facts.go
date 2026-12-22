@@ -1,7 +1,6 @@
 package ts
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -13,6 +12,29 @@ const (
 	PlatformBrowser Platform = "browser"
 	PlatformEditor  Platform = "editor"
 	PlatformUI      Platform = "ui"
+)
+
+// Risk keys match scan.rs's Risk enum serialized with rename_all = "kebab-case".
+const (
+	riskStringOffsets      = "string-offsets"
+	riskRegexSyntax        = "regex-syntax"
+	riskDynamicRegex       = "dynamic-regex"
+	riskDynamicCode        = "dynamic-code"
+	riskDynamicTyping      = "dynamic-typing"
+	riskOrderedCollections = "ordered-collections"
+	riskExceptions         = "exceptions"
+	riskAsync              = "async"
+	riskGenerators         = "generators"
+	riskClassInheritance   = "class-inheritance"
+	riskReflection         = "reflection"
+	riskCallbacks          = "callbacks"
+	riskNumberSemantics    = "number-semantics"
+	riskJson               = "json"
+	riskClockAndRandom     = "clock-and-random"
+	riskSharedState        = "shared-state"
+	riskIntl               = "intl"
+	riskDateParsing        = "date-parsing"
+	riskWebApis            = "web-apis"
 )
 
 // Decoded describes an exported parameter passed to a decoder.
@@ -55,7 +77,38 @@ func PlatformOf(specifier string) (Platform, bool) {
 	return "", false
 }
 
-// Scan parses one TS/JS source and collects the FileFacts subset available from the Go parser.
+// tsLoc counts code lines the way lang::syntax::loc does for TS: nonblank lines that do not
+// start a line comment or sit in a line-leading block comment.
+func tsLoc(source string) int {
+	inBlock := false
+	count := 0
+	for _, raw := range strings.Split(source, "\n") {
+		line := strings.TrimSpace(raw)
+		for {
+			if inBlock {
+				end := strings.Index(line, "*/")
+				if end < 0 {
+					line = ""
+					break
+				}
+				inBlock = false
+				line = strings.TrimSpace(line[end+2:])
+			} else if strings.HasPrefix(line, "/*") {
+				inBlock = true
+				line = line[2:]
+			} else {
+				break
+			}
+		}
+		if line != "" && !strings.HasPrefix(line, "//") {
+			count++
+		}
+	}
+	return count
+}
+
+// Scan parses one TS/JS source and collects per-file imports, platforms, risks, loops,
+// decoded parameters and parse errors.
 func Scan(path, source string) FileFacts {
 	parsePath := path
 	if IsComponent(path) {
@@ -64,87 +117,26 @@ func Scan(path, source string) FileFacts {
 			parsePath = parsePath[:i] + ".ts"
 		}
 	}
-	parsed, err := ParseSource([]byte(source), "", parsePath)
-	if err != nil {
-		return FileFacts{ParseErrors: 1}
-	}
-	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0, Loops: countLoops(source), Decoded: decodedParams(source, parsed.Fns)}
-	if !parsed.ParseOK {
-		f.ParseErrors = 1
-	}
-	for _, imp := range parsed.Imports {
-		f.Imports = append(f.Imports, Import{Specifier: imp.Specifier, Dynamic: imp.Dynamic, Line: imp.Line})
-		if p, ok := PlatformOf(imp.Specifier); ok {
-			seen := false
-			for _, have := range f.Platforms {
-				if have == p {
-					seen = true
-					break
-				}
-			}
-			if !seen {
-				f.Platforms = append(f.Platforms, p)
-			}
-		}
-	}
-	if len(parsed.Risks) > 0 {
-		f.Risks = map[string][]uint32{}
-		for _, r := range parsed.Risks {
-			f.Risks[r.Kind] = append(f.Risks[r.Kind], uint32(r.Line))
-		}
-	}
-	return f
+	return scanSource(parsePath, source)
 }
 
-func countLoops(source string) int {
-	re := regexp.MustCompile(`\b(for|while)\s*\(|\bdo\s*\{`)
-	return len(re.FindAllStringIndex(source, -1))
+// appendPlatform adds p unless the slice already has it.
+func appendPlatform(list []Platform, p Platform) []Platform {
+	for _, have := range list {
+		if have == p {
+			return list
+		}
+	}
+	return append(list, p)
 }
 
-var decodeAliasRE = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:JSON\.parse|atob|decodeURIComponent|Buffer\.from)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
-
-var decodeCallRE = regexp.MustCompile(`(?:JSON\.parse|atob|decodeURIComponent|new\s+URLSearchParams)\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)|Buffer\.from\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*['"](?:base64|base64url|hex)['"]`)
-
-func decodedParams(source string, fns []Fn) []Decoded {
-	lines := strings.Split(source, "\n")
-	var out []Decoded
-	seen := map[string]bool{}
-	for _, fn := range fns {
-		params := map[string]bool{}
-		for _, p := range fn.Params {
-			if p.Name != "" {
-				params[p.Name] = true
-			}
-		}
-		start, end := fn.Line-1, fn.EndLine
-		if end > len(lines) {
-			end = len(lines)
-		}
-		for i := start; i < end; i++ {
-			for _, m := range decodeAliasRE.FindAllStringSubmatch(lines[i], -1) {
-				if params[m[2]] {
-					params[m[1]] = true
-				}
-			}
-		}
-		if start < 0 {
-			start = 0
-		}
-		if end > len(lines) {
-			end = len(lines)
-		}
-		for i := start; i < end; i++ {
-			for _, m := range decodeCallRE.FindAllStringSubmatch(lines[i], -1) {
-				name := m[1]
-				if name == "" {
-					name = m[2]
-				}
-				if !params[name] || seen[fn.Name+"|"+name] {
-					continue
-				}
-				seen[fn.Name+"|"+name] = true
-				out = append(out, Decoded{Function: fn.Name, Param: name, Call: strings.TrimSpace(lines[i]), Line: uint32(i + 1)})
-			}
+// sortPlatforms orders platforms as scan.rs's BTreeSet does: node, browser, editor, ui.
+func sortPlatforms(list []Platform) []Platform {
+	rank := map[Platform]int{PlatformNode: 0, PlatformBrowser: 1, PlatformEditor: 2, PlatformUI: 3}
+	out := append([]Platform(nil), list...)
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && rank[out[j]] < rank[out[j-1]]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
 		}
 	}
 	return out
