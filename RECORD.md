@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（580 条）
+## 四、让检查本身可信（584 条）
 
+- **Port recording stamps and known differences**
+  - 源码级迁移：recording stamps/known-diffs：StampSources/StampRecording、SourcesKept、Language 敏感 case ID、KnownDiffs/Listed/ApplyKnown、保序 JSON 比较与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port import closure resolver**
+  - 源码级迁移：obligations import closure：Resolver/Followed、TS/JS 相对导入与 tsconfig alias、Python 模块/namespace package、discovery 跳过/路径逃逸防护与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(frontdoor): port state types and helpers**
+  - 源码级迁移：frontdoor state：AppKind/State/WiredUnit/Flag、LoadState/SaveState、原子保存、WireHint/KillSwitch、state 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port recorded-secret refusal and rollback**
+  - 源码级迁移：harness secret refusal：RefuseRecordedSecrets 扫描/回滚/清除录制并报告变量与函数，配套测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **Port recording case contract and source provenance helpers**
   - 源码级迁移：recording 核心：CaseFields/StepFields、unknown field、FunctionResult、ValidMethodCall、ClassSchedule、AcceptedLine、SourceKind/RedactFrom/WithFrom 等。
   - 文档：CHANGELOG 新增 +1；站点重建。

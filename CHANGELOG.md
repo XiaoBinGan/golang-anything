@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Port recording stamps and known differences**：recording stamps/known-diffs：StampSources/StampRecording、SourcesKept、Language 敏感 case ID、KnownDiffs/Listed/ApplyKnown、保序 JSON 比较与测试。
+- **obligations: port import closure resolver**：obligations import closure：Resolver/Followed、TS/JS 相对导入与 tsconfig alias、Python 模块/namespace package、discovery 跳过/路径逃逸防护与测试。
+- **feat(frontdoor): port state types and helpers**：frontdoor state：AppKind/State/WiredUnit/Flag、LoadState/SaveState、原子保存、WireHint/KillSwitch、state 测试。
+- **harness: port recorded-secret refusal and rollback**：harness secret refusal：RefuseRecordedSecrets 扫描/回滚/清除录制并报告变量与函数，配套测试。
 - **Port recording case contract and source provenance helpers**：recording 核心：CaseFields/StepFields、unknown field、FunctionResult、ValidMethodCall、ClassSchedule、AcceptedLine、SourceKind/RedactFrom/WithFrom 等。
 - **harness: port recording options, secret scan and helper ports**：harness 核心：RecordOptions、Manifest/ModulePath、UnicodeEnv、RecordedSecrets、SplitKeywordOnly、InstallDated、Param.KeywordOnly 与测试。
 - **wire: port Rust codegen helpers and runtime text**：wire 剩余 codegen：RustRead/RustWrite/RustReadArgs/SchemaRef、WIRE_RS/WIRE_JSON_TEXT_RS 及 JS/non-JS runtime 文本。
