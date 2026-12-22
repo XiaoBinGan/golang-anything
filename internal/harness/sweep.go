@@ -13,8 +13,9 @@ import (
 
 // This file ports the pure half of upstream src/harness/sweep.rs: the report
 // shapes, input validation, size planning, and the check that a requested
-// batch size fits the function's own recorded calls. The sweep run itself
-// (lock, manifest, generated loader, JS timing) is not part of this chunk.
+// batch size fits the function's own recorded calls. sweep_run.go adds the
+// run orchestration over a SweepHost, which supplies the project inspection,
+// generated loader and JS timing stages.
 
 // Sample is one timed size: the scalar JS path and the batch path side by side.
 type Sample struct {

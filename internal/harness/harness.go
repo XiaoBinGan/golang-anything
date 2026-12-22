@@ -1,7 +1,7 @@
-// Package harness ports the pure, reusable half of rust-anything's harness:
-// the options a recording run carries, module resolution for a case's unit,
-// the environment-secret scan, Python keyword-only argument splitting, and
-// dated library installation.
+// Package harness ports the pure, reusable half of rust-anything's harness
+// and the batch-sweep run orchestration: the options a recording run carries,
+// module resolution for a case's unit, the environment-secret scan, Python
+// keyword-only argument splitting, and dated library installation.
 //
 // The Go pipeline records through internal/record, diffs through internal/diff
 // and generates fresh calls through internal/fuzz; this package holds the
