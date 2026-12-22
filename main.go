@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -4223,6 +4225,7 @@ const frontDoorUsage = `usage:
   golang-anything front-door wire  <dir> --command CMD --call FN [--port MODULE]
   golang-anything front-door lift  <dir>
   golang-anything front-door drift <dir> [--binary FILE]
+  golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0] [-- original args...]
 `
 
 // newFrontDoorFlagSet gives one front-door subcommand its own flag set. A flag defined by a
@@ -4239,6 +4242,9 @@ var frontDoorFlagOwners = map[string]string{
 	"original": "new", "name": "new", "out": "new",
 	"command": "wire", "port": "wire", "call": "wire",
 	"binary": "drift",
+	"listen": "serve", "workdir": "serve", "ready-request": "serve",
+	"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
+	"drain": "serve", "journal": "serve", "fallback-log": "serve", "max-body-bytes": "serve",
 }
 
 // scanFrontDoorFlags rejects flags this subcommand does not define before the parser sees them.
@@ -4303,8 +4309,9 @@ func parseFrontDoorFlags(scope string, fs *flag.FlagSet, synopsis string, args [
 	return false, nil
 }
 
-// runFrontDoor scaffolds the front door, wires a port into it, lifts the fallback away, or
-// reports drift. Each subcommand parses only its own flags.
+// runFrontDoor scaffolds the front door, wires a port into it, lifts the fallback away,
+// reports drift, or serves the original through the HTTP proxy. Each subcommand parses
+// only its own flags.
 func runFrontDoor(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`")
@@ -4321,8 +4328,10 @@ func runFrontDoor(args []string) error {
 		return runFrontDoorLift("front-door lift", args[1:])
 	case "drift":
 		return runFrontDoorDrift("front-door drift", args[1:])
+	case "serve":
+		return runFrontDoorServe("front-door serve", args[1:])
 	}
-	return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`, not %q", args[0])
+	return fmt.Errorf("front-door takes `new`, `wire`, `lift`, `drift` or `serve`, not %q", args[0])
 }
 
 // runFrontDoorNew builds the takeover binary: Go for the recorded commands, the original program
@@ -4433,6 +4442,102 @@ func runFrontDoorDrift(scope string, args []string) error {
 	}
 	fmt.Printf("front door is current: %s\n", d.Reason)
 	return nil
+}
+
+// frontDoorServeOptions is the parsed form of front-door serve. The original command is the
+// --command program followed by the positionals after the front door folder; those words may
+// contain "{port}", which StartOriginalProcess replaces with the private loopback port.
+type frontDoorServeOptions struct {
+	frontDoor string
+	command   []string
+	workdir   string
+	listen    string
+
+	readyRequest string
+	readyTimeout time.Duration
+	probeTimeout time.Duration
+	pollInterval time.Duration
+	drain        time.Duration
+
+	journal     string
+	fallbackLog string
+	maxBody     int64
+}
+
+// runFrontDoorServe serves the original through the HTTP front door until interrupt.
+func runFrontDoorServe(scope string, args []string) error {
+	opts, help, err := parseFrontDoorServe(scope, args)
+	if err != nil || help {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), frontDoorServeSignals()...)
+	defer stop()
+	return serveFrontDoor(ctx, scope, opts)
+}
+
+// serveFrontDoor is runFrontDoorServe with the caller's cancellation context, so tests and
+// other callers can stop the server without sending a process signal.
+func serveFrontDoor(ctx context.Context, scope string, opts frontDoorServeOptions) error {
+	server, err := frontdoor.StartServer(ctx, frontdoor.ServerOptions{
+		FrontDoor:       opts.frontDoor,
+		Command:         opts.command,
+		Dir:             opts.workdir,
+		Listen:          opts.listen,
+		ReadyRequest:    opts.readyRequest,
+		ReadyTimeout:    opts.readyTimeout,
+		ProbeTimeout:    opts.probeTimeout,
+		PollInterval:    opts.pollInterval,
+		Drain:           opts.drain,
+		JournalPath:     opts.journal,
+		FallbackLogPath: opts.fallbackLog,
+		MaxBodyBytes:    opts.maxBody,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("front door serving %s on http://%s (loopback only)\n", opts.frontDoor, server.Addr())
+	if err := server.Wait(); err != nil {
+		return fmt.Errorf("%s: %w", scope, err)
+	}
+	return nil
+}
+
+// parseFrontDoorServe parses front-door serve and keeps the legacy wire --command untouched:
+// here --command names the original program, while the remaining positionals are its fixed argv.
+func parseFrontDoorServe(scope string, args []string) (frontDoorServeOptions, bool, error) {
+	fs := newFrontDoorFlagSet(scope)
+	command := fs.String("command", "", "original server program; positionals after <dir> are its fixed arguments (use {port} for the selected port)")
+	listen := fs.String("listen", "127.0.0.1:0", "loopback address for the front door; wildcard and other hosts are refused")
+	workdir := fs.String("workdir", "", "original server working directory; defaults to the current directory")
+	readyRequest := fs.String("ready-request", "", "HTTP readiness request for the original, e.g. \"GET /health\"; empty probes TCP")
+	readyTimeout := fs.Duration("ready-timeout", frontdoor.DefaultOriginalReadyTimeout, "how long to wait for the original to become ready")
+	probeTimeout := fs.Duration("probe-timeout", frontdoor.DefaultOriginalProbeTimeout, "bound for each readiness probe")
+	pollInterval := fs.Duration("poll-interval", frontdoor.DefaultOriginalPollInterval, "pause between failed readiness probes")
+	drain := fs.Duration("drain", frontdoor.DefaultHTTPDrain, "graceful shutdown bound for open responses")
+	journal := fs.String("journal", "", "path for the bounded JSON fallback journal; empty uses "+frontdoor.FallbackJournalEnv)
+	fallbackLog := fs.String("fallback-log", "", "path for the fallback text log; empty uses "+frontdoor.FallbackLogEnv)
+	maxBody := fs.Int64("max-body-bytes", 0, "largest forwarded request body; zero uses the built-in 64 MiB bound, negative leaves it unbounded")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> --command CMD [-- original args...]", args); err != nil || help {
+		return frontDoorServeOptions{}, help, err
+	}
+	if fs.NArg() < 1 || *command == "" {
+		return frontDoorServeOptions{}, false, fmt.Errorf("%s needs one front door folder and --command CMD", scope)
+	}
+	commandWords := append([]string{*command}, fs.Args()[1:]...)
+	return frontDoorServeOptions{
+		frontDoor:    fs.Arg(0),
+		command:      commandWords,
+		workdir:      *workdir,
+		listen:       *listen,
+		readyRequest: *readyRequest,
+		readyTimeout: *readyTimeout,
+		probeTimeout: *probeTimeout,
+		pollInterval: *pollInterval,
+		drain:        *drain,
+		journal:      *journal,
+		fallbackLog:  *fallbackLog,
+		maxBody:      *maxBody,
+	}, false, nil
 }
 
 // handlerName turns a command key into a Go identifier the wire step can name.

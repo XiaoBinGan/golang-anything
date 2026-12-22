@@ -71,6 +71,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
   golang-anything front-door lift <repo>             drop the fallback once every command is taken over
+  golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0]  proxy HTTP to a loopback original (no wired units)
   golang-anything profile  <repo> --command CMD       run a workload under the profiler and rank hot functions
   golang-anything profile  <repo> --pprof FILE [--lang L] [--strip-prefix DIR]  import an offline Go pprof CPU profile
   golang-anything go       <repo> --command CMD       profile, pick the hottest unit, and hand it over
