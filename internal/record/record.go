@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
+	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"os"
 	"os/exec"
@@ -329,6 +330,10 @@ func Run(opts Options) (Summary, error) {
 	}
 
 	out := filepath.Join(opts.CrateDir, "cases.jsonl")
+	// Keep the recording that was here before this run. If the new one holds an
+	// environment secret, the harness puts a clean previous copy back rather
+	// than publishing the leak or losing the last good recording.
+	previous, _ := os.ReadFile(out)
 	limit := opts.Timeout
 	if limit <= 0 {
 		limit = 120 * time.Second
@@ -427,6 +432,9 @@ func Run(opts Options) (Summary, error) {
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
+			return Summary{}, err
+		}
 		list, err := cases.Read(out)
 		if err != nil {
 			return Summary{}, err
@@ -444,7 +452,7 @@ func Run(opts Options) (Summary, error) {
 			}
 		}
 		if root := rustCrateRoot(unitPath); root != "" {
-			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, inputCalls)
+			return recordRustCargo(ctx, opts, unitPath, root, plan, throws, staged, out, previous, inputCalls)
 		}
 		harness := filepath.Join(work, "record.rs")
 		body, err := rustRecorder(plan, onlySet(opts.Only), inputCalls)
@@ -474,6 +482,9 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -605,6 +616,9 @@ func Run(opts Options) (Summary, error) {
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
+			return Summary{}, err
+		}
 		list, err := cases.Read(out)
 		if err != nil {
 			return Summary{}, err
@@ -663,6 +677,9 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -779,6 +796,9 @@ func Run(opts Options) (Summary, error) {
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
+			return Summary{}, err
+		}
 		list, err := cases.Read(out)
 		if err != nil {
 			return Summary{}, err
@@ -830,6 +850,9 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -901,6 +924,9 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
+			return Summary{}, err
+		}
+		if err := refuseRecordedSecrets(out, previous); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -982,6 +1008,9 @@ func Run(opts Options) (Summary, error) {
 	if err := os.Rename(staged, out); err != nil {
 		return Summary{}, fmt.Errorf("moving the finished recording into place: %w", err)
 	}
+	if err := refuseRecordedSecrets(out, previous); err != nil {
+		return Summary{}, err
+	}
 	if nodeCovDir != "" {
 		writeNodeCoverage(nodeCovDir, unitPath, opts.CrateDir)
 	}
@@ -1015,6 +1044,12 @@ func Run(opts Options) (Summary, error) {
 	}
 
 	return summarise(list, unitPath, opts, work, throws)
+}
+
+// refuseRecordedSecrets keeps environment secrets out of the committable recording.
+// A leak restores a clean previous recording or removes/empties the new one.
+func refuseRecordedSecrets(casesPath string, previous []byte) error {
+	return harness.RefuseRecordedSecrets(casesPath, previous, harness.UnicodeEnv())
 }
 
 // summarise is what happens after any recorder has written cases.jsonl: the source fingerprint, the count
@@ -1421,7 +1456,7 @@ var _ = ts.Param{} // the type table above is what makes a Param useful; keep th
 // recordRustCargo builds a small cargo package beside the unit's crate, with the crate's dependency table, and runs
 // the generated harness through it. `cargo run` puts its own progress on stderr, so stdout stays the case file.
 func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot string, plan map[string]planEntry,
-	throws int, staged, out string, extras []inputCall) (Summary, error) {
+	throws int, staged, out string, previous []byte, extras []inputCall) (Summary, error) {
 	body, err := rustRecorder(plan, onlySet(opts.Only), extras)
 	if err != nil {
 		return Summary{}, err
@@ -1458,6 +1493,9 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 		return Summary{}, err
 	}
 	if err := os.Rename(staged, out); err != nil {
+		return Summary{}, err
+	}
+	if err := refuseRecordedSecrets(out, previous); err != nil {
 		return Summary{}, err
 	}
 	list, err := cases.Read(out)
