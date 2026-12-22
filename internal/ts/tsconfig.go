@@ -1,6 +1,12 @@
 package ts
 
-import "strings"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
 
 // PathAlias is one compilerOptions.paths entry.
 type PathAlias struct {
@@ -34,4 +40,211 @@ func (p PathAliases) Candidates(specifier string) []string {
 		}
 	}
 	return best
+}
+
+// Nearest walks up from dir looking for tsconfig.json or jsconfig.json aliases.
+func (p PathAliases) Nearest(root, dir string) PathAliases {
+	current := strings.TrimSuffix(strings.ReplaceAll(dir, "\\", "/"), "/")
+	for {
+		for _, file := range []string{"tsconfig.json", "jsconfig.json"} {
+			rel := file
+			if current != "" {
+				rel = current + "/" + file
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
+				aliases, ok := loadAliases(root, rel, 0, map[string]bool{}, map[string]bool{})
+				if ok && (file == "tsconfig.json" || len(aliases.Entries) > 0) {
+					return aliases
+				}
+			}
+		}
+		if current == "" {
+			return PathAliases{}
+		}
+		if i := strings.LastIndexByte(current, '/'); i >= 0 {
+			current = current[:i]
+		} else {
+			current = ""
+		}
+	}
+}
+
+type tsconfigFile struct {
+	Extends         string `json:"extends"`
+	CompilerOptions struct {
+		BaseURL string              `json:"baseUrl"`
+		Paths   map[string][]string `json:"paths"`
+	} `json:"compilerOptions"`
+}
+
+type loadedConfig struct {
+	baseURL  string
+	paths    map[string][]string
+	pathsDir string
+}
+
+func loadAliases(root, rel string, depth int, visited, active map[string]bool) (PathAliases, bool) {
+	if depth > 8 || len(visited) >= 64 || active[rel] {
+		return PathAliases{}, false
+	}
+	active[rel] = true
+	defer delete(active, rel)
+	if visited[rel] && depth > 0 {
+		return PathAliases{}, false
+	}
+	visited[rel] = true
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return PathAliases{}, false
+	}
+	var cfg tsconfigFile
+	if err := json.Unmarshal([]byte(stripJSONC(string(raw))), &cfg); err != nil {
+		return PathAliases{}, false
+	}
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	if dir == "." {
+		dir = ""
+	}
+	own := loadedConfig{baseURL: "", paths: cfg.CompilerOptions.Paths, pathsDir: dir}
+	if cfg.CompilerOptions.BaseURL != "" {
+		if joined, ok := joinChecked(dir, cfg.CompilerOptions.BaseURL); ok {
+			own.baseURL = joined
+		}
+	}
+	var parent loadedConfig
+	if cfg.Extends != "" && !strings.Contains(cfg.Extends, "/") && !strings.HasPrefix(cfg.Extends, ".") {
+		cfg.Extends = "./" + cfg.Extends
+	}
+	if cfg.Extends != "" {
+		target := ""
+		if strings.HasPrefix(cfg.Extends, ".") {
+			target, _ = joinChecked(dir, cfg.Extends)
+		} else {
+			target = cfg.Extends
+		}
+		if target != "" {
+			for _, cand := range []string{target, target + ".json", target + ".jsonc"} {
+				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(cand))); err == nil {
+					if pa, ok := loadAliases(root, cand, depth+1, visited, active); ok {
+						parent = loadedConfig{baseURL: "", paths: map[string][]string{}, pathsDir: dir}
+						for _, e := range pa.Entries {
+							parent.paths[e.Pattern] = e.Targets
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+	merged := map[string][]string{}
+	var base string
+	if parent.paths != nil {
+		merged = parent.paths
+		base = parent.baseURL
+	}
+	if own.paths != nil {
+		merged = own.paths
+		base = own.baseURL
+	}
+	if base == "" {
+		base = own.pathsDir
+	}
+	var entries []PathAlias
+	for pattern, targets := range merged {
+		var valid []string
+		for _, t := range targets {
+			if p, ok := projectTarget(root, base, t); ok {
+				valid = append(valid, p)
+			}
+		}
+		entries = append(entries, PathAlias{Pattern: pattern, Targets: valid})
+	}
+	return PathAliases{Entries: entries}, true
+}
+
+var trailingCommaRE = regexp.MustCompile(`,\s*([}\]])`)
+
+func stripJSONC(s string) string {
+	var b strings.Builder
+	inStr := false
+	esc := false
+	for i := 0; i < len(s); {
+		c := s[i]
+		if inStr {
+			b.WriteByte(c)
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			i++
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if c == '/' && i+1 < len(s) && s[i+1] == '/' {
+			i += 2
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(s) && s[i+1] == '*' {
+			i += 2
+			for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+				i++
+			}
+			if i+1 < len(s) {
+				i += 2
+			}
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return trailingCommaRE.ReplaceAllString(b.String(), "$1")
+}
+
+func joinChecked(dir, rel string) (string, bool) {
+	parts := []string{}
+	for _, p := range strings.FieldsFunc(dir, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	for _, p := range strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' }) {
+		switch p {
+		case "", ".":
+		case "..":
+			if len(parts) == 0 {
+				return "", false
+			}
+			parts = parts[:len(parts)-1]
+		default:
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, "/"), true
+}
+
+func projectTarget(root, base, target string) (string, bool) {
+	if !filepath.IsAbs(target) {
+		return joinChecked(base, target)
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(absRoot, target)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return "", false
+	}
+	return joinChecked("", filepath.ToSlash(rel))
 }
