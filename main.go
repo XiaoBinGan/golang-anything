@@ -953,6 +953,7 @@ func runDiff(args []string, gate bool) error {
 		fmt.Printf("deleted %d entry(s) that no longer fail from %s\n", n, knownfailures.File)
 	}
 	var staleKnown []string
+	acceptedKnown := 0
 	if gate && len(known) > 0 {
 		kept := out.Mismatch[:0]
 		used := map[string]bool{}
@@ -968,6 +969,7 @@ func runDiff(args []string, gate bool) error {
 		}
 		out.Mismatch = kept
 		out.Matched += accepted
+		acceptedKnown = accepted
 		for key := range known {
 			if !used[key] {
 				staleKnown = append(staleKnown, key)
@@ -989,7 +991,19 @@ func runDiff(args []string, gate bool) error {
 			fmt.Print(text)
 		}
 	}
+	// The audit entry records the gate's outcome, not only its successes: upstream logs every
+	// gate that produced an outcome, and a failed one is evidence too.
+	auditChecks := gateBaseChecks(out, len(staleKnown))
+	auditNotes := gateAuditNotes(*tolerance, acceptedKnown)
+	var auditHeldOut *audit.HeldOutCounts
+	recordGate := func(passed bool) {
+		if !gate {
+			return
+		}
+		recordGateAudit(crate, out, auditChecks, auditHeldOut, auditNotes, passed)
+	}
 	if len(staleKnown) > 0 {
+		recordGate(false)
 		return fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
 			strings.Join(staleKnown, "; "))
 	}
@@ -1000,6 +1014,7 @@ func runDiff(args []string, gate bool) error {
 		return nil
 	}
 	if len(out.Fixed) > 0 {
+		recordGate(false)
 		warn := (knownfailures.Progress{Fixed: out.Fixed}).FixedLines()
 		return fmt.Errorf("gate: %s", strings.Join(warn, "; "))
 	}
@@ -1018,6 +1033,12 @@ func runDiff(args []string, gate bool) error {
 		return err
 	}
 	checks := diff.Check(out, throws, blocked)
+	auditChecks = append(auditChecks,
+		audit.GateCheck{Name: "api", Passed: len(checks.Missing) == 0},
+		audit.GateCheck{Name: "coverage", Passed: len(checks.Untested) == 0},
+		audit.GateCheck{Name: "error cases", Passed: len(checks.Uncovered) == 0},
+		audit.GateCheck{Name: "panics", Passed: checks.Panicked == 0},
+	)
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
 	if !*asJSON {
@@ -1028,11 +1049,15 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	if reasons := checks.Failed(out.Matched+out.KnownFailing, out.Cases); len(reasons) > 0 {
+		recordGate(false)
 		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
 	}
 	// Cheat guard: a port that runs the original or reads cases.jsonl at run time answers without computing,
 	// so the recorded cases prove nothing. Reads of the recording inside the generated driver are fine.
-	if problems := diff.CheatGuard(crate); len(problems) > 0 {
+	problems := diff.CheatGuard(crate)
+	auditChecks = append(auditChecks, audit.GateCheck{Name: "spawns", Passed: len(problems) == 0})
+	if len(problems) > 0 {
+		recordGate(false)
 		return fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; "))
 	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
@@ -1059,26 +1084,36 @@ func runDiff(args []string, gate bool) error {
 				if !*asJSON {
 					fmt.Printf("held-out: skipped (%v)\n", err)
 				}
+				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: true, Skipped: true})
 			} else {
+				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+				recordGate(false)
 				return fmt.Errorf("gate: held-out check: %w", err)
 			}
 		} else {
 			compared := res.Calls - res.Skipped
+			auditHeldOut = heldOutCounts(*heldout, res)
 			if compared == 0 {
+				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+				recordGate(false)
 				return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
 					res.Skipped)
 			}
 			bad := res.Calls - res.Matched - res.Skipped
+			auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: bad == 0})
 			if !*asJSON {
 				fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, compared, res.Seed)
 			}
 			if bad > 0 {
+				recordGate(false)
 				return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
 					bad, compared, res.Seed, res.Seed, crate)
 			}
 		}
 	}
 	if err := checkCoverageFresh(crate); err != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: false})
+		recordGate(false)
 		return err
 	}
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
@@ -1087,6 +1122,7 @@ func runDiff(args []string, gate bool) error {
 	if !*asJSON {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
 	}
+	recordGate(true)
 	if err := knownfailures.Append(crate, knownfailures.Run{
 		At:      time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Passing: out.Matched + out.KnownFailing, KnownFailing: out.KnownFailing,
@@ -1094,7 +1130,6 @@ func runDiff(args []string, gate bool) error {
 	}); err != nil {
 		return fmt.Errorf("gate: recording history: %w", err)
 	}
-	_ = audit.Append(crate, "gate", "ok", "")
 	return nil
 }
 
@@ -1921,6 +1956,12 @@ func runLog(args []string) error {
 		return nil
 	}
 	for _, e := range entries {
+		// New entries carry upstream's change format; older commands (build, front-door-new)
+		// still write the earlier at/result/detail fields. Show each in its own shape.
+		if e.Change != "" {
+			fmt.Printf("%s\t%s\t%s\t%s\n", e.Time, e.Command, e.CrateDir, audit.Summary(e))
+			continue
+		}
 		fmt.Printf("%s\t%s\t%s\t%s\t%s\n", e.At, e.Command, e.Crate, e.Result, e.Detail)
 	}
 	return nil
@@ -2882,6 +2923,7 @@ func runEnable(args []string) error {
 		}
 		owned = append(owned, switched.Owned{Name: e.Name, Owner: e.Receiver})
 	}
+	alreadyOn, _ := switched.IsOn(dir, m.Unit, m.Crate)
 	path, err := switched.Enable(switched.Options{
 		CrateDir: dir, Unit: m.Unit, Crate: m.Crate, Exports: m.Names(), Mode: mode, Only: names,
 		Owners: owned, Returns: m.Returns(), Params: m.Params(),
@@ -2907,7 +2949,23 @@ func runEnable(args []string) error {
 		fmt.Printf("  %s\n", path)
 		fmt.Println("`golang-anything disable` puts the file back byte for byte.")
 	}
-	_ = audit.Append(dir, "enable", "ok", filepath.ToSlash(m.Unit))
+	// The audit entry records the switch in upstream's change format. Enabling a unit that was
+	// already on writes nothing, so it carries no files; the functions stay, as upstream records them.
+	functions := m.Names()
+	selection := ""
+	if len(names) > 0 {
+		functions = append([]string(nil), names...)
+		selection = "only"
+	}
+	files := []string{path}
+	if alreadyOn {
+		files = nil
+	}
+	audit.Switched(dir, "enable", audit.SwitchOutcome{
+		On:        true,
+		Files:     files,
+		Functions: functions,
+	}, selection, false, nil)
 	return nil
 }
 
@@ -2939,10 +2997,14 @@ func runDisable(args []string) error {
 	} else {
 		fmt.Printf("Removed the block from %s.\n", path)
 	}
-	if !removed {
-		return nil
+	// Upstream records a disable even when the unit was not on: "nothing changed" is itself
+	// the information the log keeps. The Go port's disable does not expose the functions it
+	// put back, so that list stays empty; the file it changed is recorded.
+	var files []string
+	if removed {
+		files = []string{path}
 	}
-	_ = audit.Append(dir, "disable", "ok", filepath.ToSlash(m.Unit))
+	audit.Switched(dir, "disable", audit.SwitchOutcome{On: false, Files: files}, "", false, nil)
 	return nil
 }
 
@@ -4231,7 +4293,13 @@ func runFrontDoorWire(scope string, args []string) error {
 		return err
 	}
 	fmt.Printf("Wired %q to %s.%s in %s\n", *key, *portModule, *portFunc, path)
-	_ = audit.Append(fs.Arg(0), "front-door-wire", "ok", *key)
+	// Upstream records app wire at the repository root: the front door is <repo>/go-app, and
+	// the command it now routes is the route list. The Go wire has no replay or gate outcome,
+	// so those fields stay empty.
+	audit.Wired(auditRepoForFrontDoor(fs.Arg(0)), audit.WireOutcome{
+		CrateDir: fs.Arg(0),
+		Commands: []string{*key},
+	}, false)
 	return nil
 }
 
@@ -4249,7 +4317,9 @@ func runFrontDoorLift(scope string, args []string) error {
 		return err
 	}
 	fmt.Printf("Lifted: %s no longer carries the original.\n", path)
-	_ = audit.Append(fs.Arg(0), "front-door-lift", "ok", path)
+	// A completed lift is recorded in upstream's lift format. The Go front door has no unit
+	// crates to name, so the units list stays empty; a refused lift never reaches this line.
+	audit.Lifted(auditRepoForFrontDoor(fs.Arg(0)), audit.LiftOutcome{Lifted: true})
 	return nil
 }
 
