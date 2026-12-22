@@ -59,6 +59,16 @@ type SweepManifest struct {
 	Language string
 	Batches  []SweepBatch
 	Exports  []SweepExport
+
+	// The concrete Go host also needs the parts of golang-anything.json that
+	// a sweep does not report: the original's root files and the crate import
+	// path used to rebuild the addon. They stay private so the sweep-facing
+	// API is the same one the upstream-shaped hosts implement.
+	crate         string
+	unit          string
+	root          string
+	files         []string
+	loaderExports []string
 }
 
 // SweepTarget is the generated batch and original export selected for one
