@@ -1,16 +1,20 @@
-// Package walk ports the path-identity helpers from rust-anything's src/walk.rs.
-// The full ignore-rule walker is tracked as remaining migration work.
+// Package walk ports rust-anything's src/walk.rs: path identity helpers, root
+// resolution and recursive directory walks that respect ignore files.
 package walk
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// Canonical resolves symlinks like Rust's walk::Canonical helper.
+// Canonical resolves symlinks and makes the path absolute like Rust's
+// walk::Canonical helper. Windows' \\?\ verbatim prefix is removed so the
+// result can be passed to tools such as java -cp or -D.
 func Canonical(path string) (string, error) {
 	p, err := filepath.Abs(path)
 	if err != nil {
@@ -20,19 +24,40 @@ func Canonical(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return p, nil
+	return stripVerbatimPrefix(p), nil
 }
 
-// ResolveRoot resolves an existing folder for analyze/log/rules commands.
+func stripVerbatimPrefix(path string) string {
+	rest, ok := strings.CutPrefix(path, `\\?\`)
+	if !ok || strings.HasPrefix(rest, `UNC\`) {
+		return path
+	}
+	return rest
+}
+
+// ResolveRoot resolves an existing folder for analyze/log/rules commands. A
+// missing path is reported as "no folder <path>", not as an OS error; other
+// failures, such as a permission error, keep their cause.
 func ResolveRoot(root string) (string, error) {
-	if _, err := os.Stat(root); err != nil {
-		return "", fmt.Errorf("no folder %s", root)
+	if err := requireExistingPath(root, ""); err != nil {
+		return "", err
 	}
 	p, err := Canonical(root)
 	if err != nil {
 		return "", fmt.Errorf("resolving %s: %w", root, err)
 	}
 	return p, nil
+}
+
+func requireExistingPath(path, hint string) error {
+	_, err := os.Stat(path)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("no folder %s%s", path, hint)
+	}
+	return fmt.Errorf("reading %s: %w", path, err)
 }
 
 // ResolveWorkloadRoot is ResolveRoot for commands that run a workload in the folder.
