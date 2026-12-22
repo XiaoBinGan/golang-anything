@@ -16,13 +16,25 @@ func Build(repo string) (*Ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	return LedgerFromPlan(plan), nil
+	inv, ctx := planInventory(plan)
+	if plan != nil && normalizeLanguage(plan.Language) == LangPython {
+		scan, scanned := scanPythonRepository(plan.Root)
+		if scanned {
+			for _, s := range scan {
+				addPythonScan(&inv, s.path, s.scan)
+			}
+			ctx.Reader = "py-surface"
+			ctx.HasCLI = scanHasCLI(scan)
+			ctx.HasServer = scanHasServer(scan)
+		}
+	}
+	return Assemble(inv, ctx), nil
 }
 
 // LedgerFromPlan adapts this repository's analyze plan to the registry. Exports come from the
-// plan; parse errors become unresolved export sites (a syntax error can hide exports). There is
-// no command/flag/route/env or error-path detector in this port yet, so those families are left
-// unknown by the completeness rules rather than assumed absent.
+// plan; parse errors become unresolved export sites (a syntax error can hide exports). It keeps
+// the API's original scope: only the plan is read, so no source-level surface detector runs.
+// Build is the entry point that also reads Python command/flag/route/environment surfaces.
 //
 // Blocked exports are still obligations: "blocked" describes whether a bridge can call the
 // function, not whether the original exports it. (List keeps the older behaviour of separating
@@ -30,6 +42,14 @@ func Build(repo string) (*Ledger, error) {
 func LedgerFromPlan(plan *analyze.Report) *Ledger {
 	if plan == nil {
 		return Assemble(Inventory{}, Context{Shape: "library"})
+	}
+	inv, ctx := planInventory(plan)
+	return Assemble(inv, ctx)
+}
+
+func planInventory(plan *analyze.Report) (Inventory, Context) {
+	if plan == nil {
+		return Inventory{}, Context{Shape: "library"}
 	}
 	inv := Inventory{}
 	for _, unit := range plan.Units {
@@ -59,10 +79,10 @@ func LedgerFromPlan(plan *analyze.Report) *Ledger {
 			})
 		}
 	}
-	return Assemble(inv, Context{
+	return inv, Context{
 		Language: normalizeLanguage(plan.Language),
 		Shape:    "library",
-	})
+	}
 }
 
 // exportSite returns the file and line of an export. Most units are one file. A Go unit is a
