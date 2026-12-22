@@ -17,6 +17,8 @@ type Param struct {
 	Default string `json:"default,omitempty"`
 	// Label is Swift's external label: `text s: String` is called as `text:`; "_" means no label.
 	Label string `json:"label,omitempty"`
+	// KeywordOnly marks a Python parameter after `*`: it is passed by keyword.
+	KeywordOnly bool `json:"keyword_only,omitempty"`
 }
 
 // Fn is one callable a bridge can carry.
