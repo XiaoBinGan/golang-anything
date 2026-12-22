@@ -81,3 +81,8 @@ func Read(repo string) ([]Entry, error) {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out, nil
 }
+
+// UTC formats seconds since the Unix epoch like rust-anything's audit::utc.
+func UTC(secs uint64) string {
+	return time.Unix(int64(secs), 0).UTC().Format("2006-01-02T15:04:05Z")
+}

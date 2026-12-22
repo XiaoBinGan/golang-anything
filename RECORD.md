@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（546 条）
+## 四、让检查本身可信（547 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port audit UTC timestamp helper**
+  - 源码级迁移：按 upstream `src/audit.rs` 增加 UTC(secs) 格式化并测试。
+  - 边界：audit 的完整 Entry/Log/Summary 结构仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: apply pinned clock in fuzz**
   - 集成：fuzz 原式命令执行前 pin.Load(crate)，存在则 ApplyEnviron；无 pinned.json 保持原行为。
   - 测试：fuzz 包测试通过。
