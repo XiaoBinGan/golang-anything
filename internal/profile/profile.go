@@ -34,13 +34,17 @@ type Options struct {
 
 // Hot is one function's share of the run.
 type Hot struct {
-	Function string  `json:"function"`
-	File     string  `json:"file"`
-	Line     int     `json:"line"`
-	SelfMS   float64 `json:"self_ms,omitempty"`
-	Share    float64 `json:"share"`
-	Unit     string  `json:"unit,omitempty"`
-	Portable string  `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
+	Function string   `json:"function"`
+	File     string   `json:"file"`
+	Line     int      `json:"line"`
+	SelfMS   float64  `json:"self_ms,omitempty"`
+	TotalMS  float64  `json:"total_ms,omitempty"` // inclusive time, when the profiler reports it
+	Calls    int64    `json:"calls,omitempty"`    // calls, when the profiler counts them
+	Share    float64  `json:"share"`
+	Callers  []Caller `json:"callers,omitempty"`
+	Above    []Above  `json:"above,omitempty"` // hot ancestors proven by a complete call graph
+	Unit     string   `json:"unit,omitempty"`
+	Portable string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
 }
 
 // Report is what a profile run found.
@@ -51,6 +55,7 @@ type Report struct {
 	Hot     []Hot    `json:"hot"`
 	Units   int      `json:"units"`
 	Written string   `json:"cpuprofile"`
+	Nesting *Nesting `json:"nesting,omitempty"` // whether Hot.Above is proven by the run's call graph
 	Notes   []string `json:"notes,omitempty"`
 }
 
@@ -112,6 +117,7 @@ func Run(opts Options) (Report, error) {
 	var bashTracePath string
 	var psTracePath string
 	var elixirTracePath string
+	var nesting *Nesting
 	var cmd *exec.Cmd
 	if isElixir {
 		scriptPath := elixirScript
@@ -217,7 +223,11 @@ func Run(opts Options) (Report, error) {
 			return Report{}, err
 		}
 		args := append([]string{wrapper, filepath.Join(profDir, "python-profile.json"), script}, scriptArgs...)
-		cmd = exec.Command("python3", args...)
+		interpreter := "python3"
+		if isPythonProgram(opts.Command[0]) {
+			interpreter = opts.Command[0]
+		}
+		cmd = exec.Command(interpreter, args...)
 	} else {
 		args := append([]string{"--cpu-prof", "--cpu-prof-dir=" + profDir}, opts.NodeArgs...)
 		args = append(args, opts.Command...)
@@ -306,11 +316,15 @@ func Run(opts Options) (Report, error) {
 		hot, samples = summarisePython(rows, repo)
 	} else if isPy || isRb {
 		path = filepath.Join(profDir, "python-profile.json")
-		rows, err := readPythonProfile(path)
+		doc, err := readPythonProfileFile(path)
 		if err != nil {
 			return Report{}, fmt.Errorf("no profile at %s: %w", path, err)
 		}
-		hot, samples = summarisePython(rows, repo)
+		hot, samples = summarisePython(doc.Rows, repo)
+		if isPy {
+			n := applyNesting(repo, hot, doc.Graph)
+			nesting = &n
+		}
 	} else {
 		files, err := filepath.Glob(filepath.Join(profDir, "*.cpuprofile"))
 		if err != nil || len(files) == 0 {
@@ -328,7 +342,7 @@ func Run(opts Options) (Report, error) {
 		}
 		hot, samples = summarise(prof, repo)
 	}
-	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path}
+	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting}
 	plan, err := analyze.Run(repo)
 	if err != nil {
 		rep.Notes = append(rep.Notes, "could not read the plan: "+err.Error())
@@ -633,6 +647,22 @@ func (r Report) Markdown() string {
 		}
 		fmt.Fprintf(&b, "| `%s` | `%s:%d` | %.1f%% | %s | %s |\n",
 			h.Function, h.File, h.Line, h.Share, orDash(h.Unit), esc(port))
+	}
+	if r.Nesting != nil {
+		if r.Nesting.Status == nestingComplete {
+			for _, h := range r.Hot {
+				if len(h.Above) == 0 {
+					continue
+				}
+				above := make([]string, 0, len(h.Above))
+				for _, a := range h.Above {
+					above = append(above, fmt.Sprintf("`%s` (%s:%d)", a.Function, a.File, a.Line))
+				}
+				fmt.Fprintf(&b, "\nHot path: `%s` is under %s.\n", h.Function, strings.Join(above, ", "))
+			}
+		} else if r.Nesting.Reason != "" {
+			fmt.Fprintf(&b, "\nHot-path nesting is unproven: %s\n", esc(r.Nesting.Reason))
+		}
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(&b, "note: %s\n", n)
