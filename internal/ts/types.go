@@ -46,6 +46,7 @@ type Fn struct {
 // Import is one ES import, kept for the wave order.
 type Import struct {
 	Specifier string `json:"specifier"`
+	TypeOnly  bool   `json:"type_only,omitempty"`
 	Dynamic   bool   `json:"dynamic,omitempty"`
 	Line      int    `json:"line"`
 }
