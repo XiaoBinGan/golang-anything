@@ -48,3 +48,10 @@ func TestIsCommonJS(t *testing.T) {
 		t.Fatal("unexpected CommonJS")
 	}
 }
+
+func TestCommonJSLocals(t *testing.T) {
+	got := CommonJSLocals("x.js", "const local = 1; exports.a = local; module.exports.b = local; module.exports = { c: local };\n")
+	if len(got) != 3 || got[0][1] != "local" {
+		t.Fatalf("got=%v", got)
+	}
+}

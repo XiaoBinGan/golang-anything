@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **ts/exports `CommonJSLocals` 核心**：internal/ts 识别 exports.foo = local、module.exports.foo 与简单对象导出，返回 exported/local 对；复杂 AST/重赋值逻辑仍待迁移。
 - **ts/exports `IsCommonJS` 核心**：internal/ts 识别 `.mjs/.mts`、ESM export 与 module.exports/exports/require 形式；完整 CommonJS binding/effect AST 仍待迁移。
 - **ts/exports `LocalTypes` 核心**：internal/ts 扫描顶层 type alias 与 interface 为 LocalType；嵌套/泛型/inheritance 语义仍待完整 AST 迁移。
 - **ts/exports `Reexports` 核心**：internal/ts 扫描 ESM `export * from` 与命名 `export {a as b} from` 重导出；复杂多行语法仍待完整 AST 迁移。

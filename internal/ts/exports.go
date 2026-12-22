@@ -134,3 +134,35 @@ func IsCommonJS(path, source string) bool {
 	}
 	return regexp.MustCompile(`\bmodule\.exports\b|\bexports\.\w+\s*=|\brequire\s*\(`).MatchString(source)
 }
+
+var cjsExportAssignRE = regexp.MustCompile(`(?m)(?:module\.)?exports\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
+var cjsExportsObjectRE = regexp.MustCompile(`(?s)module\.exports\s*=\s*\{([^}]*)\}`)
+
+// CommonJSLocals returns exported names and their local identifiers for simple CommonJS exports.
+func CommonJSLocals(path, source string) [][2]string {
+	var out [][2]string
+	seen := map[string]bool{}
+	add := func(name, local string) {
+		key := name + "\x00" + local
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, [2]string{name, local})
+		}
+	}
+	for _, m := range cjsExportAssignRE.FindAllStringSubmatch(source, -1) {
+		add(m[1], m[2])
+	}
+	for _, m := range cjsExportsObjectRE.FindAllStringSubmatch(source, -1) {
+		for _, part := range strings.Split(m[1], ",") {
+			k, v, ok := strings.Cut(part, ":")
+			if !ok {
+				continue
+			}
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			if k != "" && v != "" && jsIdentifierRE.MatchString(k) && jsIdentifierRE.MatchString(v) {
+				add(k, v)
+			}
+		}
+	}
+	return out
+}
