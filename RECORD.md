@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（550 条）
+## 四、让检查本身可信（551 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: apply pinned clock in diff/gate driver**
+  - 集成：diff.runDriver 在运行端口前 pin.Load(crate)，注入 pinned 环境；gate 复用 diff。
+  - 测试：diff/pin 包测试通过。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: propagate decoded parameter aliases in TS Scan**
   - 集成：识别本地 const/let/var 解码别名，补充 Decoded 检测。
   - 边界：跨函数/复杂数据流仍待 AST 迁移。

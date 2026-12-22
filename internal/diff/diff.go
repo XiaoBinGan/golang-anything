@@ -19,6 +19,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/mismatch"
+	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	tolpkg "github.com/XiaoBinGan/golang-anything/internal/tolerance"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/wire"
@@ -221,6 +222,11 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 	} else {
 		cmd.Args = append(cmd.Args, filepath.Join(abs, "cases.jsonl"), filepath.Join(abs, "work", "answers.jsonl"))
 		cmd.Dir = abs
+	}
+	if p, err := pin.Load(abs); err != nil {
+		return nil, err
+	} else if p != nil {
+		cmd.Env = pin.ApplyEnviron(cmd.Env, p)
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
