@@ -11,3 +11,10 @@ func TestValidModuleBinding(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestExportedFunctions(t *testing.T) {
+	fns := ExportedFunctions("x.ts", "export function add(a: number, b: number): number { return a + b; }\n")
+	if len(fns) != 1 || fns[0].Name != "add" || len(fns[0].Params) != 2 || fns[0].Returns != "number" {
+		t.Fatalf("fns=%+v", fns)
+	}
+}

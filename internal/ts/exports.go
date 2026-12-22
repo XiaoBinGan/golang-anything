@@ -21,3 +21,29 @@ func ValidModuleBinding(name string) bool {
 	}
 	return true
 }
+
+// ExportedFn is an exported TS/JS function with source-level metadata.
+type ExportedFn struct {
+	Name        string   `json:"name"`
+	File        string   `json:"file"`
+	Line        uint32   `json:"line"`
+	Params      []Param  `json:"params"`
+	Returns     string   `json:"returns"`
+	IsAsync     bool     `json:"is_async,omitempty"`
+	IsGenerator bool     `json:"is_generator,omitempty"`
+	Blocker     string   `json:"blocker,omitempty"`
+	Warnings    []string `json:"-"`
+}
+
+// ExportedFunctions returns the top-level exported functions from source using the Go parser.
+func ExportedFunctions(path, source string) []ExportedFn {
+	parsed, err := ParseSource([]byte(source), "", path)
+	if err != nil {
+		return nil
+	}
+	out := make([]ExportedFn, 0, len(parsed.Fns))
+	for _, fn := range parsed.Fns {
+		out = append(out, ExportedFn{Name: fn.Name, File: path, Line: uint32(fn.Line), Params: fn.Params, Returns: fn.Returns, IsAsync: fn.Async, IsGenerator: fn.Generator, Blocker: fn.Blocked})
+	}
+	return out
+}
