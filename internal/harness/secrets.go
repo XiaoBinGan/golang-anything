@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"fmt"
 	"iter"
 	"os"
 	"slices"
@@ -136,6 +137,74 @@ func inStrings(value any, wanted string) bool {
 		}
 	}
 	return false
+}
+
+// RefuseRecordedSecrets fails when casesPath holds the value of a
+// secret-looking environment variable: a recording is meant to be committed.
+//
+// previous is the recording that was at casesPath before this run. A nil
+// previous means there was none; a non-nil empty slice is an existing empty
+// recording. When the current recording leaks a secret and previous holds
+// none, previous is put back. Otherwise casesPath is removed, or emptied when
+// it cannot be removed. An environment variable whose name or value is not
+// valid UTF-8 cannot be searched for as text and is skipped.
+//
+// The returned error names the variables and functions, never the values.
+func RefuseRecordedSecrets(casesPath string, previous []byte, environment iter.Seq2[string, string]) error {
+	var vars [][2]string
+	environment(func(name, value string) bool {
+		vars = append(vars, [2]string{name, value})
+		return true
+	})
+	raw, err := os.ReadFile(casesPath)
+	if err != nil || !utf8.Valid(raw) {
+		return nil
+	}
+	found := RecordedSecrets(string(raw), envSequence(vars))
+	if len(found) == 0 {
+		return nil
+	}
+	done := ""
+	if previous != nil && len(RecordedSecrets(string(previous), envSequence(vars))) == 0 {
+		if os.WriteFile(casesPath, previous, 0o644) == nil {
+			done = "removed, and the previous recording put back"
+		}
+	}
+	if done == "" {
+		done, err = discardRecording(casesPath)
+		if err != nil {
+			return fmt.Errorf("the recording holds an environment secret and %s could be neither removed nor emptied: delete it by hand", casesPath)
+		}
+	}
+	listed := make([]string, 0, len(found))
+	for _, secret := range found {
+		listed = append(listed, fmt.Sprintf("%s (in %s)", secret.Name, strings.Join(secret.Functions, ", ")))
+	}
+	return fmt.Errorf("the recording held the value of %s, and cases.jsonl is meant to be committed: it was %s. Record without those variables (`env -u NAME golang-anything record ...`), or change the functions or inputs that return them", strings.Join(listed, "; "), done)
+}
+
+// envSequence turns already-collected environment variables back into a
+// sequence, so both the current and previous recordings see the same pairs.
+func envSequence(vars [][2]string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for _, item := range vars {
+			if !yield(item[0], item[1]) {
+				return
+			}
+		}
+	}
+}
+
+// discardRecording removes the recording, or empties it when the folder does
+// not let it be removed. It reports which was done.
+func discardRecording(path string) (string, error) {
+	if err := os.Remove(path); err == nil {
+		return "removed", nil
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		return "", err
+	}
+	return "emptied", nil
 }
 
 func contains(list []string, value string) bool {
