@@ -16,7 +16,7 @@ type InspectOptions struct {
 
 // Inspect reads <repo>/golang-anything-cases/cases.json and returns matching cases.
 func Inspect(repo string, opts InspectOptions) ([]Case, error) {
-	raw, err := os.ReadFile(filepath.Join(repo, Dir, "cases.json"))
+	raw, err := os.ReadFile(filepath.Join(CasesDir(repo), "cases.json"))
 	if err != nil {
 		return nil, err
 	}

@@ -337,7 +337,7 @@ type captureCases struct {
 }
 
 func newCaptureCases(out string) (*captureCases, error) {
-	dir := filepath.Join(out, Dir)
+	dir := CasesDir(out)
 	httpDir := filepath.Join(dir, HTTPDir)
 	pending := filepath.Join(dir, ".pending")
 	if err := os.MkdirAll(httpDir, 0o700); err != nil {

@@ -82,7 +82,7 @@ func Record(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	dir := filepath.Join(repo, Dir)
+	dir := CasesDir(repo)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Outcome{}, err
 	}
@@ -156,7 +156,7 @@ func Replay(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	dir := filepath.Join(repo, Dir)
+	dir := CasesDir(repo)
 	raw, err := os.ReadFile(filepath.Join(dir, "cases.json"))
 	if err != nil {
 		return Outcome{}, fmt.Errorf("nothing recorded here: run `golang-anything app record %s` first", opts.Repo)
@@ -322,7 +322,7 @@ type Evidence struct {
 
 // Recorded reads a repository's recording, for the commands that build on it.
 func Recorded(repo string) (Evidence, error) {
-	dir := filepath.Join(repo, Dir)
+	dir := CasesDir(repo)
 	raw, err := os.ReadFile(filepath.Join(dir, "cases.json"))
 	if err != nil {
 		return Evidence{}, fmt.Errorf("nothing recorded here: run `golang-anything app record %s` first", repo)

@@ -390,7 +390,7 @@ func (p *shadowProcess) stop() {
 // savedShadowOriginal reads the command recorded by `app record`. The existing recording saves
 // command and args in meta.json; run is accepted as a shell-split command for future recordings.
 func savedShadowOriginal(repo string) ([]string, error) {
-	path := filepath.Join(repo, Dir, "meta.json")
+	path := filepath.Join(CasesDir(repo), "meta.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("no --upstream and no saved original at %s: %w", path, err)
@@ -829,7 +829,7 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 	}
 	defer build.stop()
 
-	shadowRoot := filepath.Join(repo, Dir, ShadowDir)
+	shadowRoot := filepath.Join(CasesDir(repo), ShadowDir)
 	if err := os.MkdirAll(shadowRoot, 0o700); err != nil {
 		return outcome, err
 	}

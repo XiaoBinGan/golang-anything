@@ -3303,7 +3303,7 @@ func runAppRecord(args []string) error {
 }
 
 func isHTTPReplayRepo(repo string) bool {
-	raw, err := os.ReadFile(filepath.Join(repo, app.Dir, "golang-anything.json"))
+	raw, err := os.ReadFile(app.ConfigPath(repo))
 	if err != nil {
 		return false
 	}

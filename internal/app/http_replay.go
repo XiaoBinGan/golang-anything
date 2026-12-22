@@ -121,7 +121,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	}
 	configPath := opts.Config
 	if configPath == "" {
-		configPath = filepath.Join(repoAbs, Dir, "golang-anything.json")
+		configPath = ConfigPath(repoAbs)
 	} else if !filepath.IsAbs(configPath) {
 		configPath = filepath.Join(repoAbs, configPath)
 	}
