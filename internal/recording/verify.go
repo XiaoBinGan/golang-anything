@@ -48,11 +48,18 @@ type InspectionManifest struct {
 	Classes  []string
 }
 
-// Verification is what inspecting a recording's cases found. Problems fail the recording; Cases
-// counts every nonblank case line, including the ones that are invalid.
+// Verification is what inspecting a recording found. Problems fail the recording; Notes say
+// something the verdict must carry although it does not fail it. Cases counts every nonblank
+// case line, including the ones that are invalid. Generated and Dropped are the counts
+// recorded-from.json saved, and Legacy says the recording is marked as one made before
+// fingerprints, so the stale and edited-recording checks did not run.
 type Verification struct {
-	Problems []string
-	Cases    int
+	Problems  []string
+	Notes     []string
+	Cases     int
+	Generated *uint64
+	Dropped   *uint64
+	Legacy    bool
 }
 
 // OK reports whether inspecting the recording found no problem.
