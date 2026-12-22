@@ -507,8 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（570 条）
+## 四、让检查本身可信（571 条）
 
+- **wire: port typed schemas and binary codec**
+  - 源码级迁移：internal/wire 新增 Ty/Schema（15 变体）与 SchemaExpr、小端二进制 Reader/Writer、Schema 驱动 ReadValue/WriteValue、Struct/Map/List/Opt/Tuple/Num/Str16/OptJs/Obj/Map16/Dyn 及 JS tagged dynamic 编解码；保留原 Decode API。
+  - 边界：未移植 Rust 源码生成器/辅助函数与 wrapper 接线；现有 Decode JSON 协议保持兼容。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port analyze next pick and ranking**
   - 源码级迁移：NextSteps 推荐/排序：按 StartHere 产出 Next，推导 Plan/Check/Advice、look_at、deferred 汇总与并列排序测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

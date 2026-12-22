@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **wire: port typed schemas and binary codec**：internal/wire 新增 Ty/Schema（15 变体）与 SchemaExpr、小端二进制 Reader/Writer、Schema 驱动 ReadValue/WriteValue、Struct/Map/List/Opt/Tuple/Num/Str16/OptJs/Obj/Map16/Dyn 及 JS tagged dynamic 编解码；保留原 Decode API。
 - **feat: port analyze next pick and ranking**：NextSteps 推荐/排序：按 StartHere 产出 Next，推导 Plan/Check/Advice、look_at、deferred 汇总与并列排序测试。
 - **feat: port analyze runtime plan ordering**：Plans/PlanFor 运行时计划排序：InternalDeps 图、Tarjan SCC、wave、最近检查传播、风险/冲突 Evidence 与排序测试。
 - **feat: port MIME header and charset decoding parity**：emailfmt 补齐 MIME 头反折叠、RFC 2047 encoded-words、multipart、base64/quoted-printable、RFC 2231、charset 解码与附件 hash 测试。
