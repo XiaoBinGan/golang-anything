@@ -11,7 +11,15 @@ import (
 // ordinary TOML values (including arrays, inline tables, and target-specific
 // tables) so unrelated Cargo fields do not make a manifest look unreadable.
 func parseTOML(data []byte) (map[string]any, error) {
-	p := &tomlParser{src: string(data)}
+	root, _, err := parseTOMLDocument(data)
+	return root, err
+}
+
+// parseTOMLDocument also reports the dotted paths written as `[[table]]` headers. An inline
+// array or a plain `[table]` is not marked, so callers that require an array of tables can tell
+// the three shapes apart.
+func parseTOMLDocument(data []byte) (map[string]any, map[string]bool, error) {
+	p := &tomlParser{src: string(data), arrayTables: map[string]bool{}}
 	root := map[string]any{}
 	current := root
 	p.skipBlank()
@@ -19,20 +27,21 @@ func parseTOML(data []byte) (map[string]any, error) {
 		if p.src[p.pos] == '[' {
 			table, err := p.parseTableHeader(root)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			current = table
 		} else if err := p.parseAssignment(current); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		p.skipBlank()
 	}
-	return root, nil
+	return root, p.arrayTables, nil
 }
 
 type tomlParser struct {
-	src string
-	pos int
+	src         string
+	pos         int
+	arrayTables map[string]bool
 }
 
 func (p *tomlParser) parseTableHeader(root map[string]any) (map[string]any, error) {
@@ -56,6 +65,9 @@ func (p *tomlParser) parseTableHeader(root map[string]any) (map[string]any, erro
 			return nil, fmt.Errorf("missing ]] after array table name")
 		}
 		p.pos++
+		if p.arrayTables != nil {
+			p.arrayTables[strings.Join(path, ".")] = true
+		}
 	}
 	table, err := tableAt(root, path, array)
 	if err != nil {
