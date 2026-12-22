@@ -66,10 +66,12 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything app shadow [--build CMD] [--upstream ADDR] [--keep] [--json]  live HTTP shadow compare
   golang-anything app front-door [--original CMD] [--name NAME] [--out DIR] <repo>  build the takeover binary (same as front-door new)
   golang-anything app wire <dir> --command CMD --call FN [--port MODULE]  send one recorded command to a function in the port
+  golang-anything app wire <dir> --route ROUTE --call FN [--port MODULE]  register an HTTP route for a function (http state)
   golang-anything app lift <dir>                     drop the fallback once every command is taken over
   golang-anything app drift <dir> [--binary FILE]    check whether the built front door is stale
   golang-anything front-door new <repo>              build the takeover binary: Go for what was recorded, the program for the rest
   golang-anything front-door wire <repo> --command CMD --call FN   send one recorded command to a function in the port
+  golang-anything front-door wire <repo> --route ROUTE --call FN   register an HTTP route for a function (http state)
   golang-anything front-door lift <repo>             drop the fallback once every command is taken over
   golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0]  proxy HTTP to a loopback original (no wired units)
   golang-anything profile  <repo> --command CMD       run a workload under the profiler and rank hot functions

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -45,6 +46,11 @@ type ServerOptions struct {
 	FallbackLogPath string
 	// MaxBodyBytes bounds forwarded request bodies; zero uses MaxHTTPRequestBody.
 	MaxBodyBytes int64
+	// Routes registers handlers for wired HTTP routes. With an HTTP state, every
+	// wired route must have one and a route not wired in the state is refused;
+	// unmatched requests and routes whose unit is switched off still go to the
+	// original. Empty keeps the fallback-only behavior of front-door serve.
+	Routes []HTTPRoute
 }
 
 // Server is a running HTTP front door. Close cancels the public server, waits for
@@ -72,6 +78,7 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 	if opts.Drain < 0 {
 		return nil, errors.New("front door: HTTP drain must not be negative")
 	}
+	routes := opts.Routes
 	if opts.FrontDoor != "" {
 		info, err := os.Stat(opts.FrontDoor)
 		if err != nil {
@@ -88,9 +95,34 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 			if state.Lifted {
 				return nil, fmt.Errorf("the front door in %s is lifted: it no longer carries an original server to proxy to", opts.FrontDoor)
 			}
-			if len(state.Units) > 0 {
+			if state.Kind == AppHTTP && stateHasWiredRoutes(state) {
+				if len(routes) == 0 {
+					// Keep the legacy serve refusal when no handlers are supplied.
+					return nil, fmt.Errorf("the front door in %s has wired units: front-door serve only proxies the original and does not run unit handlers", opts.FrontDoor)
+				}
+				routes, err = bindStateHTTPRoutes(opts.FrontDoor, state, routes)
+				if err != nil {
+					return nil, err
+				}
+			} else if len(routes) > 0 {
+				if state.Kind != AppHTTP {
+					kind := state.Kind
+					if kind == "" {
+						kind = AppCLI
+					}
+					return nil, fmt.Errorf("the front door in %s is a %s app: HTTP routes apply only to http front doors", opts.FrontDoor, kind)
+				}
+				return nil, fmt.Errorf("the front door in %s has no wired routes: wire a route before supplying its handler", opts.FrontDoor)
+			} else if len(state.Units) > 0 {
 				return nil, fmt.Errorf("the front door in %s has wired units: front-door serve only proxies the original and does not run unit handlers", opts.FrontDoor)
 			}
+		}
+	}
+	if len(routes) > 0 {
+		// Compile the registrations before binding a listener or starting the
+		// original, so a bad route or nil handler fails without side effects.
+		if _, err := NewHTTPMux(routes, http.NotFoundHandler()); err != nil {
+			return nil, err
 		}
 	}
 
@@ -131,6 +163,16 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 		proxy.FallbackLogPath = opts.FallbackLogPath
 	}
 	proxy.MaxBodyBytes = opts.MaxBodyBytes
+	var handler http.Handler = proxy
+	if len(routes) > 0 {
+		mux, err := NewHTTPMux(routes, proxy)
+		if err != nil {
+			process.Stop()
+			_ = listener.Close()
+			return nil, err
+		}
+		handler = mux
+	}
 
 	serveCtx, cancel := context.WithCancel(ctx)
 	server := &Server{
@@ -140,7 +182,7 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 		done:     make(chan struct{}),
 	}
 	go func() {
-		err := ServeHTTP(serveCtx, listener, proxy, opts.Drain)
+		err := ServeHTTP(serveCtx, listener, handler, opts.Drain)
 		process.Stop()
 		server.mu.Lock()
 		server.err = err

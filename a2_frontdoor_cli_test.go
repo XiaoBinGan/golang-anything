@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/usage"
 )
 
@@ -316,5 +317,107 @@ func TestUsageDescribesTheAppFrontDoorAliases(t *testing.T) {
 		if !strings.Contains(usage.Text, want) {
 			t.Errorf("usage missing %q", want)
 		}
+	}
+}
+
+// httpFrontDoorRepo scaffolds a front door and turns its state into the shape an
+// HTTP recording produces, so the route flags can be exercised before the HTTP
+// scaffold is ported.
+func httpFrontDoorRepo(t *testing.T) string {
+	t.Helper()
+	repo := recordedFrontDoorRepo(t)
+	dir := filepath.Join(repo, "go-app")
+	if _, _, err := runFrontDoorCaptured(t, "new", repo, "--name", "prog"); err != nil {
+		t.Fatalf("front-door new: %v", err)
+	}
+	state, err := frontdoor.LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Kind = frontdoor.AppHTTP
+	state.Routes = []string{"GET /recorded"}
+	state.Units = []frontdoor.WiredUnit{}
+	if err := frontdoor.SaveState(repo, state); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestFrontDoorWireRouteRegistersHTTPRoutesAndKeepsCommandMode(t *testing.T) {
+	dir := httpFrontDoorRepo(t)
+	out, errOut, err := runFrontDoorCaptured(t, "wire", dir,
+		"--route", "GET /users/{id}", "--route", "POST /save", "--call", "handleAPI")
+	if err != nil {
+		t.Fatalf("front-door wire --route failed: %v stderr=%q", err, errOut)
+	}
+	if !strings.Contains(out, "Wired 2 routes") || !strings.Contains(out, "handleAPI") {
+		t.Errorf("front-door wire --route stdout = %q", out)
+	}
+	repo := filepath.Dir(dir)
+	state, err := frontdoor.LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Kind != frontdoor.AppHTTP || len(state.Units) != 1 {
+		t.Fatalf("state after route wire = %+v", state)
+	}
+	unit := state.Units[0]
+	if unit.Name != handlerName("GET /users/{id}") || unit.Path != "example.com/prog/go-app/portstore" {
+		t.Fatalf("wired route unit = %+v", unit)
+	}
+	if got := strings.Join(unit.Routes, ", "); got != "GET /users/{id}, POST /save" {
+		t.Fatalf("wired routes = %q", got)
+	}
+	if len(unit.Commands) != 0 {
+		t.Fatalf("route wire filled commands: %v", unit.Commands)
+	}
+
+	// A second handler cannot take a route that overlaps the first.
+	before, err := os.ReadFile(filepath.Join(dir, frontdoor.StateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runFrontDoorCaptured(t, "wire", dir, "--route", "GET /users/{name}", "--call", "other"); err == nil || !strings.Contains(err.Error(), "axum refuses") {
+		t.Fatalf("conflicting route wire = %v, want parameter conflict", err)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, frontdoor.StateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("a refused route wire changed the state")
+	}
+
+	cliRepo := recordedFrontDoorRepo(t)
+	cliDir := filepath.Join(cliRepo, "go-app")
+	if _, _, err := runFrontDoorCaptured(t, "new", cliRepo, "--name", "cli"); err != nil {
+		t.Fatalf("front-door new for CLI state: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"both flags", []string{"wire", dir, "--command", "--version", "--route", "GET /x", "--call", "fn"}, "not both"},
+		{"route needs call", []string{"wire", dir, "--route", "GET /x"}, "needs --route and --call"},
+		{"route on cli state", []string{"wire", cliDir, "--route", "GET /x", "--call", "fn"}, "http front doors"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runFrontDoorCaptured(t, tc.args...)
+			if err == nil {
+				t.Fatalf("%s succeeded, want an error", tc.name)
+			}
+			if tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s error = %v, want %q", tc.name, err, tc.want)
+			}
+		})
+	}
+
+	out, _, err = runFrontDoorCaptured(t, "wire", "--help")
+	if err != nil {
+		t.Fatalf("wire --help: %v", err)
+	}
+	if !strings.Contains(out, "--route") || !strings.Contains(out, "--call") || !strings.Contains(out, "--command") {
+		t.Errorf("wire --help missing flags: %q", out)
 	}
 }

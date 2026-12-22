@@ -4223,6 +4223,7 @@ func mergeServers(path string, cfg map[string]any) error {
 const frontDoorUsage = `usage:
   golang-anything front-door new   [--original CMD] [--name NAME] [--out DIR] <repo>
   golang-anything front-door wire  <dir> --command CMD --call FN [--port MODULE]
+  golang-anything front-door wire  <dir> --route ROUTE --call FN [--port MODULE]
   golang-anything front-door lift  <dir>
   golang-anything front-door drift <dir> [--binary FILE]
   golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0] [-- original args...]
@@ -4240,7 +4241,7 @@ func newFrontDoorFlagSet(name string) *flag.FlagSet {
 // the wrong subcommand is refused by name and points at the subcommand that owns it.
 var frontDoorFlagOwners = map[string]string{
 	"original": "new", "name": "new", "out": "new",
-	"command": "wire", "port": "wire", "call": "wire",
+	"command": "wire", "route": "wire", "port": "wire", "call": "wire",
 	"binary": "drift",
 	"listen": "serve", "workdir": "serve", "ready-request": "serve",
 	"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
@@ -4362,16 +4363,30 @@ func runFrontDoorNew(scope string, args []string) error {
 	return nil
 }
 
-// runFrontDoorWire sends one recorded command to a function in the port.
+// runFrontDoorWire sends one recorded command or HTTP route to a function in the port.
 func runFrontDoorWire(scope string, args []string) error {
 	fs := newFrontDoorFlagSet(scope)
 	key := fs.String("command", "", "the recorded command, e.g. \"--count\"")
+	var routeValues multiValue
+	fs.Var(&routeValues, "route", "for an http front door: a route the handler answers, e.g. \"GET /users/{id}\" (repeatable)")
 	portModule := fs.String("port", "", "import path of the port crate")
-	portFunc := fs.String("call", "", "the port function that answers the command")
-	if help, err := parseFrontDoorFlags(scope, fs, " <dir> --command CMD --call FN [--port MODULE]", args); err != nil || help {
+	portFunc := fs.String("call", "", "the port function that answers the command or route")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE]", args); err != nil || help {
 		return err
 	}
-	if fs.NArg() != 1 || !appFlagWasSet(fs, "command") || *portFunc == "" {
+	commandSet := appFlagWasSet(fs, "command")
+	routeSet := appFlagWasSet(fs, "route")
+	if commandSet && routeSet {
+		return fmt.Errorf("%s takes --command or --route, not both", scope)
+	}
+	if !commandSet && !routeSet {
+		// Keep the legacy error spelling for callers that omit both flags.
+		return fmt.Errorf("%s needs --command and --call, and one front door folder", scope)
+	}
+	if fs.NArg() != 1 || *portFunc == "" {
+		if routeSet {
+			return fmt.Errorf("%s needs --route and --call, and one front door folder", scope)
+		}
 		return fmt.Errorf("%s needs --command and --call, and one front door folder", scope)
 	}
 	if *portModule == "" {
@@ -4386,6 +4401,26 @@ func runFrontDoorWire(scope string, args []string) error {
 			return fmt.Errorf("pass --port: %s/go.mod has no module line", fs.Arg(0))
 		}
 		*portModule = module + "/portstore"
+	}
+	if routeSet {
+		statePath, routes, err := frontdoor.WireRoutes(fs.Arg(0), []string(routeValues), handlerName(routeValues[0]), "", *portModule, *portFunc)
+		if err != nil {
+			return err
+		}
+		keys := make([]string, 0, len(routes))
+		for _, route := range routes {
+			keys = append(keys, route.Key())
+		}
+		if len(keys) == 1 {
+			fmt.Printf("Wired route %q to %s.%s in %s\n", keys[0], *portModule, *portFunc, statePath)
+		} else {
+			fmt.Printf("Wired %d routes to %s.%s in %s\n", len(keys), *portModule, *portFunc, statePath)
+		}
+		audit.Wired(auditRepoForFrontDoor(fs.Arg(0)), audit.WireOutcome{
+			CrateDir: fs.Arg(0),
+			Routes:   keys,
+		}, false)
+		return nil
 	}
 	path, err := frontdoor.Wire(fs.Arg(0), *key, handlerName(*key), "", *portModule, *portFunc)
 	if err != nil {
