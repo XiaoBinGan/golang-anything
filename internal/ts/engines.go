@@ -3,6 +3,7 @@ package ts
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -388,4 +389,39 @@ func bumpVersion(p []uint64) ([3]uint64, bool) {
 		out[i] = 0
 	}
 	return out, true
+}
+
+// Mismatches compares the running Node version with project-declared ranges.
+func Mismatches(root, running string) []string {
+	version, ok := ParseVersion(running)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, w := range WantedFor(root) {
+		satisfies, readable := Satisfies(version, w.Range)
+		if w.Source == "`.tool-versions`" {
+			satisfies, readable = satisfiesToolVersions(version, w.Range)
+		}
+		if !readable {
+			out = append(out, w.Source+" asks for Node `"+w.Range+"`, which this check cannot read: compare it with this machine's Node "+strings.TrimSpace(running)+" by hand")
+			continue
+		}
+		if !satisfies {
+			out = append(out, "this machine runs Node "+strings.TrimSpace(running)+" and "+w.Source+" asks for `"+w.Range+"`: `npm ci` may refuse it, and `record`, `diff`, `gate` and `bench` would run the original under another Node than the project's. Switch Node (`nvm use`, `mise use`) before recording")
+		}
+	}
+	return out
+}
+
+// Check probes node --version and reports version mismatches; no node means no checks.
+func Check(root string) []string {
+	if len(WantedFor(root)) == 0 {
+		return nil
+	}
+	raw, err := exec.Command("node", "--version").Output()
+	if err != nil {
+		return nil
+	}
+	return Mismatches(root, strings.TrimSpace(string(raw)))
 }

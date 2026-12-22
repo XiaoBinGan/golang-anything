@@ -1,6 +1,10 @@
 package ts
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSemverSatisfies(t *testing.T) {
 	v, ok := ParseVersion("22.23.1")
@@ -17,5 +21,16 @@ func TestSemverSatisfies(t *testing.T) {
 	}
 	if _, ok := Satisfies(v, "function"); ok {
 		t.Fatal("bad range accepted")
+	}
+}
+
+func TestMismatchesNodeVersion(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"engines":{"node":">=20"}}`), 0o644)
+	if got := Mismatches(dir, "18.19.0"); len(got) != 1 {
+		t.Fatalf("got=%v", got)
+	}
+	if got := Mismatches(dir, "20.11.0"); len(got) != 0 {
+		t.Fatalf("got=%v", got)
 	}
 }
