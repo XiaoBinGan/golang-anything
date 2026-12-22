@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（541 条）
+## 四、让检查本身可信（542 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: wire TS Scan facts wrapper to Go parser**
+  - 集成：Scan 调用 ParseSource，填充 imports/platforms/risks/parse errors 等 FileFacts。
+  - 边界：循环、decoded 参数与完整 AST scanner 仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port cache clean core to Go**
   - 源码级迁移：按 upstream `src/cache.rs` 实现 Cleaned/Clean、force/dry-run、环境目录保护与 owners 保留。
   - 测试：CARGO_TARGET_DIR 未 force 保留、force 清理并保留 owners。

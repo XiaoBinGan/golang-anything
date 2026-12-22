@@ -26,3 +26,10 @@ func TestPlatformOf(t *testing.T) {
 		t.Fatal("lodash platform")
 	}
 }
+
+func TestScanImportsAndPlatforms(t *testing.T) {
+	f := Scan("x.ts", "import fs from \"node:fs\";\nimport x from \"lodash\";\nexport function f(a: number) { return a; }\n")
+	if f.ParseErrors != 0 || len(f.Imports) != 2 || len(f.Platforms) != 1 || f.Platforms[0] != PlatformNode {
+		t.Fatalf("f=%+v", f)
+	}
+}

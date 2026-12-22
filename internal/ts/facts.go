@@ -51,3 +51,37 @@ func PlatformOf(specifier string) (Platform, bool) {
 	}
 	return "", false
 }
+
+// Scan parses one TS/JS source and collects the FileFacts subset available from the Go parser.
+func Scan(path, source string) FileFacts {
+	parsed, err := ParseSource([]byte(source), "", path)
+	if err != nil {
+		return FileFacts{ParseErrors: 1}
+	}
+	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0}
+	if !parsed.ParseOK {
+		f.ParseErrors = 1
+	}
+	for _, imp := range parsed.Imports {
+		f.Imports = append(f.Imports, Import{Specifier: imp.Specifier, Dynamic: imp.Dynamic, Line: imp.Line})
+		if p, ok := PlatformOf(imp.Specifier); ok {
+			seen := false
+			for _, have := range f.Platforms {
+				if have == p {
+					seen = true
+					break
+				}
+			}
+			if !seen {
+				f.Platforms = append(f.Platforms, p)
+			}
+		}
+	}
+	if len(parsed.Risks) > 0 {
+		f.Risks = map[string][]uint32{}
+		for _, r := range parsed.Risks {
+			f.Risks[r.Kind] = append(f.Risks[r.Kind], uint32(r.Line))
+		}
+	}
+	return f
+}
