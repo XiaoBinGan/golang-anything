@@ -329,6 +329,7 @@ func runAnalyze(args []string) error {
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	out := fs.String("out", "", "write the report to this file")
 	short := fs.String("o", "", "alias for --out")
+	wholeApp := fs.Bool("whole-app", false, "also plan entry points, port pieces and decisions for the whole app")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("analyze takes one repository root")
@@ -336,6 +337,9 @@ func runAnalyze(args []string) error {
 	rep, err := analyze.Run(fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	if *wholeApp {
+		rep.WholeApp = analyze.PlanWholeApp(fs.Arg(0), rep)
 	}
 	var buf bytes.Buffer
 	if *asJSON {
@@ -493,6 +497,7 @@ func runAnalyze(args []string) error {
 		}
 	}
 	fmt.Fprintf(&buf, "\nExports, types and risks come from a tree-sitter parse; a blocked export says why in its details.\n")
+	writeWholeApp(&buf, rep.WholeApp)
 	outPath := *out
 	if outPath == "" {
 		outPath = *short

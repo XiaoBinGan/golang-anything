@@ -69,7 +69,8 @@ func tools() []tool {
 				"extension this build reads nothing for, and `planned` names the languages on the roadmap " +
 				"whose grammar already ships in the parser; see ROADMAP §6.",
 			InputSchema: obj(map[string]any{
-				"repo": str("repository root"),
+				"repo":      str("repository root"),
+				"whole_app": boolean("also plan entry points, shape, port pieces and decisions for the whole app"),
 			}, "repo"),
 		},
 		{
@@ -361,6 +362,10 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		}
 		return fallback
 	}
+	getBool := func(key string) bool {
+		v, _ := args[key].(bool)
+		return v
+	}
 	switch name {
 	case "analyze":
 		repo := get("repo")
@@ -370,6 +375,9 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		rep, err := analyze.Run(repo)
 		if err != nil {
 			return "", err
+		}
+		if getBool("whole_app") {
+			rep.WholeApp = analyze.PlanWholeApp(repo, rep)
 		}
 		return jsonText(rep)
 	case "map":

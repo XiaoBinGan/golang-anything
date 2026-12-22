@@ -84,6 +84,9 @@ type Report struct {
 	// Seam is the public API reached through package entry points, with each item attributed to
 	// its defining file and unit. It is omitted when package discovery supplied no entries.
 	Seam []SeamItem `json:"seam,omitempty"`
+	// WholeApp is the optional `analyze --whole-app` section: shape, entry points, port pieces
+	// and decisions. It stays omitted on the ordinary plan, so existing JSON readers are unchanged.
+	WholeApp *WholeApp `json:"whole_app,omitempty"`
 }
 
 // riskWeights follows rust-anything's severity table, so the two tools agree on what is dangerous.

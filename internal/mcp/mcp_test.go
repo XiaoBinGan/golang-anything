@@ -111,6 +111,42 @@ func TestAnalyzeToolAnswersThePlan(t *testing.T) {
 	}
 }
 
+func TestAnalyzeToolCanIncludeWholeAppPlanning(t *testing.T) {
+	repo := filepath.Join("..", "..", "testdata", "waves")
+	if _, err := os.Stat(repo); err != nil {
+		t.Skip("fixture moved")
+	}
+	abs, _ := filepath.Abs(repo)
+	args := filepath.ToSlash(abs)
+	replies := run(t,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"analyze","arguments":{"repo":"`+args+`"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"analyze","arguments":{"repo":"`+args+`","whole_app":true}}}`,
+	)
+	var plain struct {
+		WholeApp json.RawMessage `json:"whole_app"`
+	}
+	text := replies[0]["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if err := json.Unmarshal([]byte(text), &plain); err != nil {
+		t.Fatalf("plain analyze JSON: %v\n%s", err, text)
+	}
+	if len(plain.WholeApp) != 0 {
+		t.Errorf("plain analyze grew whole_app: %s", text)
+	}
+	var planned struct {
+		WholeApp *struct {
+			Shape  string `json:"shape"`
+			Pieces []any  `json:"pieces"`
+		} `json:"whole_app"`
+	}
+	text = replies[1]["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if err := json.Unmarshal([]byte(text), &planned); err != nil {
+		t.Fatalf("whole_app analyze JSON: %v\n%s", err, text)
+	}
+	if planned.WholeApp == nil || planned.WholeApp.Shape == "" || len(planned.WholeApp.Pieces) == 0 {
+		t.Fatalf("whole_app is missing or empty: %s", text)
+	}
+}
+
 func contains(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {
