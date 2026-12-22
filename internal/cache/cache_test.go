@@ -75,3 +75,20 @@ func TestCleanKeepsOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestForgetBuildArtifacts(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "target")
+	os.MkdirAll(filepath.Join(target, "release", "build", "demo"), 0o755)
+	os.MkdirAll(filepath.Join(target, "release", "build", "demo-abc123"), 0o755)
+	os.MkdirAll(filepath.Join(target, "release", "build", "other-abc123"), 0o755)
+	if err := Forget(Target{Dir: target}, []string{"demo"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "release", "build", "demo")); !os.IsNotExist(err) {
+		t.Fatal("demo not forgotten")
+	}
+	if _, err := os.Stat(filepath.Join(target, "release", "build", "other-abc123")); err != nil {
+		t.Fatal(err)
+	}
+}

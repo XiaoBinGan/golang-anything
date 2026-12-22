@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `cache.rs` Forget 核心**：internal/cache 新增 Forget，按 package name 清理 target 下 build/.fingerprint 的对应 hash 产物并保留其他包。
 - **源码级移植 `audit.rs` UTC 时间格式**：internal/audit 新增 UTC(secs)，按 2006-01-02T15:04:05Z 输出并测试。
 - **fuzz 接入 pinned 环境**：fuzz 运行原式前读取 crate pinned.json，并注入 NOW_MS/SEED/TZ；读取失败直接报错。
 - **ts/scan decoded 参数检测核心**：Scan 检测导出函数参数进入 JSON.parse/atob/decodeURIComponent/URLSearchParams/Buffer.from(base64) 的调用并填充 Decoded；复杂本地别名传播仍待迁移。

@@ -254,3 +254,53 @@ func Clean(dryRun, force bool) (Cleaned, error) {
 	out.Removed = true
 	return out, nil
 }
+
+// Forget removes cached artifact directories for packages so Cargo rebuilds them.
+func Forget(target Target, packages []string) error {
+	if st, err := os.Stat(target.Dir); err != nil || !st.IsDir() {
+		return nil
+	}
+	for _, name := range packages {
+		entries, _ := os.ReadDir(target.Dir)
+		for _, profile := range entries {
+			if !profile.IsDir() {
+				continue
+			}
+			pdir := filepath.Join(target.Dir, profile.Name())
+			for _, folder := range []string{".fingerprint", "build"} {
+				dir := filepath.Join(pdir, folder)
+				if folder == "build" {
+					old := filepath.Join(dir, name)
+					if st, err := os.Lstat(old); err == nil && st.IsDir() {
+						_ = os.RemoveAll(old)
+					}
+				}
+				subs, _ := os.ReadDir(dir)
+				for _, sub := range subs {
+					if !sub.IsDir() {
+						continue
+					}
+					n := sub.Name()
+					if strings.HasPrefix(n, name+"-") {
+						rest := strings.TrimPrefix(n, name+"-")
+						if rest != "" && isHex(rest) {
+							_ = os.RemoveAll(filepath.Join(dir, n))
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+func isHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
+}
