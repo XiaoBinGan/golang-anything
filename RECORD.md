@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（584 条）
+## 四、让检查本身可信（587 条）
 
+- **record: refuse recordings that leak environment secrets**
+  - 源码级迁移：record 接入 secret 拒绝/回滚：捕获旧 cases，录制发布后扫描环境秘密，干净时恢复或清除并阻止摘要输出；新增 Node 路径回滚测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(app): consume config in record, replay and HTTP error comparison**
+  - 源码级迁移：app 配置消费：Record/Replay 读取 Config 的 run fallback、timeout、normalizers/error text，HTTP 错误 body 对比及配置测试；未配置输出/未知 normalizer 报错。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: record CLI gate, switch, wire and lift through audit writers**
+  - 源码级迁移：CLI audit 接线：gate/switch/wire/lift 写入 audit 新格式，log 使用 audit.Summary，保留旧 build/front-door-new 记录，并新增 CLI 审计测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **Port recording stamps and known differences**
   - 源码级迁移：recording stamps/known-diffs：StampSources/StampRecording、SourcesKept、Language 敏感 case ID、KnownDiffs/Listed/ApplyKnown、保序 JSON 比较与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

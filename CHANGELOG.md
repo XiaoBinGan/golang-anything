@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record: refuse recordings that leak environment secrets**：record 接入 secret 拒绝/回滚：捕获旧 cases，录制发布后扫描环境秘密，干净时恢复或清除并阻止摘要输出；新增 Node 路径回滚测试。
+- **feat(app): consume config in record, replay and HTTP error comparison**：app 配置消费：Record/Replay 读取 Config 的 run fallback、timeout、normalizers/error text，HTTP 错误 body 对比及配置测试；未配置输出/未知 normalizer 报错。
+- **feat: record CLI gate, switch, wire and lift through audit writers**：CLI audit 接线：gate/switch/wire/lift 写入 audit 新格式，log 使用 audit.Summary，保留旧 build/front-door-new 记录，并新增 CLI 审计测试。
 - **Port recording stamps and known differences**：recording stamps/known-diffs：StampSources/StampRecording、SourcesKept、Language 敏感 case ID、KnownDiffs/Listed/ApplyKnown、保序 JSON 比较与测试。
 - **obligations: port import closure resolver**：obligations import closure：Resolver/Followed、TS/JS 相对导入与 tsconfig alias、Python 模块/namespace package、discovery 跳过/路径逃逸防护与测试。
 - **feat(frontdoor): port state types and helpers**：frontdoor state：AppKind/State/WiredUnit/Flag、LoadState/SaveState、原子保存、WireHint/KillSwitch、state 测试。
