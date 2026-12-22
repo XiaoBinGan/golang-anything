@@ -25,3 +25,10 @@ func TestExportedClasses(t *testing.T) {
 		t.Fatalf("cs=%+v", cs)
 	}
 }
+
+func TestReexports(t *testing.T) {
+	rs := Reexports("x.ts", "export * from './all';\nexport {a, b as c} from './named';\n")
+	if len(rs) != 2 || rs[0].Kind != "all" || rs[0].From != "./all" || len(rs[1].Names) != 2 || rs[1].Names[1][1] != "c" {
+		t.Fatalf("rs=%+v", rs)
+	}
+}

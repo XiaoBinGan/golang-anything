@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（554 条）
+## 四、让检查本身可信（555 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: scan TS ESM reexports**
+  - 源码级迁移：按 upstream `src/ts/exports.rs` 增加 Reexports 的 all/named 形式。
+  - 测试：export * 与命名 alias 重导出。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: expose TS ExportedClasses from parser**
   - 集成：按 Receiver 聚合现有 ParseSource 的静态方法为 ExportedClass。
   - 测试：TS 静态类方法聚合。

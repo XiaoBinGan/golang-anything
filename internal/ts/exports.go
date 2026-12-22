@@ -1,6 +1,9 @@
 package ts
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // ReExport is a top-level export declaration that forwards another module.
 type ReExport struct {
@@ -75,6 +78,33 @@ func ExportedClasses(path, source string) []ExportedClass {
 			out = append(out, ExportedClass{Name: fn.Receiver, File: path})
 		}
 		out[i].Methods = append(out[i].Methods, ExportedFn{Name: fn.Name, File: path, Line: uint32(fn.Line), Params: fn.Params, Returns: fn.Returns, IsAsync: fn.Async, IsGenerator: fn.Generator, Blocker: fn.Blocked})
+	}
+	return out
+}
+
+var reexportAllRE = regexp.MustCompile(`(?m)export\s+\*\s+from\s+["']([^"']+)["']`)
+var reexportNamedRE = regexp.MustCompile(`(?m)export\s*\{([^}]*)\}\s*from\s+["']([^"']+)["']`)
+
+// Reexports finds top-level ESM re-exports in source.
+func Reexports(path, source string) []ReExport {
+	var out []ReExport
+	for _, m := range reexportAllRE.FindAllStringSubmatch(source, -1) {
+		out = append(out, ReExport{Kind: "all", From: m[1]})
+	}
+	for _, m := range reexportNamedRE.FindAllStringSubmatch(source, -1) {
+		var names [][2]string
+		for _, part := range strings.Split(m[1], ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			orig, alias, ok := strings.Cut(part, " as ")
+			if !ok {
+				orig, alias = part, part
+			}
+			names = append(names, [2]string{strings.TrimSpace(orig), strings.TrimSpace(alias)})
+		}
+		out = append(out, ReExport{Kind: "named", From: m[2], Names: names})
 	}
 	return out
 }
