@@ -156,7 +156,7 @@ def main():
 
     written = 0
     with open(out_path, 'w') as out:
-        for name, path, args in calls:
+        for index, (name, path, args) in enumerate(calls):
             fn = module
             for part in path.split('.'):
                 fn = getattr(fn, part, None)
@@ -164,6 +164,8 @@ def main():
                     break
             if fn is None:
                 continue
+            if PIN_CASE:
+                PIN_CASE(index)
             case = {'fn': name, 'args': [mark(a) for a in args]}
             try:
                 answer = fn(*args)

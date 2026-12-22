@@ -126,10 +126,12 @@ const canCarry = v => {
   return Object.values(v).every(canCarry)
 }
 
+let caseIndex = 0
 const call = (fn, args) => {
+  pinCase(caseIndex++)
   if (slow.has(fn)) return
   const target = resolve(plan[fn]?.path ?? fn)
-  const started = Date.now()
+  const started = performance.now()
   try {
     const raw = target(...args)
     if (!canCarry(raw)) {
@@ -158,9 +160,9 @@ const call = (fn, args) => {
   // run yet. Judging them against the budget marked the function slow on a busy machine and cut the paired walk
   // — CI lost three of the string values that way, on a commit that changed only documentation.
   callCount.set(fn, (callCount.get(fn) || 0) + 1)
-  if (callCount.get(fn) > 3 && Date.now() - started > BUDGET_MS) {
+  if (callCount.get(fn) > 3 && performance.now() - started > BUDGET_MS) {
     slow.add(fn)
-    process.stderr.write('golang-anything: ' + fn + ' took ' + (Date.now() - started) + 'ms on ' +
+    process.stderr.write('golang-anything: ' + fn + ' took ' + (performance.now() - started) + 'ms on ' +
       JSON.stringify(args) + '; no more cases for it\n')
   }
 }
@@ -257,7 +259,7 @@ func Run(opts Options) (Summary, error) {
 	}
 	script := filepath.Join(work, "record.mjs")
 	text := strings.Replace(driver, "%STRING_TABLE%", pool.JSValues(), 1)
-	if err := os.WriteFile(script, []byte(text), 0o644); err != nil {
+	if err := os.WriteFile(script, []byte(pin.InjectJS(text)), 0o644); err != nil {
 		return Summary{}, err
 	}
 	hooksPath, err := WriteResolver(work)
@@ -355,7 +357,7 @@ func Run(opts Options) (Summary, error) {
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
-		if err := os.WriteFile(pyScript, []byte(pythonDriver), 0o644); err != nil {
+		if err := os.WriteFile(pyScript, []byte(pin.InjectPython(pythonDriver)), 0o644); err != nil {
 			return Summary{}, err
 		}
 		// Run the recorder under a line tracer so the recording also says which lines of the unit ran.
@@ -963,7 +965,11 @@ func Run(opts Options) (Summary, error) {
 		}
 	}
 	if pinCfg != nil {
-		cmd.Env = pin.ApplyEnviron(cmd.Env, pinCfg)
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = pin.ApplyEnviron(env, pinCfg)
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {

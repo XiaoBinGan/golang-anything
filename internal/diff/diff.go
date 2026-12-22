@@ -226,7 +226,11 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 	if p, err := pin.Load(abs); err != nil {
 		return nil, err
 	} else if p != nil {
-		cmd.Env = pin.ApplyEnviron(cmd.Env, p)
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = pin.ApplyEnviron(env, p)
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {

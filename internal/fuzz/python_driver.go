@@ -73,6 +73,7 @@ def resolve(path):
         target = getattr(target, part)
     return target
 
+case_index = 0
 with open(calls_path) as src, open(out_path, 'w') as out:
     for line in src:
         line = line.strip()
@@ -84,6 +85,9 @@ with open(calls_path) as src, open(out_path, 'w') as out:
         raw_args = c.get('args') or []
         args = decode(raw_args)
         answer = {'fn': name, 'args': raw_args}
+        if PIN_CASE:
+            PIN_CASE(case_index)
+        case_index += 1
         try:
             answer['ok'] = mark(resolve(path)(*args))
         except Exception as exc:

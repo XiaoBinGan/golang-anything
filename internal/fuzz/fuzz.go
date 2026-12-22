@@ -76,11 +76,12 @@ const decode = v => {
 // 1e9) took node to four gigabytes and the process died with a scavenge failure instead of an answer.
 // A call that big is skipped for both sides, which keeps the comparison honest: neither is asked.
 const MAX_BYTES = 64 * 1024
-const started = Date.now()
+const started = performance.now()
 const BUDGET_MS = Number(process.env.GOLANG_ANYTHING_FUZZ_BUDGET_MS || 120000)
 const answers = []
-for (const c of calls) {
-  if (Date.now() - started > BUDGET_MS) {
+for (const [index, c] of calls.entries()) {
+  pinCase(index)
+  if (performance.now() - started > BUDGET_MS) {
     answers.push({ fn: c.fn, args: c.args, skip: 'the workload ran out of time' })
     continue
   }
@@ -99,6 +100,12 @@ for (const c of calls) {
 }
 await writeFile(outPath, answers.map(a => JSON.stringify(a)).join('\n') + '\n')
 `
+
+// originalJSScript installs the pinned clock and PRNG before importing the JS/TS unit.
+func originalJSScript() string { return pin.InjectJS(originalScript) }
+
+// originalPythonScript installs the pinned clock and PRNG before importing the Python unit.
+func originalPythonScript() string { return pin.InjectPython(pythonOriginal) }
 
 // rustExport is the slice of a manifest export the Rust runner needs.
 type rustExport struct {
@@ -568,7 +575,7 @@ func Run(opts Options) (Result, error) {
 		cmd = exec.Command("php", script, filepath.Join(root, m.Unit), callsPath, origOut)
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
 		script := filepath.Join(work, "fuzz-original.py")
-		if err := os.WriteFile(script, []byte(pythonOriginal), 0o644); err != nil {
+		if err := os.WriteFile(script, []byte(originalPythonScript()), 0o644); err != nil {
 			return Result{}, err
 		}
 		cmd = exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
@@ -661,7 +668,7 @@ func Run(opts Options) (Result, error) {
 		cmd = exec.Command(interp, script, origOut)
 	default:
 		script := filepath.Join(work, "fuzz-original.mjs")
-		if err := os.WriteFile(script, []byte(originalScript), 0o644); err != nil {
+		if err := os.WriteFile(script, []byte(originalJSScript()), 0o644); err != nil {
 			return Result{}, err
 		}
 		args := append(nodeflags.Args(), "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
@@ -671,7 +678,11 @@ func Run(opts Options) (Result, error) {
 		if pinned, err := pin.Load(opts.CrateDir); err != nil {
 			return Result{}, err
 		} else if pinned != nil {
-			cmd.Env = pin.ApplyEnviron(cmd.Env, pinned)
+			env := cmd.Env
+			if env == nil {
+				env = os.Environ()
+			}
+			cmd.Env = pin.ApplyEnviron(env, pinned)
 		}
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
