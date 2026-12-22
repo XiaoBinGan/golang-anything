@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `cache.rs` clean 核心**：internal/cache 增加 Cleaned/Clean，支持 CARGO_TARGET_DIR 保护、force/dry-run、统计字节并保留 owners/lock。
 - **源码级移植 `cache.rs` publish 核心**：internal/cache 新增 Publish，将共享 target release 的 cdylib/staticlib 常见产物复制到 crate target/release；时间戳校验仍待迁移。
 - **源码级移植 `analyze/order.rs` 计划类型**：internal/analyze 新增 Action、Check、Evidence、Plan 常量和 JSON 结构；排序/评分逻辑仍待迁移。
 - **ts/scan platform_of 迁移**：internal/ts 增加 node builtins/UI packages 表与 PlatformOf（node:、源码 builtin 子路径、vscode、UI 包）。

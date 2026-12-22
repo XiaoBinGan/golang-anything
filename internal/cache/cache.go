@@ -207,3 +207,50 @@ func Publish(target Target, crateDir, lib, release string) (string, error) {
 	}
 	return own, nil
 }
+
+// Cleaned describes cache cleanup in a force/dry-run-aware form.
+type Cleaned struct {
+	Dir     string `json:"dir"`
+	Bytes   uint64 `json:"bytes"`
+	Removed bool   `json:"removed"`
+	FromEnv bool   `json:"from_env"`
+	Exists  bool   `json:"exists"`
+	DryRun  bool   `json:"dry_run"`
+	Next    string `json:"next,omitempty"`
+}
+
+// Clean empties the shared target folder while preserving owners/lock, unless CARGO_TARGET_DIR is
+// in use without force. Dry-run only measures.
+func Clean(dryRun, force bool) (Cleaned, error) {
+	dir := SharedDir()
+	fromEnv := os.Getenv("CARGO_TARGET_DIR") != ""
+	st, err := os.Stat(dir)
+	if os.IsNotExist(err) {
+		return Cleaned{Dir: dir, FromEnv: fromEnv, DryRun: dryRun}, nil
+	}
+	if err != nil {
+		return Cleaned{}, err
+	}
+	out := Cleaned{Dir: dir, Bytes: Size(dir), FromEnv: fromEnv, Exists: st.IsDir(), DryRun: dryRun}
+	if dryRun {
+		return out, nil
+	}
+	if fromEnv && !force {
+		out.Next = "pass --force to clear CARGO_TARGET_DIR"
+		return out, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return Cleaned{}, err
+	}
+	for _, e := range entries {
+		if e.Name() == "owners.json" || e.Name() == "owners.lock" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return Cleaned{}, err
+		}
+	}
+	out.Removed = true
+	return out, nil
+}

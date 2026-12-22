@@ -53,3 +53,25 @@ func TestPublishArtifacts(t *testing.T) {
 		t.Fatalf("got=%q err=%v", raw, err)
 	}
 }
+
+func TestCleanKeepsOwners(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CARGO_TARGET_DIR", dir)
+	os.WriteFile(filepath.Join(dir, "owners.json"), []byte("{}"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "build"), 0o755)
+	os.WriteFile(filepath.Join(dir, "build", "x"), []byte("x"), 0o644)
+	out, err := Clean(false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Removed || out.Next == "" {
+		t.Fatalf("out=%+v", out)
+	}
+	out, err = Clean(false, true)
+	if err != nil || !out.Removed {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "owners.json")); err != nil {
+		t.Fatal(err)
+	}
+}
