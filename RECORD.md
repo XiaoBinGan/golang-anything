@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（524 条）
+## 四、让检查本身可信（525 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS package name helper to Go**
+  - 源码级迁移：按 upstream `src/ts/deps.rs` 实现 Fit 常量与 PackageName（scope 与子路径）。
+  - 边界：crates lookup 表与完整依赖映射仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port canary answer planting core**
   - 源码级迁移：按 upstream `src/canary.rs` 实现 plain answer 定位、答案交换、made-up/differs、sample 上限与 uncovered。
   - 边界：完整 harness replay/Listed 接入仍待迁移。
