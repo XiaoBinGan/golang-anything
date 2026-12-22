@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（544 条）
+## 四、让检查本身可信（545 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: add decoded parameter detection to TS Scan**
+  - 集成：Scan 通过现有解析函数与源码行检测常见解码调用，填充 FileFacts.Decoded。
+  - 边界：本地别名与完整 AST 数据流传播仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: add TS Scan loop counting**
   - 集成：Scan 统计 for/while/do 循环到 FileFacts.Loops。
   - 边界：使用简化正则计数，完整 AST 循环语义仍待迁移。

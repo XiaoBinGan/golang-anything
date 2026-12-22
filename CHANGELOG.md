@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **ts/scan decoded 参数检测核心**：Scan 检测导出函数参数进入 JSON.parse/atob/decodeURIComponent/URLSearchParams/Buffer.from(base64) 的调用并填充 Decoded；复杂本地别名传播仍待迁移。
 - **ts/scan 循环计数接入**：Scan 统计 for/while/do 循环到 FileFacts.Loops（简化正则，AST 精确计数仍待迁移）；新增测试。
 - **源码级移植 `analyze/next.rs` 建议核心**：internal/analyze 新增 Next 结构、Advice 的所有 Check 文案与 FormatNext；pick 决策逻辑仍待迁移。
 - **ts/scan `Scan` 接线**：internal/ts 新增 Scan，复用现有 TS 解析结果生成 imports/platforms/risks/parse errors 的 FileFacts；完整 AST decoded/循环统计仍待迁移。

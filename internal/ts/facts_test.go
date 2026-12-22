@@ -40,3 +40,10 @@ func TestScanCountsLoops(t *testing.T) {
 		t.Fatalf("loops=%d f=%+v", f.Loops, f)
 	}
 }
+
+func TestScanDetectsDecodedParams(t *testing.T) {
+	f := Scan("x.ts", "export function parseIt(x: string) { return JSON.parse(x); }\n")
+	if len(f.Decoded) != 1 || f.Decoded[0].Function != "parseIt" || f.Decoded[0].Param != "x" {
+		t.Fatalf("decoded=%+v", f.Decoded)
+	}
+}

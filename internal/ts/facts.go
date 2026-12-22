@@ -61,7 +61,7 @@ func Scan(path, source string) FileFacts {
 	if err != nil {
 		return FileFacts{ParseErrors: 1}
 	}
-	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0, Loops: countLoops(source)}
+	f := FileFacts{LOC: parsed.Loc, ParseErrors: 0, Loops: countLoops(source), Decoded: decodedParams(source, parsed.Fns)}
 	if !parsed.ParseOK {
 		f.ParseErrors = 1
 	}
@@ -92,4 +92,41 @@ func Scan(path, source string) FileFacts {
 func countLoops(source string) int {
 	re := regexp.MustCompile(`\b(for|while)\s*\(|\bdo\s*\{`)
 	return len(re.FindAllStringIndex(source, -1))
+}
+
+var decodeCallRE = regexp.MustCompile(`(?:JSON\.parse|atob|decodeURIComponent|new\s+URLSearchParams)\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)|Buffer\.from\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*['"](?:base64|base64url|hex)['"]`)
+
+func decodedParams(source string, fns []Fn) []Decoded {
+	lines := strings.Split(source, "\n")
+	var out []Decoded
+	seen := map[string]bool{}
+	for _, fn := range fns {
+		params := map[string]bool{}
+		for _, p := range fn.Params {
+			if p.Name != "" {
+				params[p.Name] = true
+			}
+		}
+		start, end := fn.Line-1, fn.EndLine
+		if start < 0 {
+			start = 0
+		}
+		if end > len(lines) {
+			end = len(lines)
+		}
+		for i := start; i < end; i++ {
+			for _, m := range decodeCallRE.FindAllStringSubmatch(lines[i], -1) {
+				name := m[1]
+				if name == "" {
+					name = m[2]
+				}
+				if !params[name] || seen[fn.Name+"|"+name] {
+					continue
+				}
+				seen[fn.Name+"|"+name] = true
+				out = append(out, Decoded{Function: fn.Name, Param: name, Call: strings.TrimSpace(lines[i]), Line: uint32(i + 1)})
+			}
+		}
+	}
+	return out
 }
