@@ -507,8 +507,26 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（574 条）
+## 四、让检查本身可信（580 条）
 
+- **Port recording case contract and source provenance helpers**
+  - 源码级迁移：recording 核心：CaseFields/StepFields、unknown field、FunctionResult、ValidMethodCall、ClassSchedule、AcceptedLine、SourceKind/RedactFrom/WithFrom 等。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port recording options, secret scan and helper ports**
+  - 源码级迁移：harness 核心：RecordOptions、Manifest/ModulePath、UnicodeEnv、RecordedSecrets、SplitKeywordOnly、InstallDated、Param.KeywordOnly 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **wire: port Rust codegen helpers and runtime text**
+  - 源码级迁移：wire 剩余 codegen：RustRead/RustWrite/RustReadArgs/SchemaRef、WIRE_RS/WIRE_JSON_TEXT_RS 及 JS/non-JS runtime 文本。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port registry types and fail-closed assembly**
+  - 源码级迁移：obligations 核心：Registry/Ledger/Assemble、语言与 ID、render、Build/LedgerFromPlan、fail-closed completeness 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **Port seam public API resolution into analyze**
+  - 源码级迁移：analyze seam：Input/Def/SeamItem、重导出链解析、cycle guard、定义计数、ApplySeam 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(app): port config and CLI path helpers**
+  - 源码级迁移：app 配置：Config/ErrorText、LoadConfig/Save、CasesDir/ConfigPath、ShellQuote/CLIPath/CLIRootArg，并将现有 app 路径统一接入。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **Port TS export effects and constructor stdout tracking**
   - 源码级迁移：TS export effects 与 constructor stdout 跟踪：新增 Mutates/Prints/Calls/Warnings，AST effect blocker、参数回调、构造器/类/CommonJS effects、ObservedEffects/ClassesWithStdout 等测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

@@ -7,6 +7,12 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **Port recording case contract and source provenance helpers**：recording 核心：CaseFields/StepFields、unknown field、FunctionResult、ValidMethodCall、ClassSchedule、AcceptedLine、SourceKind/RedactFrom/WithFrom 等。
+- **harness: port recording options, secret scan and helper ports**：harness 核心：RecordOptions、Manifest/ModulePath、UnicodeEnv、RecordedSecrets、SplitKeywordOnly、InstallDated、Param.KeywordOnly 与测试。
+- **wire: port Rust codegen helpers and runtime text**：wire 剩余 codegen：RustRead/RustWrite/RustReadArgs/SchemaRef、WIRE_RS/WIRE_JSON_TEXT_RS 及 JS/non-JS runtime 文本。
+- **obligations: port registry types and fail-closed assembly**：obligations 核心：Registry/Ledger/Assemble、语言与 ID、render、Build/LedgerFromPlan、fail-closed completeness 与测试。
+- **Port seam public API resolution into analyze**：analyze seam：Input/Def/SeamItem、重导出链解析、cycle guard、定义计数、ApplySeam 与测试。
+- **feat(app): port config and CLI path helpers**：app 配置：Config/ErrorText、LoadConfig/Save、CasesDir/ConfigPath、ShellQuote/CLIPath/CLIRootArg，并将现有 app 路径统一接入。
 - **Port TS export effects and constructor stdout tracking**：TS export effects 与 constructor stdout 跟踪：新增 Mutates/Prints/Calls/Warnings，AST effect blocker、参数回调、构造器/类/CommonJS effects、ObservedEffects/ClassesWithStdout 等测试。
 - **feat: port audit writers and switch policy**：audit writers/policy：record/dirty、relative/unitEntry、Switched、Gate、Wired、Lifted、LastSwitch 与相关测试；未接 CLI。
 - **walk: port parallel walks and remaining ignore boundaries**：walk 并行遍历与剩余边界：64 目录后并行、线程/排序、without_ignore/NEVER、bridge/port 排除、.jj/Git worktree、全局 excludes/配置优先级与并发测试。
