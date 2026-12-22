@@ -62,7 +62,9 @@ type Unit struct {
 	InternalDeps []string        `json:"internal_deps"`
 	ParseErrors  bool            `json:"parse_errors,omitempty"`
 	Status       string          `json:"status"` // ready, caution, blocked, keep
-	Notes        []string        `json:"notes,omitempty"`
+	// Seam counts the distinct bridgeable definitions behind this unit's public exports.
+	Seam  int      `json:"seam,omitempty"`
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Report is the whole plan.
@@ -79,6 +81,9 @@ type Report struct {
 	// Planned names the languages behind those extensions whose grammar already ships in the parser: work not done
 	// yet, not out of reach. The text output says it in a sentence; this field is what an agent reading --json needs.
 	Planned []string `json:"planned,omitempty"`
+	// Seam is the public API reached through package entry points, with each item attributed to
+	// its defining file and unit. It is omitted when package discovery supplied no entries.
+	Seam []SeamItem `json:"seam,omitempty"`
 }
 
 // riskWeights follows rust-anything's severity table, so the two tools agree on what is dangerous.
