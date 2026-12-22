@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: port language-neutral file facts**：obligations facts：FileFacts/Named/Raise/PythonClass/Lines/NewLines、FactSite/FactSpan/Alias、Call 数据类型与测试。
+- **harness: port pure batch-sweep planning and report helpers**：harness sweep：Sample/Row/Timings/Report、Input/ValidateFunction、Sizes/CheckSizes、report lines、Machine 与 bench 别名/测试。
+- **recording: port saved coverage and coverage_line helpers**：recording coverage：读取 recorded-from coverage、行数/百分比/缺失文件排序与截断、u64 精度处理与测试。
+- **app: persist capture replay config**：app capture：--save-cases 成功发布后原子写 replay config（schema/name/run/http/timeout），失败回滚并补 ReplayHTTP 测试。
 - **feat(obligations): port closure import queue**：obligations closure queue：Resolver.Closure 广度优先遍历导入、去重/环、FollowUnfollowed 站点与 TSClosure 接入，新增测试。
 - **feat(frontdoor): record front door state through new, wire and lift**：frontdoor state 接线：Scaffold 写 state、Wire 合并 WiredUnit、Lift 标记/幂等与测试；原有 legacy door 兼容。
 - **feat: connect new app config with spec cases**：newapp/spec 配置接线：newapp 生成 spec/cases/golang-anything.json，spec.CaseFiles 忽略 manifest/config，相关测试通过。

@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（591 条）
+## 四、让检查本身可信（595 条）
 
+- **obligations: port language-neutral file facts**
+  - 源码级迁移：obligations facts：FileFacts/Named/Raise/PythonClass/Lines/NewLines、FactSite/FactSpan/Alias、Call 数据类型与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port pure batch-sweep planning and report helpers**
+  - 源码级迁移：harness sweep：Sample/Row/Timings/Report、Input/ValidateFunction、Sizes/CheckSizes、report lines、Machine 与 bench 别名/测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port saved coverage and coverage_line helpers**
+  - 源码级迁移：recording coverage：读取 recorded-from coverage、行数/百分比/缺失文件排序与截断、u64 精度处理与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: persist capture replay config**
+  - 源码级迁移：app capture：--save-cases 成功发布后原子写 replay config（schema/name/run/http/timeout），失败回滚并补 ReplayHTTP 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat(obligations): port closure import queue**
   - 源码级迁移：obligations closure queue：Resolver.Closure 广度优先遍历导入、去重/环、FollowUnfollowed 站点与 TSClosure 接入，新增测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
