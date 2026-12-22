@@ -18,3 +18,10 @@ func TestExportedFunctions(t *testing.T) {
 		t.Fatalf("fns=%+v", fns)
 	}
 }
+
+func TestExportedClasses(t *testing.T) {
+	cs := ExportedClasses("x.ts", "export class Calc { static add(a: number, b: number): number { return a + b; } }\n")
+	if len(cs) != 1 || cs[0].Name != "Calc" || len(cs[0].Methods) != 1 || cs[0].Methods[0].Name != "add" {
+		t.Fatalf("cs=%+v", cs)
+	}
+}

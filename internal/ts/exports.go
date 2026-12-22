@@ -47,3 +47,34 @@ func ExportedFunctions(path, source string) []ExportedFn {
 	}
 	return out
 }
+
+// ExportedClass groups exported methods by their receiver.
+type ExportedClass struct {
+	Name    string       `json:"name"`
+	File    string       `json:"file"`
+	Methods []ExportedFn `json:"methods"`
+	Blocker string       `json:"blocker,omitempty"`
+}
+
+// ExportedClasses returns methods visible in source grouped by class receiver.
+func ExportedClasses(path, source string) []ExportedClass {
+	parsed, err := ParseSource([]byte(source), "", path)
+	if err != nil {
+		return nil
+	}
+	byName := map[string]int{}
+	var out []ExportedClass
+	for _, fn := range parsed.Fns {
+		if fn.Receiver == "" {
+			continue
+		}
+		i, ok := byName[fn.Receiver]
+		if !ok {
+			i = len(out)
+			byName[fn.Receiver] = i
+			out = append(out, ExportedClass{Name: fn.Receiver, File: path})
+		}
+		out[i].Methods = append(out[i].Methods, ExportedFn{Name: fn.Name, File: path, Line: uint32(fn.Line), Params: fn.Params, Returns: fn.Returns, IsAsync: fn.Async, IsGenerator: fn.Generator, Blocker: fn.Blocked})
+	}
+	return out
+}
