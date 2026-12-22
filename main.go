@@ -3056,7 +3056,7 @@ func runFuzz(args []string) error {
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
-	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout")
+	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout (gets GOLANG_ANYTHING_SEED and GOLANG_ANYTHING_CASES)")
 	parseInterspersedFlags(fs, args)
 	if *cases > 0 {
 		*count = *cases

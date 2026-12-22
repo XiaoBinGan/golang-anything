@@ -6,6 +6,7 @@
 package fuzz
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -32,6 +33,8 @@ type Options struct {
 	Tolerance float64
 	Shown     int
 	// Generator is an external command whose JSONL stdout supplies the calls (`{"fn":...,"args":[...]}`).
+	// It runs with GOLANG_ANYTHING_SEED/GOLANG_ANYTHING_CASES (and the upstream RUST_ANYTHING_
+	// names) set to this run's seed and per-export count, so it can replay a run exactly.
 	Generator []string
 }
 
@@ -151,13 +154,20 @@ func Run(opts Options) (Result, error) {
 		typeOf = record.DialectType
 	}
 	if len(opts.Generator) > 0 {
-		out, err := exec.Command(opts.Generator[0], opts.Generator[1:]...).Output()
-		if err != nil {
-			return Result{}, fmt.Errorf("fuzz --generator: %w", err)
-		}
-		calls, err = parseGenerator(out)
+		calls, err = runGenerator(opts.Generator, seed, count)
 		if err != nil {
 			return Result{}, err
+		}
+		// A generator may print calls the recording already holds: they are not fresh, and asking
+		// both sides about them again proves nothing new. The built-in generator keeps its
+		// requested count; the external contract describes fresh calls, so filter only here.
+		recorded, readErr := cases.Read(filepath.Join(dir, "cases.jsonl"))
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return Result{}, readErr
+		}
+		calls = dropRecorded(calls, recorded)
+		if len(calls) == 0 {
+			return Result{}, fmt.Errorf("fuzz --generator produced no calls the recording does not already hold (seed %d)", seed)
 		}
 	} else {
 		for _, e := range m.Exports {
@@ -1017,6 +1027,84 @@ func randomIntBetween(gen *rand.Rand, lo, hi int64) int64 {
 		return lo
 	}
 	return lo + gen.Int63n(hi-lo+1)
+}
+
+// The generator contract, matching upstream fuzz: the command receives the run's seed and
+// the number of cases each export would have been asked for. Both the Go-tool names and the
+// upstream names are set so a generator written for either runner can replay a seed exactly.
+const (
+	generatorSeedEnv  = "GOLANG_ANYTHING_SEED"
+	generatorCasesEnv = "GOLANG_ANYTHING_CASES"
+	upstreamSeedEnv   = "RUST_ANYTHING_SEED"
+	upstreamCasesEnv  = "RUST_ANYTHING_CASES"
+)
+
+// runGenerator runs one external generator and parses its JSONL. stdout is captured whole
+// (the same lossless read as writing to a file); stderr is kept for the error, which otherwise
+// leaves only an exit status and hides why the command refused the seed.
+func runGenerator(argv []string, seed int64, count int) ([]cases.Case, error) {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return nil, fmt.Errorf("fuzz --generator is empty: give the command that prints the inputs")
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = generatorEnv(os.Environ(), seed, count)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		said := ""
+		if text := strings.TrimSpace(stderr.String()); text != "" {
+			said = ": " + text
+		}
+		return nil, fmt.Errorf("fuzz --generator %q failed with seed %d: %w%s", strings.Join(argv, " "), seed, err, said)
+	}
+	calls, err := parseGenerator(out)
+	if err != nil {
+		return nil, fmt.Errorf("%w (seed %d)", err, seed)
+	}
+	return calls, nil
+}
+
+// generatorEnv replaces any inherited seed/cases values with this run's, so the generator sees
+// exactly one value per name even when the caller's environment carried an older one.
+func generatorEnv(base []string, seed int64, count int) []string {
+	names := map[string]bool{
+		generatorSeedEnv: true, generatorCasesEnv: true,
+		upstreamSeedEnv: true, upstreamCasesEnv: true,
+	}
+	env := make([]string, 0, len(base)+4)
+	for _, entry := range base {
+		name, _, _ := strings.Cut(entry, "=")
+		if names[name] {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env,
+		fmt.Sprintf("%s=%d", generatorSeedEnv, seed),
+		fmt.Sprintf("%s=%d", generatorCasesEnv, count),
+		fmt.Sprintf("%s=%d", upstreamSeedEnv, seed),
+		fmt.Sprintf("%s=%d", upstreamCasesEnv, count),
+	)
+}
+
+// dropRecorded removes calls the recording already answers, and repeats within the generated
+// list, using the same call identity the rest of a fuzz run compares answers with.
+func dropRecorded(calls, recorded []cases.Case) []cases.Case {
+	seen := make(map[string]bool, len(recorded)+len(calls))
+	for _, c := range recorded {
+		seen[diff.CallKey(c.Fn, c.Args)] = true
+	}
+	out := make([]cases.Case, 0, len(calls))
+	for _, c := range calls {
+		key := diff.CallKey(c.Fn, c.Args)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, c)
+	}
+	return out
 }
 
 // parseGenerator reads JSONL calls from an external generator's stdout.
