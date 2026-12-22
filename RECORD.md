@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（595 条）
+## 四、让检查本身可信（599 条）
 
+- **frontdoor: port HTTP route parsing and overlap checks**
+  - 源码级迁移：frontdoor HTTP routes：ParseRoute、Route.Key/HasParams、CheckRoutes 跨 unit/同次重叠拒绝、参数冲突与路由测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port saved invocation helpers**
+  - 源码级迁移：recording invocation：Invocation/SaveInvocation/SavedInvocation、recorded-from 保序保存、相对 cwd 解析与诊断测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: add semantic code digests and owner helpers**
+  - 源码级迁移：obligations code：FNV fingerprint、IDOwner、CodeSource/Owner/Digest、Go body token 归一化与 cgo/无 cgo 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: align capture and inspect CLI output**
+  - 源码级迁移：app CLI：inspect 默认 limit=20、human/pretty JSON、--show-case 互斥、capture 进度/摘要/退出码与 JSON 不转义，新增测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port language-neutral file facts**
   - 源码级迁移：obligations facts：FileFacts/Named/Raise/PythonClass/Lines/NewLines、FactSite/FactSpan/Alias、Call 数据类型与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

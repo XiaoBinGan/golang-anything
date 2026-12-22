@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **frontdoor: port HTTP route parsing and overlap checks**：frontdoor HTTP routes：ParseRoute、Route.Key/HasParams、CheckRoutes 跨 unit/同次重叠拒绝、参数冲突与路由测试。
+- **recording: port saved invocation helpers**：recording invocation：Invocation/SaveInvocation/SavedInvocation、recorded-from 保序保存、相对 cwd 解析与诊断测试。
+- **obligations: add semantic code digests and owner helpers**：obligations code：FNV fingerprint、IDOwner、CodeSource/Owner/Digest、Go body token 归一化与 cgo/无 cgo 测试。
+- **app: align capture and inspect CLI output**：app CLI：inspect 默认 limit=20、human/pretty JSON、--show-case 互斥、capture 进度/摘要/退出码与 JSON 不转义，新增测试。
 - **obligations: port language-neutral file facts**：obligations facts：FileFacts/Named/Raise/PythonClass/Lines/NewLines、FactSite/FactSpan/Alias、Call 数据类型与测试。
 - **harness: port pure batch-sweep planning and report helpers**：harness sweep：Sample/Row/Timings/Report、Input/ValidateFunction、Sizes/CheckSizes、report lines、Machine 与 bench 别名/测试。
 - **recording: port saved coverage and coverage_line helpers**：recording coverage：读取 recorded-from coverage、行数/百分比/缺失文件排序与截断、u64 精度处理与测试。
