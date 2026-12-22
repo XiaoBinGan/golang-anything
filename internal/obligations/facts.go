@@ -93,8 +93,9 @@ type CallMode struct {
 	Written string
 }
 
-// Call is the data-only shape from upstream obligations/outside.rs that FileFacts carries. Effect
-// classification and call analysis remain outside this port.
+// Call is the data shape from upstream obligations/outside.rs that FileFacts carries. The pure
+// effect classifiers and call-graph helpers live in outside.go; the source readers that populate
+// Calls remain outside this port.
 type Call struct {
 	Owner  string
 	Line   uint32
