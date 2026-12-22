@@ -20,9 +20,12 @@ func TestExportedFunctions(t *testing.T) {
 }
 
 func TestExportedClasses(t *testing.T) {
-	cs := ExportedClasses("x.ts", "export class Calc { static add(a: number, b: number): number { return a + b; } }\n")
+	cs := ExportedClasses("x.ts", "export class Calc { add(a: number, b: number): number { return a + b; } static of(): Calc { return new Calc(); } }\n")
 	if len(cs) != 1 || cs[0].Name != "Calc" || len(cs[0].Methods) != 1 || cs[0].Methods[0].Name != "add" {
 		t.Fatalf("cs=%+v", cs)
+	}
+	if cs[0].Blocker != "static method `of`" {
+		t.Fatalf("blocker=%q", cs[0].Blocker)
 	}
 }
 
@@ -41,17 +44,22 @@ func TestLocalTypes(t *testing.T) {
 }
 
 func TestIsCommonJS(t *testing.T) {
-	if !IsCommonJS("x.js", "module.exports = { a: 1 };\n") || !IsCommonJS("x.js", "const x = require('x');\n") {
+	if !IsCommonJS("x.js", "module.exports = { a: 1 };\n") || !IsCommonJS("x.js", "exports.a = 1;\n") {
 		t.Fatal("expected CommonJS")
 	}
-	if IsCommonJS("x.ts", "export function f() {}\n") || IsCommonJS("x.mjs", "module.exports = {}") {
+	if IsCommonJS("x.ts", "export function f() {}\n") || IsCommonJS("x.js", "const x = require('x');\n") || IsCommonJS("x.js", "foo.exports = {};\n") {
 		t.Fatal("unexpected CommonJS")
 	}
 }
 
 func TestCommonJSLocals(t *testing.T) {
-	got := CommonJSLocals("x.js", "const local = 1; exports.a = local; module.exports.b = local; module.exports = { c: local };\n")
-	if len(got) != 3 || got[0][1] != "local" {
+	got := CommonJSLocals("x.js", "const local = 1; exports.a = local; module.exports.b = local;\n")
+	if len(got) != 2 || got[0] != [2]string{"a", "local"} || got[1] != [2]string{"b", "local"} {
+		t.Fatalf("got=%v", got)
+	}
+	// A whole-module object literal replaces earlier named exports.
+	got = CommonJSLocals("x.js", "const local = 1; exports.a = local; module.exports = { c: local };\n")
+	if len(got) != 1 || got[0] != [2]string{"c", "local"} {
 		t.Fatalf("got=%v", got)
 	}
 }

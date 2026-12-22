@@ -2,7 +2,7 @@ package ts
 
 import (
 	"regexp"
-	"strings"
+	"unicode"
 )
 
 // ReExport is a top-level export declaration that forwards another module.
@@ -25,6 +25,26 @@ func ValidModuleBinding(name string) bool {
 	return true
 }
 
+// validClassBinding mirrors the narrower name a generated class binding can take: unlike an ESM
+// binding, it starts with a letter or `_` and contains no `$`.
+func validClassBinding(name string) bool {
+	if name == "" || reservedModuleName[name] || name == "eval" || name == "arguments" {
+		return false
+	}
+	for i, r := range name {
+		if i == 0 {
+			if !unicode.IsLetter(r) && r != '_' {
+				return false
+			}
+		} else if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func jsIdentifierName(name string) bool { return jsIdentifierRE.MatchString(name) }
+
 // ExportedFn is an exported TS/JS function with source-level metadata.
 type ExportedFn struct {
 	Name        string   `json:"name"`
@@ -34,177 +54,46 @@ type ExportedFn struct {
 	Returns     string   `json:"returns"`
 	IsAsync     bool     `json:"is_async,omitempty"`
 	IsGenerator bool     `json:"is_generator,omitempty"`
-	Blocker     string   `json:"blocker,omitempty"`
-	Warnings    []string `json:"-"`
+	TypeParams  []string `json:"type_params,omitempty"`
+	// UsesInstanceof says the body checks class identity with `instanceof`.
+	UsesInstanceof bool     `json:"uses_instanceof,omitempty"`
+	WholeModule    bool     `json:"whole_module,omitempty"`
+	Blocker        string   `json:"blocker,omitempty"`
+	Warnings       []string `json:"-"`
 }
 
-// ExportedFunctions returns the top-level exported functions from source using the Go parser.
-func ExportedFunctions(path, source string) []ExportedFn {
-	parsed, err := ParseSource([]byte(source), "", path)
-	if err != nil {
-		return nil
-	}
-	out := make([]ExportedFn, 0, len(parsed.Fns))
-	for _, fn := range parsed.Fns {
-		out = append(out, ExportedFn{Name: fn.Name, File: path, Line: uint32(fn.Line), Params: fn.Params, Returns: fn.Returns, IsAsync: fn.Async, IsGenerator: fn.Generator, Blocker: fn.Blocked})
-	}
-	return out
-}
-
-// ExportedClass groups exported methods by their receiver.
+// ExportedClass groups exported methods by their constructor.
 type ExportedClass struct {
-	Name    string       `json:"name"`
-	File    string       `json:"file"`
-	Methods []ExportedFn `json:"methods"`
-	Blocker string       `json:"blocker,omitempty"`
+	Name        string       `json:"name"`
+	File        string       `json:"file"`
+	Line        uint32       `json:"line,omitempty"`
+	Constructor []Param      `json:"constructor,omitempty"`
+	Methods     []ExportedFn `json:"methods"`
+	Blocker     string       `json:"blocker,omitempty"`
 }
 
-// ExportedClasses returns methods visible in source grouped by class receiver.
-func ExportedClasses(path, source string) []ExportedClass {
-	parsed, err := ParseSource([]byte(source), "", path)
-	if err != nil {
-		return nil
-	}
-	byName := map[string]int{}
-	var out []ExportedClass
-	for _, fn := range parsed.Fns {
-		if fn.Receiver == "" {
-			continue
-		}
-		i, ok := byName[fn.Receiver]
-		if !ok {
-			i = len(out)
-			byName[fn.Receiver] = i
-			out = append(out, ExportedClass{Name: fn.Receiver, File: path})
-		}
-		out[i].Methods = append(out[i].Methods, ExportedFn{Name: fn.Name, File: path, Line: uint32(fn.Line), Params: fn.Params, Returns: fn.Returns, IsAsync: fn.Async, IsGenerator: fn.Generator, Blocker: fn.Blocked})
-	}
-	return out
-}
+// ExportedFunctions returns the top-level exported functions and function-valued constants from
+// source.
+func ExportedFunctions(path, source string) []ExportedFn { return exportedFunctionsImpl(path, source) }
 
-var reexportAllRE = regexp.MustCompile(`(?m)export\s+\*\s+from\s+["']([^"']+)["']`)
-var reexportNamedRE = regexp.MustCompile(`(?m)export\s*\{([^}]*)\}\s*from\s+["']([^"']+)["']`)
+// DeclaredFunctions returns function signatures without a body (TypeScript overloads). The
+// implementation of an overloaded function is not repeated here; use ExportedFunctions for it.
+func DeclaredFunctions(path, source string) []ExportedFn { return declaredFunctionsImpl(path, source) }
 
-// Reexports finds top-level ESM re-exports in source.
-func Reexports(path, source string) []ReExport {
-	var out []ReExport
-	for _, m := range reexportAllRE.FindAllStringSubmatch(source, -1) {
-		out = append(out, ReExport{Kind: "all", From: m[1]})
-	}
-	for _, m := range reexportNamedRE.FindAllStringSubmatch(source, -1) {
-		var names [][2]string
-		for _, part := range strings.Split(m[1], ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			orig, alias, ok := strings.Cut(part, " as ")
-			if !ok {
-				orig, alias = part, part
-			}
-			names = append(names, [2]string{strings.TrimSpace(orig), strings.TrimSpace(alias)})
-		}
-		out = append(out, ReExport{Kind: "named", From: m[2], Names: names})
-	}
-	return out
-}
+// ExportedClasses returns runtime classes exported directly, by export list, or as default.
+func ExportedClasses(path, source string) []ExportedClass { return exportedClassesImpl(path, source) }
 
-var typeAliasRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?type\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(.+)$`)
-var interfaceRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?interface\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\{([^}]*)\}`)
+// Reexports finds top-level ESM re-exports in source, including imported names exported again.
+func Reexports(path, source string) []ReExport { return reexportsImpl(path, source) }
 
 // LocalTypes scans top-level type aliases and interfaces into LocalType entries.
-func LocalTypes(path, source string) []LocalType {
-	var out []LocalType
-	for _, m := range typeAliasRE.FindAllStringSubmatch(source, -1) {
-		out = append(out, LocalType{Name: m[1], Text: strings.TrimSpace(m[2]), Alias: true})
-	}
-	for _, m := range interfaceRE.FindAllStringSubmatch(source, -1) {
-		out = append(out, LocalType{Name: m[1], Text: "{" + m[2] + "}"})
-	}
-	return out
-}
+func LocalTypes(path, source string) []LocalType { return localTypesImpl(path, source) }
 
-// IsCommonJS reports whether source uses CommonJS module bindings.
-func IsCommonJS(path, source string) bool {
-	if strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".mts") {
-		return false
-	}
-	if strings.HasPrefix(strings.TrimSpace(source), "export ") {
-		return false
-	}
-	return regexp.MustCompile(`\bmodule\.exports\b|\bexports\.\w+\s*=|\brequire\s*\(`).MatchString(source)
-}
+// IsCommonJS reports whether source assigns to module.exports or exports.
+func IsCommonJS(path, source string) bool { return isCommonJSImpl(path, source) }
 
-var cjsExportAssignRE = regexp.MustCompile(`(?m)(?:module\.)?exports\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
-var cjsExportsObjectRE = regexp.MustCompile(`(?s)module\.exports\s*=\s*\{([^}]*)\}`)
-
-// CommonJSLocals returns exported names and their local identifiers for simple CommonJS exports.
-func CommonJSLocals(path, source string) [][2]string {
-	var out [][2]string
-	seen := map[string]bool{}
-	add := func(name, local string) {
-		key := name + "\x00" + local
-		if !seen[key] {
-			seen[key] = true
-			out = append(out, [2]string{name, local})
-		}
-	}
-	for _, m := range cjsExportAssignRE.FindAllStringSubmatch(source, -1) {
-		add(m[1], m[2])
-	}
-	for _, m := range cjsExportsObjectRE.FindAllStringSubmatch(source, -1) {
-		for _, part := range strings.Split(m[1], ",") {
-			k, v, ok := strings.Cut(part, ":")
-			if !ok {
-				continue
-			}
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-			if k != "" && v != "" && jsIdentifierRE.MatchString(k) && jsIdentifierRE.MatchString(v) {
-				add(k, v)
-			}
-		}
-	}
-	return out
-}
-
-var esmExportListRE = regexp.MustCompile(`(?m)export\s*\{([^}]*)\}\s*(?:;|$)`)
-var esmExportAliasRE = regexp.MustCompile(`\bexport\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\(|=)`)
+// CommonJSLocals returns exported names and their local identifiers for CommonJS exports.
+func CommonJSLocals(path, source string) [][2]string { return commonJSLocalsImpl(path, source) }
 
 // ExportLocals returns exported names paired with their local binding names.
-func ExportLocals(path, source string) [][2]string {
-	out := CommonJSLocals(path, source)
-	seen := map[string]bool{}
-	for _, p := range out {
-		seen[p[0]+"\x00"+p[1]] = true
-	}
-	add := func(name, local string) {
-		if name == "" || local == "" {
-			return
-		}
-		k := name + "\x00" + local
-		if !seen[k] {
-			seen[k] = true
-			out = append(out, [2]string{name, local})
-		}
-	}
-	for _, m := range esmExportListRE.FindAllStringSubmatch(source, -1) {
-		for _, part := range strings.Split(m[1], ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			local, name, ok := strings.Cut(part, " as ")
-			if !ok {
-				local, name = part, part
-			}
-			add(strings.TrimSpace(name), strings.TrimSpace(local))
-		}
-	}
-	for _, m := range esmExportAliasRE.FindAllStringSubmatch(source, -1) {
-		add(m[1], m[1])
-	}
-	for _, fn := range ExportedFunctions(path, source) {
-		add(fn.Name, fn.Name)
-	}
-	return out
-}
+func ExportLocals(path, source string) [][2]string { return exportLocalsImpl(path, source) }
