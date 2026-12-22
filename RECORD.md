@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（551 条）
+## 四、让检查本身可信（552 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: port TS module binding validation core**
+  - 源码级迁移：按 upstream `src/ts/exports.rs` 增加 ReExport 与 ValidModuleBinding。
+  - 边界：完整 exported_functions/classes、reexports AST 解析仍待迁移。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: apply pinned clock in diff/gate driver**
   - 集成：diff.runDriver 在运行端口前 pin.Load(crate)，注入 pinned 环境；gate 复用 diff。
   - 测试：diff/pin 包测试通过。

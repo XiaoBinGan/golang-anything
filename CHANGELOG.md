@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **源码级移植 `ts/exports.rs` 绑定验证核心**：internal/ts 新增 ReExport 类型与 ValidModuleBinding（保留字/eval/arguments 校验）；完整 exports/reexports/classes AST 解析仍待迁移。
 - **diff/gate 接入 pinned 环境**：diff 运行端口 driver 前读取 crate pinned.json，存在则注入 NOW_MS/SEED/TZ；读取失败报错。
 - **TS Scan decoded alias 传播**：Scan 识别 `const/let/var alias = JSON.parse(param)` 等本地解码别名并纳入 Decoded 检测；复杂数据流仍待迁移。
 - **TS Scan 组件接入**：Scan 对 `.vue/.svelte/.astro` 先调用 ScriptOf 提取 script block，再按 TS 解析 imports/platforms/risks。
