@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（600 条）
+## 四、让检查本身可信（604 条）
 
+- **app: add case selection and fixed port to HTTP replay CLI**
+  - 源码级迁移：app HTTP replay CLI：支持 --case 选择 capture、--port 固定端口与范围/占用预检，跨模式 flags 拒绝，新增根与 app 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port batch-sweep run orchestration**
+  - 源码级迁移：harness sweep run：BenchOptions、目标选择、SweepHost seam、锁/校验/快照/构建/计时/报告编排与失败短路测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded Python surface detectors**
+  - 源码级迁移：obligations Python surfaces：argparse/click 命令与选项、Flask/FastAPI 路由、getenv/env、argv 检测与 unresolved 站点；纯 Python Build 接入。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: port bounded HTTP proxy, journal and serve loop**
+  - 源码级迁移：frontdoor HTTP：代理转发与 hop-by-hop 过滤、64MiB 请求体限制、journal FNV/行格式/大小保护、ServeHTTP drain/timeout 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: update capture negative probe for upstream listener output**
   - 修复：负向探针兼容 app capture 新版 `Capturing on http://...` 输出，并从监听地址剥离协议前缀；避免 gate 在 capture 控制项挂起。
   - 文档：CHANGELOG 新增 +1；站点重建。

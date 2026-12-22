@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **app: add case selection and fixed port to HTTP replay CLI**：app HTTP replay CLI：支持 --case 选择 capture、--port 固定端口与范围/占用预检，跨模式 flags 拒绝，新增根与 app 测试。
+- **harness: port batch-sweep run orchestration**：harness sweep run：BenchOptions、目标选择、SweepHost seam、锁/校验/快照/构建/计时/报告编排与失败短路测试。
+- **obligations: port bounded Python surface detectors**：obligations Python surfaces：argparse/click 命令与选项、Flask/FastAPI 路由、getenv/env、argv 检测与 unresolved 站点；纯 Python Build 接入。
+- **frontdoor: port bounded HTTP proxy, journal and serve loop**：frontdoor HTTP：代理转发与 hop-by-hop 过滤、64MiB 请求体限制、journal FNV/行格式/大小保护、ServeHTTP drain/timeout 与测试。
 - **fix: update capture negative probe for upstream listener output**：负向探针兼容 app capture 新版 `Capturing on http://...` 输出，并从监听地址剥离协议前缀；避免 gate 在 capture 控制项挂起。
 - **frontdoor: port HTTP route parsing and overlap checks**：frontdoor HTTP routes：ParseRoute、Route.Key/HasParams、CheckRoutes 跨 unit/同次重叠拒绝、参数冲突与路由测试。
 - **recording: port saved invocation helpers**：recording invocation：Invocation/SaveInvocation/SavedInvocation、recorded-from 保序保存、相对 cwd 解析与诊断测试。
