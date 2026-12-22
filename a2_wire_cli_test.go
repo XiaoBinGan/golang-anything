@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -103,8 +104,11 @@ func TestAppCaptureHTTPBackendJSONAndProgress(t *testing.T) {
 	if outcome.Requests != 1 || outcome.Responses != 1 || outcome.Trace == "" {
 		t.Fatalf("unexpected capture outcome: %+v", outcome)
 	}
-	if !strings.Contains(errOut, "capture listening on") || !strings.Contains(errOut, "capture exchange 1") {
-		t.Fatalf("capture progress stderr = %q", errOut)
+	if !strings.Contains(errOut, "Capturing on http://") {
+		t.Fatalf("capture listener stderr = %q", errOut)
+	}
+	if strings.Contains(errOut, "#1 GET") {
+		t.Fatalf("--json should suppress per-exchange progress: %q", errOut)
 	}
 	if _, err := os.Stat(filepath.Join(outDir, "trace.jsonl")); err != nil {
 		t.Fatalf("trace was not written: %v", err)
@@ -134,6 +138,46 @@ func sendCaptureRequest(port int, stop <-chan struct{}) error {
 			return fmt.Errorf("capture listener did not start: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestAppCaptureNonJSONOutputAndSkippedExit(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Password", "secret")
+		_, _ = io.WriteString(w, "capture-ok")
+	}))
+	defer upstream.Close()
+	addr := strings.TrimPrefix(upstream.URL, "http://")
+	probe, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+	outDir := filepath.Join(t.TempDir(), "capture")
+
+	stop := make(chan struct{})
+	reqErr := make(chan error, 1)
+	go func() { reqErr <- sendCaptureRequest(port, stop) }()
+	out, errOut, runErr := runAppCaptured(t,
+		"capture", "--upstream", addr, "--out", outDir,
+		"--listen", strconv.Itoa(port), "--requests", "1", "--timeout", "5s", "--save-cases")
+	close(stop)
+	gotReqErr := <-reqErr
+	if !errors.Is(runErr, errIncompleteCapture) {
+		t.Fatalf("capture error = %v, want errIncompleteCapture", runErr)
+	}
+	if gotReqErr != nil {
+		t.Fatalf("capture request failed: %v", gotReqErr)
+	}
+	if !strings.Contains(out, "#1 GET 200 (") || !strings.Contains(out, ", sensitive)\n") {
+		t.Fatalf("capture progress stdout = %q", out)
+	}
+	if !strings.Contains(out, "1/1 responses, 0 saved, 1 skipped, 0 upstream errors\n") {
+		t.Fatalf("capture summary stdout = %q", out)
+	}
+	if !strings.Contains(errOut, "Capturing on http://") || !strings.Contains(errOut, "Saving plaintext cases.") {
+		t.Fatalf("capture stderr = %q", errOut)
 	}
 }
 
@@ -208,6 +252,38 @@ func TestAppInspectSelectsCaptureOrCLIRecording(t *testing.T) {
 	if err := runApp([]string{"inspect", "--method", "GET", cliRoot}); err == nil ||
 		!strings.Contains(err.Error(), "applies only to a capture root") {
 		t.Errorf("CLI inspect accepted capture flag: %v", err)
+	}
+}
+
+func TestAppInspectHumanOutputAndShowCaseContracts(t *testing.T) {
+	traceRoot := t.TempDir()
+	trace := `{"index":1,"method":"GET","status":200,"request_bytes":2,"response_bytes":3,"elapsed_ms":5,"result":"metadata"}` + "\n" +
+		`{"index":2,"method":"POST","status":500,"request_bytes":4,"response_bytes":6,"elapsed_ms":10,"result":"metadata"}` + "\n"
+	if err := os.WriteFile(filepath.Join(traceRoot, "trace.jsonl"), []byte(trace), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runAppCaptured(t, "inspect", traceRoot, "--method", "GET")
+	if err != nil {
+		t.Fatalf("human inspect failed: %v", err)
+	}
+	want := "1/2 exchanges selected, 1 shown\n" +
+		"HTTP 200  1\n" +
+		"metadata  1\n" +
+		"Slowest  5 ms\n" +
+		"#1 GET 200   5 ms   2 / 3 bytes   metadata\n"
+	if out != want {
+		t.Fatalf("human inspect output =\n%q\nwant\n%q", out, want)
+	}
+
+	for _, flag := range []string{"--method=GET", "--status=200", "--min-ms=0", "--limit=5"} {
+		err := runApp([]string{"inspect", traceRoot, "--show-case", "1", flag})
+		if err == nil || !strings.Contains(err.Error(), "--show-case cannot be combined with") {
+			t.Errorf("inspect with --show-case and %s = %v, want conflict", flag, err)
+		}
+	}
+	if err := runApp([]string{"inspect", traceRoot, "--show-case", "0"}); err == nil ||
+		!strings.Contains(err.Error(), "no matching saved exchange") {
+		t.Errorf("inspect --show-case 0 = %v, want no matching saved exchange", err)
 	}
 }
 

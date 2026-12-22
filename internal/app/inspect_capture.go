@@ -16,7 +16,7 @@ import (
 
 // DefaultCaptureLimit is the row count a CLI can use for the default inspect view. A
 // CaptureFilter with Limit 0 intentionally shows totals only, like --limit 0.
-const DefaultCaptureLimit = 50
+const DefaultCaptureLimit = 20
 
 // CaptureFilter narrows an offline capture report. Method is a category such as GET or OTHER;
 // empty means every method. MinMS is inclusive. ShowCase is a 1-based exchange index; zero

@@ -55,6 +55,12 @@ func fixtureFor(method string, status int) string {
 		"[response.headers]\n\"content-type\" = \"text/plain\"\n"
 }
 
+func TestDefaultCaptureLimitMatchesInspectCLI(t *testing.T) {
+	if DefaultCaptureLimit != 20 {
+		t.Fatalf("DefaultCaptureLimit=%d, want 20", DefaultCaptureLimit)
+	}
+}
+
 func TestInspectCaptureFiltersAndCounts(t *testing.T) {
 	root := t.TempDir()
 	rows := []CaptureExchange{

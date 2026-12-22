@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 
@@ -212,6 +213,11 @@ func realMain() {
 		err = fmt.Errorf("unknown command %q\n\n%s", os.Args[1], usage.Text)
 	}
 	if err != nil {
+		// app capture reports incomplete captures through its exit status, after printing the
+		// outcome. Keep that failure silent instead of adding a second error line.
+		if errors.Is(err, errIncompleteCapture) {
+			os.Exit(1)
+		}
 		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
 		if bad := misplacedFlag(os.Args[2:]); bad != "" {
@@ -3433,6 +3439,10 @@ func runAppReplay(args []string) error {
 	return nil
 }
 
+// errIncompleteCapture marks a capture that ran but had exchanges which were not saved or
+// answered. The printed outcome already says which ones, so main only needs the failed status.
+var errIncompleteCapture = errors.New("capture incomplete")
+
 func runAppCapture(args []string) error {
 	fs := newAppFlagSet("capture")
 	upstream := fs.String("upstream", "", "loopback upstream address with a nonzero port, e.g. 127.0.0.1:3000")
@@ -3500,22 +3510,36 @@ func runAppCapture(args []string) error {
 	}
 	outcome, err := app.Capture(opts, func(ev app.CaptureEvent) {
 		if ev.Listening != "" {
-			fmt.Fprintf(os.Stderr, "capture listening on %s\n", ev.Listening)
+			fmt.Fprintf(os.Stderr, "Capturing on http://%s\n", ev.Listening)
+			if *saveCases {
+				fmt.Fprintln(os.Stderr, "Saving plaintext cases. Use synthetic data only. Review before sharing or replaying.")
+			}
 		}
-		if ev.Recorded != nil {
-			fmt.Fprintf(os.Stderr, "capture exchange %d: %s status=%s result=%s\n",
-				ev.Recorded.Index, ev.Recorded.Method, appCaptureStatus(ev.Recorded), ev.Recorded.Result)
+		if ev.Recorded != nil && !*jsonOut {
+			status := "upstream error"
+			if ev.Recorded.Status != nil {
+				status = strconv.Itoa(*ev.Recorded.Status)
+			}
+			fmt.Printf("#%d %s %s (%d ms, %s)\n", ev.Recorded.Index, ev.Recorded.Method, status,
+				ev.Recorded.ElapsedMS, ev.Recorded.Result)
 		}
 	})
 	if err != nil {
 		return fmt.Errorf("app capture: %w", err)
 	}
 	if *jsonOut {
-		return printJSONResult(outcome)
+		if err := printJSONResult(outcome); err != nil {
+			return err
+		}
+	} else {
+		fmt.Printf("%d/%d responses, %d saved, %d skipped, %d upstream errors\n",
+			outcome.Responses, outcome.Requests, outcome.Saved, outcome.Skipped, outcome.UpstreamErrors)
+		fmt.Printf("Trace: %s\n", outcome.Trace)
 	}
-	fmt.Printf("captured %d request(s), %d response(s): %d saved, %d skipped, %d upstream error(s)\n",
-		outcome.Requests, outcome.Responses, outcome.Saved, outcome.Skipped, outcome.UpstreamErrors)
-	fmt.Printf("trace: %s\n", outcome.Trace)
+	if outcome.UpstreamErrors > 0 || outcome.Skipped > 0 {
+		return fmt.Errorf("%w: %d upstream error(s), %d skipped", errIncompleteCapture,
+			outcome.UpstreamErrors, outcome.Skipped)
+	}
 	return nil
 }
 
@@ -3527,12 +3551,15 @@ func appCaptureStatus(row *app.CaptureExchange) string {
 }
 
 func printJSONResult(v any) error {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(v); err != nil {
 		return err
 	}
-	fmt.Println(string(raw))
-	return nil
+	_, err := os.Stdout.Write(out.Bytes())
+	return err
 }
 
 func runAppInspect(args []string) error {
@@ -3552,12 +3579,22 @@ func runAppInspect(args []string) error {
 	if len(pos) != 1 {
 		return fmt.Errorf("app inspect takes one repository root")
 	}
+	if appFlagWasSet(fs, "show-case") {
+		for _, name := range []string{"method", "status", "min-ms", "limit"} {
+			if appFlagWasSet(fs, name) {
+				return fmt.Errorf("app inspect: --show-case cannot be combined with --%s", name)
+			}
+		}
+	}
 	root := pos[0]
 	if _, err := os.Lstat(filepath.Join(root, "trace.jsonl")); err == nil {
 		for _, name := range []string{"name", "exit"} {
 			if appFlagWasSet(fs, name) {
 				return fmt.Errorf("app inspect: --%s filters recorded CLI cases and cannot be used with a capture trace.jsonl root", name)
 			}
+		}
+		if appFlagWasSet(fs, "show-case") && *showCase == 0 {
+			return fmt.Errorf("app inspect: no matching saved exchange")
 		}
 		filter := app.CaptureFilter{Method: *method, MinMS: *minMS, Limit: *limit, ShowCase: *showCase}
 		if appFlagWasSet(fs, "status") {
@@ -3571,8 +3608,7 @@ func runAppInspect(args []string) error {
 		if *jsonOut {
 			return printJSONResult(report)
 		}
-		printCaptureReport(report)
-		return nil
+		return printCaptureReport(report)
 	}
 
 	for _, name := range []string{"method", "status", "min-ms", "limit", "show-case"} {
@@ -3598,19 +3634,17 @@ func runAppInspect(args []string) error {
 	return nil
 }
 
-func printCaptureReport(report app.CaptureReport) {
-	fmt.Printf("%d exchange(s), %d selected\n", report.Total, report.Selected)
+func printCaptureReport(report app.CaptureReport) error {
+	fmt.Printf("%d/%d exchanges selected, %d shown\n", report.Selected, report.Total, len(report.Rows))
 	if len(report.Statuses) > 0 {
 		keys := make([]int, 0, len(report.Statuses))
 		for status := range report.Statuses {
 			keys = append(keys, status)
 		}
 		sort.Ints(keys)
-		parts := make([]string, 0, len(keys))
 		for _, status := range keys {
-			parts = append(parts, fmt.Sprintf("%d=%d", status, report.Statuses[status]))
+			fmt.Printf("HTTP %d  %d\n", status, report.Statuses[status])
 		}
-		fmt.Printf("statuses: %s\n", strings.Join(parts, ", "))
 	}
 	if len(report.Outcomes) > 0 {
 		keys := make([]string, 0, len(report.Outcomes))
@@ -3618,29 +3652,28 @@ func printCaptureReport(report app.CaptureReport) {
 			keys = append(keys, outcome)
 		}
 		sort.Strings(keys)
-		parts := make([]string, 0, len(keys))
 		for _, outcome := range keys {
-			parts = append(parts, fmt.Sprintf("%s=%d", outcome, report.Outcomes[outcome]))
+			fmt.Printf("%s  %d\n", outcome, report.Outcomes[outcome])
 		}
-		fmt.Printf("outcomes: %s\n", strings.Join(parts, ", "))
 	}
 	if report.SlowestMS != nil {
-		fmt.Printf("slowest_ms: %d\n", *report.SlowestMS)
+		fmt.Printf("Slowest  %d ms\n", *report.SlowestMS)
 	}
 	for _, row := range report.Rows {
-		fmt.Printf("#%d\t%s\tstatus=%s\trequest_bytes=%d\telapsed_ms=%d\tresult=%s",
-			row.Index, row.Method, appCaptureStatus(&row), row.RequestBytes, row.ElapsedMS, row.Result)
+		size := "-"
 		if row.ResponseBytes != nil {
-			fmt.Printf("\tresponse_bytes=%d", *row.ResponseBytes)
+			size = strconv.Itoa(*row.ResponseBytes)
 		}
-		if row.Case != "" {
-			fmt.Printf("\tcase=%s", row.Case)
-		}
-		fmt.Println()
+		fmt.Printf("#%d %s %s   %d ms   %d / %s bytes   %s\n",
+			row.Index, row.Method, appCaptureStatus(&row), row.ElapsedMS, row.RequestBytes, size, row.Result)
 	}
 	if report.Payload != nil {
-		fmt.Printf("\nfixture_toml:\n%s\nresponse_body:\n%s\n", report.Payload.FixtureTOML, report.Payload.ResponseBody)
+		fmt.Println("Saved fixture and response body (plaintext)")
+		if err := printJSONResult(report.Payload); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func runAppShadowReplay(args []string) error {
