@@ -18,6 +18,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
+	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 )
@@ -667,6 +668,11 @@ func Run(opts Options) (Result, error) {
 		cmd = exec.Command("node", args...)
 	}
 	if cmd != nil {
+		if pinned, err := pin.Load(opts.CrateDir); err != nil {
+			return Result{}, err
+		} else if pinned != nil {
+			cmd.Env = pin.ApplyEnviron(cmd.Env, pinned)
+		}
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			return Result{}, fmt.Errorf("answering on the original: %w", err)
