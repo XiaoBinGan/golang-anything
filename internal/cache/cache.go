@@ -1,63 +1,85 @@
-// Package cache ports the size/human helpers from rust-anything's src/cache.rs.
+// Package cache ports rust-anything's shared Cargo target cache. It keeps one
+// target folder for every crate whose package and library names are free, and
+// builds a crate with a conflicting name in its own target folder instead.
 package cache
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
-// UserCache returns the user's cache root on the current platform.
+const (
+	ownersFile = "owners.json"
+	ownersLock = "owners.lock"
+)
+
+// UserCache returns the user's cache root on the current platform. Empty
+// environment variables are ignored, matching the upstream resolver.
 func UserCache() string {
+	home := func() string {
+		for _, name := range []string{"HOME", "USERPROFILE"} {
+			if value := os.Getenv(name); value != "" {
+				return value
+			}
+		}
+		return os.TempDir()
+	}
 	if runtime.GOOS == "windows" {
-		if v := os.Getenv("LOCALAPPDATA"); v != "" {
-			return v
+		if value := os.Getenv("LOCALAPPDATA"); value != "" {
+			return value
 		}
-	} else if runtime.GOOS == "darwin" {
-		if h := os.Getenv("HOME"); h != "" {
-			return filepath.Join(h, "Library", "Caches")
-		}
-	} else if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return v
+		return home()
 	}
-	if h := os.Getenv("HOME"); h != "" {
-		return h
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home(), "Library", "Caches")
 	}
-	return os.TempDir()
+	if value := os.Getenv("XDG_CACHE_HOME"); value != "" {
+		return value
+	}
+	return filepath.Join(home(), ".cache")
 }
 
 // SharedDir is the shared Cargo target directory.
 func SharedDir() string {
-	if v := os.Getenv("CARGO_TARGET_DIR"); v != "" {
-		if abs, err := filepath.Abs(v); err == nil {
+	if value := os.Getenv("CARGO_TARGET_DIR"); value != "" {
+		if abs, err := filepath.Abs(value); err == nil {
 			return abs
 		}
-		return v
+		return value
 	}
 	return filepath.Join(UserCache(), "rust-anything", "target")
 }
 
-// Size sums regular-file sizes under path.
+// Size sums file sizes under path without following symbolic links, including
+// a symbolic link at path itself.
 func Size(path string) uint64 {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0
+	}
+	if !info.IsDir() {
+		return uint64(info.Size())
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return 0
+	}
 	var total uint64
-	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !d.IsDir() {
-			if info, err := d.Info(); err == nil {
-				total += uint64(info.Size())
-			}
-		}
-		return nil
-	})
+	for _, entry := range entries {
+		total += Size(filepath.Join(path, entry.Name()))
+	}
 	return total
 }
 
-// Human formats bytes with decimal units chosen so a rounded value moves to the next unit.
+// Human formats bytes with decimal units chosen so a rounded value moves to
+// the next unit.
 func Human(bytes uint64) string {
 	units := []string{"B", "KB", "MB", "GB", "TB", "PB", "EB"}
 	value := float64(bytes)
@@ -84,128 +106,119 @@ type Target struct {
 // TargetFor returns TargetIn(SharedDir(), crateDir).
 func TargetFor(crateDir string) (Target, error) { return TargetIn(SharedDir(), crateDir) }
 
-// TargetIn chooses the shared target when the crate's package/lib names are free, otherwise its own target.
-func TargetIn(shared, crateDir string) (Target, error) {
+// TargetIn chooses the shared target when the crate's package/library names
+// are free, otherwise its own target. Names are reserved under an owners lock;
+// an unreadable owners file is left untouched and never lends its names out.
+func TargetIn(shared, crateDir string) (out Target, err error) {
 	abs, err := filepath.Abs(crateDir)
 	if err != nil {
 		return Target{}, err
 	}
+	abs = canonicalFallback(abs)
 	own := Target{Dir: filepath.Join(abs, "target"), Shared: false}
-	names := crateNames(abs)
-	if len(names) == 0 {
+	names, ok := crateNames(abs)
+	if !ok || len(names) == 0 {
 		return own, nil
 	}
 	if err := os.MkdirAll(shared, 0o755); err != nil {
+		return Target{}, fmt.Errorf("creating %s: %w", shared, err)
+	}
+	held, err := lockShared(shared)
+	if err != nil {
 		return Target{}, err
 	}
-	path := filepath.Join(shared, "owners.json")
+	defer func() {
+		if unlockErr := held.unlock(); err == nil {
+			err = unlockErr
+			if err != nil {
+				out = Target{}
+			}
+		}
+	}()
+
+	path := filepath.Join(shared, ownersFile)
 	owners := map[string]string{}
-	if raw, err := os.ReadFile(path); err == nil {
-		if json.Unmarshal(raw, &owners) != nil {
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		var parsed map[string]string
+		jsonErr := json.Unmarshal(raw, &parsed)
+		if jsonErr == nil && parsed == nil {
+			jsonErr = fmt.Errorf("expected an owners object")
+		}
+		if jsonErr != nil {
+			// An unreadable list is not an empty one: handing its names to a
+			// second crate would let both builds write the same artifacts.
+			fmt.Fprintf(os.Stderr, "warning: %s does not read back (%v), so %s builds in its own target: delete that file to start the list over\n", path, jsonErr, abs)
 			return own, nil
 		}
+		owners = parsed
+	} else if !os.IsNotExist(err) {
+		return Target{}, fmt.Errorf("reading %s: %w", path, err)
 	}
+
+	// Keep an owner whose manifest exists but cannot be read right now (Cargo
+	// or an editor may be rewriting it). A missing manifest frees its names.
 	for name, dir := range owners {
-		if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err != nil && !sameOwner(dir, abs) {
+		keys, readable := crateNames(dir)
+		if !readable {
+			if info, statErr := os.Stat(filepath.Join(dir, "Cargo.toml")); statErr == nil && info.Mode().IsRegular() {
+				continue
+			}
+			delete(owners, name)
+			continue
+		}
+		if !containsString(keys, name) {
 			delete(owners, name)
 		}
 	}
+
+	mine := true
 	for _, name := range names {
-		if owner, ok := owners[name]; ok && !sameOwner(owner, abs) {
-			return own, nil
+		if owner, taken := owners[name]; taken && !sameOwner(owner, abs) {
+			mine = false
+			break
 		}
 	}
-	for _, name := range names {
-		owners[name] = abs
+	if mine {
+		if _, existed := owners[names[0]]; !existed {
+			// A new owner must not inherit the previous owner's build artifacts.
+			forgetBuilds(shared, names[0])
+		}
+		for _, name := range names {
+			owners[name] = abs
+		}
 	}
-	raw, _ := json.MarshalIndent(owners, "", "  ")
-	raw = append(raw, '\n')
-	tmp := filepath.Join(shared, fmt.Sprintf("owners.json.%d.tmp", os.Getpid()))
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	if err := writeOwners(shared, owners); err != nil {
 		return Target{}, err
+	}
+	if mine {
+		return Target{Dir: shared, Shared: true}, nil
+	}
+	return own, nil
+}
+
+// writeOwners replaces the owners list atomically, under the same lock readers
+// take. A partial write on the list itself would make every name unavailable
+// until a human deleted it.
+func writeOwners(shared string, owners map[string]string) error {
+	path := filepath.Join(shared, ownersFile)
+	var raw bytes.Buffer
+	encoder := json.NewEncoder(&raw)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(owners); err != nil {
+		return fmt.Errorf("encoding %s: %w", path, err)
+	}
+	tmp := filepath.Join(shared, fmt.Sprintf("%s.%d.tmp", ownersFile, os.Getpid()))
+	if err := os.WriteFile(tmp, raw.Bytes(), 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return Target{}, err
+		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	return Target{Dir: shared, Shared: true}, nil
-}
-
-func sameOwner(a, b string) bool {
-	x, _ := filepath.Abs(a)
-	y, _ := filepath.Abs(b)
-	return filepath.Clean(x) == filepath.Clean(y)
-}
-
-func crateNames(dir string) []string {
-	raw, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
-	if err != nil {
-		return nil
-	}
-	section, pkg, lib := "", "", ""
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
-		if strings.HasPrefix(line, "[") {
-			section = strings.Trim(line, "[]")
-			continue
-		}
-		if key, val, ok := strings.Cut(line, "="); ok {
-			val = strings.Trim(strings.TrimSpace(val), `"'`)
-			if strings.TrimSpace(key) == "name" {
-				if section == "package" {
-					pkg = val
-				}
-				if section == "lib" {
-					lib = val
-				}
-			}
-			if strings.TrimSpace(key) == "path" && strings.Contains(section, "dependencies") {
-				if strings.Contains(val, ".") { /* internal path decided by caller */
-				}
-			}
-		}
-	}
-	if pkg == "" {
-		return nil
-	}
-	if lib == "" {
-		lib = strings.ReplaceAll(pkg, "-", "_")
-	}
-	if lib == pkg {
-		return []string{pkg}
-	}
-	return []string{pkg, lib}
-}
-
-// Publish copies built library artifacts from release into the crate's own target/release.
-// Shared-target builds are copied; a crate-local target returns its own release directory.
-func Publish(target Target, crateDir, lib, release string) (string, error) {
-	own := filepath.Join(crateDir, "target", "release")
-	if !target.Shared {
-		return own, nil
-	}
-	if err := os.MkdirAll(own, 0o755); err != nil {
-		return "", err
-	}
-	names := []string{
-		"lib" + lib + ".so", "lib" + lib + ".dylib", lib + ".dll", lib + ".dll.lib",
-		"lib" + lib + ".a", lib + ".lib",
-	}
-	for _, name := range names {
-		src := filepath.Join(release, name)
-		st, err := os.Stat(src)
-		if err != nil || st.IsDir() {
-			continue
-		}
-		raw, err := os.ReadFile(src)
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(filepath.Join(own, name), raw, 0o644); err != nil {
-			return "", err
-		}
-	}
-	return own, nil
+	return nil
 }
 
 // Cleaned describes cache cleanup in a force/dry-run-aware form.
@@ -219,88 +232,336 @@ type Cleaned struct {
 	Next    string `json:"next,omitempty"`
 }
 
-// Clean empties the shared target folder while preserving owners/lock, unless CARGO_TARGET_DIR is
-// in use without force. Dry-run only measures.
+// Clean empties the shared target folder while preserving owners/lock, unless
+// CARGO_TARGET_DIR is in use without force. Dry-run only measures.
 func Clean(dryRun, force bool) (Cleaned, error) {
-	dir := SharedDir()
 	fromEnv := os.Getenv("CARGO_TARGET_DIR") != ""
-	st, err := os.Stat(dir)
-	if os.IsNotExist(err) {
-		return Cleaned{Dir: dir, FromEnv: fromEnv, DryRun: dryRun}, nil
+	return cleanIn(SharedDir(), fromEnv, dryRun, force)
+}
+
+func cleanIn(dir string, fromEnv, dryRun, force bool) (Cleaned, error) {
+	measured := dir
+	if canonical, err := filepath.EvalSymlinks(dir); err == nil {
+		// The cache path may itself link to another volume; only the root is
+		// followed, never links inside the cache.
+		measured = canonical
 	}
+	bytes := Size(measured)
+	_, statErr := os.Stat(dir)
+	exists := statErr == nil
+	removed := !dryRun && (!fromEnv || force) && exists
+	next := ""
+	if !dryRun && exists && fromEnv && !force {
+		next = "rust-anything clean --force"
+	}
+	out := Cleaned{
+		Dir:     dir,
+		Bytes:   bytes,
+		Removed: removed,
+		FromEnv: fromEnv,
+		Exists:  exists,
+		DryRun:  dryRun,
+		Next:    next,
+	}
+	if !removed {
+		return out, nil
+	}
+
+	held, err := lockShared(dir)
 	if err != nil {
 		return Cleaned{}, err
 	}
-	out := Cleaned{Dir: dir, Bytes: Size(dir), FromEnv: fromEnv, Exists: st.IsDir(), DryRun: dryRun}
-	if dryRun {
-		return out, nil
-	}
-	if fromEnv && !force {
-		out.Next = "pass --force to clear CARGO_TARGET_DIR"
-		return out, nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := cleanEntries(dir); err != nil {
+		_ = held.unlock()
 		return Cleaned{}, err
 	}
-	for _, e := range entries {
-		if e.Name() == "owners.json" || e.Name() == "owners.lock" {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-			return Cleaned{}, err
-		}
+	if err := held.unlock(); err != nil {
+		return Cleaned{}, err
 	}
-	out.Removed = true
 	return out, nil
 }
 
-// Forget removes cached artifact directories for packages so Cargo rebuilds them.
-func Forget(target Target, packages []string) error {
-	if st, err := os.Stat(target.Dir); err != nil || !st.IsDir() {
-		return nil
+func cleanEntries(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
 	}
-	for _, name := range packages {
-		entries, _ := os.ReadDir(target.Dir)
-		for _, profile := range entries {
-			if !profile.IsDir() {
-				continue
-			}
-			pdir := filepath.Join(target.Dir, profile.Name())
-			for _, folder := range []string{".fingerprint", "build"} {
-				dir := filepath.Join(pdir, folder)
-				if folder == "build" {
-					old := filepath.Join(dir, name)
-					if st, err := os.Lstat(old); err == nil && st.IsDir() {
-						_ = os.RemoveAll(old)
-					}
-				}
-				subs, _ := os.ReadDir(dir)
-				for _, sub := range subs {
-					if !sub.IsDir() {
-						continue
-					}
-					n := sub.Name()
-					if strings.HasPrefix(n, name+"-") {
-						rest := strings.TrimPrefix(n, name+"-")
-						if rest != "" && isHex(rest) {
-							_ = os.RemoveAll(filepath.Join(dir, n))
-						}
-					}
-				}
-			}
+	for _, entry := range entries {
+		if entry.Name() == ownersFile || entry.Name() == ownersLock {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if isRealDirEntry(entry) {
+			err = os.RemoveAll(path)
+		} else {
+			err = os.Remove(path)
+		}
+		if err != nil {
+			return fmt.Errorf("removing %s: %w", path, err)
 		}
 	}
 	return nil
 }
-func isHex(s string) bool {
-	if s == "" {
+
+// Forget removes cached artifact directories for packages so Cargo rebuilds
+// them. A shared target is locked for the cleanup; symbolic links inside the
+// cache are never followed.
+func Forget(target Target, packages []string) error {
+	if info, err := os.Stat(target.Dir); err != nil || !info.IsDir() {
+		return nil
+	}
+	var held *heldLock
+	if target.Shared {
+		var err error
+		held, err = lockShared(target.Dir)
+		if err != nil {
+			return err
+		}
+	}
+	for _, name := range packages {
+		forgetBuilds(target.Dir, name)
+	}
+	if held != nil {
+		return held.unlock()
+	}
+	return nil
+}
+
+func forgetBuilds(shared, name string) {
+	top := dirs(shared)
+	profiles := append([]string{}, top...)
+	for _, profile := range top {
+		profiles = append(profiles, dirs(profile)...)
+	}
+	for _, profile := range profiles {
+		for _, folder := range []string{".fingerprint", "build"} {
+			dir := filepath.Join(profile, folder)
+			if !realDir(dir) {
+				continue
+			}
+			if folder == "build" {
+				old := filepath.Join(dir, name)
+				if realDir(old) {
+					_ = os.RemoveAll(old)
+				}
+			}
+			for _, entry := range dirs(dir) {
+				base := filepath.Base(entry)
+				if hashedBuildName(name, base) {
+					_ = os.RemoveAll(entry)
+				}
+			}
+		}
+	}
+}
+
+func dirs(path string) []string {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, entry := range entries {
+		if isRealDirEntry(entry) {
+			out = append(out, filepath.Join(path, entry.Name()))
+		}
+	}
+	return out
+}
+
+func hashedBuildName(name, entry string) bool {
+	hash, ok := strings.CutPrefix(entry, name+"-")
+	return ok && hash != "" && isHex(hash)
+}
+
+func isHex(value string) bool {
+	if value == "" {
 		return false
 	}
-	for _, r := range s {
+	for _, r := range value {
 		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
 			return false
 		}
 	}
 	return true
+}
+
+// InstallDated copies built to dest by renaming, dating it when the build that
+// produced it began, or when Cargo.lock was written if that came later.
+func InstallDated(built, dest, crateDir string, started time.Time) error {
+	finished := time.Now()
+	dated := started
+	if started.After(finished) {
+		dated = finished
+	}
+	lockPath, err := cargoLockfile(crateDir)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(lockPath); err == nil {
+		locked := info.ModTime()
+		if locked.After(started) && !locked.After(finished) {
+			dated = locked
+		}
+	}
+	return copyDated(built, dest, dated)
+}
+
+func copyDated(built, dest string, at time.Time) error {
+	src, err := os.Open(built)
+	if err != nil {
+		return fmt.Errorf("copying %s: %w", built, err)
+	}
+	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return fmt.Errorf("copying %s: %w", built, err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("installing %s: %w", dest, err)
+	}
+	tmpName := tmp.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("copying %s: %w", built, err)
+	}
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("copying %s: %w", built, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("copying %s: %w", built, err)
+	}
+	_ = os.Chtimes(tmpName, time.Now(), at)
+	if err := os.Rename(tmpName, dest); err != nil {
+		return fmt.Errorf("installing %s: %w", dest, err)
+	}
+	keep = true
+	return nil
+}
+
+// Publish copies built library artifacts from release into the crate's own
+// target/release using the current time. Shared-target builds are copied; a
+// crate-local target returns its own release directory.
+func Publish(target Target, crateDir, lib, release string) (string, error) {
+	return PublishDated(target, crateDir, lib, release, time.Now())
+}
+
+// PublishDated is Publish with files dated to started, or to Cargo.lock when
+// Cargo wrote it later during the build. Only the artifact kinds declared by
+// the crate's [lib] crate-type are published; an unreadable manifest publishes
+// every candidate kind.
+func PublishDated(target Target, crateDir, lib, release string, started time.Time) (string, error) {
+	own := filepath.Join(crateDir, "target", "release")
+	if !target.Shared {
+		return own, nil
+	}
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		return "", err
+	}
+	types, known := crateTypes(crateDir)
+	builds := func(kinds ...string) bool {
+		if !known {
+			return true
+		}
+		for _, kind := range types {
+			if containsString(kinds, kind) {
+				return true
+			}
+		}
+		return false
+	}
+	var names []string
+	if builds("cdylib", "dylib") {
+		names = append(names, "lib"+lib+".so", "lib"+lib+".dylib", lib+".dll", lib+".dll.lib")
+	}
+	if builds("staticlib") {
+		names = append(names, "lib"+lib+".a", lib+".lib")
+	}
+	for _, name := range names {
+		from := filepath.Join(release, name)
+		info, err := os.Stat(from)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := InstallDated(from, filepath.Join(own, name), crateDir, started); err != nil {
+			return "", err
+		}
+	}
+	return own, nil
+}
+
+func canonicalFallback(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
+}
+
+func sameOwner(a, b string) bool {
+	x, err := filepath.Abs(a)
+	if err != nil {
+		x = filepath.Clean(a)
+	}
+	y, err := filepath.Abs(b)
+	if err != nil {
+		y = filepath.Clean(b)
+	}
+	return canonicalFallback(x) == canonicalFallback(y)
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func realDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
+func isRealDirEntry(entry os.DirEntry) bool {
+	if entry.Type()&os.ModeSymlink != 0 {
+		return false
+	}
+	info, err := entry.Info()
+	return err == nil && info.IsDir()
+}
+
+type heldLock struct {
+	file    *os.File
+	release func() error
+}
+
+func (l *heldLock) unlock() error {
+	err := l.release()
+	if closeErr := l.file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+func lockShared(dir string) (*heldLock, error) {
+	path := filepath.Join(dir, ownersLock)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("opening %s: %w", path, err)
+	}
+	release, err := lockFile(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("locking %s: %w", path, err)
+	}
+	return &heldLock{file: f, release: release}, nil
 }

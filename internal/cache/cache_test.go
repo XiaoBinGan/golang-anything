@@ -33,7 +33,11 @@ func TestTargetOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Shared || b.Dir != filepath.Join(root, "b", "target") {
+	canonicalB, err := filepath.EvalSymlinks(filepath.Join(root, "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Shared || b.Dir != filepath.Join(canonicalB, "target") {
 		t.Fatalf("b=%+v", b)
 	}
 }
