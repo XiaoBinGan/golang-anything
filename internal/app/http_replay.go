@@ -57,6 +57,7 @@ type httpReplayManifest struct {
 	build        string
 	timeout      time.Duration
 	readyTimeout time.Duration
+	errorBodies  ErrorText
 	fixtures     []string
 	hasFixtures  bool
 }
@@ -231,7 +232,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
 		}
-		why := replayHTTPFixture(ctx, client, baseURL, fixture, timeout)
+		why := replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
 		if err := ctx.Err(); err != nil {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
@@ -341,6 +342,16 @@ func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *http
 		} else {
 			manifest.readyTimeout = value
 		}
+	}
+	if raw, ok := settings["error_bodies"]; ok {
+		if isJSONNull(raw) {
+			return fmt.Errorf("error_bodies must not be null")
+		}
+		var mode ErrorText
+		if err := json.Unmarshal(raw, &mode); err != nil {
+			return fmt.Errorf("error_bodies: %w", err)
+		}
+		manifest.errorBodies = mode
 	}
 	for _, key := range []string{"fixtures", "cases"} {
 		raw, ok := settings[key]
@@ -846,7 +857,7 @@ func waitForHTTPReplayReady(ctx context.Context, proc *httpReplayProcess, port i
 	}
 }
 
-func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration) string {
+func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration, modes ...ErrorText) string {
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var body io.Reader
@@ -886,7 +897,7 @@ func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string,
 	if len(gotBody) > httpCaptureLimit {
 		return "body exceeds capture limit"
 	}
-	return compareHTTPReplayResponse(fixture, resp.StatusCode, resp.Header, gotBody)
+	return compareHTTPReplayResponse(fixture, resp.StatusCode, resp.Header, gotBody, modes...)
 }
 
 var httpReplayVolatileHeaders = map[string]bool{
@@ -908,7 +919,11 @@ var httpReplayVolatileHeaders = map[string]bool{
 	"tracestate":        true,
 }
 
-func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header http.Header, body []byte) string {
+func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header http.Header, body []byte, modes ...ErrorText) string {
+	errorBodies := ErrorTextExact
+	if len(modes) > 0 && modes[0] != "" {
+		errorBodies = modes[0]
+	}
 	var differences []string
 	if status != fixture.status {
 		differences = append(differences, fmt.Sprintf("status: got %d, want %d", status, fixture.status))
@@ -975,7 +990,11 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 		differences = append(differences, fmt.Sprintf("unexpected header %q", name))
 	}
 
-	if !bytes.Equal(body, fixture.responseBody) {
+	bodyMatches := bytes.Equal(body, fixture.responseBody)
+	if !bodyMatches && fixture.status >= 400 && !errorBodies.IsExact() {
+		bodyMatches = (len(body) == 0) == (len(fixture.responseBody) == 0)
+	}
+	if !bodyMatches {
 		differentAt := 0
 		for differentAt < len(body) && differentAt < len(fixture.responseBody) && body[differentAt] == fixture.responseBody[differentAt] {
 			differentAt++

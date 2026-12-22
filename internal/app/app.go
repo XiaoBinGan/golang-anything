@@ -78,7 +78,17 @@ func Record(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	bin, err := resolve(opts.Command)
+	config, err := LoadConfig(repo)
+	if err != nil {
+		return Outcome{}, err
+	}
+	command, runArgs := config.RunCommand(opts.Command, opts.Args)
+	normalizer, err := NewOutputNormalizer(config)
+	if err != nil {
+		return Outcome{}, err
+	}
+	timeout := config.Timeout(opts.Timeout)
+	bin, err := resolve(command)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -110,11 +120,11 @@ func Record(opts Options) (Outcome, error) {
 	out := Outcome{Dir: dir}
 	var cases []Case
 	for i, argv := range argvs {
-		full := append(append([]string{}, opts.Args...), argv...)
+		full := append(append([]string{}, runArgs...), argv...)
 		var first Case
 		stable := true
 		for run := 0; run < runs; run++ {
-			c, err := run1(bin, full, Case{Name: names[i]}, opts.Timeout)
+			c, err := run1(bin, full, Case{Name: names[i]}, timeout)
 			if err != nil {
 				return Outcome{}, err
 			}
@@ -122,7 +132,8 @@ func Record(opts Options) (Outcome, error) {
 				first = c
 				continue
 			}
-			if c.Stdout != first.Stdout || c.Stderr != first.Stderr || c.Exit != first.Exit {
+			if normalizer.Apply(c.Stdout) != normalizer.Apply(first.Stdout) ||
+				normalizer.Apply(c.Stderr) != normalizer.Apply(first.Stderr) || c.Exit != first.Exit {
 				stable = false
 			}
 		}
@@ -139,7 +150,7 @@ func Record(opts Options) (Outcome, error) {
 	if err := os.WriteFile(filepath.Join(dir, "cases.json"), append(raw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
 	}
-	meta := map[string]any{"command": opts.Command, "args": opts.Args, "runs": runs, "recorded": time.Now().Format(time.RFC3339)}
+	meta := map[string]any{"command": command, "args": runArgs, "runs": runs, "recorded": time.Now().Format(time.RFC3339)}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
@@ -156,6 +167,16 @@ func Replay(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	config, err := LoadConfig(repo)
+	if err != nil {
+		return Outcome{}, err
+	}
+	normalizer, err := NewOutputNormalizer(config)
+	if err != nil {
+		return Outcome{}, err
+	}
+	timeout := config.Timeout(opts.Timeout)
+	command, runArgs := config.RunCommand(opts.Command, opts.Args)
 	dir := CasesDir(repo)
 	raw, err := os.ReadFile(filepath.Join(dir, "cases.json"))
 	if err != nil {
@@ -169,18 +190,23 @@ func Replay(opts Options) (Outcome, error) {
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		return Outcome{}, err
 	}
-	bin, err := resolve(opts.Command)
+	bin, err := resolve(command)
 	if err != nil {
 		return Outcome{}, err
 	}
 	started := time.Now()
 	out := Outcome{Cases: len(cases), Dir: dir}
 	for _, want := range cases {
-		got, err := run1(bin, append(append([]string{}, opts.Args...), want.Argv...), want, opts.Timeout, aliases...)
+		got, err := run1(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, aliases...)
 		if err != nil {
 			return Outcome{}, err
 		}
-		if why := compare(want, got); why != "" {
+		expected, observed := want, got
+		expected.Stdout = normalizer.Apply(expected.Stdout)
+		expected.Stderr = normalizer.Apply(expected.Stderr)
+		observed.Stdout = normalizer.Apply(observed.Stdout)
+		observed.Stderr = normalizer.Apply(observed.Stderr)
+		if why := compareMode(expected, observed, errorMode(config)); why != "" {
 			out.Failed = append(out.Failed, fmt.Sprintf("%s: %s", want.Name, why))
 			continue
 		}
@@ -243,8 +269,19 @@ func run1(bin string, argv []string, in Case, timeout time.Duration, aliases ...
 	}
 }
 
+func errorMode(config *Config) ErrorText {
+	if config == nil || config.Stderr == "" {
+		return ErrorTextExact
+	}
+	return config.Stderr
+}
+
 // compare says why two runs differ, or "" when they agree.
 func compare(want, got Case) string {
+	return compareMode(want, got, ErrorTextExact)
+}
+
+func compareMode(want, got Case, stderrMode ErrorText) string {
 	if want.Exit != got.Exit {
 		return fmt.Sprintf("exit %d, want %d", got.Exit, want.Exit)
 	}
@@ -254,7 +291,7 @@ func compare(want, got Case) string {
 	if want.Stdout != got.Stdout {
 		return "stdout differs"
 	}
-	if want.Stderr != got.Stderr {
+	if !stderrMode.Equal(want.Stderr, got.Stderr) {
 		return "stderr differs"
 	}
 	return ""

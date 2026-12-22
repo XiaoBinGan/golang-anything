@@ -3277,8 +3277,8 @@ func runAppRecord(args []string) error {
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
 	inputs := fs.String("inputs", "", "JSONL of extra cases: {\"name\":…, \"argv\":[…], \"stdin\":…}")
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
-	timeout := 30 * time.Second
-	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration)")
+	timeout := time.Duration(0)
+	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration; 0 uses config, then 30s)")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
@@ -3320,8 +3320,8 @@ func runAppReplay(args []string) error {
 	command := fs.String("command", "", "the program to run")
 	build := fs.String("build", "", "HTTP replay build command")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
-	timeout := 30 * time.Second
-	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration)")
+	timeout := time.Duration(0)
+	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration; 0 uses config, then 30s)")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
@@ -3377,8 +3377,8 @@ func runAppCapture(args []string) error {
 	outDir := fs.String("out", "", "new capture directory (must not exist)")
 	listen := fs.Int("listen", 0, "IPv4 loopback port to listen on; 0 picks an ephemeral port")
 	requests := fs.Int("requests", 0, "stop after this many well-formed requests; 0 runs until interrupted")
-	timeout := 30 * time.Second
-	fs.Var(durationValue{&timeout}, "timeout", "bound per read phase and the upstream exchange (seconds or duration)")
+	timeout := time.Duration(0)
+	fs.Var(durationValue{&timeout}, "timeout", "bound per read phase and the upstream exchange (seconds or duration; 0 uses 30s)")
 	saveCases := fs.Bool("save-cases", false, "write plaintext replay fixtures for exchanges that pass the skip rules")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	// Legacy CLI recording options, kept as an explicit split rather than an alias of HTTP capture.
