@@ -57,7 +57,14 @@ func PlatformOf(specifier string) (Platform, bool) {
 
 // Scan parses one TS/JS source and collects the FileFacts subset available from the Go parser.
 func Scan(path, source string) FileFacts {
-	parsed, err := ParseSource([]byte(source), "", path)
+	parsePath := path
+	if IsComponent(path) {
+		source = ScriptOf(path, source)
+		if i := strings.LastIndexByte(parsePath, '.'); i >= 0 {
+			parsePath = parsePath[:i] + ".ts"
+		}
+	}
+	parsed, err := ParseSource([]byte(source), "", parsePath)
 	if err != nil {
 		return FileFacts{ParseErrors: 1}
 	}

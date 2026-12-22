@@ -47,3 +47,10 @@ func TestScanDetectsDecodedParams(t *testing.T) {
 		t.Fatalf("decoded=%+v", f.Decoded)
 	}
 }
+
+func TestScanComponentScript(t *testing.T) {
+	f := Scan("App.vue", "<template>x</template>\n<script>import fs from 'node:fs';</script>\n")
+	if len(f.Imports) != 1 || f.Imports[0].Specifier != "node:fs" || len(f.Platforms) != 1 {
+		t.Fatalf("f=%+v", f)
+	}
+}

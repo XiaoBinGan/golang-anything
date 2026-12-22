@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **TS Scan 组件接入**：Scan 对 `.vue/.svelte/.astro` 先调用 ScriptOf 提取 script block，再按 TS 解析 imports/platforms/risks。
 - **源码级移植 `cache.rs` Forget 核心**：internal/cache 新增 Forget，按 package name 清理 target 下 build/.fingerprint 的对应 hash 产物并保留其他包。
 - **源码级移植 `audit.rs` UTC 时间格式**：internal/audit 新增 UTC(secs)，按 2006-01-02T15:04:05Z 输出并测试。
 - **fuzz 接入 pinned 环境**：fuzz 运行原式前读取 crate pinned.json，并注入 NOW_MS/SEED/TZ；读取失败直接报错。

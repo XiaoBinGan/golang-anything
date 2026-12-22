@@ -507,9 +507,13 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（548 条）
+## 四、让检查本身可信（549 条）
 
 负向对照与冒烟测试——这些不增加功能，只增加「结论可信」：
+- **feat: scan TS component scripts**
+  - 集成：Scan 对 component 路径调用 ScriptOf 并以 .ts 解析，保留行号。
+  - 测试：Vue script import/platform 识别。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: port cache forget core to Go**
   - 源码级迁移：按 upstream `src/cache.rs` 实现 Forget/forget_builds 的 package hash 目录清理。
   - 测试：目标 package 清理、其他 package 保留。
