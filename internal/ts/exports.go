@@ -166,3 +166,45 @@ func CommonJSLocals(path, source string) [][2]string {
 	}
 	return out
 }
+
+var esmExportListRE = regexp.MustCompile(`(?m)export\s*\{([^}]*)\}\s*(?:;|$)`)
+var esmExportAliasRE = regexp.MustCompile(`\bexport\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\(|=)`)
+
+// ExportLocals returns exported names paired with their local binding names.
+func ExportLocals(path, source string) [][2]string {
+	out := CommonJSLocals(path, source)
+	seen := map[string]bool{}
+	for _, p := range out {
+		seen[p[0]+"\x00"+p[1]] = true
+	}
+	add := func(name, local string) {
+		if name == "" || local == "" {
+			return
+		}
+		k := name + "\x00" + local
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, [2]string{name, local})
+		}
+	}
+	for _, m := range esmExportListRE.FindAllStringSubmatch(source, -1) {
+		for _, part := range strings.Split(m[1], ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			local, name, ok := strings.Cut(part, " as ")
+			if !ok {
+				local, name = part, part
+			}
+			add(strings.TrimSpace(name), strings.TrimSpace(local))
+		}
+	}
+	for _, m := range esmExportAliasRE.FindAllStringSubmatch(source, -1) {
+		add(m[1], m[1])
+	}
+	for _, fn := range ExportedFunctions(path, source) {
+		add(fn.Name, fn.Name)
+	}
+	return out
+}

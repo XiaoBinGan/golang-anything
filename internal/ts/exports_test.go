@@ -55,3 +55,14 @@ func TestCommonJSLocals(t *testing.T) {
 		t.Fatalf("got=%v", got)
 	}
 }
+
+func TestExportLocals(t *testing.T) {
+	got := ExportLocals("x.ts", "const a = 1; export { a as b };\nexport function f() {}\n")
+	seen := map[string]bool{}
+	for _, p := range got {
+		seen[p[0]+":"+p[1]] = true
+	}
+	if !seen["b:a"] || !seen["f:f"] {
+		t.Fatalf("got=%v", got)
+	}
+}
