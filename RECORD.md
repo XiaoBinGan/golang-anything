@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（616 条）
+## 四、让检查本身可信（620 条）
 
+- **profile: run live Go test cpuprofile workloads**
+  - 源码级迁移：profile Go live：识别 go test workload、注入 -cpuprofile、读取 pprof 并映射源文件/单元；拒绝非 test Go 命令与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port ADR journal parsing and validation**
+  - 源码级迁移：obligations ADR：Markdown 段落/代码围栏解析、ADR-NNN 查找/下一 ID、渲染、写前验证、UTC 日历与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: wire HTTP routes and dispatch them before the proxy**
+  - 源码级迁移：frontdoor HTTP 路由：HTTPMux 匹配/参数/kill switch、WireRoute(s) 状态注册、ServerOptions.Routes 分发、CLI --route/--call 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: adapt Go crate checks to SweepHost**
+  - 源码级迁移：harness SweepHost：Go crate manifest/cases/contract/fingerprint/快照/构建/新鲜度/锁适配，Timings 注入与完整 RunSweep 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port strict fallback journal reader**
   - 源码级迁移：obligations fallback journal：严格 JSONL 读取、未知/重复键和类型错误、CLI/HTTP/skipped/truncated identity、FNV ID、Served/Summary/StoredLine、MergeFallbacks 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

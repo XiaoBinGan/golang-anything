@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **profile: run live Go test cpuprofile workloads**：profile Go live：识别 go test workload、注入 -cpuprofile、读取 pprof 并映射源文件/单元；拒绝非 test Go 命令与测试。
+- **obligations: port ADR journal parsing and validation**：obligations ADR：Markdown 段落/代码围栏解析、ADR-NNN 查找/下一 ID、渲染、写前验证、UTC 日历与测试。
+- **frontdoor: wire HTTP routes and dispatch them before the proxy**：frontdoor HTTP 路由：HTTPMux 匹配/参数/kill switch、WireRoute(s) 状态注册、ServerOptions.Routes 分发、CLI --route/--call 与测试。
+- **harness: adapt Go crate checks to SweepHost**：harness SweepHost：Go crate manifest/cases/contract/fingerprint/快照/构建/新鲜度/锁适配，Timings 注入与完整 RunSweep 测试。
 - **obligations: port strict fallback journal reader**：obligations fallback journal：严格 JSONL 读取、未知/重复键和类型错误、CLI/HTTP/skipped/truncated identity、FNV ID、Served/Summary/StoredLine、MergeFallbacks 与测试。
 - **recording: port verify options, settings, loosening and snapshots**：recording verify/settings：VerifyOptions/Manifest/Verify、snapshot FNV/SHA 摘要、Settings/Save/PutBack、Loosening、stale/tamper/legacy 诊断与测试。
 - **feat(fuzz): add time-budgeted multi-round runs**：fuzz 多轮：--time 时间预算、轮次 seed 增量、跨轮去重/fresh 过滤、结果 rounds、预算/错误/空轮调度与测试。
