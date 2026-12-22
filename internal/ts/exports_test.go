@@ -32,3 +32,10 @@ func TestReexports(t *testing.T) {
 		t.Fatalf("rs=%+v", rs)
 	}
 }
+
+func TestLocalTypes(t *testing.T) {
+	ts := LocalTypes("x.ts", "export type Id = string;\ninterface User { id: string; }\n")
+	if len(ts) != 2 || ts[0].Name != "Id" || !ts[0].Alias || ts[1].Name != "User" {
+		t.Fatalf("ts=%+v", ts)
+	}
+}

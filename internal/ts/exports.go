@@ -108,3 +108,18 @@ func Reexports(path, source string) []ReExport {
 	}
 	return out
 }
+
+var typeAliasRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?type\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(.+)$`)
+var interfaceRE = regexp.MustCompile(`(?m)^\s*(?:export\s+)?interface\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\{([^}]*)\}`)
+
+// LocalTypes scans top-level type aliases and interfaces into LocalType entries.
+func LocalTypes(path, source string) []LocalType {
+	var out []LocalType
+	for _, m := range typeAliasRE.FindAllStringSubmatch(source, -1) {
+		out = append(out, LocalType{Name: m[1], Text: strings.TrimSpace(m[2]), Alias: true})
+	}
+	for _, m := range interfaceRE.FindAllStringSubmatch(source, -1) {
+		out = append(out, LocalType{Name: m[1], Text: "{" + m[2] + "}"})
+	}
+	return out
+}
