@@ -125,3 +125,267 @@ func miseNodeVersion(text string) string {
 	}
 	return ""
 }
+
+// ParseVersion parses a three-component Node version (v prefix and prerelease/build suffix allowed).
+func ParseVersion(text string) ([3]uint64, bool) {
+	p, ok := partialVersion(strings.TrimSpace(text))
+	if !ok || len(p) != 3 {
+		return [3]uint64{}, false
+	}
+	return padVersion(p), true
+}
+
+// Satisfies reports whether version matches a Node semver range. ok is false for unreadable ranges.
+func Satisfies(version [3]uint64, rangeText string) (bool, bool) {
+	any := false
+	for _, alt := range strings.Split(rangeText, "||") {
+		holds, ok := alternativeHolds(version, strings.TrimSpace(alt))
+		if !ok {
+			return false, false
+		}
+		any = any || holds
+	}
+	return any, true
+}
+
+func satisfiesToolVersions(version [3]uint64, rangeText string) (bool, bool) {
+	allReadable := true
+	for _, alt := range strings.Split(rangeText, " || ") {
+		holds, ok := alternativeHolds(version, alt)
+		if !ok {
+			allReadable = false
+			continue
+		}
+		if holds {
+			return true, true
+		}
+	}
+	return false, allReadable
+}
+
+func hasPrerelease(s string) bool { return strings.ContainsAny(s, "-+") }
+
+func alternativeHolds(v [3]uint64, text string) (bool, bool) {
+	if low, high, ok := strings.Cut(text, " - "); ok {
+		lp, ok1 := partialVersion(strings.TrimSpace(low))
+		if !ok1 {
+			return false, false
+		}
+		hp, ok2 := partialVersion(strings.TrimSpace(high))
+		if !ok2 {
+			return false, false
+		}
+		if !versionGE(v, padVersion(lp)) {
+			return false, true
+		}
+		if len(hp) == 3 {
+			if hasPrerelease(strings.TrimSpace(high)) {
+				return versionLT(v, padVersion(hp)), true
+			}
+			return versionLE(v, padVersion(hp)), true
+		}
+		if len(hp) == 0 {
+			return true, true
+		}
+		if b, ok := bumpVersion(hp); ok {
+			return versionLT(v, b), true
+		}
+		return true, true
+	}
+	tokens := []string{}
+	pending := ""
+	for _, word := range strings.Fields(text) {
+		if onlyOps(word) {
+			pending += word
+			continue
+		}
+		tokens = append(tokens, pending+word)
+		pending = ""
+	}
+	if pending != "" {
+		return false, false
+	}
+	holds := true
+	for _, tok := range tokens {
+		h, ok := comparatorHolds(v, tok)
+		if !ok {
+			return false, false
+		}
+		holds = holds && h
+	}
+	return holds, true
+}
+
+func onlyOps(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !strings.ContainsRune("<>=", r) && r != '^' && r != '~' {
+			return false
+		}
+	}
+	return true
+}
+
+func comparatorHolds(v [3]uint64, token string) (bool, bool) {
+	split := 0
+	for split < len(token) && strings.ContainsRune("<=>^~", rune(token[split])) {
+		split++
+	}
+	op, rest := token[:split], token[split:]
+	p, ok := partialVersion(rest)
+	if !ok {
+		return false, false
+	}
+	low := padVersion(p)
+	if len(p) == 3 && v == low && hasPrerelease(rest) {
+		switch op {
+		case ">", ">=", "~", "~>", "^":
+			return true, true
+		case "<", "<=", "", "=":
+			return false, true
+		}
+		return false, false
+	}
+	switch op {
+	case ">=":
+		return versionGE(v, low), true
+	case ">":
+		if len(p) == 3 {
+			return versionGT(v, low), true
+		}
+		return len(p) > 0 && func() bool { b, ok := bumpVersion(p); return ok && versionGE(v, b) }(), true
+	case "<":
+		return len(p) > 0 && versionLT(v, low), true
+	case "<=":
+		if len(p) == 3 {
+			return versionLE(v, low), true
+		}
+		if len(p) == 0 {
+			return true, true
+		}
+		if b, ok := bumpVersion(p); ok {
+			return versionLT(v, b), true
+		}
+		return true, true
+	case "", "=":
+		if len(p) == 3 {
+			return v == low, true
+		}
+		if len(p) == 0 {
+			return true, true
+		}
+		if b, ok := bumpVersion(p); ok {
+			return versionGE(v, low) && versionLT(v, b), true
+		}
+		return versionGE(v, low), true
+	case "~", "~>":
+		if len(p) == 0 {
+			return true, true
+		}
+		n := len(p)
+		if n > 2 {
+			n = 2
+		}
+		if b, ok := bumpVersion(p[:n]); ok {
+			return versionGE(v, low) && versionLT(v, b), true
+		}
+		return versionGE(v, low), true
+	case "^":
+		if len(p) == 0 {
+			return true, true
+		}
+		keep := len(p)
+		for i, x := range p {
+			if x != 0 {
+				keep = i + 1
+				break
+			}
+		}
+		if keep > len(p) {
+			keep = len(p)
+		}
+		if b, ok := bumpVersion(p[:keep]); ok {
+			return versionGE(v, low) && versionLT(v, b), true
+		}
+		return versionGE(v, low), true
+	}
+	return false, false
+}
+
+func partialVersion(text string) ([]uint64, bool) {
+	text = strings.TrimPrefix(strings.TrimPrefix(text, "v"), "V")
+	if i := strings.IndexAny(text, "-+"); i >= 0 {
+		text = text[:i]
+	}
+	if text == "" {
+		return nil, true
+	}
+	parts := strings.Split(text, ".")
+	if len(parts) > 3 {
+		return nil, false
+	}
+	var out []uint64
+	for _, part := range parts {
+		if part == "x" || part == "X" || part == "*" {
+			break
+		}
+		var n uint64
+		if part == "" {
+			return nil, false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return nil, false
+			}
+			n = n*10 + uint64(r-'0')
+		}
+		out = append(out, n)
+	}
+	return out, true
+}
+
+func padVersion(p []uint64) [3]uint64 {
+	var out [3]uint64
+	for i := 0; i < len(p) && i < 3; i++ {
+		out[i] = p[i]
+	}
+	return out
+}
+func versionGE(a, b [3]uint64) bool {
+	return a[0] > b[0] || (a[0] == b[0] && (a[1] > b[1] || (a[1] == b[1] && a[2] >= b[2])))
+}
+func versionGT(a, b [3]uint64) bool { return !versionLE(a, b) }
+func versionLE(a, b [3]uint64) bool { return versionGE(b, a) }
+func versionLT(a, b [3]uint64) bool { return !versionGE(a, b) }
+func bumpVersion(p []uint64) ([3]uint64, bool) {
+	out := padVersion(p)
+	max := ^uint64(0)
+	if len(p) == 0 {
+		return [3]uint64{max, max, max}, true
+	}
+	n := len(p)
+	if out[n-1] == max {
+		carried := false
+		for i := n - 2; i >= 0; i-- {
+			if out[i] != max {
+				out[i]++
+				for j := i + 1; j < 3; j++ {
+					out[j] = 0
+				}
+				carried = true
+				break
+			}
+		}
+		if !carried {
+			return [3]uint64{}, false
+		}
+	} else {
+		out[n-1]++
+	}
+	for i := n; i < 3; i++ {
+		out[i] = 0
+	}
+	return out, true
+}
