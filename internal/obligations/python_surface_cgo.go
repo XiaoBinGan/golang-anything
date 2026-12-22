@@ -35,6 +35,8 @@ func scanPythonSurface(path, source string) (pythonScan, bool) {
 	}
 	ctx := newPythonContext(path, []byte(source), root)
 	ctx.readImports()
+	ctx.readPythonMounts()
+	ctx.readDjangoRoutes()
 	ctx.walk(ctx.root, ctx.root.ID(), false)
 	ctx.finish()
 	return ctx.out, true
@@ -59,6 +61,12 @@ type pythonContext struct {
 	parents map[uintptr]uintptr
 	// clickDefs remembers locally declared click commands/groups by function name.
 	clickDefs map[string]pythonClickDef
+	// typer holds the bounded Typer application state, resolved at the end of the file.
+	typer *pyTyperState
+	// functions maps locally defined function names to their definitions for typer.run.
+	functions map[string]*sitter.Node
+	// mounts holds the composed Blueprint/APIRouter prefixes read once before the walk.
+	mounts *pyMountState
 	// seenUnresolvedOnePerFunction prevents one dynamic call from being reported at every nested
 	// traversal. It is keyed by scope and family/reason, not by a count.
 	reported map[string]bool
@@ -73,14 +81,16 @@ const (
 	pyGetenv
 	pyWeb
 	pyClickGroup
+	pyTyper
 )
 
 type pythonVar struct {
 	kind    pythonVarKind
 	command string // argparse command path that owns flags; empty is the root parser
-	web     string // flask, fastapi
-	prefix  string // APIRouter constructor prefix, when literal
+	web     string // flask, fastapi, starlette, aiohttp, typer
+	prefix  string // Blueprint/APIRouter constructor prefix, when literal
 	click   string // click group path for a locally declared command
+	name    string // key of a tracked web container or Typer application
 }
 
 type pythonClickDef struct {
@@ -98,6 +108,8 @@ func newPythonContext(path string, source []byte, root *sitter.Node) *pythonCont
 		vars:      map[uintptr]map[string]pythonVar{},
 		parents:   map[uintptr]uintptr{},
 		clickDefs: map[string]pythonClickDef{},
+		functions: map[string]*sitter.Node{},
+		typer:     newPyTyperState(),
 		reported:  map[string]bool{},
 	}
 }
@@ -322,6 +334,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 	case "function_definition":
 		if name := pyField(n, "name"); name != nil {
 			c.setPlainBinding(scope, pyText(name, c.source))
+			c.functions[pyText(name, c.source)] = n
 		}
 		body := pyField(n, "body")
 		if body != nil {
@@ -403,7 +416,13 @@ func (c *pythonContext) assignment(n *sitter.Node, scope uintptr) {
 	name := pyText(left, c.source)
 	c.setPlainBinding(scope, name)
 	if v, ok := c.value(right, scope); ok {
+		if (v.kind == pyWeb || v.kind == pyTyper) && v.name == "" {
+			v.name = name
+		}
 		c.setVar(scope, name, v)
+		if v.kind == pyTyper {
+			c.typerAppConstructor(right, name)
+		}
 	}
 }
 
@@ -426,6 +445,17 @@ func (c *pythonContext) value(n *sitter.Node, scope uintptr) (pythonVar, bool) {
 		}
 	case "call":
 		return c.callValue(n, scope)
+	case "attribute":
+		attr := pyField(n, "attribute")
+		obj := pyField(n, "object")
+		if attr != nil && obj != nil {
+			switch pyText(attr, c.source) {
+			case "router", "routes":
+				if base, ok := c.value(obj, scope); ok && base.kind == pyWeb {
+					return base, true
+				}
+			}
+		}
 	}
 	return pythonVar{}, false
 }
@@ -437,28 +467,36 @@ func (c *pythonContext) callValue(call *sitter.Node, scope uintptr) (pythonVar, 
 	case "argparse.ArgumentParser":
 		c.out.HasCLI = true
 		return pythonVar{kind: pyParser}, true
-	case "typer.Typer":
-		c.unresolved(FamilyCommand, pyLine(call), "typer is not followed by this bounded command detector")
-		c.unresolved(FamilyFlag, pyLine(call), "typer is not followed by this bounded command detector")
-		return pythonVar{}, false
-	case "flask.Blueprint", "quart.Blueprint":
-		c.recognised(FamilyRoute, routeLibrary(q))
-		c.out.HasServer = true
-		c.unresolved(FamilyRoute, pyLine(call), "Blueprint routes are not followed by this bounded detector")
-		return pythonVar{}, false
-	case "flask.Flask", "flask.Quart", "quart.Quart", "fastapi.FastAPI", "fastapi.APIRouter":
-		c.recognised(FamilyRoute, routeLibrary(q))
-		c.out.HasServer = true
-		if q == "fastapi.FastAPI" && c.args(call).keyword("root_path") != nil {
-			c.unresolved(FamilyRoute, pyLine(call), "routes are mounted under a prefix (root_path); listed paths under it are relative")
-		}
-		v := pythonVar{kind: pyWeb, web: routeLibrary(q)}
-		if q == "fastapi.APIRouter" {
-			if lit := c.keywordLiteral(call, "prefix"); lit != nil {
+	}
+	if con, ok := c.constructorOf(call); ok {
+		switch con.library + "." + con.name {
+		case "typer.Typer":
+			c.recognised(FamilyCommand, "typer")
+			c.recognised(FamilyFlag, "typer")
+			return pythonVar{kind: pyTyper, web: "typer"}, true
+		case "flask.Blueprint", "quart.Blueprint":
+			c.recognised(FamilyRoute, "flask")
+			c.out.HasServer = true
+			v := pythonVar{kind: pyWeb, web: "flask"}
+			if lit := c.keywordLiteral(call, "url_prefix"); lit != nil {
 				v.prefix = *lit
 			}
+			return v, true
+		case "flask.Flask", "flask.Quart", "quart.Quart", "fastapi.FastAPI", "fastapi.APIRouter",
+			"starlette.Starlette", "starlette.Router", "aiohttp.Application", "aiohttp.RouteTableDef":
+			c.recognised(FamilyRoute, routeLibrary(con.head+"."+con.name))
+			c.out.HasServer = true
+			if con.library == "fastapi" && con.name == "FastAPI" && c.args(call).keyword("root_path") != nil {
+				c.unresolved(FamilyRoute, pyLine(call), "routes are mounted under a prefix (root_path); listed paths under it are relative")
+			}
+			v := pythonVar{kind: pyWeb, web: routeLibrary(con.head + "." + con.name)}
+			if con.name == "APIRouter" {
+				if lit := c.keywordLiteral(call, "prefix"); lit != nil {
+					v.prefix = *lit
+				}
+			}
+			return v, true
 		}
-		return v, true
 	}
 	// `argparse.ArgumentParser as AP` and `from argparse import ArgumentParser` have already been
 	// qualified to argparse.ArgumentParser. Constructors are matched above.
@@ -496,17 +534,21 @@ func (c *pythonContext) callValue(call *sitter.Node, scope uintptr) (pythonVar, 
 }
 
 func routeLibrary(q string) string {
-	switch {
-	case q == "argparse.ArgumentParser":
-		return ""
-	case len(q) >= 5 && q[:5] == "typer":
+	switch pythonModuleHead(q) {
+	case "typer":
 		return "typer"
-	case len(q) >= 4 && q[:4] == "flask":
+	case "flask":
 		return "flask"
-	case len(q) >= 5 && q[:5] == "quart":
+	case "quart":
 		return "flask"
-	case len(q) >= 7 && q[:7] == "fastapi":
+	case "fastapi":
 		return "fastapi"
+	case "starlette":
+		return "starlette"
+	case "aiohttp":
+		return "aiohttp"
+	case "django":
+		return "django"
 	}
 	return ""
 }
@@ -542,11 +584,11 @@ func pyFirstErrorLine(root *sitter.Node) uint32 {
 }
 
 // noteUnsupportedImport records a module the bounded reader knows declares a surface but does not
-// enumerate. argparse and click are followed below; typer is deliberately listed as unsupported.
+// enumerate. argparse, click and Typer are followed; the remaining parsers and servers are sites.
 func (c *pythonContext) noteUnsupportedImport(module string, line uint32) {
 	head := pythonModuleHead(module)
 	for _, parser := range pythonUnsupportedParsers {
-		if head != parser || parser == "argparse" || parser == "click" {
+		if head != parser || parser == "argparse" || parser == "click" || parser == "typer" {
 			continue
 		}
 		reason := "arguments are parsed by " + parser + ", which this bounded detector does not follow"
@@ -554,7 +596,7 @@ func (c *pythonContext) noteUnsupportedImport(module string, line uint32) {
 		c.unresolved(FamilyFlag, line, reason)
 	}
 	for _, server := range pythonUnsupportedRoutes {
-		if head != server {
+		if head != server || head == "django" || head == "starlette" || head == "aiohttp" {
 			continue
 		}
 		c.unresolved(FamilyRoute, line, "routes are declared with "+server+", which this bounded detector does not follow")

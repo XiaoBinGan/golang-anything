@@ -36,6 +36,8 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 		c.recognised(FamilyEnv, "os")
 		c.unresolved(FamilyEnv, pyLine(n), "the whole environment is read, not named variables")
 	}
+	c.typerCallSite(n, scope, inMain)
+	c.qualifiedRouteCall(n, scope)
 	// A supported web object's registration methods are either enumerated or filed as an
 	// unenumerated route. Decorators are the common form; these calls cover add_url_rule,
 	// add_api_route, include_router and mount.
@@ -45,6 +47,13 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 		if obj != nil && methodNode != nil {
 			if v, ok := c.value(obj, scope); ok && v.kind == pyWeb {
 				c.webMethod(n, v, pyText(methodNode, c.source), scope)
+			}
+			if v, ok := c.value(obj, scope); ok && v.kind == pyTyper {
+				if method := pyText(methodNode, c.source); method == "add_typer" {
+					if key, ok := c.typerReceiver(obj, scope); ok {
+						c.typerLink(n, key, scope)
+					}
+				}
 			}
 			if v, ok := c.value(obj, scope); ok && (v.kind == pyParser || v.kind == pySubparsers) {
 				c.argparseMethod(n, v, pyText(methodNode, c.source), scope)
@@ -344,6 +353,9 @@ func (c *pythonContext) clickDecorators(decorators []*sitter.Node, fnName string
 		case q == "click.command" || q == "click.group":
 			info.command = &pyClickCommand{kind: method, name: fnName, line: pyLine(expr), call: expr}
 		case method == "command" || method == "group":
+			if v, ok := c.value(obj, scope); ok && v.kind == pyTyper {
+				continue
+			}
 			if name := c.pyIdentifier(obj); name != "" {
 				if def, ok := c.clickDefs[name]; ok && def.isGroup {
 					info.command = &pyClickCommand{kind: method, name: fnName, parent: name, line: pyLine(expr), call: expr}

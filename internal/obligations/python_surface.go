@@ -1,11 +1,11 @@
 package obligations
 
 // This file is a bounded port of upstream src/obligations/python.rs and its surface readers. It
-// reads Python with tree-sitter and reports four families: argparse and click commands and flags,
-// Flask/FastAPI route decorators, and os environment reads. It also records the CLI/server
-// entry-point evidence the registry uses when a family found nothing. Typer, Django, mounted
-// prefixes and the remaining upstream detectors are intentionally not claimed here; imports of
-// the parsers and servers this reader does not follow become unresolved sites instead.
+// reads Python with tree-sitter and reports four families: argparse, click and Typer commands and
+// flags, Flask/FastAPI/Starlette/Django/aiohttp routes (including Blueprint and include_router
+// prefixes), and os environment reads. It also records the CLI/server entry-point evidence the
+// registry uses when a family found nothing. Remaining parsers, servers and mount forms are not
+// claimed here; imports of what the reader does not follow become unresolved sites instead.
 
 import "strings"
 
