@@ -3806,6 +3806,9 @@ func runProfile(args []string) error {
 	fs := flag.NewFlagSet("profile", flag.ExitOnError)
 	command := fs.String("command", "", "the workload: a script node runs, with its arguments")
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
+	pprofPath := fs.String("pprof", "", "import a symbolized Go pprof CPU profile (protobuf, optionally gzip); - reads stdin")
+	language := fs.String("lang", "", "source language for --pprof; auto-detected when empty")
+	stripPrefix := fs.String("strip-prefix", "", "map a --pprof source directory such as /app onto the repository")
 	top := fs.Int("top", 12, "hot functions to show")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
 	jsonOut := fs.Bool("json", false, "print the profile as JSON")
@@ -3815,6 +3818,31 @@ func runProfile(args []string) error {
 	}
 	if len(workload) == 0 {
 		workload = strings.Fields(*command)
+	}
+	if *pprofPath != "" {
+		if len(workload) != 0 {
+			return fmt.Errorf("profile accepts either --pprof or a workload, not both")
+		}
+		rep, err := profile.Import(profile.ImportOptions{
+			Repo: fs.Arg(0), Path: *pprofPath, Language: *language,
+			StripPrefix: *stripPrefix, Top: *top,
+		})
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			raw, err := json.MarshalIndent(rep, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		fmt.Print(rep.Markdown())
+		return nil
+	}
+	if *language != "" || *stripPrefix != "" {
+		return fmt.Errorf("--lang and --strip-prefix require --pprof")
 	}
 	var nodeArgs []string
 	if *nodeArg != "" {

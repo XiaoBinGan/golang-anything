@@ -38,9 +38,10 @@ type Hot struct {
 	File     string   `json:"file"`
 	Line     int      `json:"line"`
 	SelfMS   float64  `json:"self_ms,omitempty"`
-	TotalMS  float64  `json:"total_ms,omitempty"` // inclusive time, when the profiler reports it
-	Calls    int64    `json:"calls,omitempty"`    // calls, when the profiler counts them
-	Share    float64  `json:"share"`
+	TotalMS  float64  `json:"total_ms,omitempty"`  // inclusive time, when the profiler reports it
+	TotalPct float64  `json:"total_pct,omitempty"` // inclusive share of the whole run, when measurable
+	Calls    int64    `json:"calls,omitempty"`     // calls, when the profiler counts them
+	Share    float64  `json:"share"`               // self share of the whole run
 	Callers  []Caller `json:"callers,omitempty"`
 	Above    []Above  `json:"above,omitempty"` // hot ancestors proven by a complete call graph
 	Unit     string   `json:"unit,omitempty"`
@@ -49,14 +50,24 @@ type Hot struct {
 
 // Report is what a profile run found.
 type Report struct {
-	Command []string `json:"command"`
-	Seconds float64  `json:"seconds"`
-	Samples int      `json:"samples"`
-	Hot     []Hot    `json:"hot"`
-	Units   int      `json:"units"`
-	Written string   `json:"cpuprofile"`
-	Nesting *Nesting `json:"nesting,omitempty"` // whether Hot.Above is proven by the run's call graph
-	Notes   []string `json:"notes,omitempty"`
+	Command []string   `json:"command"`
+	Seconds float64    `json:"seconds"`
+	TotalMS float64    `json:"total_ms,omitempty"` // whole measured run, including code outside the repository
+	RepoPct float64    `json:"repo_pct,omitempty"` // share of self time in the repository's own code
+	Samples int        `json:"samples"`
+	Hot     []Hot      `json:"hot"`
+	Units   int        `json:"units"`
+	Written string     `json:"cpuprofile"`
+	Nesting *Nesting   `json:"nesting,omitempty"` // whether Hot.Above is proven by the run's call graph
+	Pprof   *PprofInfo `json:"pprof,omitempty"`   // present for an imported pprof CPU profile
+	Notes   []string   `json:"notes,omitempty"`
+}
+
+// PprofInfo describes the sample semantics and limits of an offline pprof import.
+type PprofInfo struct {
+	DurationMS *float64 `json:"duration_ms"`
+	SampleType string   `json:"sample_type"`
+	Warnings   []string `json:"warnings"`
 }
 
 // Run profiles the workload and maps its hot functions onto the plan's units.
@@ -343,10 +354,17 @@ func Run(opts Options) (Report, error) {
 		hot, samples = summarise(prof, repo)
 	}
 	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting}
+	annotateUnits(repo, &rep, opts.Top)
+	return rep, nil
+}
+
+// annotateUnits links the hot functions to the plan's units. A profiler may name machine-code
+// symbols without a source file; those rows are matched by export name before filtering.
+func annotateUnits(repo string, rep *Report, top int) {
 	plan, err := analyze.Run(repo)
 	if err != nil {
 		rep.Notes = append(rep.Notes, "could not read the plan: "+err.Error())
-		return rep, nil
+		return
 	}
 	rep.Units = len(plan.Units)
 	byUnit := map[string]analyze.Unit{}
@@ -446,6 +464,7 @@ func Run(opts Options) (Report, error) {
 			}
 		}
 	}
+	// Rows whose frames could not be mapped to a source file are not actionable.
 	kept := rep.Hot[:0]
 	for _, h := range rep.Hot {
 		if h.File != "" {
@@ -453,10 +472,9 @@ func Run(opts Options) (Report, error) {
 		}
 	}
 	rep.Hot = kept
-	if opts.Top > 0 && len(rep.Hot) > opts.Top {
-		rep.Hot = rep.Hot[:opts.Top]
+	if top > 0 && len(rep.Hot) > top {
+		rep.Hot = rep.Hot[:top]
 	}
-	return rep, nil
 }
 
 // kotlinFacadeUnit maps a Kotlin file-facade class frame back to its .kt unit: "MKt.java" -> the unit
@@ -629,6 +647,13 @@ func runWithTimeout(cmd *exec.Cmd, timeout time.Duration) error {
 func (r Report) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d samples over %.2fs: `%s`\n\n", r.Samples, r.Seconds, strings.Join(r.Command, " "))
+	if r.Pprof != nil {
+		fmt.Fprintf(&b, "Sampled CPU: %.1f ms total; %.1f%% in the repository's own code.\n", r.TotalMS, r.RepoPct)
+		if r.Pprof.DurationMS != nil {
+			fmt.Fprintf(&b, "Recorded wall duration %.1f ms.\n", *r.Pprof.DurationMS)
+		}
+		b.WriteString("\n")
+	}
 	if len(r.Hot) == 0 {
 		b.WriteString("Nothing in the repository ran: the workload never reached its own code.\n")
 		for _, n := range r.Notes {
@@ -636,7 +661,11 @@ func (r Report) Markdown() string {
 		}
 		return b.String()
 	}
-	b.WriteString("| Function | Where | Share | Unit | Port? |\n| --- | --- | ---: | --- | --- |\n")
+	if r.Pprof != nil {
+		b.WriteString("| Function | Where | Total | Self | Unit | Port? |\n| --- | --- | ---: | ---: | --- | --- |\n")
+	} else {
+		b.WriteString("| Function | Where | Share | Unit | Port? |\n| --- | --- | ---: | --- | --- |\n")
+	}
 	for _, h := range r.Hot {
 		port := "yes"
 		switch {
@@ -645,8 +674,13 @@ func (r Report) Markdown() string {
 		case h.Unit == "":
 			port = "not part of a unit"
 		}
-		fmt.Fprintf(&b, "| `%s` | `%s:%d` | %.1f%% | %s | %s |\n",
-			h.Function, h.File, h.Line, h.Share, orDash(h.Unit), esc(port))
+		if r.Pprof != nil {
+			fmt.Fprintf(&b, "| `%s` | `%s:%d` | %.1f%% (%.1f ms) | %.1f ms | %s | %s |\n",
+				h.Function, h.File, h.Line, h.TotalPct, h.TotalMS, h.SelfMS, orDash(h.Unit), esc(port))
+		} else {
+			fmt.Fprintf(&b, "| `%s` | `%s:%d` | %.1f%% | %s | %s |\n",
+				h.Function, h.File, h.Line, h.Share, orDash(h.Unit), esc(port))
+		}
 	}
 	if r.Nesting != nil {
 		if r.Nesting.Status == nestingComplete {
