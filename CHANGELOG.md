@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: honor the anneal setting instead of ignoring it**：gate anneal：off 静默、report 说明未检查 Anneal、require 失败与审计 check；gate-settings 校验与端到端测试。
+- **obligations: port bounded TS hand-written and file-convention routes**：obligations TS manual：Next/SvelteKit/server/app 文件路由 unresolved、手写 path/URL 比较路由检测、框架运行时门控与测试。
+- **recording: port legacy verdict, runtime notes and save helpers**：recording verify：legacy closure/verdict、RuntimeIdentity/timezone notes、enable block stripping、SaveFingerprint/SaveRecordedFrom 原子保存与测试。
 - **feat(gate): report and block hand-written stdlib copies**：gate stdlib copies：7 类常见手写 stdlib routine 的 original/port 行级匹配、settings 开关/note、audit 与失败命令；新增排除/误报与端到端测试。
 - **gate: check budgets against the last bench**：gate budgets：未超预算设置与 last-bench、max_times_original/max_ms、无/过期/未计时提示、源版本哈希、bench 保存与端到端测试。
 - **obligations: port bounded TypeScript leak detector**：obligations TS leaks：跨 Env/Command/Flag 的 process 别名/export/import 泄露、env/argv/parser 对象逃逸与 consumed 过滤测试。

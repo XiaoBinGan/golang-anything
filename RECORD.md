@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（673 条）
+## 四、让检查本身可信（676 条）
 
+- **gate: honor the anneal setting instead of ignoring it**
+  - 源码级迁移：gate anneal：off 静默、report 说明未检查 Anneal、require 失败与审计 check；gate-settings 校验与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TS hand-written and file-convention routes**
+  - 源码级迁移：obligations TS manual：Next/SvelteKit/server/app 文件路由 unresolved、手写 path/URL 比较路由检测、框架运行时门控与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port legacy verdict, runtime notes and save helpers**
+  - 源码级迁移：recording verify：legacy closure/verdict、RuntimeIdentity/timezone notes、enable block stripping、SaveFingerprint/SaveRecordedFrom 原子保存与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat(gate): report and block hand-written stdlib copies**
   - 源码级迁移：gate stdlib copies：7 类常见手写 stdlib routine 的 original/port 行级匹配、settings 开关/note、audit 与失败命令；新增排除/误报与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
