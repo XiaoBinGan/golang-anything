@@ -252,3 +252,73 @@ func TestVerifyNotesAnOriginalThatIsNotFound(t *testing.T) {
 		t.Fatalf("notes = %#v, want the skipped stale check", v.Notes)
 	}
 }
+
+func TestFingerprintAndSnapshotManifestCoverStaticImports(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "src", "a.ts"),
+		"import { helper } from \"../util\"\nexport function f(x: number) { return helper(x) }\n")
+	writeTestFile(t, filepath.Join(root, "util.ts"), "export const helper = (x: number) => x + 1\n")
+	manifest := VerifyManifest{
+		InspectionManifest: InspectionManifest{Language: LangTS},
+		Root:               root,
+		Unit:               "src/a.ts",
+		Files:              []string{"src/a.ts"},
+	}
+	snapshot, ok := SnapshotManifest(manifest)
+	if !ok {
+		t.Fatal("SnapshotManifest failed for a readable unit")
+	}
+	want, err := SnapshotOf(root, []string{"src/a.ts"}, LangTS)
+	if err != nil {
+		t.Fatalf("SnapshotOf: %v", err)
+	}
+	if snapshot.Hash != want.Hash || snapshot.Files != want.Files || snapshot.Files != 2 {
+		t.Fatalf("SnapshotManifest = %#v, want the imported snapshot %#v", snapshot, want)
+	}
+	if len(snapshot.Digests) != 2 || snapshot.Digests["util.ts"] == "" {
+		t.Fatalf("SnapshotManifest digests = %#v, want the unit and its import", snapshot.Digests)
+	}
+	hash, files, ok := Fingerprint(manifest)
+	if !ok || hash != snapshot.Hash || files != snapshot.Files {
+		t.Fatalf("Fingerprint = %q, %d, %t; want %q, %d, true", hash, files, ok, snapshot.Hash, snapshot.Files)
+	}
+	writeTestFile(t, filepath.Join(root, "util.ts"), "export const helper = (x: number) => x - 1\n")
+	changed, ok := SnapshotManifest(manifest)
+	if !ok || changed.Hash == snapshot.Hash || changed.Digests["util.ts"] == snapshot.Digests["util.ts"] {
+		t.Fatalf("a changed import kept the snapshot: before=%#v after=%#v", snapshot, changed)
+	}
+}
+
+func TestFingerprintAndSnapshotManifestRefuseAMissingUnit(t *testing.T) {
+	manifest := VerifyManifest{
+		InspectionManifest: InspectionManifest{Language: LangTS},
+		Root:               t.TempDir(),
+		Unit:               "src/missing.ts",
+	}
+	if snapshot, ok := SnapshotManifest(manifest); ok || snapshot.Hash != "" || snapshot.Files != 0 {
+		t.Fatalf("SnapshotManifest on a missing unit = %#v, %t", snapshot, ok)
+	}
+	if hash, files, ok := Fingerprint(manifest); ok || hash != "" || files != 0 {
+		t.Fatalf("Fingerprint on a missing unit = %q, %d, %t", hash, files, ok)
+	}
+}
+
+func TestIsStaleProblemSeparatesStaleRecordingsFromOtherDamage(t *testing.T) {
+	for _, problem := range []string{
+		"src changed since it was recorded (changed: src/a.ts): re-run `rust-anything record`",
+		"the recording's fingerprint does not cover (libs/helper.ts)",
+	} {
+		if !IsStaleProblem(problem) {
+			t.Errorf("IsStaleProblem(%q) = false, want true", problem)
+		}
+	}
+	for _, problem := range []string{
+		"cases.jsonl changed since `record` wrote it: its 2 recorded lines were edited or removed",
+		"recorded-from.json is missing or unreadable",
+		"no recorded case for f: a port nothing checks proves nothing",
+	} {
+		if IsStaleProblem(problem) {
+			t.Errorf("IsStaleProblem(%q) = true, want false", problem)
+		}
+	}
+}

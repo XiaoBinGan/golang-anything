@@ -603,11 +603,18 @@ func runRecord(args []string) error {
 			fnsBefore[c.Fn] = true
 		}
 	}
+	// Recording may change golang-anything.json, pinned.json and the pinned helper before it
+	// fails. Keep the old copies so a failed record leaves the previous recording's settings
+	// intact instead of blessing a half-applied configuration.
+	settings, err := recording.SaveSettings(crate)
+	if err != nil {
+		return fmt.Errorf("record: %w", err)
+	}
 	sum, err := record.Run(record.Options{
 		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
 	})
 	if err != nil {
-		return err
+		return settings.PutBackAfter(err)
 	}
 	if *inputs != "" {
 		if raw, err := os.ReadFile(*inputs); err == nil {

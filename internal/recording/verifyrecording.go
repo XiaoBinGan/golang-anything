@@ -181,6 +181,34 @@ func Stale(crateDir string, manifest VerifyManifest) string {
 	return staleAgainst(saved, now, manifest, crateDir)
 }
 
+// SnapshotManifest returns the current snapshot of the original a manifest names: the unit's
+// files, the repository files their static imports reach, and for a Go package its first-party
+// module imports. The second result is false when the unit is absent or one of its files cannot
+// be read. Unlike Stale it does not consult recorded-from.json; it is the snapshot
+// SaveFingerprint would write now.
+func SnapshotManifest(manifest VerifyManifest) (Snapshot, bool) {
+	return snapshotForSave(manifest)
+}
+
+// Fingerprint returns the FNV-1a fingerprint and file count SnapshotManifest computes. The third
+// result is false when the original is absent or cannot be read.
+func Fingerprint(manifest VerifyManifest) (hash string, files int, ok bool) {
+	snapshot, ok := SnapshotManifest(manifest)
+	if !ok {
+		return "", 0, false
+	}
+	return snapshot.Hash, snapshot.Files, true
+}
+
+// IsStaleProblem reports whether a verification problem says that the recording no longer
+// describes the original: its files changed since it was recorded, or the legacy fingerprint
+// never covered part of the unit. Callers that group or sort verification problems use it to
+// separate stale recordings from edited cases and other damage.
+func IsStaleProblem(problem string) bool {
+	return strings.Contains(problem, "changed since it was recorded") ||
+		strings.Contains(problem, "the recording's fingerprint does not cover")
+}
+
 // CasesTampered returns why the recorded lines of cases.jsonl are no longer what `record` wrote,
 // or the empty string when they are intact or a recording was made before cases were hashed.
 // Cases appended after the recorded ones are fine.
