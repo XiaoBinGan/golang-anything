@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（698 条）
+## 四、让检查本身可信（699 条）
 
+- **fix: use std:: math functions in C++ recorder**
+  - 修复：C++ recorder 的 NaN/Inf/-0 判定改用 std::isnan/isinf/signbit，避免 Linux CI 中 cmath 仅暴露 std 命名空间导致测试编译失败。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **record: validate C and C++ --inputs values**
   - 源码级迁移：record C/C++ inputs：int/float/bool/String/char 校验、字面量/线值转换、非法行 note、clang/clang++ 端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

@@ -46,10 +46,14 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 	// Emitters, one per return kind: the caller knows what the function returns from the plan's type.
 	b.WriteString("static void emit_int(const char *fn, const char *args, long v) {\n")
 	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%ld}\\n\", fn, args, v);\n}\n")
+	mathPrefix := ""
+	if cpp {
+		mathPrefix = "std::"
+	}
 	b.WriteString("static void emit_float(const char *fn, const char *args, double v) {\n")
-	b.WriteString("\tif (isnan(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"NaN\\\"}}\\n\", fn, args);\n")
-	b.WriteString("\telse if (isinf(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"%s\\\"}}\\n\", fn, args, v > 0 ? \"Infinity\" : \"-Infinity\");\n")
-	b.WriteString("\telse if (v == 0 && signbit(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"-0\\\"}}\\n\", fn, args);\n")
+	b.WriteString("\tif (" + mathPrefix + "isnan(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"NaN\\\"}}\\n\", fn, args);\n")
+	b.WriteString("\telse if (" + mathPrefix + "isinf(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"%s\\\"}}\\n\", fn, args, v > 0 ? \"Infinity\" : \"-Infinity\");\n")
+	b.WriteString("\telse if (v == 0 && " + mathPrefix + "signbit(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"-0\\\"}}\\n\", fn, args);\n")
 	b.WriteString("\telse if (v == (long long) v && fabs(v) < 1e15) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%lld}\\n\", fn, args, (long long) v);\n")
 	b.WriteString("\telse printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%.17g}\\n\", fn, args, v);\n}\n")
 	b.WriteString("static void emit_str(const char *fn, const char *args, const char *v) {\n")
