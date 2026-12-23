@@ -7,6 +7,8 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: port bounded TS package evidence detector**：obligations TS packages：runtime import/require/dynamic/export 采集、Node builtins/KNOWN_INERT、unknown package command/flag/route/env sites、workspace/tsconfig ownership 与测试。
+- **feat(fuzz): replay shadow journals with stable-answer classification**：fuzz journal replay：读取/校验 JSONL、unported/recorded 计数、双次原式稳定答案过滤、--journal/--keep、冲突校验与 CLI 测试。
 - **gate: report port size against original source**：gate size：手写 Go port 与多文件 original 行数对比、3x+50 阈值、排除生成/测试/cmd、audit note 与 review-only 报告及测试。
 - **obligations: detect Python argparse and Typer objects that leak**：obligations Python leaks：argparse/Typer 对象逃逸到未知函数/属性/集合、consumed 形式、本地函数 hand-off、递归/节点预算与测试。
 - **feat(profile): port hotpath replay and exclusive allocation attribution**：profile hotpath：HotpathSchema/Row/Replay/Report、hotpath JSON/replay.json、按函数分配 exclusive、ReplayCases 分类、Markdown 与测试。
