@@ -46,6 +46,7 @@ type Hot struct {
 	ChildPct *float64 `json:"child_pct,omitempty"` // share of inclusive time waiting on synchronous child processes
 	Unit     string   `json:"unit,omitempty"`
 	Portable string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
+	Advice   string   `json:"advice,omitempty"`   // the next step for this row, when the run supports one
 }
 
 // Report is what a profile run found.
@@ -422,16 +423,19 @@ func annotateUnits(repo string, rep *Report, top int) {
 	for _, u := range plan.Units {
 		byUnit[u.ID] = u
 	}
-	for i := range rep.Hot {
-		unit, ok := byUnit[rep.Hot[i].File]
-		if !ok {
-			continue
+	// A Go unit is a package directory and a merged unit can own several files. Index every
+	// file, first unit wins, so a frame in a secondary file is still attributed to its unit.
+	byFile := map[string]analyze.Unit{}
+	for _, u := range plan.Units {
+		for _, file := range u.Files {
+			if _, ok := byFile[file]; !ok {
+				byFile[file] = u
+			}
 		}
-		rep.Hot[i].Unit = unit.ID
-		if unit.Status == "keep" {
-			rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
-		} else if unit.Bridgeable == 0 {
-			rep.Hot[i].Portable = "no export a bridge can carry"
+	}
+	for _, u := range plan.Units {
+		if _, ok := byFile[u.ID]; !ok {
+			byFile[u.ID] = u
 		}
 	}
 	// C++ symbols have arguments and no source line in sample output; match the function name to a unit
@@ -486,11 +490,6 @@ func annotateUnits(repo string, rep *Report, top int) {
 		if unit, ok := byBase[base]; ok {
 			rep.Hot[i].File = unit.ID
 			rep.Hot[i].Unit = unit.ID
-			if unit.Status == "keep" {
-				rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
-			} else if unit.Bridgeable == 0 {
-				rep.Hot[i].Portable = "no export a bridge can carry"
-			}
 		}
 	}
 	// Kotlin top-level functions compile into a facade class named after the file: M.kt becomes MKt, and the
@@ -508,12 +507,23 @@ func annotateUnits(repo string, rep *Report, top int) {
 		}
 		if unit, ok := kotlinFacadeUnit(byKt, rep.Hot[i].File); ok {
 			rep.Hot[i].Unit = unit.ID
-			if unit.Status == "keep" {
-				rep.Hot[i].Portable = "stays in the original: " + strings.Join(unit.Notes, "; ")
-			} else if unit.Bridgeable == 0 {
-				rep.Hot[i].Portable = "no export a bridge can carry"
+		}
+	}
+	// Resolve ownership after every symbol/class mapping, then explain portability and the
+	// next step from the same unit and export facts.
+	for i := range rep.Hot {
+		h := &rep.Hot[i]
+		if h.File != "" && h.Unit == "" {
+			if unit, ok := byFile[h.File]; ok {
+				h.Unit = unit.ID
 			}
 		}
+		unit, ok := byUnit[h.Unit]
+		if !ok {
+			continue
+		}
+		h.Portable = profilePortableReason(unit)
+		h.Advice = profileAdvice(byFile, unit, h, rep.Pprof != nil)
 	}
 	// Rows whose frames could not be mapped to a source file are not actionable.
 	kept := rep.Hot[:0]
@@ -526,6 +536,106 @@ func annotateUnits(repo string, rep *Report, top int) {
 	if top > 0 && len(rep.Hot) > top {
 		rep.Hot = rep.Hot[:top]
 	}
+}
+
+// profilePortableReason keeps the report's existing explanation shape: empty means the unit may
+// move, while keep/blocked units and units with no bridgeable export say why they stay.
+func profilePortableReason(u analyze.Unit) string {
+	if u.Status == "keep" || u.Status == "blocked" {
+		reason := "stays in the original"
+		if len(u.Notes) > 0 {
+			reason += ": " + strings.Join(u.Notes, "; ")
+		}
+		return reason
+	}
+	if u.Bridgeable == 0 {
+		return "no export a bridge can carry"
+	}
+	return ""
+}
+
+func isProfileTopLevel(name string, line int) bool {
+	return name == "<module>" || (line == 1 && strings.HasPrefix(name, "(anonymous)"))
+}
+
+// profileExport finds the exported function matching a frame, preferring the exact line when a
+// unit has several definitions with the same name.
+func profileExport(u analyze.Unit, name string, line int) (analyze.Export, bool) {
+	var fallback *analyze.Export
+	for i := range u.Exports {
+		e := &u.Exports[i]
+		if e.Name != name {
+			continue
+		}
+		if e.Line == line {
+			return *e, true
+		}
+		if fallback == nil {
+			fallback = e
+		}
+	}
+	if fallback != nil {
+		return *fallback, true
+	}
+	return analyze.Export{}, false
+}
+
+// profileCallerAdvice turns a sampled caller edge into a porting suggestion only when the caller
+// owns at least half of the callee's inclusive time and can cross the bridge itself. Keeping the
+// caller's own share separate avoids blaming one of several callers for a shared callee.
+func profileCallerAdvice(byFile map[string]analyze.Unit, h *Hot) string {
+	if len(h.Callers) == 0 || h.TotalMS <= 0 {
+		return ""
+	}
+	c := h.Callers[0]
+	if c.Function == "" || c.Function == h.Function || strings.HasPrefix(c.Function, "(anonymous)") ||
+		isProfileTopLevel(c.Function, c.Line) || c.TotalMS < 0.5*h.TotalMS {
+		return ""
+	}
+	u, ok := byFile[c.File]
+	if !ok {
+		return ""
+	}
+	if profilePortableReason(u) != "" {
+		return ""
+	}
+	if e, ok := profileExport(u, c.Function, c.Line); !ok || e.Blocked != "" {
+		return ""
+	}
+	return fmt.Sprintf("Mostly called by `%s` (`%s:%d`): port `%s` together with `%s`, so one call into Go does the whole loop.",
+		c.Function, c.File, c.Line, c.Function, h.Function)
+}
+
+// profileAdvice ports the bounded advice path from upstream's report_analyzed: unit ownership first,
+// then the caller that pays for most of the function, then whether the export can cross the bridge.
+// Sampled CPU reports use a distinct sentence because they have no call counts or wall-clock waits.
+func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool) string {
+	if isProfileTopLevel(h.Function, h.Line) {
+		return "The file's top level: nothing calls it and there is nothing to port. See the functions it calls."
+	}
+	if unit.Status == "keep" || unit.Status == "blocked" || unit.Bridgeable == 0 {
+		return fmt.Sprintf("Hot, but `%s` must stay in the source language (see `golang-anything analyze`).", unit.ID)
+	}
+	if advice := profileCallerAdvice(byFile, h); advice != "" {
+		return advice
+	}
+	e, ok := profileExport(unit, h.Function, h.Line)
+	if !ok {
+		return fmt.Sprintf("Hot inside `%s`: port the exported function that calls it, with it.", unit.ID)
+	}
+	if e.Blocked != "" {
+		return fmt.Sprintf("Hot, but `bridge` keeps `%s` in the source language: %s.", h.Function, e.Blocked)
+	}
+	if sampled {
+		pct := h.TotalPct
+		if pct == 0 {
+			pct = h.Share
+		}
+		return fmt.Sprintf("`%s` accounts for %.0f%% of sampled CPU time. Check that the export represents your workload before trying `golang-anything bridge %s`.",
+			h.Function, pct, unit.ID)
+	}
+	return fmt.Sprintf("Hot and exported by `%s`: port it (`golang-anything bridge %s`), then check `golang-anything bench`.",
+		unit.ID, unit.ID)
 }
 
 // kotlinFacadeUnit maps a Kotlin file-facade class frame back to its .kt unit: "MKt.java" -> the unit
@@ -686,6 +796,27 @@ func (r Report) Markdown() string {
 		} else if r.Nesting.Reason != "" {
 			fmt.Fprintf(&b, "\nHot-path nesting is unproven: %s\n", esc(r.Nesting.Reason))
 		}
+	}
+	var advice strings.Builder
+	seen := map[string]bool{}
+	for _, h := range r.Hot {
+		if h.Unit == "" || h.Advice == "" || isProfileTopLevel(h.Function, h.Line) {
+			continue
+		}
+		key := fmt.Sprintf("%s\x00%d\x00%s", h.File, h.Line, h.Function)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		pct := h.TotalPct
+		if pct == 0 {
+			pct = h.Share
+		}
+		fmt.Fprintf(&advice, "- **`%s`** (`%s:%d`) (%.0f%%): %s\n", h.Function, h.File, h.Line, pct, esc(h.Advice))
+	}
+	if advice.Len() > 0 {
+		b.WriteString("\n## What to port\n\n")
+		b.WriteString(advice.String())
 	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(&b, "note: %s\n", n)
