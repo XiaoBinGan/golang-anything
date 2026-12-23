@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（705 条）
+## 四、让检查本身可信（708 条）
 
+- **gate: save the last result for missing-baseline checks**
+  - 源码级迁移：gate last result：每次 gate 持久化 .golang-anything/last-gate.json stamp/passed/failed，missing-baseline 直接读取并保留 audit fallback 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port recorded evidence matching and unit case aggregation**
+  - 源码级迁移：obligations evidence lens/unit：Digest/same_body、CLI/HTTP recorded 谓词、安全文件/stdin 读取、unit cases 聚合与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: verify minimized case receipts**
+  - 源码级迁移：recording minimized：minimized 回执解析/校验、MinimizedFrom 授权条件、legacy/篡改/计数边界与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port guarded evidence source reader**
   - 源码级迁移：obligations evidence sources：guarded open/list、symlink escape/dangling、UTF-8 检查、JSONL cases 解析、unit references 排序去重与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

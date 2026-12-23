@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: save the last result for missing-baseline checks**：gate last result：每次 gate 持久化 .golang-anything/last-gate.json stamp/passed/failed，missing-baseline 直接读取并保留 audit fallback 与测试。
+- **obligations: port recorded evidence matching and unit case aggregation**：obligations evidence lens/unit：Digest/same_body、CLI/HTTP recorded 谓词、安全文件/stdin 读取、unit cases 聚合与测试。
+- **recording: verify minimized case receipts**：recording minimized：minimized 回执解析/校验、MinimizedFrom 授权条件、legacy/篡改/计数边界与测试。
 - **obligations: port guarded evidence source reader**：obligations evidence sources：guarded open/list、symlink escape/dangling、UTF-8 检查、JSONL cases 解析、unit references 排序去重与测试。
 - **frontdoor: expose library unit wiring in CLI**：frontdoor CLI library wire：front-door wire/app wire --unit 接入 WireLibrary，--crate/--port/--shadow/--keep，模式互斥、audit 与 CLI 测试。
 - **recording: port stale and tampered-recording verify helpers**：recording verify helpers：Stale/CasesTampered 导出、Verify 共享 stale/cases 校验、digest/追加/缺文件等测试。
