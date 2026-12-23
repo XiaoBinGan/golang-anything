@@ -4195,6 +4195,7 @@ func runProfile(args []string) error {
 	command := fs.String("command", "", "the workload: a script node runs, with its arguments")
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	pprofPath := fs.String("pprof", "", "import a symbolized Go pprof CPU profile (protobuf, optionally gzip); - reads stdin")
+	hotpathOut := fs.Bool("hotpath", false, "report the hotpath profile a prior upstream run left in <crate>/target/hotpath")
 	language := fs.String("lang", "", "source language for --pprof; auto-detected when empty")
 	stripPrefix := fs.String("strip-prefix", "", "map a --pprof source directory such as /app onto the repository")
 	top := fs.Int("top", 12, "hot functions to show")
@@ -4206,6 +4207,28 @@ func runProfile(args []string) error {
 	}
 	if len(workload) == 0 {
 		workload = strings.Fields(*command)
+	}
+	if *hotpathOut {
+		if *pprofPath != "" {
+			return fmt.Errorf("profile accepts either --hotpath or --pprof, not both")
+		}
+		if len(workload) != 0 {
+			return fmt.Errorf("profile accepts either --hotpath or a workload, not both")
+		}
+		rep, err := profile.ReadHotpath(fs.Arg(0), "")
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			raw, err := json.MarshalIndent(rep, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		fmt.Print(rep.Markdown())
+		return nil
 	}
 	if *pprofPath != "" {
 		if len(workload) != 0 {

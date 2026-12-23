@@ -174,12 +174,51 @@ func hotpathCaseName(value any) string {
 	return ""
 }
 
+// hotpathCargoIdent reads the package name Cargo gives the crate, which is the prefix hotpath
+// puts on every function. The directory name is only a substitute when the manifest does not
+// name the package: a crate folder and its package name need not agree.
+func hotpathCargoIdent(crateDir string) string {
+	data, err := os.ReadFile(filepath.Join(crateDir, "Cargo.toml"))
+	if err != nil {
+		return ""
+	}
+	inPackage := false
+	for _, line := range rustLines(string(data)) {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") {
+			inPackage = trimmed == "[package]"
+			continue
+		}
+		if !inPackage {
+			continue
+		}
+		key, value, ok := strings.Cut(trimmed, "=")
+		if !ok || strings.TrimSpace(key) != "name" {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if !strings.HasPrefix(value, `"`) {
+			continue
+		}
+		if end := strings.IndexByte(value[1:], '"'); end >= 0 {
+			if name := value[1 : 1+end]; name != "" {
+				return strings.ReplaceAll(name, "-", "_")
+			}
+		}
+	}
+	return ""
+}
+
 // ReadHotpath reads the report and replay summary hotpath leaves in <crate>/target/hotpath. The
 // same layout rust-anything writes is used, so a report can be inspected without rerunning cargo.
+// An empty crateIdent names the package in Cargo.toml, falling back to the directory name.
 func ReadHotpath(crateDir, crateIdent string) (HotpathReport, error) {
 	abs, err := filepath.Abs(crateDir)
 	if err != nil {
 		return HotpathReport{}, err
+	}
+	if crateIdent == "" {
+		crateIdent = hotpathCargoIdent(abs)
 	}
 	shadow := filepath.Join(abs, "target", "hotpath")
 	hotpathPath := filepath.Join(shadow, "hotpath.json")

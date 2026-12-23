@@ -258,3 +258,41 @@ func TestReadHotpathReadsTheShadowLayoutAndFallsBackToTheDirectoryName(t *testin
 		t.Fatalf("missing report error = %v", err)
 	}
 }
+
+// hotpath names every function with Cargo's package ident, which need not equal the crate folder.
+func TestReadHotpathPrefersTheCargoPackageNameAndKeepsAnExplicitIdent(t *testing.T) {
+	crate := filepath.Join(t.TempDir(), "crate-folder")
+	shadow := filepath.Join(crate, "target", "hotpath")
+	if err := os.MkdirAll(shadow, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "Cargo.toml"),
+		[]byte("[workspace]\nmembers = []\n\n[package]\nname = \"my-hot-app\" # the package, not the folder\nversion = \"0.1.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hotpathJSON := `{"functions_timing":{"time_elapsed":"1.00 ms","data":[
+	  {"name":"my_hot_app::double","calls":4,"avg":"1µs","percentiles":{"p95":"2µs"},"total":"4µs","percent_total":"80"}
+	]}}`
+	if err := os.WriteFile(filepath.Join(shadow, "hotpath.json"), []byte(hotpathJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shadow, "replay.json"), []byte(`{"replayed":4}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := ReadHotpath(crate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Functions) != 1 || rep.Functions[0].Name != "double" {
+		t.Fatalf("package-name prefix was not stripped: %+v", rep.Functions)
+	}
+
+	explicit, err := ReadHotpath(crate, "other_ident")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(explicit.Functions) != 1 || explicit.Functions[0].Name != "my_hot_app::double" {
+		t.Fatalf("explicit ident changed the prefix: %+v", explicit.Functions)
+	}
+}
