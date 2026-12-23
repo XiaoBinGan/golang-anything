@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **wholeapp: scan non-TS source imports for dependencies**：analyze wholeapp：Go/Python/Ruby/PHP/Java 导入扫描、stdlib/workspace 过滤、声明拼写合并、usage/fit/decision 集成与测试。
 - **obligations: port unit evidence verdicts and error reach**：obligations unit evidence：thrown 模板/结果形状、manifest 覆盖、export/class/method 判定、歧义与 error reach 测试。
 - **gate: report check details, fixes and outcomes**：gate 报告：GateCheck detail/fix/owner_options、last-gate outcome 序列化、对齐文本报告、错误修复提示与测试。
 - **recording: expose manifest fingerprints and roll back failed record settings**：recording verify：OriginalDigests 留证、dropped 诊断指引、record 前保存 settings 并在失败时恢复及测试。

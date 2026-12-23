@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（733 条）
+## 四、让检查本身可信（734 条）
 
+- **wholeapp: scan non-TS source imports for dependencies**
+  - 源码级迁移：analyze wholeapp：Go/Python/Ruby/PHP/Java 导入扫描、stdlib/workspace 过滤、声明拼写合并、usage/fit/decision 集成与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port unit evidence verdicts and error reach**
   - 源码级迁移：obligations unit evidence：thrown 模板/结果形状、manifest 覆盖、export/class/method 判定、歧义与 error reach 测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
