@@ -14,9 +14,10 @@ import (
 )
 
 // This file ports the manifest side of the upstream whole-app planner for the non-TypeScript
-// languages. It is bounded to root manifests: workspace packages, setup.cfg/setup.py, lock
-// files and imports from Python/Ruby/PHP/Java/Go source are not scanned yet. The parsers stay
-// small and conservative; a manifest form that is not understood contributes no dependency.
+// languages. It is bounded to root manifests: workspace packages, setup.cfg/setup.py and lock
+// files are not scanned. Runtime source imports for Python/Ruby/PHP/Java/Go are read separately
+// by wholeapp_deps_imports.go. The parsers stay small and conservative; a manifest form that is
+// not understood contributes no dependency.
 
 func wholeAppReadText(path string) (string, bool) {
 	raw, err := os.ReadFile(path)
