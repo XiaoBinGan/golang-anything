@@ -580,9 +580,9 @@ func goRecorderScalar(t string) bool {
 	return false
 }
 
-// goRecorderSlice reports the scalar-slice parameter spellings the recorder can build and record.
-// Only element types whose sample values round-trip through JSON without losing their values are
-// included; a slice result is still refused by goAllScalarTypes.
+// goRecorderSlice reports the scalar-slice spellings the recorder can build and record, in either
+// direction of a call. Only element types whose sample values round-trip through JSON without losing
+// their values are included.
 func goRecorderSlice(t string) bool {
 	switch t {
 	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
@@ -602,9 +602,9 @@ func goRecorderMap(t string) bool { return goRecorderMapTypes[t] }
 // goRecorderMapElem returns the scalar value spelling of a supported map type.
 func goRecorderMapElem(t string) string { return strings.TrimPrefix(t, "map[string]") }
 
-// goRecorderResult keeps slice results blocked, while scalar and bounded-map results cross.
+// goRecorderResult accepts the scalar, bounded scalar-slice and bounded map result spellings.
 func goRecorderResult(t string) bool {
-	return goRecorderScalar(t) || goRecorderMap(t)
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t)
 }
 
 func goRecorderParam(t string) bool {

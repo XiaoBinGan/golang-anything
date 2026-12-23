@@ -15,9 +15,9 @@ import (
 // caller that selects the files.
 //
 // P0 is deliberately narrow: exported package-level free functions, scalar, supported scalar-slice or
-// bounded string-keyed scalar-map parameters, 0 or 1 non-error result, and an optional trailing error.
-// Map results use the same bounded spelling. Every other shape is kept in the plan with a reason
-// instead of being silently dropped.
+// bounded string-keyed scalar-map parameters, 0 or 1 non-error result (scalar, supported scalar slice
+// or bounded string-keyed scalar map), and an optional trailing error. Every other shape is kept in
+// the plan with a reason instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Named types are not here
 // even when their underlying type is scalar: the signature does not say what values are legal.
@@ -133,7 +133,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 		typ, supported := goResultType(nonError[0])
 		out.Returns = typ
 		if !supported && out.Blocked == "" {
-			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar or string-keyed scalar map results only", typ)
+			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, supported scalar slice or string-keyed scalar map results only", typ)
 		}
 	default:
 		// No non-error result: either no results at all, or a single trailing error. Both cross as a
@@ -179,29 +179,43 @@ func goIsErrorType(expr ast.Expr) bool {
 }
 
 // goParamType accepts a predeclared scalar, a slice of one of the supported scalar element types,
-// or one of the bounded string-keyed scalar maps. A slice result is still rejected by goFn: only
-// parameters cross as slices.
+// or one of the bounded string-keyed scalar maps.
 func goParamType(expr ast.Expr) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
 	}
-	if slice, ok := expr.(*ast.ArrayType); ok && slice.Len == nil {
-		if elem, ok := goUnparen(slice.Elt).(*ast.Ident); ok && goScalarSliceTypes[elem.Name] {
-			return "[]" + elem.Name, true
-		}
+	if typ, ok := goSliceType(expr); ok {
+		return typ, true
 	}
 	return goScalarType(expr)
 }
 
-// goResultType accepts the scalar results P0 always carried and the bounded map results. Slice
-// results stay blocked, keeping their existing behavior.
+// goResultType accepts the scalar results P0 always carried, the bounded map results and the same
+// bounded scalar slices that cross as parameters.
 func goResultType(expr ast.Expr) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
 	}
+	if typ, ok := goSliceType(expr); ok {
+		return typ, true
+	}
 	return goScalarType(expr)
+}
+
+// goSliceType recognizes exactly the scalar slice spellings goScalarSliceTypes lists. Nested,
+// array and unsupported-element spellings return false and keep their source spelling for the reason.
+func goSliceType(expr ast.Expr) (string, bool) {
+	slice, ok := goUnparen(expr).(*ast.ArrayType)
+	if !ok || slice.Len != nil {
+		return "", false
+	}
+	elem, ok := goUnparen(slice.Elt).(*ast.Ident)
+	if !ok || !goScalarSliceTypes[elem.Name] {
+		return "", false
+	}
+	return "[]" + elem.Name, true
 }
 
 // goMapType recognizes exactly the map spellings goScalarMapTypes lists. Unsupported maps return

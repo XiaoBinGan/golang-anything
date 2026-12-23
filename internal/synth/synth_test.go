@@ -235,3 +235,79 @@ func TestGenerateTableEmitsTypedMapResults(t *testing.T) {
 		t.Errorf("a bounded map answer fell back to map[string]any:\n%s", src)
 	}
 }
+
+// A bounded scalar slice answer crosses the table with its concrete Go type, including nil and
+// empty slices. Element literals are validated against the slice type so no wrong-kind or
+// out-of-range answer is emitted as a different Go value.
+func TestGenerateTableEmitsTypedSliceResults(t *testing.T) {
+	manifest := `{"unit":"src/slices.go","exports":[{"name":"Echo","params":["[]int"],"returns":"[]int","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Echo","args":[[3,2,1]],"ok":[1,2,3]}`,
+		`{"fn":"Echo","args":[[]],"ok":[]}`,
+		`{"fn":"Echo","args":[null],"ok":null}`,
+		`{"fn":"Echo","args":[[-1]],"error":"negative"}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 1 || res.Generated[0] != "Echo" {
+		t.Fatalf("generated %v, skipped: %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		`return []int{1, 2, 3}, nil`,
+		`return []int{}, nil`,
+		`return []int(nil), nil`,
+		`return nil, fmt.Errorf("%s", "negative")`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, `return []any{`) {
+		t.Errorf("a bounded slice answer fell back to []any:\n%s", src)
+	}
+}
+
+func TestGoSliceResultElementsKeepTheirTypesAndRange(t *testing.T) {
+	good := []struct {
+		value any
+		elem  string
+		want  string
+	}{
+		{json.Number("1"), "int", "1"},
+		{json.Number("-9223372036854775807"), "int64", "-9223372036854775807"},
+		{json.Number("255"), "uint8", "255"},
+		{json.Number("0"), "byte", "0"},
+		{"hé\nllo", "string", "\"hé\\nllo\""},
+		{true, "bool", "true"},
+	}
+	for _, c := range good {
+		got, why := goSliceResultElem(c.value, c.elem)
+		if got != c.want || why != "" {
+			t.Errorf("goSliceResultElem(%#v, %q) = %q, %q; want %q", c.value, c.elem, got, why, c.want)
+		}
+	}
+	bad := []struct {
+		value any
+		elem  string
+	}{
+		{"1", "int"},
+		{json.Number("1.5"), "int"},
+		{json.Number("1e3"), "int64"},
+		{json.Number("256"), "uint8"},
+		{json.Number("-1"), "byte"},
+		{json.Number("1"), "string"},
+		{"true", "bool"},
+	}
+	for _, c := range bad {
+		if got, why := goSliceResultElem(c.value, c.elem); got != "" || why == "" {
+			t.Errorf("goSliceResultElem(%#v, %q) = %q, %q; want a refusal with a reason", c.value, c.elem, got, why)
+		}
+	}
+}

@@ -396,6 +396,9 @@ func literal(ok json.RawMessage, recordedErr, returns string) (string, string) {
 		if elem, mapped := mapResultElems[returns]; mapped {
 			return "map[string]" + elem + "(nil)", ""
 		}
+		if elem, mapped := sliceResultElems[returns]; mapped {
+			return "[]" + elem + "(nil)", ""
+		}
 		// `undefined` and a null answer both arrive as null; a Go port has no undefined, so this export is
 		// left to a person who knows which one the original meant.
 		return "", "its recorded answer is undefined or null, which a generated Go value cannot stand for"
@@ -418,7 +421,30 @@ var mapResultElems = map[string]string{
 	"map[string]byte": "byte", "map[string]string": "string", "map[string]bool": "bool",
 }
 
+// sliceResultElems are the bounded scalar slice result spellings analyze/scaffold carry. The
+// recorder records a nil slice as JSON null; every other answer is a JSON array whose elements are
+// validated against the concrete Go element type before a typed composite literal is emitted.
+var sliceResultElems = map[string]string{
+	"[]int": "int", "[]int64": "int64", "[]uint8": "uint8",
+	"[]byte": "byte", "[]string": "string", "[]bool": "bool",
+}
+
 func goResultValue(v any, returns string) (string, string) {
+	if elem, ok := sliceResultElems[returns]; ok {
+		items, ok := v.([]any)
+		if !ok {
+			return "", fmt.Sprintf("its answer is not a JSON array for %s", returns)
+		}
+		parts := make([]string, len(items))
+		for i, item := range items {
+			lit, why := goSliceResultElem(item, elem)
+			if lit == "" {
+				return "", why
+			}
+			parts[i] = lit
+		}
+		return returns + "{" + strings.Join(parts, ", ") + "}", ""
+	}
 	elem, ok := mapResultElems[returns]
 	if !ok {
 		return goValue(v)
@@ -441,6 +467,53 @@ func goResultValue(v any, returns string) (string, string) {
 		parts = append(parts, fmt.Sprintf("%q: %s", k, lit))
 	}
 	return "map[string]" + elem + "{" + strings.Join(parts, ", ") + "}", ""
+}
+
+// goSliceResultElem writes one recorded slice element using only values the concrete element type
+// can hold. Integers stay exact decimal strings from json.Number, so a value past float64's exact
+// range is not silently rounded; an exponent, fraction, negative unsigned value or wrong JSON kind
+// leaves the export to a person.
+func goSliceResultElem(value any, elem string) (string, string) {
+	switch elem {
+	case "bool":
+		v, ok := value.(bool)
+		if !ok {
+			return "", "its answer has a non-bool element for []bool"
+		}
+		return strconv.FormatBool(v), ""
+	case "string":
+		v, ok := value.(string)
+		if !ok {
+			return "", "its answer has a non-string element for []string"
+		}
+		b, _ := json.Marshal(v)
+		return goString(v, string(b)), ""
+	case "int", "int64":
+		n, ok := value.(json.Number)
+		if !ok {
+			return "", fmt.Sprintf("its answer has a non-number element for []%s", elem)
+		}
+		bitSize := 64
+		if elem == "int" {
+			bitSize = 0
+		}
+		v, err := strconv.ParseInt(string(n), 10, bitSize)
+		if err != nil {
+			return "", fmt.Sprintf("its answer has an element outside []%s: %s", elem, string(n))
+		}
+		return strconv.FormatInt(v, 10), ""
+	case "uint8", "byte":
+		n, ok := value.(json.Number)
+		if !ok {
+			return "", fmt.Sprintf("its answer has a non-number element for []%s", elem)
+		}
+		v, err := strconv.ParseUint(string(n), 10, 8)
+		if err != nil {
+			return "", fmt.Sprintf("its answer has an element outside []%s: %s", elem, string(n))
+		}
+		return strconv.FormatUint(v, 10), ""
+	}
+	return "", "its answer has a slice element this generator cannot write"
 }
 
 // goValue writes a JSON value as a Go expression.

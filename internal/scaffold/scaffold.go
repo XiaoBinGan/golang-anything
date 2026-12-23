@@ -592,8 +592,8 @@ func goNativeScalar(t string) bool {
 	return false
 }
 
-// goNativeSlice reports the scalar-slice parameter spellings the Go recorder and synth can carry.
-// Slice results remain outside the native scalar result check.
+// goNativeSlice reports the scalar-slice spellings the Go recorder and synth can carry, as
+// parameters and as results.
 func goNativeSlice(t string) bool {
 	switch t {
 	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
@@ -612,17 +612,17 @@ func goNativeMap(t string) bool {
 	return false
 }
 
-// goNativeResult keeps slice results blocked while allowing scalar and bounded-map results.
+// goNativeResult accepts scalar, bounded scalar-slice and bounded map results.
 func goNativeResult(t string) bool {
-	return goNativeScalar(t) || goNativeMap(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeMap(t)
 }
 
 func goNativeParam(t string) bool {
 	return goNativeScalar(t) || goNativeSlice(t) || goNativeMap(t)
 }
 
-// goNativeZero returns a valid zero value for a supported native return type. Maps are nilable;
-// numeric scalars keep 0 and string/bool keep their familiar empty values.
+// goNativeZero returns a valid zero value for a supported native return type. Maps and slices are
+// nilable; numeric scalars keep 0 and string/bool keep their familiar empty values.
 func goNativeZero(t string) string {
 	switch t {
 	case "string":
@@ -630,7 +630,7 @@ func goNativeZero(t string) string {
 	case "bool":
 		return "false"
 	}
-	if goNativeMap(t) {
+	if goNativeMap(t) || goNativeSlice(t) {
 		return "nil"
 	}
 	return "0"

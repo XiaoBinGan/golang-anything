@@ -110,6 +110,37 @@ func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
 
 // Bounded map parameters and results keep their concrete Go signature. A map result's error zero
 // is nil, and the typed entry point asserts the concrete map the table now returns.
+// Bounded scalar slice results keep their concrete native signature; the zero returned with an
+// error is a nil slice, not 0.
+func TestGoTypedStubAcceptsScalarSliceResults(t *testing.T) {
+	e := analyze.Export{
+		Name:    "Shift",
+		Params:  []ts.Param{{Name: "xs", Type: "[]int"}},
+		Returns: "[]int",
+	}
+	sig := goSignature{
+		Params:       []goSignatureParam{{Name: "xs", Type: "[]int"}},
+		Returns:      "[]int",
+		ReturnsError: true,
+		HasResult:    true,
+		Valid:        true,
+	}
+	got := goTypedStub(e, sig, true, "portShift")
+	for _, want := range []string{
+		"func Shift(xs []int) ([]int, error) {",
+		"portShift([]any{xs})",
+		"return nil, err",
+		"typed, ok := v.([]int)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "return 0, err") {
+		t.Errorf("a slice result used the numeric error zero:\n%s", got)
+	}
+}
+
 func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 	e := analyze.Export{
 		Name:    "Counts",
@@ -144,7 +175,14 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("map spelling %q was accepted", unsupported)
 		}
 	}
-	if goNativeResult("[]int") {
-		t.Error("slice results must remain outside the native typed result check")
+	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+		if !goNativeParam(supported) || !goNativeResult(supported) {
+			t.Errorf("slice spelling %q was rejected as a parameter or result", supported)
+		}
+	}
+	for _, unsupported := range []string{"[][]int", "[]float64", "[]float32", "[2]int", "[]MyInt"} {
+		if goNativeParam(unsupported) || goNativeResult(unsupported) {
+			t.Errorf("slice spelling %q was accepted", unsupported)
+		}
 	}
 }

@@ -45,7 +45,7 @@ func SliceKinds(a []int, b []int64, c []uint8, d []byte, e []string, f []bool) (
 
 func BadParam(xs [][]string) int { return len(xs) }
 
-func BadResult() []int { return nil }
+func BadResult() []float64 { return nil }
 
 func Generic[T any](x T) T { return x }
 
@@ -118,7 +118,7 @@ func NoBody(x int) int
 	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[][]string") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadParam: %q", b.Blocked)
 	}
-	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]int") || !strings.Contains(b.Blocked, "scalar") {
+	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]float64") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadResult: %q", b.Blocked)
 	}
 	if g := fns["Generic"]; !g.Generic || !strings.Contains(g.Blocked, "generic") {
@@ -126,6 +126,54 @@ func NoBody(x int) int
 	}
 	if n := fns["NoBody"]; !strings.Contains(n.Blocked, "no body") {
 		t.Errorf("NoBody: %q", n.Blocked)
+	}
+}
+
+// Bounded scalar slices cross in both directions. Nested, array and unsupported-element slices
+// remain blocked with a reason naming the source spelling.
+func TestGoScalarSliceResults(t *testing.T) {
+	src := []byte(`package sample
+
+func Ints() []int { return nil }
+func Int64s() []int64 { return nil }
+func Bytes() []byte { return nil }
+func Uint8s() []uint8 { return nil }
+func Names() []string { return nil }
+func Flags() []bool { return nil }
+func Pair() ([]int, error) { return nil, nil }
+func Two() ([]int, []string) { return nil, nil }
+func Nested() [][]string { return nil }
+func Floats() []float64 { return nil }
+func Array() [2]int { return [2]int{} }
+`)
+	f, err := ParseSource(src, Go, "slices.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid Go source reported parse errors")
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	want := map[string]string{
+		"Ints": "[]int", "Int64s": "[]int64", "Bytes": "[]byte", "Uint8s": "[]uint8",
+		"Names": "[]string", "Flags": "[]bool", "Pair": "[]int",
+	}
+	for name, returns := range want {
+		fn := fns[name]
+		if fn.Blocked != "" || fn.Returns != returns {
+			t.Errorf("%s = %+v, want returns %q and no block", name, fn, returns)
+		}
+	}
+	for name, reason := range map[string]string{
+		"Two": "at most one non-error", "Nested": "[][]string", "Floats": "[]float64", "Array": "[2]int",
+	} {
+		fn := fns[name]
+		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
+			t.Errorf("%s reason %q does not mention %q", name, fn.Blocked, reason)
+		}
 	}
 }
 
@@ -137,7 +185,7 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 		{"pointer", "func Pointer(p *int) int { return 0 }", "*int"},
 		{"nested-slice", "func Slice(xs [][]string) {}", "[][]string"},
 		{"float-slice", "func FloatSlice(xs []float64) {}", "[]float64"},
-		{"slice-result", "func SliceResult() []int { return nil }", "[]int"},
+		{"float-slice-result", "func SliceResult() []float64 { return nil }", "[]float64"},
 		{"map-int-key", "func Map(m map[int]int) {}", "map[int]int"},
 		{"func", "func Fn(f func(int) int) {}", "func(int) int"},
 		{"chan", "func Chan(c chan int) {}", "chan int"},

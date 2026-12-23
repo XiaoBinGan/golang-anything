@@ -367,8 +367,11 @@ func TestGoRecorderScalarSliceLiteralsAndInputs(t *testing.T) {
 	if goAllScalarTypes([]string{"[]float64"}, goSignature{}) {
 		t.Error("an unsupported slice parameter was accepted")
 	}
-	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
-		t.Error("a slice result was accepted")
+	if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
+		t.Error("a supported slice result was rejected")
+	}
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]float64"}) {
+		t.Error("an unsupported slice result was accepted")
 	}
 	if got, ok := goLiteral([]int{1, 2}, "[]int64"); ok {
 		t.Errorf("goLiteral accepted the wrong slice type: %q", got)
@@ -782,8 +785,18 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "map[string][]int"}) {
 		t.Error("a nested map result was accepted")
 	}
-	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
-		t.Error("a slice result was accepted; slice results stay blocked")
+	if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
+		t.Error("a supported scalar slice result should be recordable")
+	}
+	for _, returns := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+		if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
+			t.Errorf("supported slice result %q was rejected", returns)
+		}
+	}
+	for _, returns := range []string{"[][]int", "[]float64", "[]float32", "[2]int", "[]MyInt"} {
+		if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
+			t.Errorf("unsupported slice result %q was accepted", returns)
+		}
 	}
 }
 
@@ -1011,6 +1024,256 @@ func TestTypedMapSignaturesCompile(t *testing.T) {
 	}
 	if !strings.Contains(string(synthSource), `return map[string]int(nil), nil`) {
 		t.Errorf("synth did not emit a nil map result for Maybe(-1):\n%s", synthSource)
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Bounded scalar slice results cross analyze -> scaffold -> record -> synth -> bridge -> build ->
+// gate. The typed native scaffold carries nilable slice zeros, and the synth table emits concrete
+// slice literals (including nil and empty) so the gate compares the recorded answers exactly.
+func TestGoSliceResultsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/goslices\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "slices", "slices.go"), `package slices
+
+import (
+	"errors"
+	"strings"
+)
+
+func bounded(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > 8 {
+		return 8
+	}
+	return n
+}
+
+func Grow(xs []int, n int) ([]int, error) {
+	if n < 0 {
+		return nil, errors.New("negative")
+	}
+	out := append([]int(nil), xs...)
+	for i := 0; i < bounded(n); i++ {
+		out = append(out, i)
+	}
+	return out, nil
+}
+
+func Maybe(n int) []int {
+	if n < 0 {
+		return nil
+	}
+	return []int{n, n + 1}
+}
+
+func Squares(n int) []int64 {
+	out := make([]int64, bounded(n))
+	for i := range out {
+		out[i] = int64(i * i)
+	}
+	return out
+}
+
+func Encode(s string) []byte {
+	return []byte(s)
+}
+
+func Raw(n int) []uint8 {
+	out := make([]uint8, bounded(n))
+	for i := range out {
+		out[i] = uint8(i)
+	}
+	return out
+}
+
+func Split(s string) []string {
+	return strings.Split(s, "|")
+}
+
+func Flags(n int) []bool {
+	if n < 0 {
+		return nil
+	}
+	out := make([]bool, bounded(n))
+	for i := range out {
+		out[i] = i%2 == 0
+	}
+	return out
+}
+`)
+	unit := findGoUnit(t, root, "slices")
+	if unit.Bridgeable != 7 {
+		t.Fatalf("slice fixture bridgeable = %d, want 7: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("slice-return function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "slices-go")
+	cratePath := "example.com/goslices/go-ports/slices-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func Grow(xs []int, n int) ([]int, error) {",
+		"func Maybe(n int) []int {",
+		"func Squares(n int) []int64 {",
+		"func Encode(s string) []byte {",
+		"func Raw(n int) []uint8 {",
+		"func Split(s string) []string {",
+		"func Flags(n int) []bool {",
+		"return nil, err",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_slices_compile_test.go"), `package port
+
+import "testing"
+
+// The scaffold's native entry points keep concrete slice signatures. synth later replaces them
+// with the generic decision-table registry, which is what build/gate drive.
+func TestTypedSliceSignaturesCompile(t *testing.T) {
+	var _ func([]int, int) ([]int, error) = Grow
+	var _ func(int) []int = Maybe
+	var _ func(int) []int64 = Squares
+	var _ func(string) []byte = Encode
+	var _ func(int) []uint8 = Raw
+	var _ func(string) []string = Split
+	var _ func(int) []bool = Flags
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Grow","args":[[1,2],2]}`,
+		`{"fn":"Grow","args":[[], -1]}`,
+		`{"fn":"Maybe","args":[-1]}`,
+		`{"fn":"Squares","args":[4]}`,
+		`{"fn":"Encode","args":["hé"]}`,
+		`{"fn":"Raw","args":[3]}`,
+		`{"fn":"Split","args":["a|b"]}`,
+		`{"fn":"Flags","args":[3]}`,
+		`{"fn":"Flags","args":[-1]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 7 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ints := func(v any, want ...float64) bool {
+		items, ok := v.([]any)
+		if !ok || len(items) != len(want) {
+			return false
+		}
+		for i, w := range want {
+			if items[i] != w {
+				return false
+			}
+		}
+		return true
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		switch {
+		case c.Fn == "Grow" && c.Err == "" && ints(c.Ok, 1, 2, 0, 1):
+			seen["Grow-value"] = true
+		case c.Fn == "Grow" && c.Err == "negative":
+			seen["Grow-error"] = true
+		case c.Fn == "Maybe" && c.Err == "" && c.Ok == nil:
+			seen["Maybe-nil"] = true
+		case c.Fn == "Squares" && c.Err == "" && ints(c.Ok, 0, 1, 4, 9):
+			seen["Squares-value"] = true
+		case c.Fn == "Encode" && c.Err == "" && ints(c.Ok, 104, 195, 169):
+			seen["Encode-value"] = true
+		case c.Fn == "Raw" && c.Err == "" && ints(c.Ok, 0, 1, 2):
+			seen["Raw-value"] = true
+		case c.Fn == "Split" && c.Err == "":
+			if items, ok := c.Ok.([]any); ok && len(items) == 2 && items[0] == "a" && items[1] == "b" {
+				seen["Split-value"] = true
+			}
+		case c.Fn == "Flags" && c.Err == "" && c.Ok == nil:
+			seen["Flags-nil"] = true
+		case c.Fn == "Flags" && c.Err == "":
+			if items, ok := c.Ok.([]any); ok && len(items) == 3 && items[0] == true && items[1] == false && items[2] == true {
+				seen["Flags-value"] = true
+			}
+		}
+	}
+	for _, want := range []string{"Grow-value", "Grow-error", "Maybe-nil", "Squares-value", "Encode-value", "Raw-value", "Split-value", "Flags-value", "Flags-nil"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 7 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`return []int{1, 2, 0, 1}, nil`,
+		`return []int(nil), nil`,
+		`return []int64{0, 1, 4, 9}, nil`,
+		`return []byte{104, 195, 169}, nil`,
+		`return []uint8{0, 1, 2}, nil`,
+		`return []string{"a", "b"}, nil`,
+		`return []bool{true, false, true}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
 	}
 
 	var exports []string
