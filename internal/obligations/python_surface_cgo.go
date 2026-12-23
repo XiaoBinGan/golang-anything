@@ -74,6 +74,8 @@ type pythonContext struct {
 	functions map[string]*sitter.Node
 	// mounts holds the composed Blueprint/APIRouter prefixes read once before the walk.
 	mounts *pyMountState
+	// hand tracks variables that hold the request path and files hand-matched routes.
+	hand *pythonHandState
 	// leaks tracks argparse/Typer objects passed on without being read, and the functions that
 	// can hand a parameter on to code outside this file.
 	leaks *pyLeakState
@@ -122,6 +124,7 @@ func newPythonContext(path string, source []byte, root *sitter.Node) *pythonCont
 		clickDefs: map[string]pythonClickDef{},
 		functions: map[string]*sitter.Node{},
 		typer:     newPyTyperState(),
+		hand:      newPythonHandState(),
 		leaks:     newPythonLeakState(root, source),
 		reported:  map[string]bool{},
 	}
@@ -344,6 +347,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 		c.decoratedDefinition(n, scope, inMain)
 		return
 	case "function_definition":
+		c.rawCallable(n)
 		if name := pyField(n, "name"); name != nil {
 			c.setPlainBinding(scope, pyText(name, c.source))
 			c.functions[pyText(name, c.source)] = n
@@ -354,6 +358,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 		}
 		return
 	case "class_definition":
+		c.rawServerClass(n)
 		if name := pyField(n, "name"); name != nil {
 			c.setPlainBinding(scope, pyText(name, c.source))
 		}
@@ -377,7 +382,12 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 			return
 		}
 	case "assignment":
+		c.handAssign(n)
 		c.assignment(n, scope)
+	case "comparison_operator":
+		c.handCompare(n)
+	case "match_statement":
+		c.handMatch(n)
 	case "subscript":
 		c.envFromSubscript(n, scope)
 	case "call":

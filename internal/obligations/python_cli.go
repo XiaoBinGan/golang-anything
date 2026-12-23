@@ -40,6 +40,7 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 	}
 	c.typerCallSite(n, scope, inMain)
 	c.qualifiedRouteCall(n, scope)
+	c.handCall(n)
 	// A supported web object's registration methods are either enumerated or filed as an
 	// unenumerated route. Decorators are the common form; these calls cover add_url_rule,
 	// add_api_route, include_router and mount.
