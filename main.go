@@ -1334,6 +1334,17 @@ func runDiff(args []string, gate bool) error {
 		recordGate(false)
 		return fmt.Errorf("gate: tests: %s", testsReview.Detail)
 	}
+	// Counting tests catches a deleted test; it says nothing about the tests that remain. Run
+	// them so a port with a failing assertion cannot pass gate with an unchanged test count.
+	goTestReview := checkGateGoTest(crate)
+	auditChecks = append(auditChecks, audit.GateCheck{Name: "go test", Passed: goTestReview.Passed})
+	if !goTestReview.Passed {
+		recordGate(false)
+		return fmt.Errorf("gate: go test: %s", goTestReview.failureLine())
+	}
+	if !*asJSON {
+		fmt.Printf("go test: %s\n", goTestReview.Detail)
+	}
 	if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
 		recordGate(false)
