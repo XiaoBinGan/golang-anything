@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: fail budgets on unreadable saved bench**：gate budgets：last-bench 仅缺失视为未运行；损坏/空/非 UTF-8/不可读文件失败并给修复命令，BOM 支持、audit 与测试。
+- **recording: port local-time reads and one-zone verification note**：recording local time：TS/JS DateParsing 读取、static closure、enable block stripping、OneZoneNote TZ 说明与测试。
+- **obligations: detect Python Flask and Starlette config reads**：obligations Python config：Flask from_envvar/from_prefixed_env、Starlette Config(...) / .get、env prefix、默认值、scope/shadowing 与测试。
 - **gate: honor the anneal setting instead of ignoring it**：gate anneal：off 静默、report 说明未检查 Anneal、require 失败与审计 check；gate-settings 校验与端到端测试。
 - **obligations: port bounded TS hand-written and file-convention routes**：obligations TS manual：Next/SvelteKit/server/app 文件路由 unresolved、手写 path/URL 比较路由检测、框架运行时门控与测试。
 - **recording: port legacy verdict, runtime notes and save helpers**：recording verify：legacy closure/verdict、RuntimeIdentity/timezone notes、enable block stripping、SaveFingerprint/SaveRecordedFrom 原子保存与测试。

@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（676 条）
+## 四、让检查本身可信（679 条）
 
+- **gate: fail budgets on unreadable saved bench**
+  - 源码级迁移：gate budgets：last-bench 仅缺失视为未运行；损坏/空/非 UTF-8/不可读文件失败并给修复命令，BOM 支持、audit 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port local-time reads and one-zone verification note**
+  - 源码级迁移：recording local time：TS/JS DateParsing 读取、static closure、enable block stripping、OneZoneNote TZ 说明与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: detect Python Flask and Starlette config reads**
+  - 源码级迁移：obligations Python config：Flask from_envvar/from_prefixed_env、Starlette Config(...) / .get、env prefix、默认值、scope/shadowing 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: honor the anneal setting instead of ignoring it**
   - 源码级迁移：gate anneal：off 静默、report 说明未检查 Anneal、require 失败与审计 check；gate-settings 校验与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
