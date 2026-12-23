@@ -3,6 +3,7 @@ package record
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -62,19 +63,42 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 		}
 	}
 	// Calls from --inputs: the ones a person supplies when the generator's values cannot reach a branch.
+	// Unlike the generated table, these values are typed by the caller: coerce or truncate them the way
+	// csNumeric does and a request for Int("abc") turns into a call with 294. Validate each value against
+	// the declared parameter and say why a line was skipped, as the Go recorder does.
 	for _, list := range extras {
 		for _, c := range list {
 			entry, ok := plan[c.Fn]
-			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+			if !ok {
+				if len(only) == 0 || only[c.Fn] {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s is not an export of this unit\n", c.Fn)
+				}
+				continue
+			}
+			if len(only) > 0 && !only[c.Fn] {
+				continue
+			}
+			if len(c.Args) != len(entry.Types) {
+				fmt.Fprintf(os.Stderr, "golang-anything: note: %s takes %d argument(s), the input has %d\n",
+					c.Fn, len(entry.Types), len(c.Args))
 				continue
 			}
 			wire := make([]any, len(c.Args))
 			lits := make([]string, len(c.Args))
+			valid := true
 			for i, v := range c.Args {
-				wire[i] = csNumeric(v, entry.Types[i])
-				lits[i] = CsLiteral(wire[i], entry.Types[i])
+				w, lit, ok := csharpInputLiteral(v, entry.Types[i])
+				if !ok {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n",
+						c.Fn, i, entry.Types[i])
+					valid = false
+					break
+				}
+				wire[i], lits[i] = w, lit
 			}
-			addCall(c.Fn, lits, wire, entry.Types)
+			if valid {
+				addCall(c.Fn, lits, wire, entry.Types)
+			}
 		}
 	}
 
@@ -197,11 +221,233 @@ func CsLiteral(v any, dialect string) string {
 		return fmt.Sprintf("%v", x)
 	case string:
 		if dialect == "char" {
-			return "'" + strings.ReplaceAll(string([]rune(x)[:1]), "'", `\'`) + "'"
+			runes := []rune(x)
+			if len(runes) == 1 {
+				if lit, ok := csharpCharLiteral(runes[0]); ok {
+					return lit
+				}
+			}
+			return "null"
 		}
 		return csString(x)
 	}
 	return "null"
+}
+
+// csharpCharLiteral writes one rune as a C# char literal. A backslash or newline was copied verbatim
+// before, so `--inputs '["\\"]'` produced `'\'` and broke the generated file; a rune outside the BMP has
+// no single UTF-16 code unit to be a C# char at all.
+func csharpCharLiteral(r rune) (string, bool) {
+	if r > 0xFFFF || (r >= 0xD800 && r <= 0xDFFF) {
+		return "", false
+	}
+	switch r {
+	case '\\':
+		return `'\\'`, true
+	case '\'':
+		return `'\''`, true
+	case '\n':
+		return `'\n'`, true
+	case '\r':
+		return `'\r'`, true
+	case '\t':
+		return `'\t'`, true
+	}
+	// Controls and the Unicode line separators cannot stand raw in C# source.
+	if r < 0x20 || r == 0x7F || r == 0x85 || r == 0x2028 || r == 0x2029 {
+		return fmt.Sprintf(`'\u%04x'`, r), true
+	}
+	return "'" + string(r) + "'", true
+}
+
+// csharpInputLiteral validates one JSON-decoded --inputs argument against the parameter's dialect and
+// returns the value that goes on the wire with the C# expression that passes it. Generated calls keep
+// using CsLiteral: their tables are already the right kinds, and a wrong input is skipped with a note
+// rather than compiled into an expression that makes dotnet fail the whole recording.
+func csharpInputLiteral(v any, dialect string) (any, string, bool) {
+	literalInt := func(n int64) (any, string, bool) {
+		switch dialect {
+		case "int":
+			return n, strconv.FormatInt(n, 10), true
+		case "long", "short", "sbyte":
+			return n, fmt.Sprintf("(%s)%d", dialect, n), true
+		}
+		return nil, "", false
+	}
+	literalUint := func(n uint64) (any, string, bool) {
+		switch dialect {
+		case "ulong":
+			return n, fmt.Sprintf("(ulong)%d", n), true
+		case "uint", "ushort", "byte":
+			return n, fmt.Sprintf("(%s)%d", dialect, n), true
+		}
+		return nil, "", false
+	}
+	switch dialect {
+	case "int", "long", "short", "sbyte":
+		n, ok := csharpInputSigned(v)
+		if !ok || !csharpSignedFits(dialect, n) {
+			return nil, "", false
+		}
+		return literalInt(n)
+	case "uint", "ulong", "ushort", "byte":
+		n, ok := csharpInputUnsigned(v)
+		if !ok || !csharpUnsignedFits(dialect, n) {
+			return nil, "", false
+		}
+		return literalUint(n)
+	case "boolean":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "boolean?":
+		if v == nil {
+			return nil, "null", true
+		}
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "String":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		return s, csString(s), true
+	case "char":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		runes := []rune(s)
+		if len(runes) != 1 {
+			return nil, "", false
+		}
+		lit, ok := csharpCharLiteral(runes[0])
+		if !ok {
+			return nil, "", false
+		}
+		return s, lit, true
+	case "float":
+		f, ok := csharpInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		return f, CsLiteral(f, "float"), true
+	case "float32":
+		f, ok := csharpInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		return f, CsLiteral(f, "float32"), true
+	case "decimal":
+		f, ok := csharpInputFloat(v)
+		if !ok || math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > 79228162514264337593543950335.0 ||
+			(f != 0 && math.Abs(f) < 1e-28) {
+			return nil, "", false
+		}
+		return f, CsLiteral(f, "decimal"), true
+	case "any":
+		switch x := v.(type) {
+		case nil:
+			return nil, "null", true
+		case bool, string:
+			return x, CsLiteral(x, "any"), true
+		case int64:
+			return x, strconv.FormatInt(x, 10), true
+		case int:
+			return int64(x), strconv.Itoa(x), true
+		case float64:
+			return x, CsLiteral(x, "any"), true
+		}
+	}
+	return nil, "", false
+}
+
+// csharpInputSigned accepts the integral JSON number (float64 after decoding) or a test's integer.
+func csharpInputSigned(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x ||
+			x < -9223372036854775808.0 || x >= 9223372036854775808.0 {
+			return 0, false
+		}
+		return int64(x), true
+	}
+	return 0, false
+}
+
+func csharpSignedFits(dialect string, n int64) bool {
+	switch dialect {
+	case "int":
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	case "short":
+		return n >= math.MinInt16 && n <= math.MaxInt16
+	case "sbyte":
+		return n >= math.MinInt8 && n <= math.MaxInt8
+	}
+	return true
+}
+
+// csharpInputUnsigned rejects negatives (csNumeric took their absolute value for the generated table) and
+// fractions, and checks the width before converting out of a float64.
+func csharpInputUnsigned(v any) (uint64, bool) {
+	switch x := v.(type) {
+	case uint64:
+		return x, true
+	case int64:
+		if x < 0 {
+			return 0, false
+		}
+		return uint64(x), true
+	case int:
+		if x < 0 {
+			return 0, false
+		}
+		return uint64(x), true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || x < 0 || x >= 18446744073709551616.0 {
+			return 0, false
+		}
+		return uint64(x), true
+	}
+	return 0, false
+}
+
+func csharpUnsignedFits(dialect string, n uint64) bool {
+	switch dialect {
+	case "uint":
+		return n <= math.MaxUint32
+	case "ushort":
+		return n <= math.MaxUint16
+	case "byte":
+		return n <= math.MaxUint8
+	}
+	return true
+}
+
+// csharpInputFloat accepts the JSON number (float64) or an integer supplied directly by a test.
+func csharpInputFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	}
+	return 0, false
 }
 
 // csNumeric turns a table value into the number the C# literal will be: booleans become 0/1, strings their

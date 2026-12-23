@@ -196,6 +196,8 @@ func wireJSON(v any, dialect string) string {
 	switch x := v.(type) {
 	case int64:
 		return strconv.FormatInt(x, 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
 	case float64:
 		switch {
 		case math.IsNaN(x):
