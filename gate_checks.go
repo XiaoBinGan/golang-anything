@@ -11,20 +11,22 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
 )
 
-// knownDiffBaselineFile holds the part of upstream's tests baseline needed to review accepted
-// differences by identity. It lives beside this Go port's other per-crate state.
+// knownDiffBaselineFile holds the parts of upstream's tests baseline needed to review accepted
+// differences and known failures by identity. It lives beside this Go port's other per-crate state.
 const knownDiffBaselineFile = ".golang-anything/tests.json"
 
-// knownDiffBaseline mirrors the known-difference fields of upstream's TestCounts. The pointer
-// fields distinguish an older baseline that counted entries but did not identify them from one
-// that reviewed an empty list.
+// knownDiffBaseline mirrors the known-difference and known-failure fields of upstream's
+// TestCounts. The pointer fields distinguish an older baseline that counted entries but did not
+// identify them from one that reviewed an empty list.
 type knownDiffBaseline struct {
 	KnownDiffs         *int      `json:"known_diffs,omitempty"`
 	KnownDiffIDs       *[]string `json:"known_diff_ids,omitempty"`
 	KnownDiffsAccepted *int      `json:"known_diffs_accepted,omitempty"`
+	KnownFailures      *[]string `json:"known_failures,omitempty"`
 }
 
 // knownDiffID is the digest of the permission an accepted difference grants: the function and
@@ -86,31 +88,188 @@ func knownDiffsAdded(current []string, baseline *knownDiffBaseline) int {
 	return added
 }
 
-// saveKnownDiffBaseline records the identities the passing gate reviewed. It re-reads the file
+// knownFailureIDs reads the identities of the calls currently listed in known-failures.txt.
+func knownFailureIDs(crateDir string) ([]string, error) {
+	entries, err := knownfailures.Read(crateDir)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		ids = append(ids, entry.ID())
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// saveGateBaseline records the identities the passing gate reviewed. It re-reads both lists
 // first, as upstream does, so an edit made while the gate ran is not silently banked.
-func saveKnownDiffBaseline(crateDir string, reviewed []string, accepted int) error {
+func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, accepted int) error {
 	current, err := loadKnownDiffIDs(crateDir)
 	if err != nil {
 		return err
 	}
-	same := len(current) == len(reviewed)
-	if same {
-		for i := range current {
-			if current[i] != reviewed[i] {
-				same = false
-				break
-			}
-		}
-	}
-	if !same {
+	if !sameStrings(current, reviewed) {
 		return fmt.Errorf("known-diffs.json changed while gate was running; review the changes and rerun gate")
 	}
+	currentFailures, err := knownFailureIDs(crateDir)
+	if err != nil {
+		return err
+	}
+	if !sameStrings(currentFailures, reviewedFailures) {
+		return fmt.Errorf("known-failures.txt changed while gate was running; review the changes and rerun gate")
+	}
 	entries := len(current)
-	baseline := knownDiffBaseline{KnownDiffs: &entries, KnownDiffIDs: &current}
+	baseline := knownDiffBaseline{
+		KnownDiffs:    &entries,
+		KnownDiffIDs:  &current,
+		KnownFailures: &currentFailures,
+	}
 	if accepted > 0 {
 		baseline.KnownDiffsAccepted = &accepted
 	}
 	return state.Write(crateDir, knownDiffBaselineFile, baseline)
+}
+
+// saveKnownDiffBaseline saves a baseline for a gate that reviewed no known failures. The gate
+// itself calls saveGateBaseline with both reviewed lists.
+func saveKnownDiffBaseline(crateDir string, reviewed []string, accepted int) error {
+	reviewedFailures, err := knownFailureIDs(crateDir)
+	if err != nil {
+		return err
+	}
+	return saveGateBaseline(crateDir, reviewed, reviewedFailures, accepted)
+}
+
+// knownFailureReview is the Go port of upstream gate.rs's known-failures review. A case that
+// starts failing is a regression, so every entry added since the last passing gate needs an
+// explicit count from the owner. Without a baseline every listed entry is new.
+type knownFailureReview struct {
+	Listed       int
+	Added        int
+	KnownFailing int
+	Total        int
+	Named        int
+	HasBaseline  bool
+	Passed       bool
+	Detail       string
+	OwnerOptions string
+	Note         string
+}
+
+// checkKnownFailures compares the listed known failures with the passing gate's baseline. The
+// exact count matters when there is no baseline: an owner naming a different number has not
+// reviewed what is there, and upstream fails closed on that case too.
+func checkKnownFailures(crateDir string, ids []string, knownFailing, total, named int) *knownFailureReview {
+	listed := len(ids)
+	if listed == 0 {
+		return nil
+	}
+	if named < 0 {
+		named = 0
+	}
+	if knownFailing < 0 {
+		knownFailing = 0
+	}
+	if total < 0 {
+		total = 0
+	}
+	baseline := readKnownDiffBaseline(crateDir)
+	hasBaseline := baseline != nil && baseline.KnownFailures != nil
+	added := listed
+	if hasBaseline {
+		before := make(map[string]int, len(*baseline.KnownFailures))
+		for _, id := range *baseline.KnownFailures {
+			before[id]++
+		}
+		added = 0
+		for _, id := range ids {
+			if before[id] > 0 {
+				before[id]--
+			} else {
+				added++
+			}
+		}
+	}
+	addedFails := added > named || (!hasBaseline && named != added)
+	review := &knownFailureReview{
+		Listed:       listed,
+		Added:        added,
+		KnownFailing: knownFailing,
+		Total:        total,
+		Named:        named,
+		HasBaseline:  hasBaseline,
+		Passed:       !addedFails,
+	}
+	if review.Passed {
+		review.Detail = fmt.Sprintf(
+			"%d of %d fail as listed in %s; the list is the work left",
+			knownFailing, total, knownfailures.File,
+		)
+		if added > 0 {
+			word := "entries"
+			if added == 1 {
+				word = "entry"
+			}
+			if hasBaseline {
+				review.Note = fmt.Sprintf(
+					"%d %s added to %s: accepted with --accept-known-failures",
+					added, word, knownfailures.File,
+				)
+			} else {
+				review.Note = fmt.Sprintf(
+					"%d %s in %s accepted without a tests baseline (fresh clone or CI) with --accept-known-failures",
+					added, word, knownfailures.File,
+				)
+			}
+		}
+		return review
+	}
+	word := "entries"
+	if added == 1 {
+		word = "entry"
+	}
+	if hasBaseline {
+		review.Detail = fmt.Sprintf(
+			"%d %s added to %s since the last passing gate: a case that fails now and passed before is a regression, not a known failure",
+			added, word, knownfailures.File,
+		)
+	} else {
+		review.Detail = fmt.Sprintf(
+			"%d %s in %s cannot be compared because there is no tests baseline (as on a fresh clone or CI); every listed failure needs review",
+			added, word, knownfailures.File,
+		)
+	}
+	review.OwnerOptions = fmt.Sprintf(
+		"if these cases are meant to fail for now, run `golang-anything gate %s --accept-known-failures %d`",
+		app.CLIPath(crateDir), added,
+	)
+	return review
+}
+
+// failureLine renders the check with the one command that lets the owner accept the added
+// known failures explicitly.
+func (r *knownFailureReview) failureLine() string {
+	if r == nil || r.Passed {
+		return ""
+	}
+	line := r.Detail
+	if r.OwnerOptions != "" {
+		line += "; " + r.OwnerOptions
+	}
+	return strings.TrimSpace(line)
 }
 
 // acceptedDiffReview is the Go port of upstream gate.rs's accepted-diffs check. Each entry in

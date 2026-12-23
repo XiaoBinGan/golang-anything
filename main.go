@@ -777,17 +777,18 @@ func runDiff(args []string, gate bool) error {
 				flagName = flagName[:i]
 			}
 			switch flagName {
-			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs":
-				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference review and JUnit reports belong to gate", flagName)
+			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures":
+				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review and JUnit reports belong to gate", flagName)
 			}
 		}
 	}
 	var (
-		heldout          *int
-		heldoutSeed      *int64
-		junitFrom        *string
-		junitOut         *string
-		acceptKnownDiffs *int
+		heldout             *int
+		heldoutSeed         *int64
+		junitFrom           *string
+		junitOut            *string
+		acceptKnownDiffs    *int
+		acceptKnownFailures *int
 	)
 	if gate {
 		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
@@ -795,6 +796,7 @@ func runDiff(args []string, gate bool) error {
 		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
 		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
+		acceptKnownFailures = fs.Int("accept-known-failures", 0, "number of entries added to known-failures.txt since the last passing gate; every added case needs this")
 	}
 	parseInterspersedFlags(fs, args)
 	if *floatTolerance > 0 {
@@ -811,6 +813,9 @@ func runDiff(args []string, gate bool) error {
 	}
 	if gate && *acceptKnownDiffs < 0 {
 		return fmt.Errorf("gate: --accept-known-diffs needs a count of 0 or more")
+	}
+	if gate && *acceptKnownFailures < 0 {
+		return fmt.Errorf("gate: --accept-known-failures needs a count of 0 or more")
 	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
@@ -1080,6 +1085,27 @@ func runDiff(args []string, gate bool) error {
 			auditNotes = append(auditNotes, fmt.Sprintf("%d known %s accepted with --accept-known-diffs", *acceptKnownDiffs, word))
 		}
 	}
+	// A newly listed known failure is a regression unless the owner explicitly counts it. The
+	// baseline records identities, so swapping one listed case for another is still an addition.
+	failureIDs, err := knownFailureIDs(crate)
+	if err != nil {
+		recordGate(false)
+		return fmt.Errorf("gate: known failures: %w", err)
+	}
+	knownFailuresReview := checkKnownFailures(crate, failureIDs, out.KnownFailing, out.Cases, *acceptKnownFailures)
+	if knownFailuresReview != nil {
+		for i := range auditChecks {
+			if auditChecks[i].Name == "known failures" {
+				auditChecks[i].Passed = knownFailuresReview.Passed
+			}
+		}
+		if knownFailuresReview.Passed && knownFailuresReview.Note != "" {
+			auditNotes = append(auditNotes, knownFailuresReview.Note)
+			if !*asJSON {
+				fmt.Printf("note: %s\n", knownFailuresReview.Note)
+			}
+		}
+	}
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
 	if !*asJSON {
@@ -1092,6 +1118,9 @@ func runDiff(args []string, gate bool) error {
 	reasons := checks.Failed(out.Matched+out.KnownFailing, out.Cases)
 	if acceptedReview != nil && !acceptedReview.Passed {
 		reasons = append(reasons, "accepted diffs: "+acceptedReview.failureLine())
+	}
+	if knownFailuresReview != nil && !knownFailuresReview.Passed {
+		reasons = append(reasons, "known failures: "+knownFailuresReview.failureLine())
 	}
 	if len(reasons) > 0 {
 		recordGate(false)
@@ -1164,7 +1193,7 @@ func runDiff(args []string, gate bool) error {
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
-	if err := saveKnownDiffBaseline(crate, knownIDs, bankedAcceptedKnown); err != nil {
+	if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
 		recordGate(false)
 		return fmt.Errorf("gate: tests baseline: %w", err)

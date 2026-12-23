@@ -7,7 +7,50 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 )
+
+func copyFixtureTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, info.Mode().Perm())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeKnownFailuresTestFile(t *testing.T, dir string, ids ...string) {
+	t.Helper()
+	var body strings.Builder
+	for _, id := range ids {
+		body.WriteString(id)
+		body.WriteByte('\n')
+	}
+	if err := os.WriteFile(filepath.Join(dir, knownfailures.File), []byte(body.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func writeKnownDiffTestFile(t *testing.T, dir, body string) {
 	t.Helper()
@@ -431,5 +474,259 @@ func TestSaveKnownDiffBaselineRoundTripsAndRejectsARunningEdit(t *testing.T) {
 	}
 	if string(rawAfter) != string(rawBefore) {
 		t.Fatalf("failed save changed the baseline:\nbefore %s\nafter  %s", rawBefore, rawAfter)
+	}
+}
+
+func TestKnownFailuresWithoutBaselineNeedTheExactOwnerCount(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{
+		"f 0000000000000001",
+		"f 0000000000000002",
+		"f 0000000000000003",
+		"f 0000000000000004",
+		"f 0000000000000005",
+	}
+	writeKnownFailuresTestFile(t, dir, ids...)
+	got := checkKnownFailures(dir, ids, 5, 10, 0)
+	if got == nil || got.Passed {
+		t.Fatalf("listed failures without a baseline passed: %+v", got)
+	}
+	if !strings.Contains(got.Detail, "5 entries in known-failures.txt cannot be compared because there is no tests baseline") ||
+		!strings.Contains(got.Detail, "fresh clone or CI") ||
+		!strings.Contains(got.OwnerOptions, "--accept-known-failures 5") {
+		t.Fatalf("review = %+v, want the missing-baseline finding and the count of 5", got)
+	}
+	for _, count := range []int{4, 6} {
+		got := checkKnownFailures(dir, ids, 5, 10, count)
+		if got == nil || got.Passed {
+			t.Fatalf("inexact acceptance count %d passed without a baseline: %+v", count, got)
+		}
+		if !strings.Contains(got.OwnerOptions, "--accept-known-failures 5") {
+			t.Fatalf("acceptance count %d offered %q, want the actual count 5", count, got.OwnerOptions)
+		}
+	}
+	accepted := checkKnownFailures(dir, ids, 5, 10, 5)
+	if accepted == nil || !accepted.Passed {
+		t.Fatalf("naming all five listed failures should pass: %+v", accepted)
+	}
+	if accepted.Detail != "5 of 10 fail as listed in known-failures.txt; the list is the work left" {
+		t.Fatalf("detail = %q", accepted.Detail)
+	}
+	wantNote := "5 entries in known-failures.txt accepted without a tests baseline (fresh clone or CI) with --accept-known-failures"
+	if accepted.Note != wantNote {
+		t.Fatalf("note = %q, want %q", accepted.Note, wantNote)
+	}
+}
+
+func TestKnownFailuresAddedSinceBaselineNeedReview(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{
+		"f 0000000000000001",
+		"f 0000000000000002",
+		"f 0000000000000003",
+		"f 0000000000000004",
+		"f 0000000000000005",
+	}
+	writeKnownFailuresTestFile(t, dir, ids[:3]...)
+	if err := saveKnownDiffBaseline(dir, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	writeKnownFailuresTestFile(t, dir, ids...)
+
+	got := checkKnownFailures(dir, ids, 5, 10, 0)
+	if got == nil || got.Passed || got.Added != 2 {
+		t.Fatalf("two added entries without acceptance = %+v", got)
+	}
+	if !strings.Contains(got.Detail, "2 entries added to known-failures.txt since the last passing gate") ||
+		!strings.Contains(got.OwnerOptions, "--accept-known-failures 2") {
+		t.Fatalf("review = %+v, want the two-entry regression and command", got)
+	}
+	if one := checkKnownFailures(dir, ids, 5, 10, 1); one == nil || one.Passed ||
+		!strings.Contains(one.OwnerOptions, "--accept-known-failures 2") {
+		t.Fatalf("accepting one of two additions = %+v, want a failure", one)
+	}
+	two := checkKnownFailures(dir, ids, 5, 10, 2)
+	if two == nil || !two.Passed {
+		t.Fatalf("accepting exactly the two additions should pass: %+v", two)
+	}
+	if two.Note != "2 entries added to known-failures.txt: accepted with --accept-known-failures" {
+		t.Fatalf("note = %q", two.Note)
+	}
+}
+
+func TestKnownFailuresReplacementNeedsReviewAtTheSameCount(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{
+		"f 0000000000000001",
+		"f 0000000000000002",
+		"f 0000000000000003",
+	}
+	writeKnownFailuresTestFile(t, dir, ids...)
+	if err := saveKnownDiffBaseline(dir, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	swapped := []string{ids[1], ids[2], "g 0000000000000009"}
+	writeKnownFailuresTestFile(t, dir, swapped...)
+	got := checkKnownFailures(dir, swapped, 3, 30, 0)
+	if got == nil || got.Passed || got.Added != 1 {
+		t.Fatalf("same-count replacement = %+v, want one added identity", got)
+	}
+	if !strings.Contains(got.Detail, "1 entry added to known-failures.txt since the last passing gate") ||
+		!strings.Contains(got.OwnerOptions, "--accept-known-failures 1") {
+		t.Fatalf("replacement finding = %+v, want a one-entry command", got)
+	}
+	if one := checkKnownFailures(dir, swapped, 3, 30, 1); one == nil || !one.Passed {
+		t.Fatalf("naming the replacement should pass: %+v", one)
+	}
+}
+
+func TestKnownFailuresOwnerCommandQuotesTheCratePath(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{"f 0000000000000001"}
+	writeKnownFailuresTestFile(t, dir, ids...)
+	got := checkKnownFailures("my crate", ids, 1, 10, 0)
+	if got == nil || got.Passed {
+		t.Fatalf("want a failed check, got %+v", got)
+	}
+	if want := "golang-anything gate 'my crate' --accept-known-failures 1"; !strings.Contains(got.OwnerOptions, want) {
+		t.Fatalf("owner options = %q, want quoted command %q", got.OwnerOptions, want)
+	}
+	if line := got.failureLine(); !strings.Contains(line, "--accept-known-failures 1") {
+		t.Fatalf("failure line = %q, want the owner command", line)
+	}
+}
+
+func TestKnownFailuresBaselineRoundTripsAndRejectsARunningEdit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "known-diffs.json"), []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := knownDiffTestIDs(t, dir)
+	ids := []string{"f 0000000000000001", "f 0000000000000002"}
+	writeKnownFailuresTestFile(t, dir, ids...)
+	failures, err := knownFailureIDs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveGateBaseline(dir, first, failures, 0); err != nil {
+		t.Fatal(err)
+	}
+	baseline := readKnownDiffBaseline(dir)
+	if baseline == nil || baseline.KnownFailures == nil || !reflect.DeepEqual(*baseline.KnownFailures, ids) {
+		t.Fatalf("saved failure identities = %+v, want %v", baseline, ids)
+	}
+	rawBefore, err := os.ReadFile(filepath.Join(dir, knownfailures.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeKnownFailuresTestFile(t, dir, ids[0], "f 0000000000000003")
+	if err := saveGateBaseline(dir, first, failures, 0); err == nil ||
+		!strings.Contains(err.Error(), "known-failures.txt changed while gate was running") {
+		t.Fatalf("running edit error = %v, want the changed-while-running error", err)
+	}
+	rawAfter, err := os.ReadFile(filepath.Join(dir, knownfailures.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rawAfter) == string(rawBefore) {
+		t.Fatal("test setup failed to edit known-failures.txt")
+	}
+	baselineAfter := readKnownDiffBaseline(dir)
+	if baselineAfter == nil || baselineAfter.KnownFailures == nil || !reflect.DeepEqual(*baselineAfter.KnownFailures, ids) {
+		t.Fatalf("failed save changed the banked identities: %+v", baselineAfter)
+	}
+}
+
+func TestGateRejectsANegativeKnownFailureCount(t *testing.T) {
+	if err := runDiff([]string{"--accept-known-failures", "-1", "crate"}, true); err == nil ||
+		!strings.Contains(err.Error(), "needs a count of 0 or more") {
+		t.Fatalf("negative known-failure count error = %v", err)
+	}
+	if err := runDiff([]string{"--accept-known-failures", "1", "crate"}, false); err == nil ||
+		!strings.Contains(err.Error(), "diff does not support --accept-known-failures") {
+		t.Fatalf("diff accepted known-failure flag error = %v", err)
+	}
+}
+
+func TestGateReviewsKnownFailuresByBaselineEndToEnd(t *testing.T) {
+	repo := t.TempDir()
+	crate := filepath.Join(repo, "testdata", "sample", "port-rs")
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "port-rs"), crate)
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "src", "text.ts"), filepath.Join(repo, "testdata", "sample", "src", "text.ts"))
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module github.com/XiaoBinGan/golang-anything\n\ngo 1.26\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	portPath := filepath.Join(crate, "port.go")
+	original, err := os.ReadFile(portPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := string(original)
+	const countHead = "func count(text string) (float64, error) {\n"
+	if !strings.Contains(port, countHead) {
+		t.Fatal("sample count function changed; update the known-failure fixture")
+	}
+	writeFailures := func(portText string) {
+		t.Helper()
+		if err := os.WriteFile(portPath, []byte(portText), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: 1e-9, Shown: 1 << 20, IgnoreKnown: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := make([]knownfailures.Mismatch, 0, len(out.Mismatch))
+		for _, m := range out.Mismatch {
+			list = append(list, knownfailures.Mismatch{Fn: m.Fn, Args: m.Args})
+		}
+		n, err := knownfailures.Write(crate, list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			t.Fatal("the failing port produced no known-failure entries")
+		}
+	}
+
+	oneFailure := strings.Replace(port, countHead,
+		countHead+"\tif text == \"a\" {\n\t\treturn 7, nil\n\t}\n", 1)
+	writeFailures(oneFailure)
+	if err := runDiff([]string{crate}, true); err == nil ||
+		!strings.Contains(err.Error(), "known failures: 1 entry in known-failures.txt cannot be compared because there is no tests baseline") ||
+		!strings.Contains(err.Error(), "--accept-known-failures 1") {
+		t.Fatalf("unreviewed known failure without a baseline: %v", err)
+	}
+	baselinePath := filepath.Join(crate, filepath.FromSlash(knownDiffBaselineFile))
+	if _, err := os.Stat(baselinePath); !os.IsNotExist(err) {
+		t.Fatalf("a failed known-failure review wrote a baseline: %v", err)
+	}
+
+	if err := runDiff([]string{"--accept-known-failures", "1", crate}, true); err != nil {
+		t.Fatalf("explicitly accepted known failure: %v", err)
+	}
+	failures, err := knownFailureIDs(crate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := readKnownDiffBaseline(crate)
+	if baseline == nil || baseline.KnownFailures == nil || !reflect.DeepEqual(*baseline.KnownFailures, failures) {
+		t.Fatalf("passing baseline = %+v, want failure identities %v", baseline, failures)
+	}
+	if err := runDiff([]string{crate}, true); err != nil {
+		t.Fatalf("rerun with the reviewed failure baseline: %v", err)
+	}
+
+	// A second failing call grows the list. The first reviewed failure remains, but the new
+	// entry cannot inherit its acceptance.
+	twoFailures := strings.Replace(oneFailure, countHead,
+		countHead+"\tif text == \"a\" || text == \"0\" {\n\t\treturn 7, nil\n\t}\n", 1)
+	writeFailures(twoFailures)
+	if err := runDiff([]string{crate}, true); err == nil ||
+		!strings.Contains(err.Error(), "known failures: 1 entry added to known-failures.txt since the last passing gate") ||
+		!strings.Contains(err.Error(), "--accept-known-failures 1") {
+		t.Fatalf("new known failure after a passing baseline: %v", err)
+	}
+	if err := runDiff([]string{"--accept-known-failures", "1", crate}, true); err != nil {
+		t.Fatalf("explicitly accepted second known failure: %v", err)
 	}
 }
