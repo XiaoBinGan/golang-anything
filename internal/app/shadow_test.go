@@ -86,6 +86,12 @@ func TestShadowHelper(t *testing.T) {
 			w.Header().Set("X-At", "2025-06-07T08:09:10Z")
 			w.WriteHeader(200)
 			_, _ = io.WriteString(w, `{"at":"2025-06-07T08:09:10Z","value":"same"}`)
+		case "headerrules":
+			// A recorded optional header may be absent and a recorded noisy header may vary.
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Set-Cookie", "id=build")
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, shadowOKBody)
 		case "buildfail":
 			hijacker, ok := w.(http.Hijacker)
 			if !ok {

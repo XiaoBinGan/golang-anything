@@ -639,6 +639,10 @@ func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
 // timestamp or id normalizer keeps a live answer from differing only by that value. Matching is
 // still literal after normalization, with no wildcard semantics.
 func compareShadowResponsesWithNormalizer(original, build *wireResponse, normalize *OutputNormalizer) []ShadowProblem {
+	return compareShadowResponsesWithNormalizerAndRules(original, build, normalize, shadowHeaderRules{})
+}
+
+func compareShadowResponsesWithNormalizerAndRules(original, build *wireResponse, normalize *OutputNormalizer, rules shadowHeaderRules) []ShadowProblem {
 	normalizeText := func(text string) string {
 		if normalize == nil {
 			return text
@@ -670,26 +674,22 @@ func compareShadowResponsesWithNormalizer(original, build *wireResponse, normali
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if captureNeverComparedHeaders[name] {
+		if captureNeverComparedHeaders[name] || rules.optional[name] {
 			continue
 		}
 		ov, ook := oh[name]
 		bv, bok := bh[name]
 		field := "header " + name
-		if name == "etag" || name == "last-modified" {
-			switch {
-			case ook && !bok:
-				problems = append(problems, ShadowProblem{Field: field, Shape: "missing"})
-			case !ook && bok:
-				problems = append(problems, ShadowProblem{Field: field, Shape: "extra"})
-			}
-			continue
-		}
 		switch {
 		case ook && !bok:
+			// A noisy or presence-only header still has to be present when the original sent it.
 			problems = append(problems, ShadowProblem{Field: field, Shape: "missing"})
 		case !ook && bok:
+			// Optional is handled above. A noisy header the original did not send is still an
+			// extra header, as in upstream compare.
 			problems = append(problems, ShadowProblem{Field: field, Shape: "extra"})
+		case name == "etag" || name == "last-modified" || rules.noisy[name]:
+			// Present on both sides; the value varies by design.
 		case name == "content-type":
 			if !sameShadowMediaType(normalizeText(shadowJoinedHeader(ov)), normalizeText(shadowJoinedHeader(bv))) {
 				problems = append(problems, ShadowProblem{Field: field, Shape: "differs"})
@@ -785,17 +785,18 @@ func appendShadowJSONL(path string, value any) error {
 }
 
 type shadowRun struct {
-	opts      ShadowOptions
-	timeout   time.Duration
-	normalize *OutputNormalizer
-	upstream  string
-	buildAddr string
-	sampling  bool
-	every     int
-	progress  func(ShadowEvent)
-	outcome   *ShadowOutcome
-	log       string
-	inputs    string
+	opts        ShadowOptions
+	timeout     time.Duration
+	normalize   *OutputNormalizer
+	headerRules shadowHeaderRuleIndex
+	upstream    string
+	buildAddr   string
+	sampling    bool
+	every       int
+	progress    func(ShadowEvent)
+	outcome     *ShadowOutcome
+	log         string
+	inputs      string
 }
 
 func (r *shadowRun) emit(event ShadowEvent) {
@@ -872,7 +873,8 @@ func (r *shadowRun) handle(client net.Conn) error {
 		problems = []ShadowProblem{{Field: "response", Shape: "no response"}}
 	} else {
 		r.outcome.Compared++
-		problems = compareShadowResponsesWithNormalizer(resp, built, r.normalize)
+		rules := r.headerRules.forRequest(req.Method, req.Target)
+		problems = compareShadowResponsesWithNormalizerAndRules(resp, built, r.normalize, rules)
 	}
 	if len(problems) == 0 {
 		r.outcome.Matched++
@@ -992,17 +994,18 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 		every = 1
 	}
 	run := &shadowRun{
-		opts:      opts,
-		timeout:   timeout,
-		normalize: normalize,
-		upstream:  upstream,
-		buildAddr: build.addr,
-		sampling:  sampling,
-		every:     every,
-		progress:  progress,
-		outcome:   &outcome,
-		log:       logPath,
-		inputs:    inputsPath,
+		opts:        opts,
+		timeout:     timeout,
+		normalize:   normalize,
+		headerRules: loadShadowHeaderRules(repo),
+		upstream:    upstream,
+		buildAddr:   build.addr,
+		sampling:    sampling,
+		every:       every,
+		progress:    progress,
+		outcome:     &outcome,
+		log:         logPath,
+		inputs:      inputsPath,
 	}
 
 	ctx := opts.Context
