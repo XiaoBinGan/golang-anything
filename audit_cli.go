@@ -8,7 +8,6 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
-	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 )
 
 // gateBaseChecks lists the checks a Go gate run has already decided by the time the recorded
@@ -51,31 +50,6 @@ func recordGateAudit(crate string, out diff.Outcome, checks []audit.GateCheck, h
 		HeldOut: heldOut,
 		Notes:   notes,
 	})
-}
-
-// heldOutCounts turns the Go fuzz run into the counts the audit's held-out field carries. The
-// Go fuzz runner has no explored/perturbed classes, so those stay zero rather than being
-// invented.
-func heldOutCounts(requested int, res fuzz.Result) *audit.HeldOutCounts {
-	var seed uint64
-	if res.Seed > 0 {
-		seed = uint64(res.Seed)
-	}
-	compared := res.Calls - res.Skipped
-	accepted := res.Matched
-	if accepted < 0 {
-		accepted = 0
-	}
-	if accepted > compared {
-		accepted = compared
-	}
-	return &audit.HeldOutCounts{
-		Requested: requested,
-		Seed:      seed,
-		Fresh:     compared,
-		Accepted:  accepted,
-		Failed:    compared - accepted,
-	}
 }
 
 // auditRepoForFrontDoor returns the repository an app wire or app lift belongs to. The front

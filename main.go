@@ -1177,42 +1177,55 @@ func runDiff(args []string, gate bool) error {
 	// from a new seed. A port that memorised the table fails here — and a language with no fresh-input runner
 	// says it was skipped rather than claiming it ran.
 	if *heldout > 0 {
-		res, err := fuzz.Run(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
-			Tolerance: *tolerance, Shown: *shown})
-		if err != nil {
-			if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
-				strings.Contains(err.Error(), "nothing to fuzz") {
-				if !*asJSON {
-					fmt.Printf("held-out: skipped (%v)\n", err)
-				}
-				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: true, Skipped: true})
-			} else {
-				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+		// A listed failure would be found again by fresh inputs, so held-out inputs wait until
+		// the list is empty. An explicit-seed replay is still a request to compare those inputs:
+		// skipping it would claim evidence the run never gathered.
+		if skip := checkHeldOutKnownFailures(out.KnownFailing, *heldoutSeed); skip != nil {
+			auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: skip.Passed, Skipped: skip.Skipped})
+			if !skip.Passed {
 				recordGate(false)
-				return fmt.Errorf("gate: held-out check: %w", err)
+				return fmt.Errorf("gate: held-out: %s", skip.Detail)
+			}
+			if !*asJSON {
+				fmt.Printf("held-out: %s\n", skip.Detail)
 			}
 		} else {
-			compared := res.Calls - res.Skipped
-			auditHeldOut = heldOutCounts(*heldout, res)
-			if compared == 0 {
-				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
-				recordGate(false)
-				if res.Nondeterministic > 0 || res.Dropped > 0 {
-					return fmt.Errorf("gate: held-out check: no fresh call was compared (%d nondeterministic, %d dropped by the original)",
-						res.Nondeterministic, res.Dropped)
+			res, err := fuzz.Run(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
+				Tolerance: *tolerance, Shown: *shown})
+			if err != nil {
+				if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
+					strings.Contains(err.Error(), "nothing to fuzz") {
+					if !*asJSON {
+						fmt.Printf("held-out: skipped (%v)\n", err)
+					}
+					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: true, Skipped: true})
+				} else {
+					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+					recordGate(false)
+					return fmt.Errorf("gate: held-out check: %w", err)
 				}
-				return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
-					res.Skipped)
-			}
-			bad := res.Calls - res.Matched - res.Skipped
-			auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: bad == 0})
-			if !*asJSON {
-				fmt.Printf("held-out: %d/%d fresh calls match (seed %d)\n", res.Matched, compared, res.Seed)
-			}
-			if bad > 0 {
-				recordGate(false)
-				return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
-					bad, compared, res.Seed, res.Seed, crate)
+			} else {
+				summary := summarizeHeldOut(*heldout, res)
+				auditHeldOut = summary.auditCounts()
+				if summary.Compared == 0 {
+					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+					recordGate(false)
+					if summary.Nondeterministic > 0 || summary.Dropped > 0 {
+						return fmt.Errorf("gate: held-out check: no fresh call was compared (%d nondeterministic, %d dropped by the original)",
+							summary.Nondeterministic, summary.Dropped)
+					}
+					return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
+						summary.Skipped)
+				}
+				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0})
+				if !*asJSON {
+					fmt.Printf("held-out: %s\n", summary.detail())
+				}
+				if summary.Failed > 0 {
+					recordGate(false)
+					return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
+						summary.Failed, summary.Compared, summary.Seed, summary.Seed, crate)
+				}
 			}
 		}
 	}

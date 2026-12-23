@@ -150,7 +150,8 @@ func TestGateAuditCarriesChecksCasesAndHeldOutCounts(t *testing.T) {
 		t.Fatalf("gate = %#v, want %#v", entry.Gate, wantGate)
 	}
 	if entry.HeldOut == nil || entry.HeldOut.Requested != 4 || entry.HeldOut.Seed != 7 ||
-		entry.HeldOut.Fresh != 4 || entry.HeldOut.Accepted != 4 || entry.HeldOut.Failed != 0 {
+		entry.HeldOut.Fresh != 4 || entry.HeldOut.Accepted != 0 || entry.HeldOut.Failed != 0 ||
+		entry.HeldOut.Unanswered != 1 {
 		t.Fatalf("held_out = %#v", entry.HeldOut)
 	}
 	wantNotes := []string{"float tolerance 1e-06", "accepted 2 known differences"}
