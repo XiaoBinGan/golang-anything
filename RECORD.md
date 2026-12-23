@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（655 条）
+## 四、让检查本身可信（659 条）
 
+- **recording: port ran-file tracking and original digests**
+  - 源码级迁移：recording ran/digests：RanFiles/NodeRan（NODE_V8_COVERAGE）、OriginalDigests、snapshot 去重与 Verify stale 诊断、过滤与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): port Node inclusive call graph and child waits**
+  - 源码级迁移：profile Node graph：V8 inclusive self/total 份额、sampled callers/递归、source-map 归属、child_process 阻塞等待归属与 ChildPct 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(fuzz): protect the recording with restore points and a lock**
+  - 源码级迁移：fuzz restore/lock：cases/answers restore point、finished/present 标记、RecoverInterrupted、LockRecording/TryLockRecording、Run 全流程恢复与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TS commander surface detector**
+  - 源码级迁移：obligations TS commander：命令/选项/参数/别名/env/嵌套 command、addCommand 挂载与 argv 允许，动态/不支持路径 fail-closed 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: fail when the tests baseline disappears after a passing gate**
   - 源码级迁移：gate missing baseline：测试基线消失检测、LastGate/audit 先验证明、`--accept-missing-baseline <reason>`、diff 拒绝与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

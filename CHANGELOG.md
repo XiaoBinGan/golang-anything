@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording: port ran-file tracking and original digests**：recording ran/digests：RanFiles/NodeRan（NODE_V8_COVERAGE）、OriginalDigests、snapshot 去重与 Verify stale 诊断、过滤与测试。
+- **feat(profile): port Node inclusive call graph and child waits**：profile Node graph：V8 inclusive self/total 份额、sampled callers/递归、source-map 归属、child_process 阻塞等待归属与 ChildPct 测试。
+- **feat(fuzz): protect the recording with restore points and a lock**：fuzz restore/lock：cases/answers restore point、finished/present 标记、RecoverInterrupted、LockRecording/TryLockRecording、Run 全流程恢复与测试。
+- **obligations: port bounded TS commander surface detector**：obligations TS commander：命令/选项/参数/别名/env/嵌套 command、addCommand 挂载与 argv 允许，动态/不支持路径 fail-closed 与测试。
 - **gate: fail when the tests baseline disappears after a passing gate**：gate missing baseline：测试基线消失检测、LastGate/audit 先验证明、`--accept-missing-baseline <reason>`、diff 拒绝与测试。
 - **go: carry bounded fixed scalar arrays end to end**：Go 固定数组：`[N]T`（N 0..8，标量元素）analyze/record/scaffold/synth/gate 支持、--inputs 长度与类型校验及测试。
 - **obligations: port bounded TS routes and mounts surface chunk**：obligations TS routes：Express/Koa/Fastify/Hono 路由/挂载/前缀、raw HTTP servers unresolved、路由引用检测与测试。
