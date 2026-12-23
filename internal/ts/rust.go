@@ -209,16 +209,18 @@ func rustReturnPrintable(t string) bool {
 	if t == "" || t == "()" {
 		return true
 	}
-	for _, wrap := range []string{"Result<", "Option<", "Vec<"} {
-		if strings.HasPrefix(t, wrap) && strings.HasSuffix(t, ">") {
-			inner := t[len(wrap) : len(t)-1]
-			if wrap == "Result<" {
-				if i := strings.Index(inner, ","); i >= 0 {
-					inner = inner[:i]
-				}
-			}
-			return rustReturnPrintable(inner)
+	if strings.HasPrefix(t, "Result<") && strings.HasSuffix(t, ">") {
+		inner := t[len("Result<") : len(t)-1]
+		if i := strings.Index(inner, ","); i >= 0 {
+			inner = inner[:i]
 		}
+		return rustValuePrintable(inner)
+	}
+	if strings.HasPrefix(t, "Option<") && strings.HasSuffix(t, ">") {
+		return rustValuePrintable(t[len("Option<") : len(t)-1])
+	}
+	if strings.HasPrefix(t, "Vec<") && strings.HasSuffix(t, ">") {
+		return rustVecElementPrintable(t[len("Vec<") : len(t)-1])
 	}
 	if strings.HasPrefix(t, "&'") {
 		rest := strings.TrimPrefix(t, "&'")
@@ -227,4 +229,26 @@ func rustReturnPrintable(t string) bool {
 		}
 	}
 	return rustParamPrintable(t)
+}
+
+// rustValuePrintable is the payload an Option or Result can carry. A Result nested in either has no
+// printer in the recorder, while an Option inside an Option and Vecs of scalar values do.
+func rustValuePrintable(t string) bool {
+	t = strings.TrimSpace(t)
+	if strings.HasPrefix(t, "Result<") && strings.HasSuffix(t, ">") {
+		return false
+	}
+	if strings.HasPrefix(t, "Option<") && strings.HasSuffix(t, ">") {
+		return rustValuePrintable(t[len("Option<") : len(t)-1])
+	}
+	if strings.HasPrefix(t, "Vec<") && strings.HasSuffix(t, ">") {
+		return rustVecElementPrintable(t[len("Vec<") : len(t)-1])
+	}
+	return rustParamPrintable(t)
+}
+
+// rustVecElementPrintable mirrors the recorder's list helpers: elements are scalars or byte containers.
+// Vec<u8> is itself a byte container, so Vec<Vec<u8>> works, while Vec<Option<T>> and Vec<Vec<T>> do not.
+func rustVecElementPrintable(t string) bool {
+	return rustParamPrintable(strings.TrimSpace(t))
 }

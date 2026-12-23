@@ -1257,7 +1257,7 @@ func dialectType(t string) string {
 		return "float"
 	case "i8", "i16", "i32", "u8", "u16", "u32", "isize", "usize":
 		return "int"
-	case "i64", "u64":
+	case "i64", "u64", "i128", "u128":
 		return "long"
 	case "f32", "f64":
 		return "float"

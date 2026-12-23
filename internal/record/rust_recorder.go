@@ -199,13 +199,21 @@ func rustReturnKind(returns string) (string, string) {
 		if i := strings.Index(inner, ","); i >= 0 {
 			ok = inner[:i]
 		}
-		kind, _ := rustReturnKind(ok)
+		kind, errKind := rustReturnKind(ok)
+		if errKind != "" || kind == "unknown" {
+			// A Result nested inside the success arm has no printer of its own.
+			return "unknown", ""
+		}
 		return kind, "result"
-	case t == "Vec<u8>" || t == "&[u8]":
+	case t == "Vec<u8>" || t == "&[u8]" || t == "&Vec<u8>":
 		return "bytes", ""
 	case strings.HasPrefix(t, "Vec<"):
 		inner := strings.TrimSuffix(strings.TrimPrefix(t, "Vec<"), ">")
-		if k, _ := rustReturnKind(inner); k != "unknown" {
+		k, errKind := rustReturnKind(inner)
+		// A list printer exists for scalar elements and byte containers. Nested lists, options and Results
+		// would need a helper this harness does not have, so they are reported as unprintable instead of
+		// producing a call to a missing function.
+		if errKind == "" && (k == "bool" || k == "string" || k == "char" || k == "i64" || k == "f64" || k == "bytes") {
 			return "list:" + k, ""
 		}
 		return "unknown", ""
@@ -213,13 +221,14 @@ func rustReturnKind(returns string) (string, string) {
 		// An Option is printed as JSON — `null` or the value — not as `Some(5)`: a Go port can answer the
 		// first and cannot reproduce the second.
 		inner := strings.TrimSuffix(strings.TrimPrefix(t, "Option<"), ">")
-		if k, _ := rustReturnKind(inner); k != "unknown" {
-			return "option:" + k, ""
+		k, errKind := rustReturnKind(inner)
+		if errKind != "" || k == "unknown" {
+			return "unknown", ""
 		}
-		return "unknown", ""
+		return "option:" + k, ""
 	case t == "bool":
 		return "bool", ""
-	case t == "String" || t == "&str" || strings.HasPrefix(t, "&'"):
+	case t == "String" || t == "&String" || t == "&str" || strings.HasPrefix(t, "&'"):
 		return "string", ""
 	case t == "char":
 		return "char", ""
@@ -231,26 +240,45 @@ func rustReturnKind(returns string) (string, string) {
 	return "unknown", ""
 }
 
-// rustEmit writes one call wrapped in catch_unwind, so a `panic!` becomes a recorded error rather than a
-// recorder that stops at the first bad input.
-// emitExpr writes the printer call for one value of a known kind, at an indentation.
-func emitExpr(b *strings.Builder, kind, expr, q, argsLit, indent string) {
-	switch kind {
-	case "bool":
+// emitRustValue writes the printer call for one value of a known kind. Options become JSON null or the
+// value; lists go through the helpers in the prelude; byte containers become JSON arrays, not Rust's Debug
+// spelling with its spaces.
+func emitRustValue(b *strings.Builder, kind, expr, q, argsLit, indent string) {
+	if strings.HasPrefix(kind, "option:") {
+		innerKind := strings.TrimPrefix(kind, "option:")
+		fmt.Fprintf(b, "%smatch %s {\n", indent, expr)
+		fmt.Fprintf(b, "%s\tSome(x) => {\n", indent)
+		emitRustValue(b, innerKind, "x", q, argsLit, indent+"\t\t")
+		fmt.Fprintf(b, "%s\t}\n", indent)
+		fmt.Fprintf(b, "%s\tNone => emit(%s, %s, \"null\"),\n", indent, q, argsLit)
+		fmt.Fprintf(b, "%s}\n", indent)
+		return
+	}
+	switch {
+	case kind == "bool":
 		fmt.Fprintf(b, "%semit_bool(%s, %s, %s);\n", indent, q, argsLit, expr)
-	case "string":
+	case kind == "string":
 		fmt.Fprintf(b, "%semit_str(%s, %s, &%s);\n", indent, q, argsLit, expr)
-	case "char":
+	case kind == "char":
 		fmt.Fprintf(b, "%semit_str(%s, %s, &%s.to_string());\n", indent, q, argsLit, expr)
-	case "i64":
+	case kind == "i64":
 		fmt.Fprintf(b, "%semit_i64(%s, %s, %s as i64);\n", indent, q, argsLit, expr)
-	case "f64":
+	case kind == "f64":
 		fmt.Fprintf(b, "%semit_f64(%s, %s, %s as f64);\n", indent, q, argsLit, expr)
+	case kind == "bytes":
+		fmt.Fprintf(b, "%semit(%s, %s, &rust_bytes_json(&%s));\n", indent, q, argsLit, expr)
+	case kind == "unit":
+		fmt.Fprintf(b, "%semit(%s, %s, \"null\");\n", indent, q, argsLit)
+	case strings.HasPrefix(kind, "list:"):
+		innerKind := strings.TrimPrefix(kind, "list:")
+		fmt.Fprintf(b, "%semit(%s, %s, &rust_list_%s(&%s));\n", indent, q, argsLit, innerKind, expr)
 	default:
 		fmt.Fprintf(b, "%semit(%s, %s, &format!(\"{:?}\", %s));\n", indent, q, argsLit, expr)
 	}
 }
 
+// rustEmit writes one call wrapped in catch_unwind, so a `panic!` becomes a recorded error rather than a
+// recorder that stops at the first bad input.
 func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 	// The arguments travel as the case file's JSON, and the harness takes them as a Rust string: argsLit is
 	// already a quoted literal. The first version wrapped it in another pair of quotes and rustc answered
@@ -260,52 +288,15 @@ func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\tmatch panic::catch_unwind(|| %s) {\n", call)
 	b.WriteString("\t\tOk(v) => {\n")
-	switch {
-	case errKind == "result":
+	if errKind == "result" {
 		b.WriteString("\t\t\tmatch v {\n")
-		switch okKind {
-		case "bool":
-			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_bool(%s, %s, x),\n", q, argsLit)
-		case "string":
-			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_str(%s, %s, &x),\n", q, argsLit)
-		case "char":
-			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_str(%s, %s, &x.to_string()),\n", q, argsLit)
-		case "i64":
-			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_i64(%s, %s, x as i64),\n", q, argsLit)
-		case "f64":
-			fmt.Fprintf(&b, "\t\t\t\tOk(x) => emit_f64(%s, %s, x as f64),\n", q, argsLit)
-		default:
-			b.WriteString("\t\t\t\tOk(_) => {},\n")
-		}
+		b.WriteString("\t\t\t\tOk(x) => {\n")
+		emitRustValue(&b, okKind, "x", q, argsLit, "\t\t\t\t\t")
+		b.WriteString("\t\t\t\t}\n")
 		fmt.Fprintf(&b, "\t\t\t\tErr(e) => emit_err(%s, %s, &format!(\"{:?}\", e)),\n", q, argsLit)
 		b.WriteString("\t\t\t}\n")
-	case strings.HasPrefix(okKind, "option:"):
-		innerKind := strings.TrimPrefix(okKind, "option:")
-		b.WriteString("\t\t\tmatch v {\n")
-		fmt.Fprintf(&b, "\t\t\t\tSome(x) => {\n")
-		emitExpr(&b, innerKind, "x", q, argsLit, "\t\t\t\t\t")
-		b.WriteString("\t\t\t\t}\n")
-		fmt.Fprintf(&b, "\t\t\t\tNone => emit(%s, %s, \"null\"),\n", q, argsLit)
-		b.WriteString("\t\t\t}\n")
-	case strings.HasPrefix(okKind, "list:"):
-		innerKind := strings.TrimPrefix(okKind, "list:")
-		// A Vec becomes a JSON array: `[1,2,3]` for numbers, quoted elements for strings. Rust's Debug form
-		// (`[1, 2, 3]`) differs by the spaces and no Go port should have to reproduce that.
-		fmt.Fprintf(&b, "\t\t\temit(%s, %s, &rust_list_%s(&v));\n", q, argsLit, innerKind)
-	case okKind == "bool":
-		fmt.Fprintf(&b, "\t\t\temit_bool(%s, %s, v);\n", q, argsLit)
-	case okKind == "string":
-		fmt.Fprintf(&b, "\t\t\temit_str(%s, %s, &v);\n", q, argsLit)
-	case okKind == "char":
-		fmt.Fprintf(&b, "\t\t\temit_str(%s, %s, &v.to_string());\n", q, argsLit)
-	case okKind == "i64":
-		fmt.Fprintf(&b, "\t\t\temit_i64(%s, %s, v as i64);\n", q, argsLit)
-	case okKind == "f64":
-		fmt.Fprintf(&b, "\t\t\temit_f64(%s, %s, v as f64);\n", q, argsLit)
-	case okKind == "unit":
-		fmt.Fprintf(&b, "\t\t\temit(%s, %s, \"null\");\n", q, argsLit)
-	default:
-		fmt.Fprintf(&b, "\t\t\temit(%s, %s, &format!(\"{:?}\", v));\n", q, argsLit)
+	} else {
+		emitRustValue(&b, okKind, "v", q, argsLit, "\t\t\t")
 	}
 	b.WriteString("\t\t}\n")
 	// The panic's own payload, not the word "panic": a Go port can only match the text if the recording has it.
@@ -325,12 +316,19 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 	if v == nil {
 		switch dialect {
 		case "String":
-			// `&str` and `String` are one dialect, two types: the empty string answers the first, and
-			// `String::new()` the second. A fuzz run mixed them up and rustc answered E0308 on every call.
-			if strings.HasPrefix(raw, "&") {
+			// `&str`, `&String` and `String` are one dialect, three types: each needs the literal the
+			// declaration expects, not just a borrowed `&str`.
+			switch strings.TrimSpace(raw) {
+			case "&String":
+				return `&String::new()`, `null`, nil
+			case "&str":
 				return `""`, `null`, nil
+			default:
+				if strings.HasPrefix(raw, "&") {
+					return `""`, `null`, nil
+				}
+				return `String::new()`, `null`, nil
 			}
-			return `String::new()`, `null`, nil
 		case "boolean":
 			return "false", "false", nil
 		case "int", "long":
@@ -347,6 +345,9 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 			s = fmt.Sprint(v)
 		}
 		json := rustJSONString(s)
+		if strings.TrimSpace(raw) == "&String" {
+			return "&" + rustStr(s) + ".to_string()", json, nil
+		}
 		if strings.HasPrefix(raw, "&") || raw == "&str" {
 			return rustStr(s), json, nil
 		}
@@ -387,6 +388,10 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 			return fmt.Sprintf("%d_isize", n), fmt.Sprint(n), nil
 		case "i64":
 			return fmt.Sprintf("%d_i64", n), fmt.Sprint(n), nil
+		case "i128":
+			return fmt.Sprintf("%d_i128", n), fmt.Sprint(n), nil
+		case "u128":
+			return fmt.Sprintf("%d_u128", n), fmt.Sprint(n), nil
 		}
 		return fmt.Sprint(n), fmt.Sprint(n), nil
 	case "float":
@@ -435,7 +440,7 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 		}
 		return lit, js, nil
 	case "bytes":
-		var nums []string
+		var lits, nums []string
 		switch v := v.(type) {
 		case []any:
 			for _, item := range v {
@@ -443,12 +448,24 @@ func rustLiteral(v any, dialect, raw string) (string, string, error) {
 				if !ok {
 					return "", "", fmt.Errorf("not a byte: %v", item)
 				}
+				if !rustIntFits("u8", n) {
+					return "", "", fmt.Errorf("%d does not fit u8", n)
+				}
+				lits = append(lits, fmt.Sprintf("%d_u8", n))
 				nums = append(nums, fmt.Sprintf("%d", n))
 			}
 		default:
 			return "", "", fmt.Errorf("no Rust byte literal for %T", v)
 		}
-		lit := "&[" + strings.Join(nums, ", ") + "]"
+		// The declaration decides the container: `&[u8]` is a slice, `Vec<u8>` owns its elements and
+		// `&Vec<u8>` borrows one. Writing `&[...]` for all three made rustc reject every Vec parameter.
+		lit := "&[" + strings.Join(lits, ", ") + "]"
+		switch strings.TrimSpace(raw) {
+		case "Vec<u8>":
+			lit = "vec![" + strings.Join(lits, ", ") + "]"
+		case "&Vec<u8>":
+			lit = "&vec![" + strings.Join(lits, ", ") + "]"
+		}
 		json := "[" + strings.Join(nums, ",") + "]"
 		return lit, json, nil
 	case "char":
@@ -727,6 +744,44 @@ fn emit_f64(fname: &str, args: &str, v: f64) {
 		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
 	}
 }
+fn rust_f64_json(v: f64) -> String {
+	if v.is_nan() { "{\"$number\":\"NaN\"}".to_string() }
+	else if v.is_infinite() { format!("{{\"$number\":\"{}\"}}", if v > 0.0 { "Infinity" } else { "-Infinity" }) }
+	else if v == 0.0 && v.is_sign_negative() { "{\"$number\":\"-0\"}".to_string() }
+	else { v.to_string() }
+}
+fn rust_bytes_json(v: &[u8]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_i64<T: std::fmt::Display>(v: &[T]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_f64<T: Copy + Into<f64>>(v: &[T]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| rust_f64_json((*x).into())).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_string<T: AsRef<str>>(v: &[T]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| format!("\"{}\"", esc(x.as_ref()))).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_bool(v: &[bool]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| if *x { "true".to_string() } else { "false".to_string() }).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_char(v: &[char]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| format!("\"{}\"", esc(&x.to_string()))).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_bytes<T: AsRef<[u8]>>(v: &[T]) -> String {
+	let parts: Vec<String> = v.iter().map(|x| rust_bytes_json(x.as_ref())).collect();
+	format!("[{}]", parts.join(","))
+}
+fn rust_list_unit<T>(v: &[T]) -> String {
+	let parts: Vec<String> = v.iter().map(|_| "null".to_string()).collect();
+	format!("[{}]", parts.join(","))
+}
 `
 }
 
@@ -746,8 +801,10 @@ func rustIntFits(raw string, n int64) bool {
 		return n >= 0 && n <= 65535
 	case "u32":
 		return n >= 0 && n <= 4294967295
-	case "u64", "usize":
+	case "u64", "usize", "u128":
 		return n >= 0
+	case "i128":
+		return true
 	}
 	return true
 }

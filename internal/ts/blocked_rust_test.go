@@ -43,3 +43,27 @@ impl Row { pub fn width(&self) -> i64 { self.n } }
 		}
 	}
 }
+
+func TestRustReturnShapesMatchRecorder(t *testing.T) {
+	cases := []struct {
+		typ string
+		ok  bool
+	}{
+		{"Vec<i64>", true},
+		{"Vec<Option<i64>>", false},
+		{"Vec<Vec<i64>>", false},
+		{"Vec<Vec<u8>>", true},
+		{"Vec<i128>", true},
+		{"Option<Vec<i64>>", true},
+		{"Option<Result<i64, String>>", false},
+		{"Result<Vec<i64>, String>", true},
+		{"Result<Result<i64, String>, String>", false},
+		{"&Vec<u8>", true},
+		{"&String", true},
+	}
+	for _, c := range cases {
+		if got := rustReturnPrintable(c.typ); got != c.ok {
+			t.Errorf("rustReturnPrintable(%s) = %v, want %v", c.typ, got, c.ok)
+		}
+	}
+}
