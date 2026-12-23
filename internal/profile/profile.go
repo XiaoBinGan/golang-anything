@@ -18,7 +18,6 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
-	"github.com/XiaoBinGan/golang-anything/internal/sourcemap"
 )
 
 // Options is one profiling run.
@@ -50,17 +49,18 @@ type Hot struct {
 
 // Report is what a profile run found.
 type Report struct {
-	Command []string   `json:"command"`
-	Seconds float64    `json:"seconds"`
-	TotalMS float64    `json:"total_ms,omitempty"` // whole measured run, including code outside the repository
-	RepoPct float64    `json:"repo_pct,omitempty"` // share of self time in the repository's own code
-	Samples int        `json:"samples"`
-	Hot     []Hot      `json:"hot"`
-	Units   int        `json:"units"`
-	Written string     `json:"cpuprofile"`
-	Nesting *Nesting   `json:"nesting,omitempty"` // whether Hot.Above is proven by the run's call graph
-	Pprof   *PprofInfo `json:"pprof,omitempty"`   // present for an imported pprof CPU profile
-	Notes   []string   `json:"notes,omitempty"`
+	Command    []string    `json:"command"`
+	Seconds    float64     `json:"seconds"`
+	TotalMS    float64     `json:"total_ms,omitempty"` // whole measured run, including code outside the repository
+	RepoPct    float64     `json:"repo_pct,omitempty"` // share of self time in the repository's own code
+	Samples    int         `json:"samples"`
+	Hot        []Hot       `json:"hot"`
+	Units      int         `json:"units"`
+	Written    string      `json:"cpuprofile"`
+	Nesting    *Nesting    `json:"nesting,omitempty"`     // whether Hot.Above is proven by the run's call graph
+	Pprof      *PprofInfo  `json:"pprof,omitempty"`       // present for an imported pprof CPU profile
+	SourceMaps []ScriptMap `json:"source_maps,omitempty"` // compiled JS functions moved to the sources their maps name
+	Notes      []string    `json:"notes,omitempty"`
 }
 
 // PprofInfo describes the sample semantics and limits of an offline pprof import.
@@ -288,6 +288,7 @@ func Run(opts Options) (Report, error) {
 	var hot []Hot
 	var samples int
 	var path string
+	var sourceMaps []ScriptMap
 	if isGo {
 		profileFile, err := os.Open(goProfilePath)
 		if err != nil {
@@ -397,9 +398,10 @@ func Run(opts Options) (Report, error) {
 		if err := json.Unmarshal(raw, &prof); err != nil {
 			return Report{}, fmt.Errorf("%s: %w", path, err)
 		}
-		hot, samples = summarise(prof, repo)
+		hot, samples, sourceMaps = summariseMapped(prof, repo)
 	}
-	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting}
+	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps}
+	rep.Notes = append(rep.Notes, sourceMapNotes(sourceMaps)...)
 	annotateUnits(repo, &rep, opts.Top)
 	return rep, nil
 }
@@ -542,6 +544,7 @@ type cpuProfile struct {
 			FunctionName string `json:"functionName"`
 			URL          string `json:"url"`
 			LineNumber   int    `json:"lineNumber"`
+			ColumnNumber int    `json:"columnNumber"`
 		} `json:"callFrame"`
 		HitCount int `json:"hitCount"`
 	} `json:"nodes"`
@@ -549,77 +552,10 @@ type cpuProfile struct {
 }
 
 // summarise turns samples into self time per function, keeping only the repository's own code.
+// The two-value form stays for callers that only need the rows; Run also uses the source maps.
 func summarise(prof cpuProfile, repo string) ([]Hot, int) {
-	byID := map[int]int{}
-	for i, n := range prof.Nodes {
-		byID[n.ID] = i
-	}
-	_ = byID
-	// Time per sample is not recorded; the profile's samples are the unit, so the share is sample
-	// count over total. That is what a person needs: which function owns the run.
-	count := map[int]int{}
-	for _, id := range prof.Samples {
-		if i, ok := byID[id]; ok {
-			count[i]++
-		}
-	}
-	total := len(prof.Samples)
-	if total == 0 {
-		return nil, 0
-	}
-	merged := map[string]*Hot{}
-	for i, n := range prof.Nodes {
-		c := count[i]
-		if c == 0 {
-			continue
-		}
-		name := n.CallFrame.FunctionName
-		if name == "" {
-			name = "(top level)"
-		}
-		url := n.CallFrame.URL
-		if strings.HasPrefix(url, "file://") {
-			url = strings.TrimPrefix(url, "file://")
-		}
-		// The runtime's own frames and vm internals are not something a port replaces; an anonymous
-		// frame is the module's top level, which has no name to port but is still its code.
-		if url == "" || strings.HasPrefix(url, "node:") || strings.HasPrefix(name, "wasm-function") ||
-			strings.Contains(url, "/node_modules/") {
-			continue
-		}
-		file := relTo(repo, url)
-		if file == "<outside>" {
-			// The workload can be a script somewhere else; frames from it are not code this repo owns, the
-			// same rule the Python summariser applies. Keeping them made a noop script show up as "(top level)".
-			continue
-		}
-		line := n.CallFrame.LineNumber + 1
-		if !strings.HasPrefix(url, "node:") {
-			if abs, err := filepath.Abs(url); err == nil {
-				if sm, smErr := sourcemap.ForScript(abs); smErr == nil && sm != nil {
-					if orig := sm.Original(n.CallFrame.LineNumber, 0); orig != nil {
-						if mappedFile := relTo(repo, orig.File); mappedFile != "<outside>" {
-							file = mappedFile
-							line = orig.Line + 1
-						}
-					}
-				}
-			}
-		}
-		key := name + "|" + file
-		h, ok := merged[key]
-		if !ok {
-			h = &Hot{Function: name, File: file, Line: line}
-			merged[key] = h
-		}
-		h.Share += float64(c) / float64(total) * 100
-	}
-	out := make([]Hot, 0, len(merged))
-	for _, h := range merged {
-		out = append(out, *h)
-	}
-	sortHot(out)
-	return out, total
+	hot, samples, _ := summariseMapped(prof, repo)
+	return hot, samples
 }
 
 // sortHot orders hot functions by share, then by name, so two runs print the same order for ties.

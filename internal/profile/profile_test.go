@@ -21,6 +21,7 @@ func TestSummariseKeepsTheRepositorysOwnFrames(t *testing.T) {
 				FunctionName string `json:"functionName"`
 				URL          string `json:"url"`
 				LineNumber   int    `json:"lineNumber"`
+				ColumnNumber int    `json:"columnNumber"`
 			} `json:"callFrame"`
 			HitCount int `json:"hitCount"`
 		}{ID: len(prof.Nodes) + 1})
@@ -104,6 +105,7 @@ func TestSummariseSkipsFramesOutsideTheRepository(t *testing.T) {
 				FunctionName string `json:"functionName"`
 				URL          string `json:"url"`
 				LineNumber   int    `json:"lineNumber"`
+				ColumnNumber int    `json:"columnNumber"`
 			} `json:"callFrame"`
 			HitCount int `json:"hitCount"`
 		}{
