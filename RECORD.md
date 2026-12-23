@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（668 条）
+## 四、让检查本身可信（672 条）
 
+- **gate: check budgets against the last bench**
+  - 源码级迁移：gate budgets：未超预算设置与 last-bench、max_times_original/max_ms、无/过期/未计时提示、源版本哈希、bench 保存与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TypeScript leak detector**
+  - 源码级迁移：obligations TS leaks：跨 Env/Command/Flag 的 process 别名/export/import 泄露、env/argv/parser 对象逃逸与 consumed 过滤测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): attribute multi-file units and advise on hot rows**
+  - 源码级迁移：profile advice：多文件/Go 包/次级 frame 归属、可移植性、热调用者/导出/blocked 建议、Markdown What to port 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(analyze): read non-TS whole-app manifests**
+  - 源码级迁移：analyze manifests：Python pyproject/requirements、Ruby gemspec/Gemfile、PHP composer、Java Maven/Gradle、Go go.mod 的入口与依赖解析测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: classify held-out evidence and skip listed failures**
   - 源码级迁移：gate held-out：结果分类（accepted/failed/unanswered/nondeterministic）、known-failures 时跳过无 seed held-out、显式 seed replay 失败、audit 解析与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

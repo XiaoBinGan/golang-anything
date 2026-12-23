@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: check budgets against the last bench**：gate budgets：未超预算设置与 last-bench、max_times_original/max_ms、无/过期/未计时提示、源版本哈希、bench 保存与端到端测试。
+- **obligations: port bounded TypeScript leak detector**：obligations TS leaks：跨 Env/Command/Flag 的 process 别名/export/import 泄露、env/argv/parser 对象逃逸与 consumed 过滤测试。
+- **feat(profile): attribute multi-file units and advise on hot rows**：profile advice：多文件/Go 包/次级 frame 归属、可移植性、热调用者/导出/blocked 建议、Markdown What to port 与测试。
+- **feat(analyze): read non-TS whole-app manifests**：analyze manifests：Python pyproject/requirements、Ruby gemspec/Gemfile、PHP composer、Java Maven/Gradle、Go go.mod 的入口与依赖解析测试。
 - **gate: classify held-out evidence and skip listed failures**：gate held-out：结果分类（accepted/failed/unanswered/nondeterministic）、known-failures 时跳过无 seed held-out、显式 seed replay 失败、audit 解析与测试。
 - **go: carry float slices and arrays end to end**：Go float collections：[]float32/[]float64 与 [N]float32/[N]float64 端到端支持、NaN/Inf/-0 wire 标记、nil slice 与 gate 驱动刷新测试。
 - **obligations: port bounded TypeScript yargs surface detector**：obligations TS yargs：字面量 command/options/positionals/alias/env/config/strict/parse argv、嵌套 builder、动态 sites 与测试。
