@@ -42,7 +42,8 @@ type Hot struct {
 	Calls    int64    `json:"calls,omitempty"`     // calls, when the profiler counts them
 	Share    float64  `json:"share"`               // self share of the whole run
 	Callers  []Caller `json:"callers,omitempty"`
-	Above    []Above  `json:"above,omitempty"` // hot ancestors proven by a complete call graph
+	Above    []Above  `json:"above,omitempty"`     // hot ancestors proven by a complete call graph
+	ChildPct *float64 `json:"child_pct,omitempty"` // share of inclusive time waiting on synchronous child processes
 	Unit     string   `json:"unit,omitempty"`
 	Portable string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
 }
@@ -60,6 +61,7 @@ type Report struct {
 	Nesting    *Nesting    `json:"nesting,omitempty"`     // whether Hot.Above is proven by the run's call graph
 	Pprof      *PprofInfo  `json:"pprof,omitempty"`       // present for an imported pprof CPU profile
 	SourceMaps []ScriptMap `json:"source_maps,omitempty"` // compiled JS functions moved to the sources their maps name
+	ChildPct   float64     `json:"child_pct,omitempty"`   // percent of the whole run waiting on synchronous child processes
 	Notes      []string    `json:"notes,omitempty"`
 }
 
@@ -289,6 +291,7 @@ func Run(opts Options) (Report, error) {
 	var samples int
 	var path string
 	var sourceMaps []ScriptMap
+	var childPct float64
 	if isGo {
 		profileFile, err := os.Open(goProfilePath)
 		if err != nil {
@@ -394,13 +397,13 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
-		var prof cpuProfile
+		var prof nodeCPUProfile
 		if err := json.Unmarshal(raw, &prof); err != nil {
 			return Report{}, fmt.Errorf("%s: %w", path, err)
 		}
-		hot, samples, sourceMaps = summariseMapped(prof, repo)
+		hot, samples, sourceMaps, childPct = summariseMappedDetail(prof, repo)
 	}
-	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps}
+	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps, ChildPct: childPct}
 	rep.Notes = append(rep.Notes, sourceMapNotes(sourceMaps)...)
 	annotateUnits(repo, &rep, opts.Top)
 	return rep, nil

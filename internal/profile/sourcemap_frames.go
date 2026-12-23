@@ -132,83 +132,18 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
-// summariseMapped turns samples into self time per function, keeping only the repository's
-// own code, and reports what the compiled scripts' source maps were used for.
+// summariseMapped keeps the older three-value shape for callers that do not need run-level waits.
 func summariseMapped(prof cpuProfile, repo string) ([]Hot, int, []ScriptMap) {
-	byID := map[int]int{}
-	for i, n := range prof.Nodes {
-		byID[n.ID] = i
+	detailed := nodeCPUProfile{Samples: prof.Samples}
+	for _, n := range prof.Nodes {
+		detailed.Nodes = append(detailed.Nodes, nodeCPUNode{
+			ID:        n.ID,
+			CallFrame: nodeCPUCallFrame{FunctionName: n.CallFrame.FunctionName, URL: n.CallFrame.URL, LineNumber: n.CallFrame.LineNumber, ColumnNumber: n.CallFrame.ColumnNumber},
+			HitCount:  n.HitCount,
+		})
 	}
-	count := map[int]int{}
-	for _, id := range prof.Samples {
-		if i, ok := byID[id]; ok {
-			count[i]++
-		}
-	}
-	total := len(prof.Samples)
-	if total == 0 {
-		return nil, 0, nil
-	}
-	maps := newMappedScripts(repo)
-	merged := map[string]*Hot{}
-	for i, n := range prof.Nodes {
-		c := count[i]
-		name := n.CallFrame.FunctionName
-		if name == "" {
-			name = "(top level)"
-		}
-		url := n.CallFrame.URL
-		if strings.HasPrefix(url, "file://") {
-			url = strings.TrimPrefix(url, "file://")
-		}
-		// The runtime's own frames and vm internals are not something a port replaces; an anonymous
-		// frame is the module's top level, which has no name to port but is still its code.
-		if url == "" || strings.HasPrefix(url, "node:") || strings.HasPrefix(name, "wasm-function") ||
-			strings.Contains(url, "/node_modules/") {
-			continue
-		}
-		file := relTo(repo, url)
-		if file == "<outside>" {
-			// The workload can be a script somewhere else; frames from it are not code this repo owns, the
-			// same rule the Python summariser applies. Keeping them made a noop script show up as "(top level)".
-			continue
-		}
-		lineNumber, columnNumber := n.CallFrame.LineNumber, n.CallFrame.ColumnNumber
-		if lineNumber < 0 {
-			lineNumber = 0
-		}
-		if columnNumber < 0 {
-			columnNumber = 0
-		}
-		line := lineNumber + 1
-		// Read the map for every repository frame, not only leaves: a script can appear only as a
-		// caller and still needs to be reported in the source-map summary.
-		if abs, err := filepath.Abs(url); err == nil {
-			mappedFile, mappedLine, mapped, library := maps.place(abs, file, lineNumber, columnNumber)
-			if library {
-				continue
-			}
-			if mapped {
-				file, line = mappedFile, mappedLine
-			}
-		}
-		if c == 0 {
-			continue
-		}
-		key := name + "|" + file
-		h, ok := merged[key]
-		if !ok {
-			h = &Hot{Function: name, File: file, Line: line}
-			merged[key] = h
-		}
-		h.Share += float64(c) / float64(total) * 100
-	}
-	out := make([]Hot, 0, len(merged))
-	for _, h := range merged {
-		out = append(out, *h)
-	}
-	sortHot(out)
-	return out, total, maps.summary()
+	hot, samples, maps, _ := summariseMappedDetail(detailed, repo)
+	return hot, samples, maps
 }
 
 // sourceMapNotes says which generated scripts were reported at their sources, and warns when a
