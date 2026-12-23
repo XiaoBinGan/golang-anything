@@ -118,11 +118,19 @@ func promptGet(name string, arguments map[string]any) (map[string]any, error) {
 			"Port one unit of the repository at %s to Go with golang-anything: run analyze on it first and take the best first port from `start_here`.",
 			path,
 		)
-		if unit, ok := promptString(arguments, "unit"); ok {
+		unit, hasUnit, err := promptOptionalString(name, arguments, "unit")
+		if err != nil {
+			return nil, err
+		}
+		if hasUnit {
 			target = fmt.Sprintf("Port the unit `%s` of the repository at %s to Go with golang-anything.", unit, path)
 		}
+		lang, hasLanguage, err := promptOptionalString(name, arguments, "language")
+		if err != nil {
+			return nil, err
+		}
 		language := ""
-		if lang, ok := promptString(arguments, "language"); ok {
+		if hasLanguage {
 			guide, found := languageText(lang)
 			if !found {
 				return nil, fmt.Errorf("`language` is one of %s, not `%s`", strings.Join(languageNames(), ", "), lang)
@@ -161,6 +169,21 @@ func promptString(arguments map[string]any, key string) (string, bool) {
 		return "", false
 	}
 	return value, true
+}
+
+// promptOptionalString distinguishes an omitted optional argument from one supplied with the
+// wrong type, null or blank text. The latter is invalid params, as it is upstream, rather than
+// silently selecting the default playbook.
+func promptOptionalString(prompt string, arguments map[string]any, key string) (string, bool, error) {
+	raw, present := arguments[key]
+	if !present {
+		return "", false, nil
+	}
+	value, ok := raw.(string)
+	if !ok || strings.TrimSpace(value) == "" {
+		return "", false, fmt.Errorf("prompt `%s` needs a nonempty string for `%s`", prompt, key)
+	}
+	return value, true, nil
 }
 
 func skillByName(name string) string {

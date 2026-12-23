@@ -173,6 +173,120 @@ func TestAHugeRequestDoesNotEndTheStream(t *testing.T) {
 	}
 }
 
+// Every tool carries the title and behavior hints a host uses to present it and decide which
+// tools may run without asking.
+func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
+	wantNames := []string{
+		"analyze", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
+		"shadow-report", "enable", "disable", "clean", "refresh", "profile",
+	}
+	type behavior struct {
+		readOnly, destructive, idempotent, openWorld bool
+	}
+	want := map[string]behavior{
+		"analyze":       {true, false, true, false},
+		"map":           {false, false, true, false},
+		"diff":          {false, false, true, true},
+		"gate":          {false, false, true, true},
+		"record":        {false, false, false, true},
+		"fuzz":          {false, false, false, true},
+		"doctor":        {true, false, true, true},
+		"check":         {false, false, true, true},
+		"bench":         {false, false, true, true},
+		"shadow-report": {true, false, true, false},
+		"enable":        {false, true, true, false},
+		"disable":       {false, true, true, false},
+		"clean":         {false, true, true, false},
+		"refresh":       {false, false, true, false},
+		"profile":       {false, false, true, true},
+	}
+	notes := map[string]string{
+		"diff":    "Runs the built port against recorded cases",
+		"gate":    "Runs the built port against recorded cases",
+		"record":  "Runs the original's code or commands",
+		"fuzz":    "Runs the original's code or commands",
+		"doctor":  "Runs installed toolchains to check them",
+		"check":   "Runs the built port through its wrapper",
+		"bench":   "Times the original and the built port",
+		"profile": "Runs the workload command",
+	}
+	if len(toolMetas) != len(wantNames) {
+		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas), len(wantNames))
+	}
+	list := tools()
+	if len(list) != len(wantNames) {
+		t.Fatalf("tools() has %d entries, want %d: %+v", len(list), len(wantNames), list)
+	}
+	for i, tool := range list {
+		if tool.Name != wantNames[i] {
+			t.Errorf("tool %d is %q, want %q", i, tool.Name, wantNames[i])
+		}
+		expected, ok := want[tool.Name]
+		if !ok {
+			t.Errorf("tool %q has no expected behavior", tool.Name)
+			continue
+		}
+		if tool.Title == "" || tool.Annotations.Title != tool.Title {
+			t.Errorf("%s: title %q and annotation title %q disagree or are blank", tool.Name, tool.Title, tool.Annotations.Title)
+		}
+		got := tool.Annotations
+		if got.ReadOnlyHint != expected.readOnly || got.DestructiveHint != expected.destructive ||
+			got.IdempotentHint != expected.idempotent || got.OpenWorldHint != expected.openWorld {
+			t.Errorf("%s: annotations %+v do not match expected %+v", tool.Name, got, expected)
+		}
+		if got.OpenWorldNote != notes[tool.Name] {
+			t.Errorf("%s: openWorldNote %q, want %q", tool.Name, got.OpenWorldNote, notes[tool.Name])
+		}
+	}
+}
+
+func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
+	replies := run(t, frame(t, 1, "tools/list", map[string]any{}))
+	list := resultAt(t, replies, 0)["tools"].([]any)
+	if len(list) != 15 {
+		t.Fatalf("tools/list returned %d tools, want the existing 15", len(list))
+	}
+	byName := map[string]map[string]any{}
+	for _, entry := range list {
+		tool := entry.(map[string]any)
+		byName[tool["name"].(string)] = tool
+	}
+	for _, name := range []string{"analyze", "record", "enable", "clean", "refresh"} {
+		tool := byName[name]
+		if tool == nil {
+			t.Fatalf("tools/list omitted %q", name)
+		}
+		if title, _ := tool["title"].(string); title == "" {
+			t.Errorf("%s: tools/list has no title: %+v", name, tool)
+		}
+		annotations, ok := tool["annotations"].(map[string]any)
+		if !ok {
+			t.Errorf("%s: tools/list has no annotations object: %+v", name, tool)
+			continue
+		}
+		if annotations["title"] != tool["title"] {
+			t.Errorf("%s: annotation title %v, tool title %v", name, annotations["title"], tool["title"])
+		}
+		for _, hint := range []string{"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"} {
+			if _, ok := annotations[hint].(bool); !ok {
+				t.Errorf("%s: annotation %s is not a boolean: %+v", name, hint, tool)
+			}
+		}
+	}
+	record := byName["record"]["annotations"].(map[string]any)
+	if record["openWorldHint"] != true || record["openWorldNote"] == "" {
+		t.Errorf("record does not say that it starts the original: %+v", record)
+	}
+	enable := byName["enable"]["annotations"].(map[string]any)
+	if enable["destructiveHint"] != true {
+		t.Errorf("enable does not warn that it edits the original source: %+v", enable)
+	}
+	analyze := byName["analyze"]["annotations"].(map[string]any)
+	if analyze["readOnlyHint"] != true || analyze["openWorldHint"] != false {
+		t.Errorf("analyze annotations: %+v", analyze)
+	}
+}
+
 // A client validates the tool list against the schema it advertises. "required": null came back from a
 // nil slice in the one tool that takes no arguments, and the official SDK rejected the whole list.
 func TestEveryToolSchemaIsWhatAClientExpects(t *testing.T) {

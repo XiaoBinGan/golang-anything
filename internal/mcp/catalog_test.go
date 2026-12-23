@@ -176,6 +176,42 @@ func TestPromptErrorsAreInvalidParams(t *testing.T) {
 	}
 }
 
+func TestPromptOptionalArgumentsMustBeNonemptyStrings(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		key   string
+		value any
+	}{
+		{"unit", nil},
+		{"unit", 42},
+		{"unit", " \t"},
+		{"language", nil},
+		{"language", []string{"ts"}},
+		{"language", ""},
+	}
+	frames := make([]string, 0, len(cases))
+	for i, c := range cases {
+		frames = append(frames, frame(t, i+1, "prompts/get", map[string]any{
+			"name":      "port_unit",
+			"arguments": map[string]any{"path": dir, c.key: c.value},
+		}))
+	}
+	replies := run(t, frames...)
+	if len(replies) != len(cases) {
+		t.Fatalf("want %d replies, got %d: %+v", len(cases), len(replies), replies)
+	}
+	for i, c := range cases {
+		if got := errorCodeAt(t, replies, i); got != -32602 {
+			t.Errorf("reply %d: error code %v, want -32602", i, got)
+		}
+		got := replies[i]["error"].(map[string]any)["message"].(string)
+		want := "prompt `port_unit` needs a nonempty string for `" + c.key + "`"
+		if got != want {
+			t.Errorf("reply %d: message %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestPromptsAppendProjectRules(t *testing.T) {
 	dir := t.TempDir()
 	rule := "Keep `\\r\\n` line endings in output."

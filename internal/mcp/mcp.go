@@ -82,17 +82,87 @@ type rpcError struct {
 	Data    any    `json:"data,omitempty"`
 }
 
-// tool is one exposed command.
+// tool is one exposed command. The title and annotations let a client present the tool and
+// decide whether it may run without asking; they do not change the input schema or answer.
 type tool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	InputSchema map[string]any  `json:"inputSchema"`
+	Annotations toolAnnotations `json:"annotations"`
+}
+
+// toolAnnotations mirrors the MCP ToolAnnotations hints. openWorldNote is this server's
+// addition: when openWorldHint is true it says what program the tool starts.
+type toolAnnotations struct {
+	Title           string `json:"title"`
+	ReadOnlyHint    bool   `json:"readOnlyHint"`
+	DestructiveHint bool   `json:"destructiveHint"`
+	IdempotentHint  bool   `json:"idempotentHint"`
+	OpenWorldHint   bool   `json:"openWorldHint"`
+	OpenWorldNote   string `json:"openWorldNote,omitempty"`
+}
+
+type toolMeta struct {
+	title         string
+	readOnly      bool
+	destructive   bool
+	idempotent    bool
+	openWorld     bool
+	openWorldNote string
+}
+
+// toolMetas describes what each exposed tool does to files and programs. Hints describe this
+// Go implementation, not upstream: clean removes generated build output, map writes
+// PORT-MAP.md, and enable only edits the original source without building it.
+var toolMetas = map[string]toolMeta{
+	"analyze":       {title: "Analyze repository", readOnly: true, idempotent: true},
+	"map":           {title: "Map the port", idempotent: true},
+	"diff":          {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+	"gate":          {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+	"record":        {title: "Record original behavior", openWorld: true},
+	"fuzz":          {title: "Fuzz port against original", openWorld: true},
+	"doctor":        {title: "Check installed toolchains", readOnly: true, idempotent: true, openWorld: true, openWorldNote: "Runs installed toolchains to check them"},
+	"check":         {title: "Check through the real wrapper", idempotent: true, openWorld: true, openWorldNote: "Runs the built port through its wrapper"},
+	"bench":         {title: "Benchmark port", idempotent: true, openWorld: true, openWorldNote: "Times the original and the built port"},
+	"shadow-report": {title: "Read the shadow report", readOnly: true, idempotent: true},
+	"enable":        {title: "Switch a unit on", destructive: true, idempotent: true},
+	"disable":       {title: "Switch a unit off", destructive: true, idempotent: true},
+	"clean":         {title: "Clean generated build output", destructive: true, idempotent: true},
+	"refresh":       {title: "Regenerate bindings", idempotent: true},
+	"profile":       {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
+}
+
+// annotateTools adds the title and behavior hints to the tool list in place. A tool missing
+// from toolMetas stays unannotated so catalog tests catch a forgotten entry instead of a
+// client silently receiving the spec defaults for destructive and open-world tools.
+func annotateTools(list []tool) []tool {
+	for i := range list {
+		meta, ok := toolMetas[list[i].Name]
+		if !ok {
+			continue
+		}
+		note := meta.openWorldNote
+		if meta.openWorld && note == "" {
+			note = "Runs the original's code or commands"
+		}
+		list[i].Title = meta.title
+		list[i].Annotations = toolAnnotations{
+			Title:           meta.title,
+			ReadOnlyHint:    meta.readOnly,
+			DestructiveHint: meta.destructive,
+			IdempotentHint:  meta.idempotent,
+			OpenWorldHint:   meta.openWorld,
+			OpenWorldNote:   note,
+		}
+	}
+	return list
 }
 
 // tools is the list an agent reads at startup. Descriptions say what the tool does and what it needs,
 // because an agent picks by the description.
 func tools() []tool {
-	return []tool{
+	return annotateTools([]tool{
 		{
 			Name: "analyze",
 			Description: "Map a repository into units a Go port could take: waves, readiness, priority, " +
@@ -220,7 +290,7 @@ func tools() []tool {
 				"top":     num("rows to return (default 12)"),
 			}, "repo", "command"),
 		},
-	}
+	})
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
