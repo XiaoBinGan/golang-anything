@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（659 条）
+## 四、让检查本身可信（663 条）
 
+- **recording: fingerprint statically imported files**
+  - 源码级迁移：recording import closure：TS/JS 相对/tsconfig/workspace 导入、Python/Ruby 导入、type-only/环去重；Verify 与 OriginalDigests 纳入 imported 快照并测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: port the recorded-literal guard**
+  - 源码级迁移：gate literals：记录值硬编码扫描、原始源比对、recording 文件名/豁免 marker、负数值/折叠字符串与 gate/audit 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port standing world resolution and bindings evidence**
+  - 源码级迁移：obligations standing：严格 bindings TOML、SnapshotOf family fingerprint、ResolveWaive/Attest、Standing/World 解析、alias 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **analyze: port whole-app dependencies and decision coverage**
+  - 源码级迁移：analyze whole-app deps：TS/JS 外依赖与 package.json 聚合、crate fit/未知依赖排序、error-text/Electron 决策、CLI/MCP 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **recording: port ran-file tracking and original digests**
   - 源码级迁移：recording ran/digests：RanFiles/NodeRan（NODE_V8_COVERAGE）、OriginalDigests、snapshot 去重与 Verify stale 诊断、过滤与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

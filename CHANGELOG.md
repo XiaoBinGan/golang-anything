@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording: fingerprint statically imported files**：recording import closure：TS/JS 相对/tsconfig/workspace 导入、Python/Ruby 导入、type-only/环去重；Verify 与 OriginalDigests 纳入 imported 快照并测试。
+- **gate: port the recorded-literal guard**：gate literals：记录值硬编码扫描、原始源比对、recording 文件名/豁免 marker、负数值/折叠字符串与 gate/audit 测试。
+- **obligations: port standing world resolution and bindings evidence**：obligations standing：严格 bindings TOML、SnapshotOf family fingerprint、ResolveWaive/Attest、Standing/World 解析、alias 与测试。
+- **analyze: port whole-app dependencies and decision coverage**：analyze whole-app deps：TS/JS 外依赖与 package.json 聚合、crate fit/未知依赖排序、error-text/Electron 决策、CLI/MCP 测试。
 - **recording: port ran-file tracking and original digests**：recording ran/digests：RanFiles/NodeRan（NODE_V8_COVERAGE）、OriginalDigests、snapshot 去重与 Verify stale 诊断、过滤与测试。
 - **feat(profile): port Node inclusive call graph and child waits**：profile Node graph：V8 inclusive self/total 份额、sampled callers/递归、source-map 归属、child_process 阻塞等待归属与 ChildPct 测试。
 - **feat(fuzz): protect the recording with restore points and a lock**：fuzz restore/lock：cases/answers restore point、finished/present 标记、RecoverInterrupted、LockRecording/TryLockRecording、Run 全流程恢复与测试。
