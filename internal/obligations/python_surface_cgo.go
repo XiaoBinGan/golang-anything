@@ -205,6 +205,7 @@ func (c *pythonContext) readPlainImport(n *sitter.Node) {
 	if aliased {
 		c.imports[local] = module
 	}
+	c.notePackageImport(module, pyLine(n))
 	c.noteUnsupportedImport(module, pyLine(n))
 }
 
@@ -216,6 +217,7 @@ func (c *pythonContext) readFromImport(n *sitter.Node) {
 			break
 		}
 	}
+	c.notePackageImport(module, pyLine(n))
 	c.noteUnsupportedImport(module, pyLine(n))
 	for _, child := range pyNamed(n) {
 		if child.Type() == "dotted_name" && pyText(child, c.source) == module {

@@ -23,6 +23,7 @@ func Build(repo string) (*Ledger, error) {
 			for _, s := range scan {
 				addPythonScan(&inv, s.path, s.scan)
 			}
+			addPythonUnknownPackages(&inv, scan, pythonPackageResolver(plan.Root, scan))
 			ctx.Reader = "py-surface"
 			ctx.HasCLI = scanHasCLI(scan)
 			ctx.HasServer = scanHasServer(scan)

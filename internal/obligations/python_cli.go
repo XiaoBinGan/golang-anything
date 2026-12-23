@@ -20,6 +20,7 @@ const (
 func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 	fn := pyField(n, "function")
 	q := c.callQualified(fn, scope)
+	c.dynamicImport(n)
 
 	if q == "argparse.ArgumentParser" {
 		c.recognised(FamilyCommand, "argparse")

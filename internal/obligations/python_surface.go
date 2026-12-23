@@ -43,11 +43,12 @@ type pythonUnresolved struct {
 
 // pythonScan is the surface one Python file declares, plus the entry-point evidence for Context.
 type pythonScan struct {
-	Found      []Found
-	Unresolved []pythonUnresolved
-	Recognised []Recognition
-	HasCLI     bool
-	HasServer  bool
+	Found       []Found
+	Unresolved  []pythonUnresolved
+	Recognised  []Recognition
+	PackageUses []pythonPackageUse
+	HasCLI      bool
+	HasServer   bool
 }
 
 // addPythonScan merges a bounded Python scan into an inventory, using the same stable ids as the
