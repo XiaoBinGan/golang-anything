@@ -35,6 +35,7 @@ func Build(repo string) (*Ledger, error) {
 				addTSScan(&inv, s.path, s.scan)
 			}
 			ctx.Reader = "ts-surface"
+			ctx.HasCLI = tsScanHasCLI(scan)
 		}
 	}
 	return Assemble(inv, ctx), nil

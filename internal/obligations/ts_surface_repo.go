@@ -25,6 +25,16 @@ func tsSurfaceFile(name string) bool {
 	return false
 }
 
+// tsScanHasCLI reports whether any source file read arguments or imported an argument parser.
+func tsScanHasCLI(scan []scannedTS) bool {
+	for _, s := range scan {
+		if s.scan.HasCLI {
+			return true
+		}
+	}
+	return false
+}
+
 // scanTSRepository walks a TS/JS project and returns each source file's bounded surface. Test
 // files are included: they can read environment variables and declare surface like any other.
 // A generated dependency or build directory is skipped, as in the Python reader.

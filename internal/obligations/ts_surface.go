@@ -1,9 +1,11 @@
 package obligations
 
-// This file starts the bounded port of upstream src/obligations/ts.rs. The first chunk reads
+// This file starts the bounded port of upstream src/obligations/ts.rs. It reads
 // TypeScript/JavaScript environment variables through process.env, Bun.env, import.meta.env,
-// the process module (including aliases and destructuring) and Deno.env.get/has. Commands, flags
-// and routes are deliberately left as unresolved sites until their detectors are ported; the
+// the process module (including aliases and destructuring) and Deno.env.get/has; and it reads
+// the command and flag surface declared through node:util parseArgs, reporting argv read by
+// hand and argument parsers without a detector as unresolved sites. Routes and the commander
+// and yargs detectors are deliberately left as unresolved sites until they are ported; the
 // reader never reports an empty complete surface for work it did not do.
 
 import "strings"
@@ -13,6 +15,16 @@ import "strings"
 var tsUnsupportedEnv = []string{
 	"env-var", "envalid", "convict", "config", "nconf", "@nestjs/config", "@t3-oss/env-core",
 	"@t3-oss/env-nextjs", "znv", "dotenv-safe", "dotenv-flow",
+}
+
+// Argument parsers this bounded reader does not follow. commander and yargs have upstream
+// detectors that are not ported here, so they are unresolved like the parsers upstream never
+// reads. Every runtime import of one of these packages is reported once, at its first import.
+var tsUnsupportedParsers = []string{
+	"commander", "@commander-js/extra-typings", "yargs",
+	"minimist", "meow", "cac", "arg", "command-line-args", "oclif", "@oclif/core",
+	"clipanion", "citty", "sade", "mri", "caporal", "@caporal/core", "yargs-parser",
+	"optionator", "nopt", "getopts",
 }
 
 // The methods of Object.prototype: a read of one of these properties uses the whole object,
@@ -40,12 +52,15 @@ const (
 	tsProcessLeak     = "the process object is passed on, exported or taken apart, so the environment variables and arguments read through it cannot be listed"
 )
 
-// tsScan is the surface one TS/JS file declares. Commands, flags and routes have no detector in
-// this chunk and are represented by unresolved sites instead of an empty answer.
+// tsScan is the surface one TS/JS file declares. Routes have no detector in this chunk and
+// are represented by unresolved sites instead of an empty answer. HasCLI records that the file
+// reads arguments or imports an argument parser, so an empty command/flag result is not read
+// as an absent CLI.
 type tsScan struct {
 	Found      []Found
 	Unresolved []pythonUnresolved
 	Recognised []Recognition
+	HasCLI     bool
 }
 
 func addTSScan(inv *Inventory, file string, scan tsScan) {
@@ -76,6 +91,15 @@ func tsModuleHead(module string) string {
 		return module[:i]
 	}
 	return module
+}
+
+func tsIsUnsupportedParser(pkg string) bool {
+	for _, known := range tsUnsupportedParsers {
+		if known == pkg {
+			return true
+		}
+	}
+	return false
 }
 
 func tsIsEnvLibrary(pkg string) bool {

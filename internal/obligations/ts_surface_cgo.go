@@ -28,15 +28,17 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	defer tree.Close()
 	root := tree.RootNode()
 	ctx := &tsContext{
-		source:       []byte(source),
-		processNames: map[string]bool{},
-		envAliases:   map[string]bool{},
-		viteAliases:  map[string]bool{},
-		argvNames:    map[string]bool{},
-		imports:      map[string]tsImport{},
-		bindCounts:   map[string]int{},
-		forwarded:    map[uint32]bool{},
-		envLibUsed:   map[string]bool{},
+		source:        []byte(source),
+		processNames:  map[string]bool{},
+		envAliases:    map[string]bool{},
+		viteAliases:   map[string]bool{},
+		argvNames:     map[string]bool{},
+		imports:       map[string]tsImport{},
+		bindCounts:    map[string]int{},
+		forwarded:     map[uint32]bool{},
+		envLibUsed:    map[string]bool{},
+		allowedArgv:   map[int]bool{},
+		parserImports: map[string]uint32{},
 	}
 	if root.HasError() {
 		line := tsFirstErrorLine(root)
@@ -48,11 +50,10 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	ctx.readImportsAndBindings(root)
 	ctx.seedAliases(root)
 	ctx.walk(root)
-	// This bounded chunk does not port the command, flag or route readers. Mark those families
-	// unresolved in every file instead of letting an empty result look like a finished surface.
-	for _, family := range []Family{FamilyCommand, FamilyFlag, FamilyRoute} {
-		ctx.unresolved(family, 1, "the TypeScript/JavaScript command, flag and route detectors are not ported in this bounded reader")
-	}
+	ctx.reportParserImports()
+	// This bounded chunk does not port the route reader. Mark that family unresolved in every
+	// file instead of letting an empty result look like a finished surface.
+	ctx.unresolved(FamilyRoute, 1, "the TypeScript/JavaScript route detector is not ported in this bounded reader")
 	return ctx.out, true
 }
 
@@ -64,16 +65,19 @@ type tsImport struct {
 // tsContext is the state of one TS/JS file. Imports are read before the visit because aliases
 // declared below a function are visible inside it; the visit only decides which reads count.
 type tsContext struct {
-	source       []byte
-	out          tsScan
-	imports      map[string]tsImport
-	processNames map[string]bool
-	envAliases   map[string]bool
-	viteAliases  map[string]bool
-	argvNames    map[string]bool
-	bindCounts   map[string]int
-	forwarded    map[uint32]bool
-	envLibUsed   map[string]bool
+	source        []byte
+	out           tsScan
+	imports       map[string]tsImport
+	processNames  map[string]bool
+	envAliases    map[string]bool
+	viteAliases   map[string]bool
+	argvNames     map[string]bool
+	bindCounts    map[string]int
+	forwarded     map[uint32]bool
+	envLibUsed    map[string]bool
+	allowedArgv   map[int]bool
+	parserImports map[string]uint32
+	utilRuntime   bool
 }
 
 func tsText(n *sitter.Node, source []byte) string {
@@ -148,7 +152,15 @@ func tsFirstErrorLine(root *sitter.Node) uint32 {
 }
 
 func (c *tsContext) found(name string, line uint32, detail *string) {
-	c.out.Found = append(c.out.Found, Found{Family: FamilyEnv, Name: name, Line: line, Detail: cloneString(detail)})
+	c.foundIn(FamilyEnv, name, line, detail, nil)
+}
+
+func (c *tsContext) foundIn(family Family, name string, line uint32, detail, scope *string) {
+	c.out.Found = append(c.out.Found, Found{Family: family, Name: name, Line: line, Scope: cloneString(scope), Detail: cloneString(detail)})
+}
+
+func (c *tsContext) recognise(family Family, name string) {
+	c.out.Recognised = append(c.out.Recognised, Recognition{Family: family, Name: name})
 }
 
 func (c *tsContext) unresolved(family Family, line uint32, reason string) {
@@ -674,6 +686,10 @@ func (c *tsContext) readImportsAndBindings(root *sitter.Node) {
 				c.bindCounts[local]++
 			}
 			if pkg := c.requirePackage(value); pkg != "" {
+				if pkg == "util" {
+					c.utilRuntime = true
+				}
+				c.noteParserImport(pkg, tsLine(n))
 				c.requireLocals(name, pkg)
 				c.bindCountsForRequire(name)
 			}
@@ -725,6 +741,12 @@ func (c *tsContext) readImportDeclaration(n *sitter.Node) {
 		return
 	}
 	pkg := tsModuleHead(spec)
+	if tsImportRuntime(n, c.source) {
+		if pkg == "util" {
+			c.utilRuntime = true
+		}
+		c.noteParserImport(pkg, tsLine(n))
+	}
 	clause := tsField(n, "import_clause")
 	if clause == nil {
 		for _, child := range tsSkipComments(tsNamed(n)) {
@@ -869,9 +891,14 @@ func (c *tsContext) declarator(n *sitter.Node) bool {
 	if c.isProcess(value, 0) {
 		pattern := tsUnwrap(name)
 		if pattern != nil && pattern.Type() == "object_pattern" {
+			c.argvDestructure(value, pattern)
 			c.processDestructure(pattern)
 		}
 		return true
+	}
+	pattern := tsUnwrap(name)
+	if pattern != nil && pattern.Type() == "object_pattern" {
+		c.argvDestructure(value, pattern)
 	}
 	return false
 }
@@ -926,6 +953,12 @@ func (c *tsContext) member(n *sitter.Node) bool {
 	if prop == "env" && (c.hasEnvProperty(obj) || c.isDenoEnv(n)) {
 		// Deno.env (outside .get/.has), Bun.env or import.meta.env read as a whole object.
 		c.wholeEnv(n, n)
+		return true
+	}
+	if reason, owner, ok := c.argvMemberReason(n); ok {
+		if !c.argvAllowed(n, owner) {
+			c.rawArgv(tsLine(n), reason)
+		}
 		return true
 	}
 	if c.isProcess(obj, 0) {
@@ -1159,6 +1192,15 @@ func (c *tsContext) walk(n *sitter.Node) {
 			return
 		}
 	case "call_expression":
+		if c.isParseArgsCall(n) {
+			c.parseArgsCall(n)
+		}
+		if pkg := c.requirePackage(n); pkg != "" {
+			c.noteParserImport(pkg, tsLine(n))
+		}
+		if pkg := c.importCallPackage(n); pkg != "" {
+			c.noteParserImport(pkg, tsLine(n))
+		}
 		if c.denoCall(n) {
 			return
 		}
@@ -1191,6 +1233,12 @@ func (c *tsContext) walk(n *sitter.Node) {
 				// Parameter and pattern names are bindings, not uses of an environment alias.
 				return
 			}
+		}
+		if c.argvNames[text] && !c.isAmbiguous(n) {
+			if !c.allowedArgv[int(n.StartByte())] {
+				c.rawArgv(tsLine(n), "process.argv is read directly")
+			}
+			return
 		}
 		if c.envAliases[text] {
 			c.wholeEnv(n, n)

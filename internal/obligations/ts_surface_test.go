@@ -42,6 +42,77 @@ func tsEnvReasons(scan tsScan) []string {
 	return out
 }
 
+func tsFamilyFound(scan tsScan, family Family) []Found {
+	var out []Found
+	for _, f := range scan.Found {
+		if f.Family == family {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func tsFamilyNames(scan tsScan, family Family) []string {
+	var out []string
+	for _, f := range tsFamilyFound(scan, family) {
+		out = append(out, f.Name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func tsFamilyReasons(scan tsScan, family Family) []string {
+	var out []string
+	for _, u := range scan.Unresolved {
+		if u.Family == family {
+			out = append(out, u.Reason)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func tsFamilyRecognised(scan tsScan, family Family) []string {
+	var out []string
+	for _, r := range scan.Recognised {
+		if r.Family == family {
+			out = append(out, r.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+type tsSite struct {
+	line   uint32
+	reason string
+}
+
+func tsFamilySites(scan tsScan, family Family) []tsSite {
+	var out []tsSite
+	for _, u := range scan.Unresolved {
+		if u.Family == family {
+			out = append(out, tsSite{line: u.Line, reason: u.Reason})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].line != out[j].line {
+			return out[i].line < out[j].line
+		}
+		return out[i].reason < out[j].reason
+	})
+	return out
+}
+
+func tsNoCommandOrFlagSites(t *testing.T, scan tsScan, source string) {
+	t.Helper()
+	for _, family := range []Family{FamilyCommand, FamilyFlag} {
+		if got := tsFamilyReasons(scan, family); len(got) != 0 {
+			t.Errorf("%s sites for %s = %v", family, source, got)
+		}
+	}
+}
+
 func TestTSEnvReadsInEveryBoundedForm(t *testing.T) {
 	scan := scanTS(t, `
 const a = process.env.PORT;
@@ -213,25 +284,295 @@ func TestTSEnvLibrariesAtUseOnlyAndNonEnvSyntaxIgnored(t *testing.T) {
 	}
 }
 
-func TestTSSurfaceMarksUnportedFamiliesUnresolved(t *testing.T) {
-	scan := scanTS(t, `const port = process.env.PORT;`)
-	for _, family := range []Family{FamilyCommand, FamilyFlag, FamilyRoute} {
-		count := 0
-		for _, u := range scan.Unresolved {
-			if u.Family == family {
-				count++
+func TestTSParseArgsOptionsBecomeFlags(t *testing.T) {
+	scan := scanTS(t, `
+import { parseArgs } from "node:util";
+const { values } = parseArgs({
+  args: process.argv.slice(2),
+  options: { verbose: { type: "boolean", short: "v" }, out: { type: "string" } },
+});
+`)
+	if got, want := tsFamilyNames(scan, FamilyFlag), []string{"--out", "--verbose"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("flags = %v, want %v", got, want)
+	}
+	for _, f := range tsFamilyFound(scan, FamilyFlag) {
+		if f.Name == "--verbose" && (f.Detail == nil || *f.Detail != "-v (boolean)") {
+			t.Fatalf("--verbose detail = %v", f.Detail)
+		}
+	}
+	tsNoCommandOrFlagSites(t, scan, "parseArgs options")
+	if got := tsFamilyRecognised(scan, FamilyFlag); !reflect.DeepEqual(got, []string{"parseArgs"}) {
+		t.Fatalf("flag recognitions = %v", got)
+	}
+	// strict parseArgs defaults to no positionals, so it declares no subcommand.
+	if got := tsFamilyRecognised(scan, FamilyCommand); !reflect.DeepEqual(got, []string{"parseArgs"}) {
+		t.Fatalf("command recognitions = %v", got)
+	}
+}
+
+func TestTSParseArgsModuleDynamicOptionsAndKeyDetails(t *testing.T) {
+	scan := scanTS(t, `
+const util = require("util");
+util.parseArgs({ options });
+util.parseArgs({ options: { ...base, a: {} } });
+util.parseArgs({ allowPositionals: false, options: { v: { alias: "verbose", type: "boolean" }, n: { short: ["n", "N"], type: "string" } } });
+`)
+	if got, want := tsFamilyNames(scan, FamilyFlag), []string{"--a", "--n", "--v"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("flags = %v, want %v", got, want)
+	}
+	if got, want := tsFamilyReasons(scan, FamilyFlag), []string{
+		"options object contains a spread, so its flags cannot be listed",
+		"parseArgs options is not an object literal",
+	}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("flag sites = %v, want %v", got, want)
+	}
+	if got := tsFamilyReasons(scan, FamilyCommand); len(got) != 0 {
+		t.Fatalf("command sites = %v", got)
+	}
+	details := map[string]string{}
+	for _, f := range tsFamilyFound(scan, FamilyFlag) {
+		if f.Detail != nil {
+			details[f.Name] = *f.Detail
+		}
+	}
+	if details["--v"] != "--verbose (boolean)" {
+		t.Errorf("--v detail = %q", details["--v"])
+	}
+	if details["--n"] != "-n -N (string)" {
+		t.Errorf("--n detail = %q", details["--n"])
+	}
+}
+
+func TestTSParseArgsWithoutUtilImportIsIgnored(t *testing.T) {
+	scan := scanTS(t, `parseArgs({ options: { x: {} } });`)
+	if got := tsFamilyNames(scan, FamilyFlag); len(got) != 0 {
+		t.Fatalf("flags without a util import = %v", got)
+	}
+	tsNoCommandOrFlagSites(t, scan, "parseArgs without util")
+	typ := scanTS(t, `import type { parseArgs } from "util"; parseArgs({ options: { x: {} } });`)
+	if got := tsFamilyNames(typ, FamilyFlag); len(got) != 0 {
+		t.Fatalf("a type-only util import declared flags: %v", got)
+	}
+	tsNoCommandOrFlagSites(t, typ, "type-only util import")
+}
+
+func TestTSParseArgsPositionalsOutcome(t *testing.T) {
+	recognised := []string{
+		`import { parseArgs } from "node:util"; parseArgs({ options: { a: { type: "boolean" } } });`,
+		`import { parseArgs } from "node:util"; parseArgs({ allowPositionals: false, options: {} });`,
+		`import { parseArgs } from "node:util"; parseArgs();`,
+	}
+	for _, source := range recognised {
+		scan := scanTS(t, source)
+		tsNoCommandOrFlagSites(t, scan, source)
+		if got := tsFamilyRecognised(scan, FamilyCommand); !reflect.DeepEqual(got, []string{"parseArgs"}) {
+			t.Errorf("command recognitions for %q = %v", source, got)
+		}
+	}
+	unresolved := []string{
+		`import { parseArgs } from "node:util"; parseArgs({ allowPositionals: true, options: {} });`,
+		`import { parseArgs } from "node:util"; parseArgs({ allowPositionals: flag, options: {} });`,
+		`import { parseArgs } from "node:util"; parseArgs({ ...base, options: {} });`,
+		`import { parseArgs } from "node:util"; parseArgs(config);`,
+	}
+	for _, source := range unresolved {
+		scan := scanTS(t, source)
+		if got := tsFamilyReasons(scan, FamilyCommand); !reflect.DeepEqual(got, []string{tsParseArgsPositionals}) {
+			t.Errorf("command sites for %q = %v", source, got)
+		}
+		if got := tsFamilyRecognised(scan, FamilyFlag); !reflect.DeepEqual(got, []string{"parseArgs"}) {
+			t.Errorf("flag recognitions for %q = %v", source, got)
+		}
+	}
+	scan := scanTS(t, `import { parseArgs } from "node:util"; parseArgs(config);`)
+	if got, want := tsFamilyReasons(scan, FamilyFlag), []string{"parseArgs configuration is not an object literal"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("flag sites = %v, want %v", got, want)
+	}
+	if got := tsFamilyRecognised(scan, FamilyCommand); len(got) != 0 {
+		t.Fatalf("command recognitions with an unread config = %v", got)
+	}
+}
+
+func TestTSParseArgsStrictTokensAndKeys(t *testing.T) {
+	scan := scanTS(t, `import { parseArgs } from "node:util"; parseArgs({ strict: false, options: { a: {} } });`)
+	if got := tsFamilyNames(scan, FamilyFlag); !reflect.DeepEqual(got, []string{"--a"}) {
+		t.Fatalf("flags = %v", got)
+	}
+	if got := tsFamilyReasons(scan, FamilyFlag); !reflect.DeepEqual(got, []string{tsUndeclaredArgs}) {
+		t.Fatalf("strict:false flag sites = %v", got)
+	}
+	if got := tsFamilyReasons(scan, FamilyCommand); !reflect.DeepEqual(got, []string{tsParseArgsPositionals}) {
+		t.Fatalf("strict:false command sites = %v", got)
+	}
+
+	tokens := scanTS(t, `import { parseArgs } from "node:util"; parseArgs({ tokens: true, options: {} });`)
+	if got, want := tsFamilyReasons(tokens, FamilyFlag), []string{"parseArgs tokens are read by hand"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("tokens:true sites = %v, want %v", got, want)
+	}
+	noTokens := scanTS(t, `import { parseArgs } from "node:util"; parseArgs({ tokens: false, options: {} });`)
+	tsNoCommandOrFlagSites(t, noTokens, "tokens:false")
+
+	keys := scanTS(t, `import { parseArgs } from "node:util"; parseArgs({ options: { [key]: {}, b: { type: "boolean", short: ["b", "B"] } } });`)
+	if got := tsFamilyNames(keys, FamilyFlag); !reflect.DeepEqual(got, []string{"--b"}) {
+		t.Fatalf("flags with a computed key = %v", got)
+	}
+	if got, want := tsFamilyReasons(keys, FamilyFlag), []string{tsNotLiteralName}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("computed key sites = %v, want %v", got, want)
+	}
+	for _, f := range tsFamilyFound(keys, FamilyFlag) {
+		if f.Name == "--b" && (f.Detail == nil || *f.Detail != "-b -B (boolean)") {
+			t.Fatalf("--b detail = %v", f.Detail)
+		}
+	}
+}
+
+func TestTSRawArgvIsUnresolved(t *testing.T) {
+	cases := []struct {
+		source string
+		reason string
+	}{
+		{"const [, , cmd] = process.argv;", "process.argv is read directly"},
+		{"const first = process.argv[2];", "process.argv is read directly"},
+		{"const args = process.argv.slice(2);", "process.argv is read directly"},
+		{"for (const x of process.argv) {}", "process.argv is read directly"},
+		{"run(process.argv);", "process.argv is read directly"},
+		{"const a = process.argv.indexOf('x');", "process.argv is read directly"},
+		{"const { argv } = process;", "process.argv is read directly"},
+		{"const { argv: args } = process;", "process.argv is read directly"},
+		{"import { argv } from 'node:process'; const a = argv.slice(2);", "process.argv is read directly"},
+		{"const a = Deno.args;", "Deno.args is read directly"},
+		{"const a = Deno.args[0];", "Deno.args is read directly"},
+		{"const b = Bun.argv;", "Bun.argv is read directly"},
+	}
+	for _, tc := range cases {
+		scan := scanTS(t, tc.source)
+		for _, family := range []Family{FamilyFlag, FamilyCommand} {
+			if got := tsFamilyReasons(scan, family); !reflect.DeepEqual(got, []string{tc.reason}) {
+				t.Errorf("%s sites for %q = %v, want %s", family, tc.source, got, tc.reason)
 			}
 		}
-		if count == 0 {
-			t.Errorf("%s has no fail-closed site; empty results would look finished", family)
+	}
+}
+
+func TestTSArgvInStringsCommentsAndPassedFormsAreNotSites(t *testing.T) {
+	for _, source := range []string{
+		"// process.argv\nconst t = 'process.argv'; const u = `process.argv`;",
+		"const exe = process.argv[0]; const script = process.argv[1];",
+		"import { parseArgs } from 'util'; parseArgs({ args: process.argv.slice(2), options: {} });",
+		"import { parseArgs } from 'util'; parseArgs({ args: process.argv, options: {} });",
+		"import { parseArgs } from 'util'; parseArgs({ args: process.argv.slice(2), allowPositionals: false, options: { a: { type: 'boolean' } } });",
+	} {
+		scan := scanTS(t, source)
+		tsNoCommandOrFlagSites(t, scan, source)
+	}
+}
+
+func TestTSArgvNextToAParserIsStillReported(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		reason string
+	}{
+		{"import { parseArgs } from 'node:util'; if (process.argv.includes('--x')) {} parseArgs({});", "process.argv is read directly"},
+		{"import { parseArgs } from 'node:util'; const n = Bun.argv[2]; parseArgs({});", "Bun.argv is read directly"},
+		{"import { parseArgs } from 'node:util'; const n = Deno.args[0]; parseArgs({});", "Deno.args is read directly"},
+		{"import { parseArgs } from 'node:util'; const args = process.argv.slice(2); parseArgs({ args, options: {} });", "process.argv is read directly"},
+	} {
+		scan := scanTS(t, tc.source)
+		for _, family := range []Family{FamilyFlag, FamilyCommand} {
+			if got := tsFamilyReasons(scan, family); !reflect.DeepEqual(got, []string{tc.reason}) {
+				t.Errorf("%s sites for %q = %v, want %s", family, tc.source, got, tc.reason)
+			}
 		}
+	}
+}
+
+func TestTSUnsupportedParserImportsAreReportedOnce(t *testing.T) {
+	scan := scanTS(t, "import minimist from 'minimist';\nimport type { X } from 'minimist';\nconst a = minimist(process.argv.slice(2));")
+	reason := "arguments are parsed by minimist, which has no detector"
+	want := []tsSite{{line: 1, reason: reason}, {line: 3, reason: "process.argv is read directly"}}
+	for _, family := range []Family{FamilyFlag, FamilyCommand} {
+		if got := tsFamilySites(scan, family); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s sites = %v, want %v", family, got, want)
+		}
+	}
+	typeOnly := scanTS(t, "import type lib from 'minimist';\nimport { type A, type B } from 'commander';")
+	tsNoCommandOrFlagSites(t, typeOnly, "type-only parser imports")
+
+	for _, pkg := range []string{
+		"commander", "@commander-js/extra-typings", "yargs", "meow", "cac", "arg",
+		"command-line-args", "oclif", "@oclif/core", "clipanion", "citty", "sade",
+		"mri", "caporal", "@caporal/core", "yargs-parser", "optionator", "nopt", "getopts",
+	} {
+		source := "import lib from '" + pkg + "';"
+		scan := scanTS(t, source)
+		want := []string{"arguments are parsed by " + pkg + ", which has no detector"}
+		for _, family := range []Family{FamilyFlag, FamilyCommand} {
+			if got := tsFamilyReasons(scan, family); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s sites for %s = %v, want %v", family, pkg, got, want)
+			}
+		}
+	}
+
+	required := scanTS(t, "const minimist = require('minimist');\nminimist(process.argv.slice(2));")
+	wantReq := []tsSite{
+		{line: 1, reason: "arguments are parsed by minimist, which has no detector"},
+		{line: 2, reason: "process.argv is read directly"},
+	}
+	if got := tsFamilySites(required, FamilyFlag); !reflect.DeepEqual(got, wantReq) {
+		t.Fatalf("required parser sites = %v, want %v", got, wantReq)
+	}
+	inline := scanTS(t, "require('meow')(process.argv.slice(2));")
+	wantInline := []tsSite{
+		{line: 1, reason: "arguments are parsed by meow, which has no detector"},
+		{line: 1, reason: "process.argv is read directly"},
+	}
+	if got := tsFamilySites(inline, FamilyFlag); !reflect.DeepEqual(got, wantInline) {
+		t.Fatalf("inline parser sites = %v, want %v", got, wantInline)
+	}
+}
+
+func TestTSEnvStillReadNextToCLISurface(t *testing.T) {
+	scan := scanTS(t, `
+import { parseArgs } from "node:util";
+const { values } = parseArgs({ options: { verbose: { type: "boolean", short: "v" } } });
+const port = process.env.PORT;
+`)
+	if got := tsEnvNames(scan); !reflect.DeepEqual(got, []string{"PORT"}) {
+		t.Fatalf("env = %v", got)
+	}
+	if got := tsEnvReasons(scan); len(got) != 0 {
+		t.Fatalf("env sites = %v", got)
+	}
+	if got := tsFamilyNames(scan, FamilyFlag); !reflect.DeepEqual(got, []string{"--verbose"}) {
+		t.Fatalf("flags = %v", got)
+	}
+	tsNoCommandOrFlagSites(t, scan, "env next to parseArgs")
+}
+
+func TestTSSurfaceKeepsRouteUnresolvedAndReadsCLISurface(t *testing.T) {
+	scan := scanTS(t, `const port = process.env.PORT;`)
+	if got := tsFamilyReasons(scan, FamilyRoute); len(got) == 0 {
+		t.Fatal("route has no fail-closed site; empty results would look finished")
+	}
+	if got := tsFamilyReasons(scan, FamilyCommand); len(got) != 0 {
+		t.Fatalf("an env-only file has command sites: %v", got)
+	}
+	if got := tsFamilyReasons(scan, FamilyFlag); len(got) != 0 {
+		t.Fatalf("an env-only file has flag sites: %v", got)
+	}
+	cli := scanTS(t, `import { parseArgs } from "node:util"; parseArgs({ options: { verbose: { type: "boolean" } } });`)
+	if got := tsFamilyReasons(cli, FamilyCommand); len(got) != 0 {
+		t.Fatalf("parseArgs declared no positionals but left command sites: %v", got)
+	}
+	if got := tsFamilyReasons(cli, FamilyFlag); len(got) != 0 {
+		t.Fatalf("parseArgs left flag sites: %v", got)
 	}
 	if got := tsEnvNames(scan); !reflect.DeepEqual(got, []string{"PORT"}) {
 		t.Fatalf("env = %v", got)
 	}
 }
 
-func TestBuildAssemblesTSEnvironmentAndKeepsOtherFamiliesOpen(t *testing.T) {
+func TestBuildAssemblesTSEnvironmentAndReportsAbsentCLI(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","type":"module"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -263,10 +604,13 @@ const { TOKEN, MODE = "safe" } = procEnv;
 	if reports[FamilyEnv].Completeness != Enumerated {
 		t.Fatalf("env completeness = %s (%v), want enumerated", reports[FamilyEnv].Completeness, reports[FamilyEnv].Reason)
 	}
-	for _, family := range []Family{FamilyCommand, FamilyFlag, FamilyRoute} {
-		if reports[family].Completeness != Unknown {
-			t.Errorf("%s completeness = %s, want unknown while its detector is unported", family, reports[family].Completeness)
+	for _, family := range []Family{FamilyCommand, FamilyFlag} {
+		if reports[family].Completeness != NoneFound {
+			t.Errorf("%s completeness = %s (%v), want none-found: this file has no CLI surface", family, reports[family].Completeness, reports[family].Reason)
 		}
+	}
+	if reports[FamilyRoute].Completeness != Unknown {
+		t.Errorf("route completeness = %s, want unknown while its detector is unported", reports[FamilyRoute].Completeness)
 	}
 	foundReader := false
 	for _, d := range reports[FamilyEnv].Detectors {
@@ -276,6 +620,49 @@ const { TOKEN, MODE = "safe" } = procEnv;
 	}
 	if !foundReader {
 		t.Errorf("env detectors = %v, want ts-surface", reports[FamilyEnv].Detectors)
+	}
+}
+
+func TestBuildAssemblesTSParseArgsFlags(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"fixture","type":"module"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	source := `import { parseArgs } from "node:util";
+export const { values } = parseArgs({ allowPositionals: false, options: { verbose: { type: "boolean", short: "v" } } });
+`
+	if err := os.WriteFile(filepath.Join(dir, "cli.ts"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := Build(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, o := range ledger.Obligations {
+		if o.ID == "flag:cli.ts#--verbose" && o.Name == "--verbose" {
+			found = true
+			if o.Detail == nil || *o.Detail != "-v (boolean)" {
+				t.Errorf("flag detail = %v", o.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing flag obligation: %v", ledger.Obligations)
+	}
+	reports := map[Family]FamilyReport{}
+	for _, r := range ledger.Families {
+		reports[r.Family] = r
+	}
+	if reports[FamilyFlag].Completeness != Enumerated {
+		t.Errorf("flag completeness = %s (%v), want enumerated", reports[FamilyFlag].Completeness, reports[FamilyFlag].Reason)
+	}
+	if reports[FamilyCommand].Completeness != NoneFound {
+		t.Errorf("command completeness = %s (%v), want none-found", reports[FamilyCommand].Completeness, reports[FamilyCommand].Reason)
+	}
+	detectors := strings.Join(reports[FamilyFlag].Detectors, ",")
+	if !strings.Contains(detectors, "ts-surface") || !strings.Contains(detectors, "parseArgs") {
+		t.Errorf("flag detectors = %v, want ts-surface and parseArgs", reports[FamilyFlag].Detectors)
 	}
 }
 
