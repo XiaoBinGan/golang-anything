@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（632 条）
+## 四、让检查本身可信（633 条）
 
+- **fix: require owner acceptance in known-diff negative control**
+  - 修复：已知差异身份复审启用后，负向控制需显式 `--accept-known-diffs 1` 才能通过；同步更新脚本并在共享树验证 133 controls。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: review accepted differences by identity**
   - 源码级迁移：gate known-diff 身份复审：baseline known_diffs/known_diff_ids、新增 identity 检查、>10% 共享复审、tests.json 原子写、gate 通过后重读并测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

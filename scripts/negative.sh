@@ -1378,7 +1378,7 @@ expect_fail "gate rejects a wrong port before any known-diff" $?
 cat > go-ports/u-go/known-diffs.json <<'JSONKNOWN'
 [{"fn":"twice","args":[7],"why":"the recorded call is accepted for this control"}]
 JSONKNOWN
-"$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/accept.err 2>&1
+"$GO" gate --accept-known-diffs 1 go-ports/u-go >${NEG}/negative-knowndiff/accept.err 2>&1
 expect_ok "gate passes with the accepted known-diff" $?
 grep -q 'known differences accepted:' ${NEG}/negative-knowndiff/accept.err ||
   { printf 'FAIL  gate did not report the accepted known-diff: %s\n' "$(head -1 ${NEG}/negative-knowndiff/accept.err)"; failures=$((failures + 1)); }
