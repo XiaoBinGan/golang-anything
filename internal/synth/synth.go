@@ -19,6 +19,7 @@
 package synth
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"go/format"
@@ -484,7 +485,30 @@ var sliceResultElems = map[string]string{
 }
 
 func goResultValue(v any, returns string) (string, string) {
+	if v == nil {
+		if _, ok := sliceResultElems[returns]; ok {
+			return returns + "(nil)", ""
+		}
+		if _, ok := mapResultElems[returns]; ok {
+			return returns + "(nil)", ""
+		}
+	}
 	if elem, ok := sliceResultElems[returns]; ok {
+		if (returns == "[]uint8" || returns == "[]byte") && v != nil {
+			if encoded, ok := v.(string); ok {
+				// encoding/json writes a byte slice as base64 inside a struct object. Decode it back
+				// into numeric byte literals so the synthesized field marshals to the same string.
+				data, err := base64.StdEncoding.DecodeString(encoded)
+				if err != nil {
+					return "", fmt.Sprintf("its answer is not base64 for %s", returns)
+				}
+				parts := make([]string, len(data))
+				for i, b := range data {
+					parts[i] = strconv.FormatUint(uint64(b), 10)
+				}
+				return returns + "{" + strings.Join(parts, ", ") + "}", ""
+			}
+		}
 		items, ok := v.([]any)
 		if !ok {
 			return "", fmt.Sprintf("its answer is not a JSON array for %s", returns)
@@ -537,7 +561,7 @@ func goStructResult(v any, st gotypes.Struct) (string, string) {
 		if !present {
 			return "", fmt.Sprintf("its answer for %s lacks field %s", st.Name, field.JSONName)
 		}
-		lit, why := goSliceResultElem(raw, field.Type)
+		lit, why := goResultValue(raw, field.Type)
 		if lit == "" {
 			return "", fmt.Sprintf("its answer for %s field %s: %s", st.Name, field.Name, why)
 		}

@@ -2,6 +2,7 @@ package record
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -1007,7 +1008,13 @@ func goStructLiteral(value any, st gotypes.Struct, input bool) (string, bool) {
 				return "", false
 			}
 		} else if input {
-			lit, ok = goInputLiteral(raw, field.Type)
+			if raw == nil && (goRecorderSlice(field.Type) || goRecorderMap(field.Type)) {
+				// encoding/json decodes a null object field into a nil slice or map, unlike a
+				// top-level null argument which stays outside the direct-input chunk.
+				lit, ok = field.Type+"(nil)", true
+			} else {
+				lit, ok = goInputLiteral(raw, field.Type)
+			}
 			if !ok {
 				return "", false
 			}
@@ -1028,6 +1035,10 @@ func goStructLiteral(value any, st gotypes.Struct, input bool) (string, bool) {
 }
 
 func goStructZero(t string) (string, bool) {
+	if goRecorderSlice(t) || goRecorderMap(t) {
+		// Missing JSON fields take the nil slice or map, exactly as encoding/json leaves them.
+		return "nil", true
+	}
 	switch t {
 	case "int":
 		return "int(0)", true
@@ -1264,8 +1275,22 @@ func goSliceElements(value any) ([]any, bool) {
 
 // goInputSliceLiteral turns one JSON-decoded --inputs argument into a typed Go slice literal. Every
 // element is range-checked for its element type; one bad element rejects the whole argument rather
-// than silently truncating or dropping it.
+// than silently truncating or dropping it. A byte slice also accepts the base64 string encoding/json
+// writes inside a struct object, while the array form stays available for direct arguments.
 func goInputSliceLiteral(value any, typ string) (string, bool) {
+	if typ == "[]uint8" || typ == "[]byte" {
+		if encoded, ok := value.(string); ok {
+			data, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return "", false
+			}
+			parts := make([]string, len(data))
+			for i, b := range data {
+				parts[i] = strconv.FormatUint(uint64(b), 10)
+			}
+			return typ + "{" + strings.Join(parts, ", ") + "}", true
+		}
+	}
 	elems, ok := goSliceElements(value)
 	if !ok {
 		return "", false

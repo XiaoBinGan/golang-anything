@@ -382,3 +382,46 @@ func TestGenerateGoStructResultsAndDeclarations(t *testing.T) {
 		}
 	}
 }
+
+// Slice and map fields are emitted with their concrete Go types. A nil field stays a typed nil, and
+// a byte slice reaches synth as the base64 string encoding/json writes inside an object.
+func TestGenerateGoCollectionStructResults(t *testing.T) {
+	manifest := `{"unit":"people","exports":[
+		{"name":"Current","params":[],"returns":"Profile"},
+		{"name":"Maybe","params":[],"returns":"Profile"}],
+	"go_structs":{"Profile":[
+		{"name":"Name","json":"Name","type":"string"},
+		{"name":"Tags","json":"tags","type":"[]string"},
+		{"name":"Counts","json":"Counts","type":"[]int"},
+		{"name":"Flags","json":"Flags","type":"map[string]bool"},
+		{"name":"Raw","json":"Raw","type":"[]byte"}
+	]}}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Current","args":[],"ok":{"Name":"Ada","tags":["a","b"],"Counts":[1,2],"Flags":{"ok":true},"Raw":"AQI="}}`,
+		`{"fn":"Maybe","args":[],"ok":{"Name":"","tags":null,"Counts":null,"Flags":null,"Raw":null}}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 2 {
+		t.Fatalf("generated %v, skipped %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		"Tags   []string `json:\"tags\"`",
+		"Counts []int",
+		"Flags  map[string]bool",
+		"Raw    []byte",
+		`return Profile{Name: "Ada", Tags: []string{"a", "b"}, Counts: []int{1, 2}, Flags: map[string]bool{"ok": true}, Raw: []byte{1, 2}}, nil`,
+		`return Profile{Name: "", Tags: []string(nil), Counts: []int(nil), Flags: map[string]bool(nil), Raw: []byte(nil)}, nil`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated collection struct table is missing %q:\n%s", want, src)
+		}
+	}
+}

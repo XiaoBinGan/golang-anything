@@ -1801,3 +1801,256 @@ func TestGoStructLiteralsAndInputs(t *testing.T) {
 		t.Errorf("unknown struct field was accepted: %q", lit)
 	}
 }
+
+// Collection fields use the existing typed slice/map writers. Missing fields become nil, and a
+// byte slice accepts the base64 shape encoding/json uses inside a struct object.
+func TestGoCollectionStructLiteralsAndInputs(t *testing.T) {
+	st := gotypes.Struct{Name: "Profile", Fields: []gotypes.Field{
+		{Name: "Values", JSONName: "Values", Type: "[]int"},
+		{Name: "Words", JSONName: "Words", Type: "[]string"},
+		{Name: "Counts", JSONName: "counts", Type: "map[string]int"},
+		{Name: "Raw", JSONName: "Raw", Type: "[]byte"},
+	}}
+	structs := gotypes.Set{Structs: map[string]gotypes.Struct{"Profile": st}, Issues: map[string]string{}}
+	samples := goValuesFor("Profile", structs)
+	if len(samples) != 5 {
+		t.Fatalf("struct samples = %d, want 5", len(samples))
+	}
+	for _, sample := range samples {
+		lit, ok := goLiteralWithStructs(sample, "Profile", structs)
+		if !ok || !strings.HasPrefix(lit, "unit.Profile{Values: []int{") {
+			t.Errorf("struct sample literal = %q, %v", lit, ok)
+		}
+	}
+	in := map[string]any{
+		"Values": []any{float64(1), float64(2)},
+		"counts": map[string]any{"a": float64(1)},
+		"Raw":    "AQI=",
+	}
+	lit, ok := goInputLiteralWithStructs(in, "Profile", structs)
+	want := `unit.Profile{Values: []int{1, 2}, Words: nil, Counts: map[string]int{"a": int(1)}, Raw: []byte{1, 2}}`
+	if !ok || lit != want {
+		t.Errorf("struct input literal = %q, %v; want %q", lit, ok, want)
+	}
+	bad := map[string]any{"Raw": "not base64!"}
+	if lit, ok := goInputLiteralWithStructs(bad, "Profile", structs); ok {
+		t.Errorf("invalid base64 field was accepted: %q", lit)
+	}
+}
+
+// Slice and map struct fields cross analyze -> scaffold -> record -> synth -> bridge -> build ->
+// gate. Missing or null collection fields stay nil, generated sample fields include concrete
+// slices/maps, and byte slices keep the base64 shape encoding/json writes inside a struct object.
+func TestGoCollectionFieldsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gocollectionstructs\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "people", "people.go"), `package people
+
+import "errors"
+
+type Profile struct {
+	Name    string
+	Tags    []string `+"`json:\"tags\"`"+`
+	Counts  []int
+	Raw     []byte
+	Octets  []uint8
+	Flags   map[string]bool
+	Levels  map[string]uint8
+}
+
+func Echo(p Profile) Profile { return p }
+
+func Current() Profile {
+	return Profile{
+		Name: "Ada", Tags: []string{"a", "b"}, Counts: []int{1, 2}, Raw: []byte{0, 255},
+		Octets: []uint8{3, 4}, Flags: map[string]bool{"ok": true}, Levels: map[string]uint8{"low": 1},
+	}
+}
+
+func Maybe(n int) Profile {
+	if n < 0 {
+		return Profile{Name: "empty"}
+	}
+	return Profile{
+		Name: "filled", Tags: []string{"x"}, Counts: []int{n}, Raw: []byte{byte(n)},
+		Octets: []uint8{uint8(n + 1)}, Flags: map[string]bool{"yes": n > 0}, Levels: map[string]uint8{"level": uint8(n)},
+	}
+}
+
+func Normalize(p Profile) Profile {
+	p.Counts = append(p.Counts, len(p.Tags))
+	if p.Flags == nil {
+		p.Flags = map[string]bool{}
+	}
+	p.Flags["seen"] = true
+	return p
+}
+
+func Fail(p Profile) (Profile, error) {
+	if len(p.Tags) == 0 {
+		return Profile{}, errors.New("empty")
+	}
+	return p, nil
+}
+`)
+	unit := findGoUnit(t, root, "people")
+	if unit.Bridgeable != 5 {
+		t.Fatalf("collection-field struct fixture bridgeable = %d, want 5: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("collection-field struct function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "people-go")
+	cratePath := "example.com/gocollectionstructs/go-ports/people-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Profile struct {",
+		"Tags   []string `json:\"tags\"`",
+		"Counts []int",
+		"Raw    []byte",
+		"Octets []uint8",
+		"Flags  map[string]bool",
+		"Levels map[string]uint8",
+		"func Echo(p Profile) Profile {",
+		"func Maybe(n int) Profile {",
+		"typed, ok := v.(Profile)",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"name":"Tags","json":"tags","type":"[]string"}`,
+		`{"name":"Counts","json":"Counts","type":"[]int"}`,
+		`{"name":"Raw","json":"Raw","type":"[]byte"}`,
+		`{"name":"Flags","json":"Flags","type":"map[string]bool"}`,
+	} {
+		if !strings.Contains(string(manifest), want) {
+			t.Errorf("manifest is missing %q:\n%s", want, manifest)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_collection_struct_compile_test.go"), `package port
+
+import "testing"
+
+func TestTypedCollectionStructSignaturesCompile(t *testing.T) {
+	var _ func(Profile) Profile = Echo
+	var _ func() Profile = Current
+	var _ func(int) Profile = Maybe
+	var _ func(Profile) Profile = Normalize
+	var _ func(Profile) (Profile, error) = Fail
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Echo","args":[{"Name":"Ada","tags":["a","b"],"Counts":[1,2],"Raw":"AP8=","Octets":"AwQ=","Flags":{"ok":true},"Levels":{"low":1}}]}`,
+		`{"fn":"Echo","args":[{"Name":"Min"}]}`,
+		`{"fn":"Maybe","args":[-1]}`,
+		`{"fn":"Maybe","args":[2]}`,
+		`{"fn":"Normalize","args":[{"Name":"Lin","tags":[],"Counts":[5],"Raw":"","Octets":[],"Flags":null,"Levels":{}}]}`,
+		`{"fn":"Fail","args":[{"Name":"NoTags"}]}`,
+		`{"fn":"Fail","args":[{"Name":"Tagged","tags":["x"]}]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 5 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		raw, _ := json.Marshal(c.Ok)
+		var okObj map[string]any
+		_ = json.Unmarshal(raw, &okObj)
+		rawField, rawOK := okObj["Raw"].(string)
+		switch {
+		case c.Fn == "Echo" && c.Err == "" && c.Ok != nil && okObj["Name"] == "Ada" && rawOK && rawField == "AP8=":
+			seen["Echo-base64-value"] = true
+		case c.Fn == "Echo" && c.Err == "" && c.Ok != nil && okObj["Name"] == "Min" && okObj["tags"] == nil && okObj["Raw"] == nil:
+			seen["Echo-nil-value"] = true
+		case c.Fn == "Current" && c.Err == "" && okObj["Name"] == "Ada":
+			if tags, ok := okObj["tags"].([]any); ok && len(tags) == 2 && rawOK && rawField == "AP8=" {
+				seen["Current-value"] = true
+			}
+		case c.Fn == "Maybe" && c.Err == "" && okObj["Name"] == "empty" && okObj["Flags"] == nil:
+			seen["Maybe-nil-value"] = true
+		case c.Fn == "Fail" && c.Err == "empty":
+			seen["Fail-error"] = true
+		}
+	}
+	for _, want := range []string{"Echo-base64-value", "Echo-nil-value", "Current-value", "Maybe-nil-value", "Fail-error"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 5 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Profile struct {",
+		`return Profile{Name: "Ada", Tags: []string{"a", "b"}, Counts: []int{1, 2}, Raw: []byte{0, 255}, Octets: []uint8{3, 4}, Flags: map[string]bool{"ok": true}, Levels: map[string]uint8{"low": 1}}, nil`,
+		`return Profile{Name: "empty", Tags: []string(nil), Counts: []int(nil), Raw: []byte(nil), Octets: []uint8(nil), Flags: map[string]bool(nil), Levels: map[string]uint8(nil)}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}

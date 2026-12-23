@@ -56,6 +56,51 @@ func Current() Profile { return Profile{} }
 	}
 }
 
+// Scalar slice and string-keyed scalar map fields stay package-qualified under their struct name and
+// remain ordinary supported parameter/result shapes in analyze.
+func TestGoSameFileCollectionStructs(t *testing.T) {
+	src := []byte(`package sample
+
+type Profile struct {
+	Name   string
+	Tags   []string
+	Counts []int
+	Flags  map[string]bool
+	Raw    []byte
+}
+
+func Echo(p Profile) Profile { return p }
+
+func Rename(p Profile, tags []string, flags map[string]bool) (Profile, error) {
+	p.Tags = tags
+	p.Flags = flags
+	return p, nil
+}
+
+func Current() Profile { return Profile{} }
+`)
+	f, err := ParseSource(src, Go, "profile.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid Go source reported parse errors")
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+		if fn.Blocked != "" {
+			t.Errorf("%s is blocked: %s", fn.Name, fn.Blocked)
+		}
+	}
+	if len(fns) != 3 {
+		t.Fatalf("analyzed %d exports, want 3: %+v", len(fns), f.Fns)
+	}
+	if echo := fns["Echo"]; len(echo.Params) != 1 || echo.Params[0].Type != "Profile" || echo.Returns != "Profile" {
+		t.Fatalf("collection-field struct lost its signature: %+v", echo)
+	}
+}
+
 // Every shape outside the bounded struct chunk keeps an explicit reason naming the broken field
 // or declaration, so callers can tell support apart from a silent omission.
 func TestGoStructsBlockUnsupportedDeclarationsExplicitly(t *testing.T) {
@@ -68,9 +113,12 @@ func TestGoStructsBlockUnsupportedDeclarationsExplicitly(t *testing.T) {
 		{"json-string", "type Tagged struct { Age int `json:\"age,string\"` }\nfunc Bad(p Tagged) {}", `json tag option "string"`},
 		{"json-hidden", "type Tagged struct { Name string `json:\"-\"` }\nfunc Bad(p Tagged) {}", "json:\"-\""},
 		{"duplicate-json", "type Dup struct { A string `json:\"x\"`; B string `json:\"x\"` }\nfunc Bad(p Dup) {}", "two fields with JSON name x"},
-		{"slice-field", "type Batch struct { Values []int }\nfunc Bad(p Batch) {}", "field Values of type []int"},
+		{"slice-of-named-field", "type ID string\ntype Batch struct { Values []ID }\nfunc Bad(p Batch) {}", "field Values of type []ID"},
+		{"nested-slice-field", "type Batch struct { Values [][]int }\nfunc Bad(p Batch) {}", "field Values of type [][]int"},
+		{"fixed-array-field", "type Batch struct { Values [3]int }\nfunc Bad(p Batch) {}", "field Values of type [3]int"},
+		{"map-non-string-key-field", "type Lookup struct { Values map[int]int }\nfunc Bad(p Lookup) {}", "field Values of type map[int]int"},
+		{"map-nested-value-field", "type Lookup struct { Values map[string][]int }\nfunc Bad(p Lookup) {}", "field Values of type map[string][]int"},
 		{"named-scalar-field", "type ID string\ntype Row struct { ID ID }\nfunc Bad(p Row) {}", "field ID of type ID"},
-		{"map-field", "type Lookup struct { Values map[string]int }\nfunc Bad(p Lookup) {}", "field Values of type map[string]int"},
 		{"nested-struct-field", "type Inner struct { N int }\ntype Outer struct { In Inner }\nfunc Bad(p Outer) {}", "field In of type Inner"},
 		{"generic", "type Box[T any] struct { Value T }\nfunc Bad(p Box[int]) {}", "generic"},
 		{"alias", "type Profile struct { Name string }\ntype Alias = Profile\nfunc Bad(p Alias) {}", "Alias"},
