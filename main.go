@@ -58,6 +58,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/projects"
 	"github.com/XiaoBinGan/golang-anything/internal/promote"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/report"
 	"github.com/XiaoBinGan/golang-anything/internal/result"
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
@@ -2323,7 +2324,15 @@ func runCases(args []string) error {
 			}
 		}
 		if *write {
+			prior, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
 			if err := cases.Write(path, kept); err != nil {
+				return err
+			}
+			note := map[string]any{"from": len(list), "dropped": len(dropped)}
+			if err := recording.RehashCases(fs.Arg(0), string(prior), note); err != nil {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "wrote %d cases to %s\n", len(kept), path)
