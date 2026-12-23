@@ -51,7 +51,7 @@ func TestSaveThenLoadStateRoundTripsEveryField(t *testing.T) {
 		Lifted: true,
 		Kind:   AppHTTP,
 		Routes: []string{"GET /count"},
-		API:    []json.RawMessage{json.RawMessage(`{"name":"<api>","exports":[]}`)},
+		API:    []json.RawMessage{json.RawMessage(`{"unit":"<api>","module":"api","exports":[]}`)},
 	}
 	if err := want.Save(dir); err != nil {
 		t.Fatal(err)

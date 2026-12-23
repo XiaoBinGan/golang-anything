@@ -159,6 +159,96 @@ type Flag struct {
 	TakesValue bool    `json:"takes_value"`
 }
 
+// APIUnit is one unit of a library front door's public API, as upstream's
+// analyzed library records it: the unit path, the module that re-exports it and
+// the exports the unit owns.
+type APIUnit struct {
+	Unit    string   `json:"unit"`
+	Module  string   `json:"module"`
+	Exports []string `json:"exports"`
+}
+
+// UnmarshalJSON requires unit, module and exports, rejects null and wrong
+// types, and keeps unknown fields out of the typed view, as serde does for
+// upstream's ApiUnit.
+func (a *APIUnit) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("API unit must be a JSON object")
+	}
+	for _, key := range []string{"unit", "module", "exports"} {
+		raw, ok := fields[key]
+		if !ok {
+			return fmt.Errorf("missing field %q", key)
+		}
+		if isJSONNull(raw) {
+			return fmt.Errorf("field %q must not be null", key)
+		}
+	}
+	var wire struct {
+		Unit    string   `json:"unit"`
+		Module  string   `json:"module"`
+		Exports []string `json:"exports"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Exports == nil {
+		wire.Exports = []string{}
+	}
+	*a = APIUnit(wire)
+	return nil
+}
+
+// MarshalJSON always writes exports as an array, even when empty, and leaves
+// unknown fields out: the typed value is the analyzed public API.
+func (a APIUnit) MarshalJSON() ([]byte, error) {
+	if a.Exports == nil {
+		a.Exports = []string{}
+	}
+	type plain APIUnit
+	return marshalCompact(plain(a))
+}
+
+// APIUnits decodes the public API entries kept in State.API. An entry that does
+// not have upstream's ApiUnit shape is refused with its index, so a state saved
+// by hand cannot silently lose the public API.
+func (s State) APIUnits() ([]APIUnit, error) {
+	units := make([]APIUnit, 0, len(s.API))
+	for i, raw := range s.API {
+		var unit APIUnit
+		if err := json.Unmarshal(raw, &unit); err != nil {
+			return nil, fmt.Errorf("api[%d]: %w", i, err)
+		}
+		units = append(units, unit)
+	}
+	return units, nil
+}
+
+// FindAPIUnit returns the public API unit a library crate ports. Like upstream's
+// api_unit, a trailing slash is ignored on both sides when matching, and a unit
+// outside the public API is refused with the units that are in it.
+func FindAPIUnit(state State, unit string) (APIUnit, error) {
+	units, err := state.APIUnits()
+	if err != nil {
+		return APIUnit{}, err
+	}
+	wanted := strings.TrimRight(unit, "/")
+	for _, entry := range units {
+		if strings.TrimRight(entry.Unit, "/") == wanted {
+			return entry, nil
+		}
+	}
+	names := make([]string, 0, len(units))
+	for _, entry := range units {
+		names = append(names, entry.Unit)
+	}
+	return APIUnit{}, fmt.Errorf("`%s` is not part of the public API (units: %s)", unit, strings.Join(names, ", "))
+}
+
 // State is the front door's golang-anything.json: the app's kind, the commands
 // it routes, the units wired to them and, for servers and libraries, the
 // recorded routes and public API.
@@ -171,8 +261,8 @@ type State struct {
 	Kind     AppKind     `json:"kind,omitempty"`
 	// Routes are the recorded requests, as "METHOD /path", a server may answer.
 	Routes []string `json:"routes,omitempty"`
-	// API is the public API unit by unit. The library types are not ported yet,
-	// so each entry is kept as raw JSON instead of being dropped on a save.
+	// API is the public API unit by unit. Entries are kept as raw JSON so a
+	// load and save keep every field; APIUnits decodes them as APIUnit.
 	API []json.RawMessage `json:"api,omitempty"`
 }
 
@@ -234,6 +324,9 @@ func (s *State) UnmarshalJSON(data []byte) error {
 	if next.Units == nil {
 		next.Units = []WiredUnit{}
 	}
+	if _, err := next.APIUnits(); err != nil {
+		return err
+	}
 	*s = next
 	return nil
 }
@@ -263,6 +356,9 @@ func (s State) MarshalJSON() ([]byte, error) {
 	}
 	if wire.Units == nil {
 		wire.Units = []WiredUnit{}
+	}
+	if _, err := s.APIUnits(); err != nil {
+		return nil, err
 	}
 	if kind != AppCLI {
 		wire.Kind = &kind
