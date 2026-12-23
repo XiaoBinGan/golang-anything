@@ -777,8 +777,8 @@ func runDiff(args []string, gate bool) error {
 				flagName = flagName[:i]
 			}
 			switch flagName {
-			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures", "accept-smaller-recording":
-				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review, recording-shrink acceptance and JUnit reports belong to gate", flagName)
+			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures", "accept-smaller-recording", "accept-missing-baseline":
+				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review, recording-shrink and missing-baseline acceptance and JUnit reports belong to gate", flagName)
 			}
 		}
 	}
@@ -790,6 +790,7 @@ func runDiff(args []string, gate bool) error {
 		acceptKnownDiffs       *int
 		acceptKnownFailures    *int
 		acceptSmallerRecording *bool
+		acceptMissingBaseline  *string
 	)
 	if gate {
 		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
@@ -799,6 +800,7 @@ func runDiff(args []string, gate bool) error {
 		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
 		acceptKnownFailures = fs.Int("accept-known-failures", 0, "number of entries added to known-failures.txt since the last passing gate; every added case needs this")
 		acceptSmallerRecording = fs.Bool("accept-smaller-recording", false, "accept a recording with fewer cases than at the last passing gate")
+		acceptMissingBaseline = fs.String("accept-missing-baseline", "", "reason the tests baseline is gone although the last gate here passed")
 	}
 	parseInterspersedFlags(fs, args)
 	if *floatTolerance > 0 {
@@ -818,6 +820,17 @@ func runDiff(args []string, gate bool) error {
 	}
 	if gate && *acceptKnownFailures < 0 {
 		return fmt.Errorf("gate: --accept-known-failures needs a count of 0 or more")
+	}
+	missingBaselineSet := false
+	if gate {
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "accept-missing-baseline" {
+				missingBaselineSet = true
+			}
+		})
+	}
+	if gate && missingBaselineSet && strings.TrimSpace(*acceptMissingBaseline) == "" {
+		return fmt.Errorf("gate: --accept-missing-baseline needs a reason: why the tests baseline is gone")
 	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
@@ -1215,6 +1228,20 @@ func runDiff(args []string, gate bool) error {
 		} else {
 			recordGate(false)
 			return fmt.Errorf("gate: recording: %s", shrinkReview.failureLine())
+		}
+	}
+	// A baseline deleted after a passing gate is not a fresh clone: without this check the tests
+	// review below would skip its comparison and the passing gate would silently save new counts.
+	missingReview := checkMissingBaseline(crate, acceptMissingBaseline)
+	if missingReview != nil {
+		if !missingReview.Passed {
+			auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
+			recordGate(false)
+			return fmt.Errorf("gate: tests baseline: %s", missingReview.failureLine())
+		}
+		auditNotes = append(auditNotes, missingReview.Note)
+		if !*asJSON {
+			fmt.Printf("note: %s\n", missingReview.Note)
 		}
 	}
 	// Weakening the port's tests is not a way to pass. A first run has no counts to compare and
