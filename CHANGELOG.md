@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: persist last-gate evidence and share the reported outcome**：gate last-gate outcome：stamp/passed/failed/behavior/checks/held_out/notes/gate_input_id/replay_id 持久化，audit 与保存共享单一 GateOutcome 与测试。
 - **obligations: aggregate evidence gains for HTTP route probes**：obligations evidence gains：uncovered probe 引用聚合、去重/顺序、CLI/HTTP 同名行为、HTTP 200 route 族 gains 适配与测试。
 - **frontdoor: scaffold generated HTTP servers and wire unit glue**：frontdoor HTTP scaffold：stdlib Go HTTP 前门、原始私有端口/readiness、路径参数/方法优先级、kill switch、route glue 初次生成、proxy/回退日志与端到端测试。
 - **gate: save the last result for missing-baseline checks**：gate last result：每次 gate 持久化 .golang-anything/last-gate.json stamp/passed/failed，missing-baseline 直接读取并保留 audit fallback 与测试。

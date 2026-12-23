@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（710 条）
+## 四、让检查本身可信（711 条）
 
+- **gate: persist last-gate evidence and share the reported outcome**
+  - 源码级迁移：gate last-gate outcome：stamp/passed/failed/behavior/checks/held_out/notes/gate_input_id/replay_id 持久化，audit 与保存共享单一 GateOutcome 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: aggregate evidence gains for HTTP route probes**
   - 源码级迁移：obligations evidence gains：uncovered probe 引用聚合、去重/顺序、CLI/HTTP 同名行为、HTTP 200 route 族 gains 适配与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
