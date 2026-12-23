@@ -971,6 +971,22 @@ func runDiff(args []string, gate bool) error {
 	if err := checkAddonFresh(crate); err != nil {
 		return err
 	}
+	// A modern recording (fingerprint, file digests and case hash) is checked by the same
+	// recording.Verify the library exposes before any recorded case is run. The older Go
+	// metadata keeps the freshness checks above, so existing crates and their diagnostics stay
+	// unchanged. Diff itself keeps its previous behavior; gate owns the recording policy.
+	var modernVerification *recording.Verification
+	hasModernRecording := false
+	if gate {
+		var modernErr error
+		modernVerification, hasModernRecording, modernErr = verifyModernRecording(crate, true)
+		if modernErr != nil {
+			return fmt.Errorf("gate: recording: %w", modernErr)
+		}
+		if hasModernRecording && !modernVerification.OK() {
+			return fmt.Errorf("gate: recording: %s", modernVerification.Refusal())
+		}
+	}
 	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
 	if err != nil {
 		return err
@@ -1364,6 +1380,20 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
+	if hasModernRecording {
+		for _, note := range modernVerification.Notes {
+			auditNotes = append(auditNotes, note)
+			if !*asJSON {
+				fmt.Printf("note: %s\n", note)
+			}
+		}
+		verdict := modernRecordingVerdictNote(modernVerification)
+		auditNotes = append(auditNotes, verdict)
+		if !*asJSON {
+			fmt.Printf("recording: %s\n", verdict)
+		}
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: true})
+	}
 	if err := checkCoverageFresh(crate); err != nil {
 		auditChecks = append(auditChecks, audit.GateCheck{
 			Name: "recording", Passed: false, Detail: err.Error(),
@@ -1376,9 +1406,9 @@ func runDiff(args []string, gate bool) error {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
 	// A recording with fewer cases than at the last passing gate makes the port easier to pass.
-	// Losing only cases derived from the source's constants is the one shrink that does not fail;
-	// anything else needs the owner to say so.
-	shrinkReview := checkRecordingShrink(crate, readKnownDiffBaseline(crate), *acceptSmallerRecording)
+	// Losing only cases derived from the source's constants, or an intact minimization receipt,
+	// is the one shrink that does not fail; anything else needs the owner to say so.
+	shrinkReview := checkRecordingShrinkWithVerified(crate, readKnownDiffBaseline(crate), *acceptSmallerRecording, modernVerification)
 	if shrinkReview != nil {
 		shrinkCheck := audit.GateCheck{
 			Name: "recording", Passed: shrinkReview.Passed,
@@ -1389,7 +1419,20 @@ func runDiff(args []string, gate bool) error {
 		} else {
 			shrinkCheck.Fix = "restore cases.jsonl and recorded-from.json as `record` wrote them; if the original changed, run `record` again"
 		}
-		auditChecks = append(auditChecks, shrinkCheck)
+		if hasModernRecording {
+			if !shrinkReview.Passed {
+				for i := range auditChecks {
+					if auditChecks[i].Name == "recording" {
+						auditChecks[i].Passed = false
+						auditChecks[i].Detail = shrinkCheck.Detail
+						auditChecks[i].Fix = shrinkCheck.Fix
+						auditChecks[i].OwnerOptions = shrinkCheck.OwnerOptions
+					}
+				}
+			}
+		} else {
+			auditChecks = append(auditChecks, shrinkCheck)
+		}
 		if shrinkReview.Passed {
 			if shrinkReview.Note != "" {
 				auditNotes = append(auditNotes, shrinkReview.Note)

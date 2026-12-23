@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
 // countRecordedCases is the Go counterpart of upstream gate.rs's recorded_cases and source_cases.
@@ -95,7 +96,24 @@ func lostOnlySourceCases(before *knownDiffBaseline, now, source int) bool {
 // but source-derived cases lets it through. A baseline without counts has nothing to compare and
 // does not fail; a passing gate then saves the counts.
 func checkRecordingShrink(crateDir string, before *knownDiffBaseline, accepted bool) *recordingShrinkReview {
+	return checkRecordingShrinkWithVerified(crateDir, before, accepted, nil)
+}
+
+// checkRecordingShrinkWithVerified is the modern-recording form. verification supplies the case
+// count already checked for tampering and, when the recording was minimized with a receipt that
+// names its current hash, lets that reviewed minimization stand in place of an unexplained
+// shrink. A nil verification keeps the older Go metadata path and its exact checks.
+func checkRecordingShrinkWithVerified(
+	crateDir string,
+	before *knownDiffBaseline,
+	accepted bool,
+	verification *recording.Verification,
+) *recordingShrinkReview {
 	now, source, ok := countRecordedCases(crateDir)
+	if verification != nil {
+		now = verification.Cases
+		ok = true
+	}
 	if !ok || before == nil || before.RecordedCases == nil {
 		return nil
 	}
@@ -112,6 +130,12 @@ func checkRecordingShrink(crateDir string, before *knownDiffBaseline, accepted b
 	if accepted {
 		review.Note = message + ": accepted with --accept-smaller-recording"
 		return review
+	}
+	if verification != nil {
+		if minimized, ok := verification.MinimizedFrom(old); ok {
+			review.Note = fmt.Sprintf("%s: accepted as minimized (%d dropped)", message, minimized.Dropped)
+			return review
+		}
 	}
 	if lostOnlySourceCases(before, now, source) {
 		review.Note = message + ": it has fewer inputs made from the constants of the source, and no fewer others"
