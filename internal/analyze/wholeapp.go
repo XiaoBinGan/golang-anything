@@ -51,13 +51,15 @@ type EntryPoint struct {
 	Evidence string `json:"evidence"`
 }
 
-// Dependency is one external dependency. The type is part of the whole-app report shape; this
-// bounded planner does not populate it yet, so its slice is always present and empty.
+// Dependency is one external dependency, imported by a unit or only declared in a manifest.
+// Crates and Note are the upstream Rust-target row kept for report parity; the dependency
+// decisions still name this tool's Go target. Crates is empty for an unknown row.
 type Dependency struct {
 	Name     string   `json:"name"`
 	Names    []string `json:"names"`
 	Declared bool     `json:"declared"`
 	UsedBy   int      `json:"used_by"`
+	Crates   string   `json:"crates,omitempty"`
 	Fit      string   `json:"fit"`
 	Note     string   `json:"note"`
 }
@@ -108,8 +110,9 @@ func PlanWholeApp(root string, report *Report) *WholeApp {
 			Evidence: "no main and no server: the package's public API",
 		})
 	}
+	out.Dependencies = wholeAppDependencies(root, report)
 	out.Pieces = wholeAppPieces(report)
-	out.Decisions = wholeAppDecisions(out, report)
+	out.Decisions = wholeAppDecisions(out, root, report)
 	return out
 }
 
@@ -714,7 +717,7 @@ func compareStringSlices(a, b []string) int {
 	return 0
 }
 
-func wholeAppDecisions(plan *WholeApp, report *Report) []Decision {
+func wholeAppDecisions(plan *WholeApp, root string, report *Report) []Decision {
 	out := []Decision{}
 	ask := func(topic, question, recommendation string) {
 		out = append(out, Decision{
@@ -746,8 +749,26 @@ func wholeAppDecisions(plan *WholeApp, report *Report) []Decision {
 	ask("shape",
 		fmt.Sprintf("The app is a %s, entered through %s. Port every entry point, in that shape?", plan.Shape, entryText),
 		recommendation)
+	errorText := ""
+	errorFlag := ""
+	switch plan.Shape {
+	case WholeAppServer:
+		errorText, errorFlag = "error bodies", "--error-bodies status-only"
+	case WholeAppCLI:
+		errorText, errorFlag = "standard error", "--stderr status-only"
+	}
+	if errorText != "" {
+		ask("error text",
+			fmt.Sprintf("`app replay` compares the original's error messages (%s) byte for byte. Is their exact wording part of the contract (scripts or users match on it)?", errorText),
+			fmt.Sprintf("Keep it exact (the default) when anything reads the messages; otherwise record with `%s`, so a case that fails with the original's exit code or status passes on other wording", errorFlag))
+	}
 	if report == nil {
 		return out
+	}
+	if wholeAppElectronApp(root, report) {
+		ask("desktop shell",
+			"This is an Electron app. Its main process is Node code that can move to Go; its windows are web pages. Port the main-process logic and keep the web UI?",
+			"Yes: port the main process piece by piece and keep the renderer as it is. Whether the UI later moves to Wails (the same web UI on a Go backend) is a separate choice, made once the logic is Go")
 	}
 	for _, unit := range report.Units {
 		if unit.Status != "keep" {
@@ -772,6 +793,42 @@ func wholeAppDecisions(plan *WholeApp, report *Report) []Decision {
 		ask(fmt.Sprintf("blocked %s", unit.ID),
 			fmt.Sprintf("%s is blocked: %s. Rework that part in Go, or keep the unit outside?", unit.ID, note),
 			"Research the blocker first; then port it with the piece that uses it")
+	}
+	usersText := func(n int) string {
+		switch n {
+		case 0:
+			return "declared, no unit imports it"
+		case 1:
+			return "used by 1 unit"
+		default:
+			return fmt.Sprintf("used by %d units", n)
+		}
+	}
+	noteText := func(dep Dependency) string {
+		note := strings.TrimSuffix(dep.Note, ".")
+		if note == "" {
+			return ""
+		}
+		return "; upstream: " + note
+	}
+	for _, dep := range plan.Dependencies {
+		users := usersText(dep.UsedBy)
+		note := noteText(dep)
+		switch dep.Fit {
+		case "none":
+			ask(fmt.Sprintf("dependency %s", dep.Name),
+				fmt.Sprintf("No port-ready package does what %s does (%s%s). Reimplement what the app uses, or drop the feature?", dep.Name, users, note),
+				"Reimplement only the part the app uses, proved by its recorded cases")
+		case "unknown":
+			ask(fmt.Sprintf("dependency %s", dep.Name),
+				fmt.Sprintf("Which Go package replaces %s (%s)?", dep.Name, users),
+				fmt.Sprintf("Research it against primary sources into go/research/%s.md before porting what uses it",
+					strings.NewReplacer("/", "-", ":", "-").Replace(dep.Name)))
+		case "partial":
+			ask(fmt.Sprintf("dependency %s", dep.Name),
+				fmt.Sprintf("%s has only partial upstream coverage (%s; %s%s). Which Go package will you use?", dep.Name, dep.Crates, users, note),
+				fmt.Sprintf("Use the closest Go package (the upstream row names %s), and record cases for the behavior it does not cover", dep.Crates))
+		}
 	}
 	for _, piece := range plan.Pieces {
 		if !piece.Tangled {
