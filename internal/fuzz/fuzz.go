@@ -53,7 +53,13 @@ type Result struct {
 	Kept     int             `json:"kept"`
 	// Skipped counts the calls the original declined (too large, or out of time). A run that skipped
 	// half of its calls is not a clean run, and the summary says so.
-	Skipped   int      `json:"skipped,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
+	// Nondeterministic counts calls the original did not answer the same way in two observations:
+	// they were not compared and cannot be kept.
+	Nondeterministic int `json:"nondeterministic,omitempty"`
+	// Dropped counts calls the original did not record in the first observation, so there was no
+	// answer to observe a second time or compare.
+	Dropped   int      `json:"dropped,omitempty"`
 	Untouched []string `json:"untouched"`
 }
 
@@ -115,6 +121,105 @@ func originalJSScript() string { return pin.InjectJS(originalScript) }
 
 // originalPythonScript installs the pinned clock and PRNG before importing the Python unit.
 func originalPythonScript() string { return pin.InjectPython(pythonOriginal) }
+
+// originalHarness is the original-side runner for one round. The command factory builds a fresh
+// process for every observation: the same inputs are answered twice, and an answer the original
+// does not reproduce is neither compared with the port nor kept in the recording.
+type originalHarness struct {
+	command func() *exec.Cmd
+	// writesFile is true for harnesses that write the JSONL to their output-path argument instead of
+	// printing it on stdout.
+	writesFile bool
+	env        []string
+}
+
+// answer runs the harness once and returns the JSONL it wrote or printed. A file-writing harness
+// runs against a fresh output path every time, so a stale answer from the first run cannot be
+// mistaken for the second run's answer.
+func (h originalHarness) answer(outPath string, pinned *pin.Pin) ([]byte, error) {
+	cmd := h.command()
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	if len(h.env) > 0 {
+		env = append(append([]string{}, env...), h.env...)
+	}
+	if pinned != nil {
+		env = pin.ApplyEnviron(env, pinned)
+	}
+	cmd.Env = env
+	cmd.Stderr = os.Stderr
+	var stdout bytes.Buffer
+	if h.writesFile {
+		if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	} else {
+		cmd.Stdout = &stdout
+	}
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("answering on the original: %w", err)
+	}
+	if h.writesFile {
+		return os.ReadFile(outPath)
+	}
+	return stdout.Bytes(), nil
+}
+
+// queuedAnswers groups observations by call identity while preserving their order. A repeated
+// call needs a repeated observation on each side; one answer cannot stand in for several calls.
+func queuedAnswers(observations []cases.Case) map[string][]cases.Case {
+	out := make(map[string][]cases.Case, len(observations))
+	for _, c := range observations {
+		key := diff.CallKey(c.Fn, c.Args)
+		out[key] = append(out[key], c)
+	}
+	return out
+}
+
+// sameObservation reports whether two observations of the original agree under the same rules
+// fuzz compares a port with the original: error classes and numeric tolerance, but the exact
+// skip decision. Two observations that differ only where Compare would not are still stable.
+func sameObservation(a, b cases.Case, tolerance float64) bool {
+	if a.Skip != b.Skip {
+		return false
+	}
+	if a.Skip != "" {
+		return true
+	}
+	return diff.Compare(a, b, tolerance) == ""
+}
+
+// stableAnswers keeps only calls answered the same way in both original observations. A call the
+// first observation did not record is dropped; a call the second observation lost or answered
+// differently is nondeterministic. Both are left out of the comparison and can never be kept.
+func stableAnswers(calls, first, second []cases.Case, tolerance float64) (want []cases.Case, nondeterministic, dropped int) {
+	firstByCall := queuedAnswers(first)
+	secondByCall := queuedAnswers(second)
+	want = make([]cases.Case, 0, len(calls))
+	for _, call := range calls {
+		key := diff.CallKey(call.Fn, call.Args)
+		one := firstByCall[key]
+		if len(one) == 0 {
+			dropped++
+			continue
+		}
+		firstByCall[key] = one[1:]
+		two := secondByCall[key]
+		if len(two) == 0 {
+			nondeterministic++
+			continue
+		}
+		secondByCall[key] = two[1:]
+		if !sameObservation(one[0], two[0], tolerance) {
+			nondeterministic++
+			continue
+		}
+		want = append(want, one[0])
+	}
+	return want, nondeterministic, dropped
+}
 
 // rustExport is the slice of a manifest export the Rust runner needs.
 type rustExport struct {
@@ -184,6 +289,8 @@ func Run(opts Options) (Result, error) {
 		out.Calls += res.Calls
 		out.Matched += res.Matched
 		out.Skipped += res.Skipped
+		out.Nondeterministic += res.Nondeterministic
+		out.Dropped += res.Dropped
 		out.Kept += res.Kept
 		if room := shown - len(out.Mismatch); room > 0 {
 			if len(res.Mismatch) > room {
@@ -338,14 +445,19 @@ func runRound(opts roundOptions) (Result, error) {
 	// TypeScript and JavaScript, ruby for Ruby. Python still has none, and says so rather than failing with
 	// node's error.
 	origOut := filepath.Join(work, "fuzz-original.jsonl")
-	var cmd *exec.Cmd
+	var runner *originalHarness
 	switch {
 	case strings.HasSuffix(m.Unit, ".rb"), strings.HasSuffix(m.Unit, ".rake"):
 		script := filepath.Join(work, "fuzz-original.rb")
 		if err := os.WriteFile(script, []byte(rubyOriginal), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("ruby", script, filepath.Join(root, m.Unit), callsPath, origOut)
+		runner = &originalHarness{
+			command: func() *exec.Cmd {
+				return exec.Command("ruby", script, filepath.Join(root, m.Unit), callsPath, origOut)
+			},
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".rs"):
 		// The Rust runner is generated source: a free function's calls are compiled in, since Rust has no
 		// JSON in its stdlib. Types come from the manifest's raw Rust spellings (&str, bool, i64 ...).
@@ -392,16 +504,10 @@ func runRound(opts roundOptions) (Result, error) {
 			if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(src), 0o644); err != nil {
 				return Result{}, err
 			}
-			run := exec.Command("cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
-			run.Stderr = os.Stderr
-			stdout, err := run.Output()
-			if err != nil {
-				return Result{}, fmt.Errorf("compiling and running the fuzz harness with cargo: %w", err)
-			}
-			if err := os.WriteFile(origOut, stdout, 0o644); err != nil {
-				return Result{}, err
-			}
-			cmd = nil
+			manifestPath := filepath.Join(dir, "Cargo.toml")
+			runner = &originalHarness{command: func() *exec.Cmd {
+				return exec.Command("cargo", "run", "--quiet", "--manifest-path", manifestPath)
+			}}
 		} else {
 			harness := filepath.Join(work, "fuzz-original.rs")
 			if err := os.WriteFile(harness, []byte(src), 0o644); err != nil {
@@ -413,19 +519,7 @@ func runRound(opts roundOptions) (Result, error) {
 			if err := build.Run(); err != nil {
 				return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 			}
-			out, err := os.Create(origOut)
-			if err != nil {
-				return Result{}, err
-			}
-			run := exec.Command(binary)
-			run.Stdout = out
-			run.Stderr = os.Stderr
-			runErr := run.Run()
-			out.Close()
-			if runErr != nil {
-				return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-			}
-			cmd = nil
+			runner = &originalHarness{command: func() *exec.Cmd { return exec.Command(binary) }}
 		}
 	case strings.HasSuffix(m.Unit, ".swift"):
 		byFn := map[string][]string{}
@@ -474,19 +568,7 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command(binary)
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
+		runner = &originalHarness{command: func() *exec.Cmd { return exec.Command(binary) }}
 	case strings.HasSuffix(m.Unit, ".kt"), strings.HasSuffix(m.Unit, ".kts"):
 		byFn := map[string][]string{}
 		paths := map[string]string{}
@@ -529,26 +611,19 @@ func runRound(opts roundOptions) (Result, error) {
 				return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 			}
 		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command("java", "-jar", jar)
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
+		runner = &originalHarness{command: func() *exec.Cmd { return exec.Command("java", "-jar", jar) }}
 	case strings.HasSuffix(m.Unit, ".ps1"), strings.HasSuffix(m.Unit, ".psm1"):
 		script := filepath.Join(work, "fuzz-original.ps1")
 		if err := os.WriteFile(script, []byte(powershellOriginal), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("pwsh", "-NoLogo", "-NoProfile", "-File", script,
-			filepath.Join(root, m.Unit), callsPath, origOut)
+		runner = &originalHarness{
+			command: func() *exec.Cmd {
+				return exec.Command("pwsh", "-NoLogo", "-NoProfile", "-File", script,
+					filepath.Join(root, m.Unit), callsPath, origOut)
+			},
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".java"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
@@ -575,19 +650,7 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command("java", "-cp", classes, "FuzzRunner")
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
+		runner = &originalHarness{command: func() *exec.Cmd { return exec.Command("java", "-cp", classes, "FuzzRunner") }}
 	case strings.HasSuffix(m.Unit, ".c"), strings.HasSuffix(m.Unit, ".cc"), strings.HasSuffix(m.Unit, ".cpp"),
 		strings.HasSuffix(m.Unit, ".cxx"), strings.HasSuffix(m.Unit, ".hpp"), strings.HasSuffix(m.Unit, ".hh"):
 		byFn := map[string][]string{}
@@ -618,19 +681,7 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command(binary)
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
+		runner = &originalHarness{command: func() *exec.Cmd { return exec.Command(binary) }}
 	case strings.HasSuffix(m.Unit, ".cs"):
 		byFn := map[string][]string{}
 		for _, e := range m.Exports {
@@ -680,31 +731,31 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := build.Run(); err != nil {
 			return Result{}, fmt.Errorf("compiling the unit and the fuzz harness: %w", err)
 		}
-		out, err := os.Create(origOut)
-		if err != nil {
-			return Result{}, err
-		}
-		run := exec.Command("dotnet", filepath.Join(outDir, "fuzzrun.dll"))
-		run.Stdout = out
-		run.Stderr = os.Stderr
-		runErr := run.Run()
-		out.Close()
-		if runErr != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", runErr)
-		}
-		cmd = nil
+		runner = &originalHarness{command: func() *exec.Cmd {
+			return exec.Command("dotnet", filepath.Join(outDir, "fuzzrun.dll"))
+		}}
 	case strings.HasSuffix(m.Unit, ".php"):
 		script := filepath.Join(work, "fuzz-original.php")
 		if err := os.WriteFile(script, []byte(phpOriginal), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("php", script, filepath.Join(root, m.Unit), callsPath, origOut)
+		runner = &originalHarness{
+			command: func() *exec.Cmd {
+				return exec.Command("php", script, filepath.Join(root, m.Unit), callsPath, origOut)
+			},
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".py"), strings.HasSuffix(m.Unit, ".pyi"):
 		script := filepath.Join(work, "fuzz-original.py")
 		if err := os.WriteFile(script, []byte(originalPythonScript()), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
+		runner = &originalHarness{
+			command: func() *exec.Cmd {
+				return exec.Command("python3", script, filepath.Join(root, m.Unit), callsPath, origOut)
+			},
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".sh"), strings.HasSuffix(m.Unit, ".bash"):
 		types := map[string][]string{}
 		for _, e := range m.Exports {
@@ -722,7 +773,10 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := os.WriteFile(script, []byte(record.BashAnswersSource(filepath.Join(root, m.Unit), bcalls)), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("bash", script, origOut)
+		runner = &originalHarness{
+			command:    func() *exec.Cmd { return exec.Command("bash", script, origOut) },
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".ex"), strings.HasSuffix(m.Unit, ".exs"):
 		types := map[string][]string{}
 		paths := map[string]string{}
@@ -745,7 +799,10 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := os.WriteFile(script, []byte(record.ElixirAnswersSource(filepath.Join(root, m.Unit), ecalls)), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("elixir", script, origOut)
+		runner = &originalHarness{
+			command:    func() *exec.Cmd { return exec.Command("elixir", script, origOut) },
+			writesFile: true,
+		}
 	case strings.HasSuffix(m.Unit, ".scala"), strings.HasSuffix(m.Unit, ".sc"):
 		types := map[string][]string{}
 		paths := map[string]string{}
@@ -768,8 +825,13 @@ func runRound(opts roundOptions) (Result, error) {
 		if err := os.WriteFile(script, []byte(record.ScalaAnswersSource(scalls)), 0o644); err != nil {
 			return Result{}, err
 		}
-		cmd = exec.Command("scala-cli", "run", "--server=false", script, filepath.Join(root, m.Unit), "--", origOut)
-		cmd.Env = append(os.Environ(), record.ScalaEnv()...)
+		runner = &originalHarness{
+			command: func() *exec.Cmd {
+				return exec.Command("scala-cli", "run", "--server=false", script, filepath.Join(root, m.Unit), "--", origOut)
+			},
+			writesFile: true,
+			env:        record.ScalaEnv(),
+		}
 	case strings.HasSuffix(m.Unit, ".lua"):
 		types := map[string][]string{}
 		for _, e := range m.Exports {
@@ -791,32 +853,52 @@ func runRound(opts roundOptions) (Result, error) {
 		if _, lookErr := exec.LookPath(interp); lookErr != nil {
 			interp = "lua"
 		}
-		cmd = exec.Command(interp, script, origOut)
+		runner = &originalHarness{
+			command:    func() *exec.Cmd { return exec.Command(interp, script, origOut) },
+			writesFile: true,
+		}
 	default:
 		script := filepath.Join(work, "fuzz-original.mjs")
 		if err := os.WriteFile(script, []byte(originalJSScript()), 0o644); err != nil {
 			return Result{}, err
 		}
 		args := append(nodeflags.Args(), "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
-		cmd = exec.Command("node", args...)
-	}
-	if cmd != nil {
-		if pinned, err := pin.Load(opts.CrateDir); err != nil {
-			return Result{}, err
-		} else if pinned != nil {
-			env := cmd.Env
-			if env == nil {
-				env = os.Environ()
-			}
-			cmd.Env = pin.ApplyEnviron(env, pinned)
-		}
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return Result{}, fmt.Errorf("answering on the original: %w", err)
+		runner = &originalHarness{
+			command:    func() *exec.Cmd { return exec.Command("node", args...) },
+			writesFile: true,
 		}
 	}
-	want, err := cases.Read(origOut)
+	if runner == nil {
+		return Result{}, fmt.Errorf("no fuzz runner was built for %s", m.Unit)
+	}
+	pinned, err := pin.Load(opts.CrateDir)
 	if err != nil {
+		return Result{}, err
+	}
+	observe := func() ([]cases.Case, error) {
+		raw, err := runner.answer(origOut, pinned)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(origOut, raw, 0o644); err != nil {
+			return nil, err
+		}
+		return cases.Read(origOut)
+	}
+	first, err := observe()
+	if err != nil {
+		return Result{}, err
+	}
+	second, err := observe()
+	if err != nil {
+		return Result{}, err
+	}
+	tol := opts.Tolerance
+	if tol <= 0 {
+		tol = 1e-9
+	}
+	want, nondeterministic, dropped := stableAnswers(calls, first, second, tol)
+	if err := cases.Write(origOut, want); err != nil {
 		return Result{}, err
 	}
 
@@ -842,15 +924,11 @@ func runRound(opts roundOptions) (Result, error) {
 		byCall[diff.CallKey(a.Fn, a.Args)] = a
 	}
 
-	tol := opts.Tolerance
-	if tol <= 0 {
-		tol = 1e-9
-	}
 	shown := opts.Shown
 	if shown <= 0 {
 		shown = 10
 	}
-	out := Result{Seed: seed, Calls: len(want)}
+	out := Result{Seed: seed, Calls: len(want), Nondeterministic: nondeterministic, Dropped: dropped}
 	var keepList []cases.Case
 	for _, w := range want {
 		if w.Skip != "" {

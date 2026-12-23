@@ -143,6 +143,95 @@ func TestRunRoundsUsesTheBudgetAndStopsOnAnEmptyRound(t *testing.T) {
 	}
 }
 
+func TestOriginalHarnessRunsAFreshProcessForEachObservation(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is not available")
+	}
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "count")
+	script := `n=0
+if [ -f "$1" ]; then n=$(cat "$1"); fi
+echo $((n + 1)) > "$1"
+printf '{"fn":"f","args":[0],"ok":%d}\n' "$n"`
+	runner := originalHarness{command: func() *exec.Cmd {
+		return exec.Command("sh", "-c", script, "sh", counter)
+	}}
+	first, err := runner.answer(filepath.Join(dir, "unused.jsonl"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := runner.answer(filepath.Join(dir, "unused.jsonl"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(first), `"ok":0`) || !strings.Contains(string(second), `"ok":1`) {
+		t.Fatalf("observations = %q then %q, want ok 0 then ok 1 from separate processes", first, second)
+	}
+}
+
+func TestStableAnswersNeedsBothObservationsToAgree(t *testing.T) {
+	calls := []cases.Case{
+		{Fn: "f", Args: []any{float64(1)}},
+		{Fn: "g", Args: []any{float64(1)}},
+		{Fn: "h", Args: []any{float64(1)}},
+		{Fn: "lost", Args: []any{float64(1)}},
+	}
+	first := []cases.Case{
+		{Fn: "f", Args: []any{float64(1)}, Ok: float64(2)},
+		{Fn: "g", Args: []any{float64(1)}, Ok: float64(7)},
+		{Fn: "h", Args: []any{float64(1)}, Ok: float64(1)},
+	}
+	second := []cases.Case{
+		{Fn: "g", Args: []any{float64(1)}, Ok: float64(9)},
+		{Fn: "f", Args: []any{float64(1)}, Ok: float64(2)},
+	}
+	want, nondeterministic, dropped := stableAnswers(calls, first, second, 1e-9)
+	if len(want) != 1 || want[0].Fn != "f" || want[0].Ok != float64(2) {
+		t.Fatalf("stableAnswers = %+v, want only f=2", want)
+	}
+	if nondeterministic != 2 || dropped != 1 {
+		t.Fatalf("nondeterministic=%d dropped=%d, want 2 and 1", nondeterministic, dropped)
+	}
+}
+
+func TestStableAnswersConsumesOneSecondObservationPerRepeatedCall(t *testing.T) {
+	calls := []cases.Case{
+		{Fn: "f", Args: []any{float64(1)}},
+		{Fn: "f", Args: []any{float64(1)}},
+	}
+	first := []cases.Case{
+		{Fn: "f", Args: []any{float64(1)}, Ok: float64(2)},
+		{Fn: "f", Args: []any{float64(1)}, Ok: float64(2)},
+	}
+	second := []cases.Case{{Fn: "f", Args: []any{float64(1)}, Ok: float64(2)}}
+	want, nondeterministic, dropped := stableAnswers(calls, first, second, 1e-9)
+	if len(want) != 1 || nondeterministic != 1 || dropped != 0 {
+		t.Fatalf("want=%d nondeterministic=%d dropped=%d, want 1, 1, 0", len(want), nondeterministic, dropped)
+	}
+}
+
+func TestStableAnswersUsesComparisonRulesButExactSkips(t *testing.T) {
+	calls := []cases.Case{
+		{Fn: "errText", Args: []any{"x"}},
+		{Fn: "errKind", Args: []any{"x"}},
+		{Fn: "skip", Args: []any{"x"}},
+	}
+	first := []cases.Case{
+		{Fn: "errText", Args: []any{"x"}, Err: "TypeError: first"},
+		{Fn: "errKind", Args: []any{"x"}, Err: "TypeError: first"},
+		{Fn: "skip", Args: []any{"x"}, Skip: "first reason"},
+	}
+	second := []cases.Case{
+		{Fn: "errText", Args: []any{"x"}, Err: "TypeError: second"},
+		{Fn: "errKind", Args: []any{"x"}, Err: "RangeError: first"},
+		{Fn: "skip", Args: []any{"x"}, Skip: "second reason"},
+	}
+	want, nondeterministic, dropped := stableAnswers(calls, first, second, 1e-9)
+	if len(want) != 1 || want[0].Fn != "errText" || nondeterministic != 2 || dropped != 0 {
+		t.Fatalf("want=%+v nondeterministic=%d dropped=%d, want stable errText and 2 unstable", want, nondeterministic, dropped)
+	}
+}
+
 func TestFreshCallsCarriesSeenAcrossRounds(t *testing.T) {
 	seen := map[string]bool{diff.CallKey("count", []any{"recorded"}): true}
 	first := []cases.Case{
@@ -169,19 +258,7 @@ func TestRunWithTimeBudgetAdvancesTheSeedAndStopsOnExhaustion(t *testing.T) {
 			t.Skipf("%s is needed for the sample fixture: %v", tool, err)
 		}
 	}
-	root := t.TempDir()
-	for _, rel := range []string{"src", "port-rs"} {
-		src := filepath.Join("..", "..", "testdata", "sample", rel)
-		if err := copyTree(src, filepath.Join(root, "testdata", "sample", rel)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The driver imports the sample port by the repository's module path; a temp copy needs the
-	// same module root and testdata/sample layout above it so `go run ./cmd/godriver` resolves it.
-	if err := os.WriteFile(filepath.Join(root, "go.mod"),
-		[]byte("module github.com/XiaoBinGan/golang-anything\n\ngo 1.24.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	root := copySampleFixture(t)
 	seeds := filepath.Join(root, "seeds.txt")
 	script := filepath.Join(root, "generator.sh")
 	body := "printf '%s\\n' \"$GOLANG_ANYTHING_SEED\" >> \"$1\"\n" +
@@ -209,6 +286,91 @@ func TestRunWithTimeBudgetAdvancesTheSeedAndStopsOnExhaustion(t *testing.T) {
 	if got := strings.Fields(string(raw)); len(got) != 2 || got[0] != "7" || got[1] != "8" {
 		t.Fatalf("generator saw seeds %v, want [7 8]", got)
 	}
+}
+
+func TestRunDoesNotCompareOrKeepNondeterministicOriginalAnswers(t *testing.T) {
+	for _, tool := range []string{"node", "sh", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is needed for the sample fixture: %v", tool, err)
+		}
+	}
+	root := copySampleFixture(t)
+	crate := filepath.Join(root, "testdata", "sample", "port-rs")
+	unit := filepath.Join(root, "testdata", "sample", "src", "text.ts")
+	counter := filepath.Join(root, "count-calls.txt")
+	source, err := os.ReadFile(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCount := "export function count(text: string): number {\n" +
+		"  let n = 0\n" +
+		"  for (let i = 0; i < text.length; i++) {\n" +
+		"    if (text[i] === ' ') n++\n" +
+		"  }\n" +
+		"  return n\n" +
+		"}"
+	if !strings.Contains(string(source), oldCount) {
+		t.Fatalf("sample unit no longer contains the count function")
+	}
+	quotedCounter, err := json.Marshal(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCount := "import { existsSync, readFileSync, writeFileSync } from 'node:fs'\n\n" +
+		"export function count(text: string): number {\n" +
+		"  const path = " + string(quotedCounter) + "\n" +
+		"  const n = existsSync(path) ? Number(readFileSync(path, 'utf8')) : 0\n" +
+		"  writeFileSync(path, String(n + 1))\n" +
+		"  return n\n" +
+		"}"
+	if err := os.WriteFile(unit, []byte(strings.Replace(string(source), oldCount, newCount, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	generator := []string{"sh", "-c", `printf '%s\n' '{"fn":"count","args":["__nondeterministic_argument__"]}'`}
+	res, err := Run(Options{CrateDir: crate, Count: 1, Seed: 7, Keep: true, Generator: generator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Calls != 0 || res.Matched != 0 || res.Nondeterministic != 1 || res.Dropped != 0 ||
+		res.Kept != 0 || len(res.Mismatch) != 0 {
+		t.Fatalf("result = %+v, want one nondeterministic call, no comparison and nothing kept", res)
+	}
+	after, err := os.ReadFile(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("the recording changed after a nondeterministic run")
+	}
+	rawCounter, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(rawCounter)); got != "2" {
+		t.Fatalf("the original answered %s calls, want two observations", got)
+	}
+}
+
+func copySampleFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, rel := range []string{"src", "port-rs"} {
+		src := filepath.Join("..", "..", "testdata", "sample", rel)
+		if err := copyTree(src, filepath.Join(root, "testdata", "sample", rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The driver imports the sample port by the repository's module path; a temp copy needs the
+	// same module root and testdata/sample layout above it so `go run ./cmd/godriver` resolves it.
+	if err := os.WriteFile(filepath.Join(root, "go.mod"),
+		[]byte("module github.com/XiaoBinGan/golang-anything\n\ngo 1.24.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 func copyTree(src, dst string) error {

@@ -1170,6 +1170,10 @@ func runDiff(args []string, gate bool) error {
 			if compared == 0 {
 				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
 				recordGate(false)
+				if res.Nondeterministic > 0 || res.Dropped > 0 {
+					return fmt.Errorf("gate: held-out check: no fresh call was compared (%d nondeterministic, %d dropped by the original)",
+						res.Nondeterministic, res.Dropped)
+				}
 				return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
 					res.Skipped)
 			}
@@ -3156,8 +3160,12 @@ func runFuzz(args []string) error {
 			return err
 		}
 		fmt.Println(string(raw))
-		if res.Calls-res.Skipped > 0 && res.Matched != res.Calls-res.Skipped {
-			return fmt.Errorf("fuzz: %d fresh calls differ", res.Calls-res.Skipped-res.Matched)
+		compared := res.Calls - res.Skipped
+		if compared == 0 && (res.Nondeterministic > 0 || res.Dropped > 0) {
+			return fuzzNoComparisonError(res)
+		}
+		if compared > 0 && res.Matched != compared {
+			return fmt.Errorf("fuzz: %d fresh calls differ", compared-res.Matched)
 		}
 		return nil
 	}
@@ -3171,6 +3179,15 @@ func runFuzz(args []string) error {
 	}
 	if res.Skipped > 0 {
 		fmt.Printf("%d call(s) skipped: the original would not answer them within the limits.\n", res.Skipped)
+	}
+	if res.Nondeterministic > 0 {
+		fmt.Printf("%d call(s) answered differently by the original on two runs: not compared, not kept.\n", res.Nondeterministic)
+	}
+	if res.Dropped > 0 {
+		fmt.Printf("%d call(s) dropped: the original did not record them on its first observation.\n", res.Dropped)
+	}
+	if compared == 0 && (res.Nondeterministic > 0 || res.Dropped > 0) {
+		return fuzzNoComparisonError(res)
 	}
 	if len(res.Mismatch) > 0 {
 		fmt.Println()
@@ -3195,6 +3212,11 @@ func runFuzz(args []string) error {
 			compared-res.Matched, compared, res.Seed)
 	}
 	return nil
+}
+
+func fuzzNoComparisonError(res fuzz.Result) error {
+	return fmt.Errorf("fuzz: no fresh calls were compared: %d answered differently by the original on two runs, %d dropped by the original",
+		res.Nondeterministic, res.Dropped)
 }
 
 // runRefresh regenerates everything but port.go from the manifest: the stubs a person filled in stay.
