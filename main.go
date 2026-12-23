@@ -1174,6 +1174,22 @@ func runDiff(args []string, gate bool) error {
 			fmt.Printf("budgets: %s\n", budgetReview.Detail)
 		}
 	}
+	// Hand-written copies of standard-library routines are notes unless gate-settings.json asks
+	// for them to fail; the finding carries the original's call and the inputs where copies differ.
+	stdlibReview := checkStdlibCopies(crate)
+	if stdlibReview != nil && stdlibReview.Blocked {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "stdlib copies", Passed: false})
+		recordGate(false)
+		return fmt.Errorf("gate: stdlib copies: %s", stdlibReview.failureLine())
+	}
+	if stdlibReview != nil {
+		for _, finding := range stdlibReview.Findings {
+			auditNotes = append(auditNotes, finding.line())
+			if !*asJSON {
+				fmt.Printf("note: %s\n", finding.line())
+			}
+		}
+	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
 	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
 	var allError []string
