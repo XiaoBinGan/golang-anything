@@ -144,14 +144,54 @@ func inferSweepLanguage(unit string) string {
 // manifest has no recording to protect, so Lock only creates the lock when
 // golang-anything.json exists.
 func (h *GoSweepHost) Lock(crateDir string) (func(), error) {
-	if info, err := os.Stat(filepath.Join(crateDir, "golang-anything.json")); err != nil || !info.Mode().IsRegular() {
+	return LockRecording(crateDir)
+}
+
+// LockRecording waits for the exclusive recording lock of a crate. A folder
+// without a crate manifest has no recording to protect: the returned release
+// is a no-op and nothing is written there.
+func LockRecording(crateDir string) (func(), error) {
+	lock, _, err := recordingLock(crateDir, true)
+	if err != nil {
+		return nil, err
+	}
+	if lock == nil {
 		return func() {}, nil
+	}
+	return lock, nil
+}
+
+// TryLockRecording takes the recording lock without waiting. taken is false
+// when another run holds it; a folder without a crate manifest also has
+// nothing to lock and returns a no-op release.
+func TryLockRecording(crateDir string) (unlock func(), taken bool, err error) {
+	unlock, taken, err = recordingLock(crateDir, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if unlock == nil {
+		unlock = func() {}
+	}
+	return unlock, taken, nil
+}
+
+func recordingLock(crateDir string, wait bool) (func(), bool, error) {
+	if info, err := os.Stat(filepath.Join(crateDir, "golang-anything.json")); err != nil || !info.Mode().IsRegular() {
+		return nil, false, nil
 	}
 	dir := filepath.Join(crateDir, ".golang-anything")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return lockRecordingFile(filepath.Join(dir, "recording.lock"))
+	path := filepath.Join(dir, "recording.lock")
+	if wait {
+		unlock, err := lockRecordingFile(path)
+		if err != nil {
+			return nil, false, err
+		}
+		return unlock, true, nil
+	}
+	return tryLockRecordingFile(path)
 }
 
 // Snapshot fingerprints the contract files, the generated loader, the addon

@@ -491,3 +491,46 @@ func TestGoSweepHostSnapshotMatchesContractFingerprint(t *testing.T) {
 		t.Fatalf("snapshot = %q, want %q", got, want)
 	}
 }
+
+func TestRecordingLockTryDoesNotWaitForAnotherHolder(t *testing.T) {
+	f := newGoSweepFixture(t)
+	unlock, err := LockRecording(f.crate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, taken, err := TryLockRecording(f.crate); err != nil || taken {
+		t.Fatalf("TryLockRecording while held = taken %t, err %v; want false, nil", taken, err)
+	}
+	acquired := make(chan error, 1)
+	go func() {
+		again, err := LockRecording(f.crate)
+		if err == nil {
+			again()
+		}
+		acquired <- err
+	}()
+	select {
+	case err := <-acquired:
+		t.Fatalf("LockRecording did not wait for the holder: %v", err)
+	case <-time.After(120 * time.Millisecond):
+	}
+	unlock()
+	if err := <-acquired; err != nil {
+		t.Fatal(err)
+	}
+	unlock2, taken, err := TryLockRecording(f.crate)
+	if err != nil || !taken {
+		t.Fatalf("TryLockRecording after release = taken %t, err %v; want true, nil", taken, err)
+	}
+	unlock2()
+
+	dir := t.TempDir()
+	release, taken, err := TryLockRecording(dir)
+	if err != nil || taken {
+		t.Fatalf("TryLockRecording on a non-crate = taken %t, err %v; want false, nil", taken, err)
+	}
+	release()
+	if _, err := os.Stat(filepath.Join(dir, ".golang-anything")); !os.IsNotExist(err) {
+		t.Fatalf("TryLockRecording created state for a non-crate: %v", err)
+	}
+}

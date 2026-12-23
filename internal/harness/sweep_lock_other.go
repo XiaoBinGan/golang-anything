@@ -26,3 +26,18 @@ func lockRecordingFile(path string) (func(), error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// tryLockRecordingFile takes the lock file without waiting. An existing file
+// means someone else holds the lock; held=false is not an error.
+func tryLockRecordingFile(path string) (func(), bool, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err == nil {
+		_ = file.Close()
+		var once sync.Once
+		return func() { once.Do(func() { _ = os.Remove(path) }) }, true, nil
+	}
+	if errors.Is(err, os.ErrExist) {
+		return nil, false, nil
+	}
+	return nil, false, fmt.Errorf("locking %s: %w", path, err)
+}

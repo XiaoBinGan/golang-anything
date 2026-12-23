@@ -19,6 +19,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
@@ -249,6 +250,20 @@ func Run(opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// A round overwrites cases.jsonl and work/answers.jsonl before putting them
+	// back. Hold the crate's recording lock for the whole run so two fuzz runs
+	// or a recording command cannot see those temporary files, and recover an
+	// interrupted round before reading the recording.
+	unlock, err := harness.LockRecording(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	defer unlock()
+	if msg, err := putBackLocked(dir); err != nil {
+		return Result{}, err
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
 	if opts.Count <= 0 {
 		opts.Count = 50
 	}
@@ -335,7 +350,7 @@ func runRounds(budget time.Duration, now func() time.Time, round func(int) (bool
 }
 
 // runRound generates one round of calls, answers them on both sides, and compares.
-func runRound(opts roundOptions) (Result, error) {
+func runRound(opts roundOptions) (result Result, err error) {
 	dir, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
 		return Result{}, err
@@ -903,18 +918,31 @@ func runRound(opts roundOptions) (Result, error) {
 	}
 
 	// The port answers through the driver it already has: a fuzz case is a case.
+	// Snapshot the recording and the driver's answers first: an early return or
+	// an interrupted process must not leave fuzz calls in cases.jsonl.
 	casesPath := filepath.Join(dir, "cases.jsonl")
-	before, err := os.ReadFile(casesPath)
-	if err != nil && !os.IsNotExist(err) {
+	point, err := saveRestorePoint(dir)
+	if err != nil {
 		return Result{}, err
 	}
+	defer func() {
+		// On an error path the snapshot stays on disk, unmarked, for
+		// RecoverInterrupted; report a restore failure when the round itself
+		// otherwise succeeded.
+		if restoreErr := point.restore(); restoreErr != nil && err == nil {
+			result, err = Result{}, restoreErr
+		}
+	}()
 	if err := cases.Write(casesPath, calls); err != nil {
 		return Result{}, err
 	}
 	portAnswers, runErr := diff.RunDriver(dir)
 	// Put the recording back before anything else can see a fuzz file in its place.
-	if err := os.WriteFile(casesPath, before, 0o644); err != nil {
-		return Result{}, err
+	if restoreErr := point.restore(); restoreErr != nil {
+		if runErr != nil {
+			return Result{}, fmt.Errorf("%w (and restoring the recording: %v)", runErr, restoreErr)
+		}
+		return Result{}, restoreErr
 	}
 	if runErr != nil {
 		return Result{}, runErr
