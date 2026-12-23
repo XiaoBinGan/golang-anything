@@ -28,6 +28,15 @@ func Build(repo string) (*Ledger, error) {
 			ctx.HasServer = scanHasServer(scan)
 		}
 	}
+	if plan != nil && normalizeLanguage(plan.Language) == LangTS {
+		scan, scanned := scanTSRepository(plan.Root)
+		if scanned {
+			for _, s := range scan {
+				addTSScan(&inv, s.path, s.scan)
+			}
+			ctx.Reader = "ts-surface"
+		}
+	}
 	return Assemble(inv, ctx), nil
 }
 
