@@ -1,9 +1,9 @@
 // This file ports the strict TOML decision reader and its lookup helpers from upstream
 // src/obligations/standing/decisions.rs. It reads waivers, attestations and size allowances,
 // checks every field and every cited ADR, and only returns a Decisions value when the whole file
-// is sound. Reading a repository file under the same link guard as upstream lives here too;
-// writing decisions (`act.rs`), ledger evidence and the fallback alias table remain outside
-// this bounded port.
+// is sound. Reading a repository file under the same link guard as upstream lives here too.
+// The guarded atomic write path from `act.rs` lives in act.go; choosing waivable ids and
+// snapshots, ledger evidence and the fallback alias table remain outside this bounded port.
 
 package obligations
 
