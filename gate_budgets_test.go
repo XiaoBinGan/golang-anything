@@ -142,6 +142,90 @@ func TestGateBudgetsReportOverrunsAndRequireAFreshBench(t *testing.T) {
 	}
 }
 
+func TestLoadSavedGateBenchAcceptsBOMAndRejectsMalformedFiles(t *testing.T) {
+	dir := writeGateBudgetFixture(t, map[string]string{"port.go": "package port\n"})
+	if saved, err := loadSavedGateBench(dir); err != nil || saved != nil {
+		t.Fatalf("missing bench = %+v, %v; want nil, nil", saved, err)
+	}
+
+	path := filepath.Join(dir, filepath.FromSlash(lastBenchFile))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	good := `{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-01-01T00:00:00Z",
+  "port": "version-1",
+  "rows": [{"name": "fast", "original_ns": 10, "port_ns": 5}]
+}`
+	if err := os.WriteFile(path, append([]byte("\ufeff"), []byte(good)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadSavedGateBench(dir)
+	if err != nil || saved == nil || saved.Port != "version-1" || len(saved.Rows) != 1 ||
+		saved.Rows[0].Name != "fast" {
+		t.Fatalf("BOM bench = %+v, %v; want the saved row", saved, err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+		want string
+	}{
+		{"malformed", []byte(`{"rows":[`), "reading " + lastBenchFile},
+		{"empty", nil, "reading " + lastBenchFile},
+		{"extra document", []byte(good + "\n{}"), "reading " + lastBenchFile},
+		{"UTF-16", []byte{0xff, 0xfe, '{', 0, '}', 0}, "not UTF-8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, tc.raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := loadSavedGateBench(dir)
+			if err == nil || saved != nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("load = %+v, %v; want error containing %q", saved, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestGateBudgetsFailOnUnreadableSavedBench(t *testing.T) {
+	dir := writeGateBudgetFixture(t, map[string]string{
+		"golang-anything.json": `{"exports":[{"name":"fast"}]}`,
+		"port.go":              "package port\n",
+	})
+	writeGateSettings(t, dir, `{"budgets":{"fast":{"max_times_original":1.5}}}`)
+	if err := saveBenchResults(dir, newBenchStamp(dir), []bench.Row{
+		{Name: "fast", OriginalNS: 1000, PortNS: 500},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, filepath.FromSlash(lastBenchFile))
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("\ufeff"), good...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	within := checkGateBudgets(dir)
+	if within == nil || !within.Passed || !strings.Contains(within.Detail, "1 function within budget") {
+		t.Fatalf("BOM bench review = %+v, want the within-budget result", within)
+	}
+
+	if err := os.WriteFile(path, []byte("{ not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := checkGateBudgets(dir)
+	if corrupt == nil || corrupt.Passed ||
+		!strings.Contains(corrupt.Detail, "reading "+lastBenchFile) ||
+		strings.Contains(corrupt.Detail, "no bench results yet") ||
+		!strings.Contains(corrupt.Fix, "golang-anything bench") {
+		t.Fatalf("corrupt bench review = %+v, want a failed check with a bench repair command", corrupt)
+	}
+}
+
 func TestGateBudgetsUseWildcardUnlessTheFunctionOverridesIt(t *testing.T) {
 	dir := writeGateBudgetFixture(t, map[string]string{
 		"golang-anything.json": `{"exports":[{"name":"slow"},{"name":"fast"}]}`,
@@ -296,5 +380,45 @@ func TestGateFailsOnOverBudgetBenchmark(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("gate error = %q, want %q", err, want)
 		}
+	}
+}
+
+func TestGateFailsAndAuditsUnreadableBudgetBench(t *testing.T) {
+	repo := t.TempDir()
+	crate := filepath.Join(repo, "testdata", "sample", "port-rs")
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "port-rs"), crate)
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "src", "text.ts"), filepath.Join(repo, "testdata", "sample", "src", "text.ts"))
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module github.com/XiaoBinGan/golang-anything\n\ngo 1.26\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeGateSettings(t, crate, `{"budgets":{"count":{"max_times_original":1.5}}}`)
+	path := filepath.Join(crate, filepath.FromSlash(lastBenchFile))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{ not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := runDiff([]string{crate}, true)
+	if err == nil {
+		t.Fatal("gate passed with an unreadable saved bench and configured budgets")
+	}
+	for _, want := range []string{
+		"gate: budgets:",
+		"reading " + lastBenchFile,
+		"golang-anything bench",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("gate error = %q, want %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "no bench results yet") {
+		t.Fatalf("gate error = %q, must not report a corrupt bench as absent", err)
+	}
+
+	entry := gateAuditEntryForTest(t, crate)
+	if entry.Gate == nil || entry.Gate.Passed || !containsAuditName(entry.Gate.Failed, "budgets") {
+		t.Fatalf("failed gate audit = %+v, want budgets in failed checks", entry.Gate)
 	}
 }

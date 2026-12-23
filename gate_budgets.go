@@ -250,6 +250,28 @@ func portVersion(crateDir string) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
+// loadSavedGateBench reads the last bench for the budgets check. A missing file is no bench; an
+// unreadable, non-UTF-8 or malformed file is an error, because treating it as absent would let a
+// gate whose budgets should be checked pass as "no bench results yet". A UTF-8 BOM is accepted.
+func loadSavedGateBench(crateDir string) (*savedGateBench, error) {
+	raw, err := os.ReadFile(filepath.Join(crateDir, filepath.FromSlash(lastBenchFile)))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading %s: %w", lastBenchFile, err)
+	}
+	if !utf8.Valid(raw) {
+		return nil, fmt.Errorf("%s is not UTF-8 (UTF-16 from PowerShell?): save it as UTF-8", lastBenchFile)
+	}
+	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
+	var saved savedGateBench
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", lastBenchFile, err)
+	}
+	return &saved, nil
+}
+
 // checkGateBudgets is the Go form of upstream gate_settings::budgets_check. It never runs a
 // benchmark: without a saved bench of this port version it passes and says the budgets were not
 // checked. Truthful "not checked" lines are distinct from an over-budget failure.
@@ -275,8 +297,14 @@ func checkGateBudgets(crateDir string) *gateBudgetReview {
 		return unknown
 	}
 	benchPath := app.CLIPath(crateDir)
-	var saved savedGateBench
-	if err := state.Load(crateDir, lastBenchFile, &saved); err != nil {
+	saved, err := loadSavedGateBench(crateDir)
+	if err != nil {
+		return &gateBudgetReview{
+			Detail: err.Error(),
+			Fix:    fmt.Sprintf("run `golang-anything bench %s` again", benchPath),
+		}
+	}
+	if saved == nil {
 		return &gateBudgetReview{
 			Passed: true,
 			Detail: fmt.Sprintf(
@@ -295,7 +323,7 @@ func checkGateBudgets(crateDir string) *gateBudgetReview {
 			),
 		}
 	}
-	return evaluateGateBudgets(settings, targets, saved, benchPath)
+	return evaluateGateBudgets(settings, targets, *saved, benchPath)
 }
 
 func unknownBudgetReview(settings *gateSettings, targets []budgetTarget) *gateBudgetReview {
