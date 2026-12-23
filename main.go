@@ -1062,6 +1062,14 @@ func runDiff(args []string, gate bool) error {
 	// gate that produced an outcome, and a failed one is evidence too.
 	auditChecks := gateBaseChecks(out, len(staleKnown))
 	auditNotes := gateAuditNotes(*tolerance, acceptedKnown)
+	if gate {
+		if note := escapeHatchNote(crate); note != "" {
+			auditNotes = append(auditNotes, note)
+			if !*asJSON {
+				fmt.Printf("note: %s\n", note)
+			}
+		}
+	}
 	var auditHeldOut *audit.HeldOutCounts
 	recordGate := func(passed bool) {
 		if !gate {
