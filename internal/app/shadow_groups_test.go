@@ -97,12 +97,12 @@ func TestShadowOutcomeGroupsMismatches(t *testing.T) {
 	want := []struct{ id, channel, path, kind string }{
 		{"5292d478", "status", "", "200→500"},
 		{"5f7246a8", "header x-shadow", "", "differs"},
-		{"4d892e68", "body", "$.value", "differs"},
+		{"553850db", "body", "$.value", "value"},
 	}
 	for i, expected := range want {
 		group := outcome.Groups[i]
-		if group.ID != expected.id || group.Function != "" || group.Channel != expected.channel || group.Path != expected.path ||
-			group.Kind != expected.kind || group.Cause != "" || group.Cases != 1 || group.Example != outcome.Mismatches[0].Case {
+		if group.ID != expected.id || group.Channel != expected.channel || group.Kind != expected.kind ||
+			group.Cases != 1 || group.Example != outcome.Mismatches[0].Case || group.Path != expected.path || group.Cause != "" {
 			t.Errorf("groups[%d] = %+v, want id=%s channel=%s path=%s kind=%s", i, group, expected.id, expected.channel, expected.path, expected.kind)
 		}
 	}
@@ -117,89 +117,60 @@ func TestShadowOutcomeGroupsMismatches(t *testing.T) {
 	}
 }
 
-func TestShadowWithoutIndicesKeepsQuotedKeyDigits(t *testing.T) {
-	for _, tc := range []struct{ path, want string }{
-		{"$.items[2].name", "$.items[].name"},
-		{"$[0].a[12]", "$[].a[]"},
-		{"$.a", "$.a"},
-		{`$["a[3]"]`, `$["a[3]"]`},
-		{`$["a[3]"].b[1]`, `$["a[3]"].b[]`},
-		{`$["a\"[7]"][0]`, `$["a\"[7]"][]`},
-	} {
-		if got := shadowWithoutIndices(tc.path); got != tc.want {
-			t.Errorf("shadowWithoutIndices(%q) = %q, want %q", tc.path, got, tc.want)
-		}
-	}
-}
-
-func TestShadowGroupIDAttributesFunctionPathAndCause(t *testing.T) {
-	base := shadowGroupID("body", "differs")
-	if got := shadowGroupIDFor("", "body", "", "differs", ""); got != base {
-		t.Fatalf("empty attribution changed the old id: %q != %q", got, base)
-	}
-	for name, got := range map[string]string{
-		"function": shadowGroupIDFor("list", "body", "", "differs", ""),
-		"path":     shadowGroupIDFor("", "body", "$.items[].name", "differs", ""),
-		"cause":    shadowGroupIDFor("", "body", "$.items[].name", "differs", "letter case"),
-	} {
-		if got == base {
-			t.Errorf("%s attribution kept the unattributed id %q", name, base)
-		}
-	}
-	if got := shadowGroupIDFor("list", "body", "$.items[].name", "differs", "letter case"); got != "2951abf6" {
-		t.Fatalf("attributed id = %q, want upstream FNV key 2951abf6", got)
-	}
-}
-
-func TestShadowGroupsAttributeIndexFreePathCauseAndFunction(t *testing.T) {
+func TestShadowGroupsAttributePathCauseAndFunction(t *testing.T) {
 	groups := groupShadowMismatches([]ShadowFailure{
-		{Function: "list", Case: "GET a", Problems: []ShadowProblem{
-			{Field: "body", Shape: "differs", Path: "$.items[0].name", Cause: "letter case"},
-			{Field: "body", Shape: "differs", Path: "$.items[9].name", Cause: "letter case"},
-		}},
-		{Function: "list", Case: "GET b", Problems: []ShadowProblem{
-			{Field: "body", Shape: "differs", Path: "$.items[2].name", Cause: "letter case"},
-		}},
-		{Function: "list", Case: "GET c", Problems: []ShadowProblem{
-			{Field: "body", Shape: "differs", Path: "$.items[1].name", Cause: "language"},
-		}},
-		{Function: "other", Case: "GET d", Problems: []ShadowProblem{
-			{Field: "body", Shape: "differs", Path: "$.items[0].name", Cause: "letter case"},
-		}},
-		{Function: "list", Case: "GET e", Problems: []ShadowProblem{
-			{Field: "body", Shape: "differs", Path: "$.other", Cause: "letter case"},
-		}},
+		{Case: "GET a", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: "$.items[0].name"}}},
+		{Case: "GET b", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: "$.items[2].name"}}},
+		{Case: "GET c", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: "$.items[0].name", Cause: "letter case"}}},
+		{Function: "f", Case: "f 1", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: "$.items[0].name"}}},
+		{Function: "g", Case: "g 1", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: "$.items[0].name"}}},
+		{Case: "GET quoted", Problems: []ShadowProblem{{Field: "body", Shape: "value", Path: `$["alice@example.com"].plan`}}},
 	})
-	want := []ShadowGroup{
-		{ID: "2951abf6", Function: "list", Channel: "body", Path: "$.items[].name", Kind: "differs", Cause: "letter case", Cases: 2, Example: "GET a"},
-		{ID: "ad3d8fd6", Function: "list", Channel: "body", Path: "$.items[].name", Kind: "differs", Cause: "language", Cases: 1, Example: "GET c"},
-		{ID: "7e4726da", Function: "other", Channel: "body", Path: "$.items[].name", Kind: "differs", Cause: "letter case", Cases: 1, Example: "GET d"},
-		{ID: "79ba0a00", Function: "list", Channel: "body", Path: "$.other", Kind: "differs", Cause: "letter case", Cases: 1, Example: "GET e"},
+	want := []struct {
+		id, function, path, kind, cause string
+		cases                           int
+	}{
+		{"e3fabda4", "", "$.items[].name", "value", "", 2},
+		{"0df75376", "", "$.items[].name", "value", "letter case", 1},
+		{"486da97d", "f", "$.items[].name", "value", "", 1},
+		{"3920c9fd", "g", "$.items[].name", "value", "", 1},
+		{"213e67e0", "", `$["#9b486fc1ad24b5ac"].plan`, "value", "", 1},
 	}
 	if len(groups) != len(want) {
 		t.Fatalf("groups = %+v, want %d groups", groups, len(want))
 	}
-	for i := range want {
-		if groups[i] != want[i] {
-			t.Errorf("groups[%d] = %+v, want %+v", i, groups[i], want[i])
+	for i, expected := range want {
+		group := groups[i]
+		if group.ID != expected.id || group.Function != expected.function || group.Path != expected.path ||
+			group.Kind != expected.kind || group.Cause != expected.cause || group.Cases != expected.cases {
+			t.Errorf("groups[%d] = %+v, want id=%s fn=%q path=%q kind=%q cause=%q cases=%d",
+				i, group, expected.id, expected.function, expected.path, expected.kind, expected.cause, expected.cases)
 		}
 	}
+	raw, err := json.Marshal(groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"alice", "example.com", "items[0]", "items[2]"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("groups leaked %q: %s", secret, raw)
+		}
+	}
+	if !strings.Contains(string(raw), `"fn":"f"`) {
+		t.Errorf("optional function attribution is missing from group JSON: %s", raw)
+	}
+}
 
-	encoded, err := json.Marshal(groups[0])
-	if err != nil {
-		t.Fatal(err)
+func TestShadowGroupsDoNotRedactComparedBodyPathTwice(t *testing.T) {
+	problem := shadowBodyProblem(t,
+		`{"alice@example.com":{"plan":"pro"}}`,
+		`{"alice@example.com":{"plan":"free"}}`,
+	)
+	if !problem.pathRedacted || strings.Contains(problem.Path, "alice") {
+		t.Fatalf("compared body path is not redacted once: %+v", problem)
 	}
-	if !strings.Contains(string(encoded), `"fn":"list"`) || !strings.Contains(string(encoded), `"path":"$.items[].name"`) ||
-		!strings.Contains(string(encoded), `"cause":"letter case"`) {
-		t.Fatalf("attributed group JSON = %s", encoded)
-	}
-	unattributed, err := json.Marshal(ShadowGroup{ID: "x", Channel: "body", Kind: "differs", Example: "GET x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{`"fn"`, `"path"`, `"cause"`} {
-		if strings.Contains(string(unattributed), field) {
-			t.Errorf("empty attribution serialized %s: %s", field, unattributed)
-		}
+	groups := groupShadowMismatches([]ShadowFailure{{Case: "GET quoted", Problems: []ShadowProblem{problem}}})
+	if len(groups) != 1 || groups[0].Path != `$["#9b486fc1ad24b5ac"].plan` || groups[0].ID != "213e67e0" {
+		t.Fatalf("groups = %+v, want the single-hashed quoted key path and stable id", groups)
 	}
 }

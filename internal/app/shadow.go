@@ -81,26 +81,24 @@ type ShadowOptions struct {
 }
 
 // ShadowProblem is one redacted difference. Values, header values and body text are never kept:
-// only a field name, a shape, an optional redacted JSON path and cause, and lengths or the first
-// differing byte.
+// only a field name, a shape, an optional redacted JSON path and likely cause, and lengths or the
+// first differing byte.
 type ShadowProblem struct {
-	Field string `json:"field"`
-	Shape string `json:"shape"`
-	// Path is the redacted JSON path of a structured body difference, when both bodies
-	// are objects or arrays. Cause classifies a value difference without keeping either value.
+	Field              string `json:"field"`
+	Shape              string `json:"shape"`
 	Path               string `json:"path,omitempty"`
 	Cause              string `json:"cause,omitempty"`
 	FirstDifferentByte *int   `json:"first_different_byte,omitempty"`
 	OriginalLength     *int   `json:"original_length,omitempty"`
 	BuildLength        *int   `json:"build_length,omitempty"`
+
+	pathRedacted bool
 }
 
-// ShadowFailure is one mismatch. Function optionally attributes it to a unit function; live HTTP
-// shadow leaves it empty. Case and Args use a hash of the raw request target, so the client's path
-// and query do not enter the log.
+// ShadowFailure is one mismatch. Case and Args use a hash of the raw request target, so the
+// client's path and query do not enter the log. Function is optional: live app failures name no
+// port function, while callers comparing library calls can keep the upstream function attribution.
 type ShadowFailure struct {
-	// Function optionally attributes a failure to a unit function. Live HTTP shadow
-	// requests carry no function, so this stays empty there and keeps logs unchanged.
 	Function string          `json:"fn,omitempty"`
 	Case     string          `json:"case"`
 	Args     []string        `json:"args"`
@@ -592,16 +590,22 @@ func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
 		for first < len(original.Body) && first < len(build.Body) && original.Body[first] == build.Body[first] {
 			first++
 		}
-		path, cause := shadowBodyLocation(original.Body, build.Body)
-		problems = append(problems, ShadowProblem{
+		problem := ShadowProblem{
 			Field:              "body",
 			Shape:              "differs",
-			Path:               path,
-			Cause:              cause,
 			FirstDifferentByte: shadowIntPtr(first),
 			OriginalLength:     shadowIntPtr(len(original.Body)),
 			BuildLength:        shadowIntPtr(len(build.Body)),
-		})
+		}
+		if location, ok := locateShadowJSONBody(original.Body, build.Body); ok {
+			problem.Shape = location.Kind
+			if location.Path != "" {
+				problem.Path = shadowRedactPath(location.Path)
+				problem.pathRedacted = true
+			}
+			problem.Cause = location.Cause
+		}
+		problems = append(problems, problem)
 	}
 	return problems
 }
