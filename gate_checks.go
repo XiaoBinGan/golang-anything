@@ -184,6 +184,7 @@ type knownFailureReview struct {
 	HasBaseline  bool
 	Passed       bool
 	Detail       string
+	Fix          string
 	OwnerOptions string
 	Note         string
 }
@@ -271,6 +272,10 @@ func checkKnownFailures(crateDir string, ids []string, knownFailing, total, name
 			added, word, knownfailures.File,
 		)
 	}
+	review.Fix = fmt.Sprintf(
+		"fix the port so that these cases match, and remove their lines from %s",
+		knownfailures.File,
+	)
 	review.OwnerOptions = fmt.Sprintf(
 		"if these cases are meant to fail for now, run `golang-anything gate %s --accept-known-failures %d`",
 		app.CLIPath(crateDir), added,
@@ -285,6 +290,9 @@ func (r *knownFailureReview) failureLine() string {
 		return ""
 	}
 	line := r.Detail
+	if r.Fix != "" {
+		line += "; " + r.Fix
+	}
 	if r.OwnerOptions != "" {
 		line += "; " + r.OwnerOptions
 	}

@@ -47,9 +47,15 @@ func TestSaveLastGateOutcomePersistsGateEvidence(t *testing.T) {
 	dir := t.TempDir()
 	heldOut := &audit.HeldOutCounts{Requested: 5, Seed: 42, Fresh: 3, Accepted: 2, Failed: 1}
 	checks := []audit.GateCheck{
-		{Name: "behavior", Passed: true},
-		{Name: "tests baseline", Passed: false},
-		{Name: "held-out", Passed: true, Skipped: true},
+		{Name: "behavior", Passed: true, Detail: "7/9 recorded cases match"},
+		{
+			Name: "tests baseline", Passed: false,
+			Detail: ".golang-anything/tests.json is missing",
+			Fix:    "restore .golang-anything/tests.json",
+			OwnerOptions: "if you know why it is gone, run `golang-anything gate " +
+				"crate --accept-missing-baseline \"<reason>\"`",
+		},
+		{Name: "held-out", Passed: true, Skipped: true, Detail: "skipped: known failures are listed"},
 	}
 	saveLastGateOutcome(dir, audit.GateOutcome{
 		Passed:      false,
@@ -81,6 +87,23 @@ func TestSaveLastGateOutcomePersistsGateEvidence(t *testing.T) {
 			t.Errorf("last gate has no %q field: %s", key, raw)
 		}
 	}
+	var rawChecks []map[string]json.RawMessage
+	if err := json.Unmarshal(fields["checks"], &rawChecks); err != nil {
+		t.Fatalf("decode last gate checks: %v", err)
+	}
+	for _, key := range []string{"name", "passed", "outcome", "detail"} {
+		if _, ok := rawChecks[0][key]; !ok {
+			t.Errorf("first check has no %q field: %s", key, rawChecks[0])
+		}
+	}
+	for _, key := range []string{"fix", "owner_options"} {
+		if _, ok := rawChecks[1][key]; !ok {
+			t.Errorf("failed check has no %q field: %s", key, rawChecks[1])
+		}
+	}
+	if _, ok := rawChecks[0]["fix"]; ok {
+		t.Errorf("passing check wrote empty advice: %s", rawChecks[0])
+	}
 
 	var saved lastGateResult
 	if err := state.Load(dir, state.LastGate, &saved); err != nil {
@@ -99,9 +122,14 @@ func TestSaveLastGateOutcomePersistsGateEvidence(t *testing.T) {
 		t.Fatalf("behavior = %+v, want 7/9 recorded cases", saved.Behavior)
 	}
 	wantChecks := []lastGateCheck{
-		{Name: "behavior", Passed: true},
-		{Name: "tests baseline", Passed: false},
-		{Name: "held-out", Passed: true, Skipped: true},
+		{Name: "behavior", Passed: true, Outcome: "passed", Detail: "7/9 recorded cases match"},
+		{
+			Name: "tests baseline", Passed: false, Outcome: "failed",
+			Detail:       ".golang-anything/tests.json is missing",
+			Fix:          "restore .golang-anything/tests.json",
+			OwnerOptions: "if you know why it is gone, run `golang-anything gate crate --accept-missing-baseline \"<reason>\"`",
+		},
+		{Name: "held-out", Passed: true, Outcome: "not_run", Detail: "skipped: known failures are listed", Skipped: true},
 	}
 	if !reflect.DeepEqual(saved.Checks, wantChecks) {
 		t.Fatalf("checks = %+v, want %+v", saved.Checks, wantChecks)

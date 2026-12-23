@@ -165,7 +165,8 @@ func TestCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := runDiff([]string{crate}, true)
-	if err == nil || !strings.Contains(err.Error(), "gate: tests baseline: "+knownDiffBaselineFile+" is missing although the last gate here passed") {
+	if err == nil || !strings.Contains(err.Error(), "gate: tests baseline: "+knownDiffBaselineFile+" is missing although the last gate here passed") ||
+		!strings.Contains(err.Error(), "restore "+knownDiffBaselineFile) {
 		t.Fatalf("gate with a deleted baseline = %v", err)
 	}
 	failed := gateAuditEntryForTest(t, crate)

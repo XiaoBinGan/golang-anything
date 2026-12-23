@@ -502,6 +502,12 @@ func TestKnownFailuresWithoutBaselineNeedTheExactOwnerCount(t *testing.T) {
 		!strings.Contains(got.OwnerOptions, "--accept-known-failures 5") {
 		t.Fatalf("review = %+v, want the missing-baseline finding and the count of 5", got)
 	}
+	if got.Fix != "fix the port so that these cases match, and remove their lines from known-failures.txt" {
+		t.Fatalf("fix = %q, want the port-fix guidance", got.Fix)
+	}
+	if line := got.failureLine(); !strings.Contains(line, got.Fix) || !strings.Contains(line, got.OwnerOptions) {
+		t.Fatalf("failure line = %q, want both the fix and the owner command", line)
+	}
 	for _, count := range []int{4, 6} {
 		got := checkKnownFailures(dir, ids, 5, 10, count)
 		if got == nil || got.Passed {

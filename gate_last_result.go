@@ -6,19 +6,24 @@ import (
 )
 
 // lastGateCheck is one check in the saved gate receipt. Upstream's GateOutcome saves each full
-// Check (name, passed, detail and fix); the Go gate decides the name and verdict, so those are
-// what the receipt can carry. Skipped checks are passed and marked, as in the audit entry.
+// Check (name, passed, outcome, detail and optional advice); the Go gate fills those same fields
+// from its GateCheck. Skipped checks stay passed and also keep the Go-specific skipped marker,
+// while outcome is "not_run", as in upstream's Check. Reason and duration are not yet produced.
 type lastGateCheck struct {
-	Name    string `json:"name"`
-	Passed  bool   `json:"passed"`
-	Skipped bool   `json:"skipped,omitempty"`
+	Name         string `json:"name"`
+	Passed       bool   `json:"passed"`
+	Outcome      string `json:"outcome"`
+	Detail       string `json:"detail"`
+	Fix          string `json:"fix,omitempty"`
+	OwnerOptions string `json:"owner_options,omitempty"`
+	Skipped      bool   `json:"skipped,omitempty"`
 }
 
 // lastGateResult is the saved summary of a gate run. Its stamp is flattened the way upstream's
 // GateOutcome flattens state::Stamp (schema, at and port beside passed), and the evidence fields
 // follow the same JSON names: failed, behavior, checks, held_out, notes, gate_input_id and
-// replay_id. The Go gate has no progress, check detail/fix, comparison object or gate inputs to
-// report yet, so those upstream fields are absent rather than invented.
+// replay_id. The Go gate has no progress, structured comparison object or gate inputs to report
+// yet, so those upstream fields are absent rather than invented.
 type lastGateResult struct {
 	state.Stamp
 	Passed      bool                 `json:"passed"`
@@ -60,7 +65,15 @@ func saveLastGateOutcome(crateDir string, outcome audit.GateOutcome) {
 		if !check.Passed {
 			failed = append(failed, check.Name)
 		}
-		checks = append(checks, lastGateCheck{Name: check.Name, Passed: check.Passed, Skipped: check.Skipped})
+		checks = append(checks, lastGateCheck{
+			Name:         check.Name,
+			Passed:       check.Passed,
+			Outcome:      gateCheckOutcome(check),
+			Detail:       check.Detail,
+			Fix:          check.Fix,
+			OwnerOptions: check.OwnerOptions,
+			Skipped:      check.Skipped,
+		})
 	}
 	notes := make([]string, 0, len(outcome.Notes)+1)
 	notes = append(notes, outcome.Notes...)

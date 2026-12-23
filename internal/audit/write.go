@@ -41,11 +41,16 @@ type SwitchOutcome struct {
 }
 
 // GateCheck is one check of a gate run. A skipped check is passed in upstream and named here in
-// NotRun; a failed check is not passed.
+// NotRun; a failed check is not passed. Detail, Fix and OwnerOptions carry the check's evidence
+// and the next command that clears it, matching upstream's Check fields. The audit log records
+// only names and counts, while the saved last-gate receipt keeps the full check.
 type GateCheck struct {
-	Name    string
-	Passed  bool
-	Skipped bool
+	Name         string
+	Passed       bool
+	Skipped      bool
+	Detail       string
+	Fix          string
+	OwnerOptions string
 }
 
 // GateOutcome is what a gate run checked and leaned on.

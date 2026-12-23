@@ -20,6 +20,7 @@ type missingBaselineReview struct {
 	Passed       bool
 	Note         string
 	Detail       string
+	Fix          string
 	OwnerOptions string
 }
 
@@ -45,6 +46,7 @@ func checkMissingBaseline(crateDir string, acceptReason *string) *missingBaselin
 			"%s is missing although the last gate here passed and saved it: tests or assertions removed since then would not be noticed",
 			knownDiffBaselineFile,
 		),
+		Fix: "restore " + knownDiffBaselineFile,
 		OwnerOptions: fmt.Sprintf(
 			"if you know why it is gone, run `golang-anything gate %s --accept-missing-baseline \"<reason>\"` (the reason goes into the audit log)",
 			app.CLIPath(crateDir),
@@ -58,6 +60,9 @@ func (r *missingBaselineReview) failureLine() string {
 		return ""
 	}
 	line := r.Detail
+	if r.Fix != "" {
+		line = strings.TrimSpace(line + "; " + r.Fix)
+	}
 	if r.OwnerOptions != "" {
 		line = strings.TrimSpace(line + "; " + r.OwnerOptions)
 	}

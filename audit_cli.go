@@ -13,13 +13,47 @@ import (
 // gateBaseChecks lists the checks a Go gate run has already decided by the time the recorded
 // cases are compared: whether they matched, whether a known difference went stale, and whether
 // a known failure now passes. The names follow the upstream gate's check names so one audit log
-// reads the same for either tool.
+// reads the same for either tool. Each check keeps the evidence behind its verdict for the saved
+// receipt and the gate report.
 func gateBaseChecks(out diff.Outcome, staleKnown int) []audit.GateCheck {
-	return []audit.GateCheck{
-		{Name: "behavior", Passed: out.Cases > 0 && out.Matched+out.KnownFailing == out.Cases},
-		{Name: "known diffs", Passed: staleKnown == 0},
-		{Name: "known failures", Passed: len(out.Fixed) == 0},
+	behavior := audit.GateCheck{
+		Name:   "behavior",
+		Passed: out.Cases > 0 && out.Matched+out.KnownFailing == out.Cases,
+		Detail: fmt.Sprintf("%d/%d recorded cases match", out.Matched, out.Cases),
 	}
+	if out.KnownFailing > 0 {
+		behavior.Detail = fmt.Sprintf("%s; %d known-failing", behavior.Detail, out.KnownFailing)
+	}
+	knownDiffs := audit.GateCheck{
+		Name:   "known diffs",
+		Passed: staleKnown == 0,
+		Detail: "all recorded diffs match",
+	}
+	if staleKnown > 0 {
+		word := "entries"
+		if staleKnown == 1 {
+			word = "entry"
+		}
+		knownDiffs.Detail = fmt.Sprintf(
+			"known-diffs.json has %d stale %s that no longer match a recorded call",
+			staleKnown, word,
+		)
+		knownDiffs.Fix = "remove the stale entries from known-diffs.json"
+	}
+	knownFailures := audit.GateCheck{
+		Name:   "known failures",
+		Passed: len(out.Fixed) == 0,
+		Detail: "all listed known failures are still failing",
+	}
+	if len(out.Fixed) > 0 {
+		word := "entries"
+		if len(out.Fixed) == 1 {
+			word = "entry"
+		}
+		knownFailures.Detail = fmt.Sprintf("%d listed known-failure %s now pass", len(out.Fixed), word)
+		knownFailures.Fix = "delete those lines, or run `golang-anything diff --prune-known-failures`"
+	}
+	return []audit.GateCheck{behavior, knownDiffs, knownFailures}
 }
 
 // gateAuditNotes records the comparison the verdict leaned on. The default tolerance is the

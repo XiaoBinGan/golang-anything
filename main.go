@@ -1045,6 +1045,9 @@ func runDiff(args []string, gate bool) error {
 			return
 		}
 		outcome := gateAuditOutcome(out, auditChecks, auditHeldOut, auditNotes, passed)
+		if !*asJSON {
+			fmt.Print(gateChecksText(auditChecks, passed))
+		}
 		audit.Gate(crate, outcome)
 		saveLastGateOutcome(crate, outcome)
 	}
@@ -1079,12 +1082,27 @@ func runDiff(args []string, gate bool) error {
 		return err
 	}
 	checks := diff.Check(out, throws, blocked)
-	auditChecks = append(auditChecks,
-		audit.GateCheck{Name: "api", Passed: len(checks.Missing) == 0},
-		audit.GateCheck{Name: "coverage", Passed: len(checks.Untested) == 0},
-		audit.GateCheck{Name: "error cases", Passed: len(checks.Uncovered) == 0},
-		audit.GateCheck{Name: "panics", Passed: checks.Panicked == 0},
-	)
+	apiCheck := audit.GateCheck{Name: "api", Passed: len(checks.Missing) == 0, Detail: "every export is in the port"}
+	if len(checks.Missing) > 0 {
+		apiCheck.Detail = "no port for " + strings.Join(checks.Missing, ", ")
+		apiCheck.Fix = "add the missing exports to the Go port"
+	}
+	coverageCheck := audit.GateCheck{Name: "coverage", Passed: len(checks.Untested) == 0, Detail: "every export has a recorded case"}
+	if len(checks.Untested) > 0 {
+		coverageCheck.Detail = "no recorded case for " + strings.Join(checks.Untested, ", ") + ": nothing proved it"
+		coverageCheck.Fix = "record a case for each export listed"
+	}
+	errorCheck := audit.GateCheck{Name: "error cases", Passed: len(checks.Uncovered) == 0, Detail: "every function with a throw path has a recorded failing case"}
+	if len(checks.Uncovered) > 0 {
+		errorCheck.Detail = "no recorded failing case for " + strings.Join(checks.Uncovered, ", ")
+		errorCheck.Fix = "record a failing case for each error path"
+	}
+	panicCheck := audit.GateCheck{Name: "panics", Passed: checks.Panicked == 0, Detail: "no recorded call made the port panic"}
+	if checks.Panicked > 0 {
+		panicCheck.Detail = fmt.Sprintf("%d recorded case(s) made the port panic", checks.Panicked)
+		panicCheck.Fix = "fix the panicking code paths, then gate again"
+	}
+	auditChecks = append(auditChecks, apiCheck, coverageCheck, errorCheck, panicCheck)
 	// More than a tenth of the cases accepted as known differences is a different port, not an
 	// intended change. Entries added since the last passing gate need review even when their
 	// share stays small: replacing an accepted call must not inherit the earlier decision.
@@ -1094,7 +1112,16 @@ func runDiff(args []string, gate bool) error {
 		bankedAcceptedKnown = acceptedKnown
 	}
 	if acceptedReview != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "accepted diffs", Passed: acceptedReview.Passed})
+		acceptedCheck := audit.GateCheck{
+			Name:         "accepted diffs",
+			Passed:       acceptedReview.Passed,
+			Detail:       acceptedReview.Detail,
+			OwnerOptions: acceptedReview.OwnerOptions,
+		}
+		if !acceptedReview.Passed {
+			acceptedCheck.Fix = "fix the port so these cases match the original, and remove their entries from known-diffs.json"
+		}
+		auditChecks = append(auditChecks, acceptedCheck)
 		if acceptedReview.Passed && *acceptKnownDiffs > 0 {
 			word := "differences"
 			if *acceptKnownDiffs == 1 {
@@ -1115,6 +1142,9 @@ func runDiff(args []string, gate bool) error {
 		for i := range auditChecks {
 			if auditChecks[i].Name == "known failures" {
 				auditChecks[i].Passed = knownFailuresReview.Passed
+				auditChecks[i].Detail = knownFailuresReview.Detail
+				auditChecks[i].Fix = knownFailuresReview.Fix
+				auditChecks[i].OwnerOptions = knownFailuresReview.OwnerOptions
 			}
 		}
 		if knownFailuresReview.Passed && knownFailuresReview.Note != "" {
@@ -1147,7 +1177,12 @@ func runDiff(args []string, gate bool) error {
 	// Cheat guard: a port that runs the original or reads cases.jsonl at run time answers without computing,
 	// so the recorded cases prove nothing. Reads of the recording inside the generated driver are fine.
 	problems := diff.CheatGuard(crate)
-	auditChecks = append(auditChecks, audit.GateCheck{Name: "spawns", Passed: len(problems) == 0})
+	spawnCheck := audit.GateCheck{Name: "spawns", Passed: len(problems) == 0, Detail: "the port does not spawn the original or read the recording"}
+	if len(problems) > 0 {
+		spawnCheck.Detail = strings.Join(problems, "; ")
+		spawnCheck.Fix = "compute the results in Go: a port that starts the original, loads its code or reads the recording only repeats what it was shown"
+	}
+	auditChecks = append(auditChecks, spawnCheck)
 	if len(problems) > 0 {
 		recordGate(false)
 		return fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; "))
@@ -1156,7 +1191,11 @@ func runDiff(args []string, gate bool) error {
 	// recording file is opened. Values the original never spells out, and three or more values
 	// hidden behind // recorded-literal: markers, fail the gate.
 	literals := diff.RecordedLiterals(crate)
-	auditChecks = append(auditChecks, audit.GateCheck{Name: "literals", Passed: literals.Passed})
+	literalCheck := audit.GateCheck{Name: "literals", Passed: literals.Passed, Detail: literals.Detail}
+	if !literals.Passed {
+		literalCheck.Fix = "compute these values the way the original does"
+	}
+	auditChecks = append(auditChecks, literalCheck)
 	if !literals.Passed {
 		recordGate(false)
 		return fmt.Errorf("gate: literals: %s", literals.Detail)
@@ -1177,7 +1216,13 @@ func runDiff(args []string, gate bool) error {
 	// fails gate; no bench, a stale bench, or an untimed function is reported as not checked.
 	budgetReview := checkGateBudgets(crate)
 	if budgetReview != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "budgets", Passed: budgetReview.Passed})
+		budgetCheck := audit.GateCheck{
+			Name:   "budgets",
+			Passed: budgetReview.Passed,
+			Detail: budgetReview.Detail,
+			Fix:    budgetReview.Fix,
+		}
+		auditChecks = append(auditChecks, budgetCheck)
 		if !budgetReview.Passed {
 			recordGate(false)
 			return fmt.Errorf("gate: budgets: %s", budgetReview.failureLine())
@@ -1190,7 +1235,9 @@ func runDiff(args []string, gate bool) error {
 	// for them to fail; the finding carries the original's call and the inputs where copies differ.
 	stdlibReview := checkStdlibCopies(crate)
 	if stdlibReview != nil && stdlibReview.Blocked {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "stdlib copies", Passed: false})
+		auditChecks = append(auditChecks, audit.GateCheck{
+			Name: "stdlib copies", Passed: false, Detail: stdlibReview.Detail, Fix: stdlibReview.Fix,
+		})
 		recordGate(false)
 		return fmt.Errorf("gate: stdlib copies: %s", stdlibReview.failureLine())
 	}
@@ -1206,7 +1253,10 @@ func runDiff(args []string, gate bool) error {
 	// runner, so report is a note and require fails until the requested proof can be checked.
 	annealNote, annealReview := checkGateAnneal(crate)
 	if annealReview != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "anneal", Passed: annealReview.Passed})
+		annealCheck := audit.GateCheck{
+			Name: "anneal", Passed: annealReview.Passed, Detail: annealReview.Detail, Fix: annealReview.Fix,
+		}
+		auditChecks = append(auditChecks, annealCheck)
 		if !annealReview.Passed {
 			recordGate(false)
 			return fmt.Errorf("gate: anneal: %s", annealReview.failureLine())
@@ -1241,7 +1291,9 @@ func runDiff(args []string, gate bool) error {
 		// the list is empty. An explicit-seed replay is still a request to compare those inputs:
 		// skipping it would claim evidence the run never gathered.
 		if skip := checkHeldOutKnownFailures(out.KnownFailing, *heldoutSeed); skip != nil {
-			auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: skip.Passed, Skipped: skip.Skipped})
+			auditChecks = append(auditChecks, audit.GateCheck{
+				Name: "held-out", Passed: skip.Passed, Skipped: skip.Skipped, Detail: skip.Detail, Fix: skip.Fix,
+			})
 			if !skip.Passed {
 				recordGate(false)
 				return fmt.Errorf("gate: held-out: %s", skip.Detail)
@@ -1258,9 +1310,14 @@ func runDiff(args []string, gate bool) error {
 					if !*asJSON {
 						fmt.Printf("held-out: skipped (%v)\n", err)
 					}
-					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: true, Skipped: true})
+					auditChecks = append(auditChecks, audit.GateCheck{
+						Name: "held-out", Passed: true, Skipped: true, Detail: "skipped: " + err.Error(),
+					})
 				} else {
-					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
+					auditChecks = append(auditChecks, audit.GateCheck{
+						Name: "held-out", Passed: false, Detail: err.Error(),
+						Fix: "fix the held-out runner error, then gate again",
+					})
 					recordGate(false)
 					return fmt.Errorf("gate: held-out check: %w", err)
 				}
@@ -1268,16 +1325,27 @@ func runDiff(args []string, gate bool) error {
 				summary := summarizeHeldOut(*heldout, res)
 				auditHeldOut = summary.auditCounts()
 				if summary.Compared == 0 {
-					auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: false})
-					recordGate(false)
+					detail := fmt.Sprintf("no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
+						summary.Skipped)
 					if summary.Nondeterministic > 0 || summary.Dropped > 0 {
-						return fmt.Errorf("gate: held-out check: no fresh call was compared (%d nondeterministic, %d dropped by the original)",
+						detail = fmt.Sprintf("no fresh call was compared (%d nondeterministic, %d dropped by the original)",
 							summary.Nondeterministic, summary.Dropped)
 					}
-					return fmt.Errorf("gate: held-out check: no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
-						summary.Skipped)
+					auditChecks = append(auditChecks, audit.GateCheck{
+						Name: "held-out", Passed: false, Detail: detail,
+						Fix: "raise the held-out budget or check that the unit makes fresh calls answerable",
+					})
+					recordGate(false)
+					return fmt.Errorf("gate: held-out check: %s", detail)
 				}
-				auditChecks = append(auditChecks, audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0})
+				heldOutCheck := audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0, Detail: summary.detail()}
+				if summary.Failed > 0 {
+					heldOutCheck.Fix = fmt.Sprintf(
+						"make the port match these fresh inputs; replay this draw with `golang-anything fuzz --seed %d %s`",
+						summary.Seed, crate,
+					)
+				}
+				auditChecks = append(auditChecks, heldOutCheck)
 				if !*asJSON {
 					fmt.Printf("held-out: %s\n", summary.detail())
 				}
@@ -1290,7 +1358,10 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	if err := checkCoverageFresh(crate); err != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: false})
+		auditChecks = append(auditChecks, audit.GateCheck{
+			Name: "recording", Passed: false, Detail: err.Error(),
+			Fix: "restore the recording files as `record` wrote them, then gate again",
+		})
 		recordGate(false)
 		return err
 	}
@@ -1302,7 +1373,16 @@ func runDiff(args []string, gate bool) error {
 	// anything else needs the owner to say so.
 	shrinkReview := checkRecordingShrink(crate, readKnownDiffBaseline(crate), *acceptSmallerRecording)
 	if shrinkReview != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: shrinkReview.Passed})
+		shrinkCheck := audit.GateCheck{
+			Name: "recording", Passed: shrinkReview.Passed,
+			Detail: shrinkReview.Detail, OwnerOptions: shrinkReview.OwnerOptions,
+		}
+		if shrinkReview.Passed {
+			shrinkCheck.Detail = shrinkReview.Note
+		} else {
+			shrinkCheck.Fix = "restore cases.jsonl and recorded-from.json as `record` wrote them; if the original changed, run `record` again"
+		}
+		auditChecks = append(auditChecks, shrinkCheck)
 		if shrinkReview.Passed {
 			if shrinkReview.Note != "" {
 				auditNotes = append(auditNotes, shrinkReview.Note)
@@ -1320,7 +1400,10 @@ func runDiff(args []string, gate bool) error {
 	missingReview := checkMissingBaseline(crate, acceptMissingBaseline)
 	if missingReview != nil {
 		if !missingReview.Passed {
-			auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
+			auditChecks = append(auditChecks, audit.GateCheck{
+				Name: "tests baseline", Passed: false, Detail: missingReview.Detail,
+				Fix: missingReview.Fix, OwnerOptions: missingReview.OwnerOptions,
+			})
 			recordGate(false)
 			return fmt.Errorf("gate: tests baseline: %s", missingReview.failureLine())
 		}
@@ -1332,7 +1415,11 @@ func runDiff(args []string, gate bool) error {
 	// Weakening the port's tests is not a way to pass. A first run has no counts to compare and
 	// saves them only after every other check and the baseline write succeed.
 	testsReview := checkPortTests(crate)
-	auditChecks = append(auditChecks, audit.GateCheck{Name: "tests", Passed: testsReview.Passed, Skipped: testsReview.Skipped})
+	testsCheck := audit.GateCheck{Name: "tests", Passed: testsReview.Passed, Skipped: testsReview.Skipped, Detail: testsReview.Detail}
+	if !testsReview.Passed {
+		testsCheck.Fix = "restore the removed tests or assertions, and drop the skipped tests or panic recoveries added since the last passing gate"
+	}
+	auditChecks = append(auditChecks, testsCheck)
 	if !testsReview.Passed {
 		recordGate(false)
 		return fmt.Errorf("gate: tests: %s", testsReview.Detail)
@@ -1340,7 +1427,9 @@ func runDiff(args []string, gate bool) error {
 	// Counting tests catches a deleted test; it says nothing about the tests that remain. Run
 	// them so a port with a failing assertion cannot pass gate with an unchanged test count.
 	goTestReview := checkGateGoTest(crate)
-	auditChecks = append(auditChecks, audit.GateCheck{Name: "go test", Passed: goTestReview.Passed})
+	auditChecks = append(auditChecks, audit.GateCheck{
+		Name: "go test", Passed: goTestReview.Passed, Detail: goTestReview.Detail, Fix: goTestReview.Fix,
+	})
 	if !goTestReview.Passed {
 		recordGate(false)
 		return fmt.Errorf("gate: go test: %s", goTestReview.failureLine())
@@ -1349,7 +1438,10 @@ func runDiff(args []string, gate bool) error {
 		fmt.Printf("go test: %s\n", goTestReview.Detail)
 	}
 	if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
+		auditChecks = append(auditChecks, audit.GateCheck{
+			Name: "tests baseline", Passed: false, Detail: err.Error(),
+			Fix: "rerun gate after the known-diffs.json and known-failures.txt changes settle",
+		})
 		recordGate(false)
 		return fmt.Errorf("gate: tests baseline: %w", err)
 	}
