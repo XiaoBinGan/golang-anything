@@ -7,6 +7,24 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: port unit evidence verdicts and error reach**：obligations unit evidence：thrown 模板/结果形状、manifest 覆盖、export/class/method 判定、歧义与 error reach 测试。
+- **gate: report check details, fixes and outcomes**：gate 报告：GateCheck detail/fix/owner_options、last-gate outcome 序列化、对齐文本报告、错误修复提示与测试。
+- **recording: expose manifest fingerprints and roll back failed record settings**：recording verify：OriginalDigests 留证、dropped 诊断指引、record 前保存 settings 并在失败时恢复及测试。
+- **frontdoor: serialize wire, lift and state mutations**：frontdoor 锁：进程内+文件锁序列化 scaffold/wire/lift/state，跨进程/并发测试与跨平台实现。
+- **app shadow: honor saved recording timeout and run command**：app shadow：默认读取录制 Config.TimeoutSecs/Run，显式 flag 优先、保存值校验与启动/超时测试。
+- **feat(profile): report Amdahl ceilings and map hotpath build errors**：profile ceiling：Hot.Ceiling/Amdahl 报告、hotpath cargo build error/primary span/类型辅助与测试。
+- **harness: port driver drop accounting and recorded diagnostics**：harness：dropped/timed-out 记账、progress 计数、深 JSON recorded 诊断/所有者/surrogate 校验与测试。
+- **go: carry bounded two-layer collections end to end**：Go 两层集合：二维 slice、字符串键 map 的 slice/map 组合，analyze/record/scaffold/synth/build/gate 与测试。
+- **gate: integrate modern recording verification**：gate verify：现代 recording.Verify 适配、PerExport/Runtime、shrink minimized 回执、audit 与测试。
+- **gate: report reasoned recorded-literal and INFALLIBLE markers**：gate escape hatches：带理由 recorded-literal/INFALLIBLE marker 计数、排除生成/测试/cmd、last-gate note 与测试。
+- **mcp: structure tool results and validate schemas**：MCP：工具参数 schema 校验、structuredContent、verdict/isError、错误 code/retryable/next、无 id 通知静默与测试。
+- **wholeapp: read C# project files for entry points**：analyze C#：递归 csproj 发现、Web/Worker/Exe 入口、注释/条件/排除与覆盖测试。
+- **app: replay capture metadata timeout and recorded cases**：app replay：读取 capture manifest timeout_secs/recorded 顺序、fixture 兼容、校验与集成测试。
+- **feat(profile): wire --hotpath report into the profile CLI**：profile --hotpath：读取 target/hotpath 报告并输出 Markdown/JSON，冲突校验、Cargo package 名推断与 CLI 测试。
+- **app: replay one CLI case and write a deterministic report**：app replay：--case 精确选择/未知列表、确定性 replay-report.md 写入与失败传播测试。
+- **obligations: port bounded Sources reader and Lens load**：obligations Sources/Lens：source case 读取、config/units/new-app 拒绝、Lens load/recorded/explained/gains 与测试。
+- **harness: port install and sealed bench driver handshake**：harness：Install 原子安装/dated 文件、SealedReport 校验、DriverInput/RunBenchDriver/scratch cwd 与测试。
+- **frontdoor: match raw request paths and decode route params**：frontdoor 路由：原始 URI path 匹配、路由后 percent-decode 参数、%2F/%25/catch-all/非法转义与测试。
 - **obligations: port CLI evidence verdicts and CLI gains**：obligations evidence CLI 判定：command/flag/env verdict、window/歧义/未读说明、flag_hit/作用域/子命令遮蔽、candidate JSON、CLI gains 适配与测试。
 - **frontdoor: integrate HTTP fresh, journal, replay and lift**：frontdoor HTTP 全链路：fresh 快照物化、生成 journal/fallback 证据、replay 比较、HTTP lift 状态/文件/幂等与端到端测试。
 - **recording: rehash cases after cases --minimize --write**：recording rehash：RehashCases 更新 recorded-from.json cases/cases_hash 与 minimized 回执、校验 prior/from/dropped 计数、原子写入、cases --minimize --write CLI 接入与测试。

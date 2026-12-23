@@ -507,8 +507,62 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（715 条）
+## 四、让检查本身可信（733 条）
 
+- **obligations: port unit evidence verdicts and error reach**
+  - 源码级迁移：obligations unit evidence：thrown 模板/结果形状、manifest 覆盖、export/class/method 判定、歧义与 error reach 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: report check details, fixes and outcomes**
+  - 源码级迁移：gate 报告：GateCheck detail/fix/owner_options、last-gate outcome 序列化、对齐文本报告、错误修复提示与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: expose manifest fingerprints and roll back failed record settings**
+  - 源码级迁移：recording verify：OriginalDigests 留证、dropped 诊断指引、record 前保存 settings 并在失败时恢复及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: serialize wire, lift and state mutations**
+  - 源码级迁移：frontdoor 锁：进程内+文件锁序列化 scaffold/wire/lift/state，跨进程/并发测试与跨平台实现。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app shadow: honor saved recording timeout and run command**
+  - 源码级迁移：app shadow：默认读取录制 Config.TimeoutSecs/Run，显式 flag 优先、保存值校验与启动/超时测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): report Amdahl ceilings and map hotpath build errors**
+  - 源码级迁移：profile ceiling：Hot.Ceiling/Amdahl 报告、hotpath cargo build error/primary span/类型辅助与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port driver drop accounting and recorded diagnostics**
+  - 源码级迁移：harness：dropped/timed-out 记账、progress 计数、深 JSON recorded 诊断/所有者/surrogate 校验与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry bounded two-layer collections end to end**
+  - 源码级迁移：Go 两层集合：二维 slice、字符串键 map 的 slice/map 组合，analyze/record/scaffold/synth/build/gate 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: integrate modern recording verification**
+  - 源码级迁移：gate verify：现代 recording.Verify 适配、PerExport/Runtime、shrink minimized 回执、audit 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: report reasoned recorded-literal and INFALLIBLE markers**
+  - 源码级迁移：gate escape hatches：带理由 recorded-literal/INFALLIBLE marker 计数、排除生成/测试/cmd、last-gate note 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: structure tool results and validate schemas**
+  - 源码级迁移：MCP：工具参数 schema 校验、structuredContent、verdict/isError、错误 code/retryable/next、无 id 通知静默与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **wholeapp: read C# project files for entry points**
+  - 源码级迁移：analyze C#：递归 csproj 发现、Web/Worker/Exe 入口、注释/条件/排除与覆盖测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: replay capture metadata timeout and recorded cases**
+  - 源码级迁移：app replay：读取 capture manifest timeout_secs/recorded 顺序、fixture 兼容、校验与集成测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): wire --hotpath report into the profile CLI**
+  - 源码级迁移：profile --hotpath：读取 target/hotpath 报告并输出 Markdown/JSON，冲突校验、Cargo package 名推断与 CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: replay one CLI case and write a deterministic report**
+  - 源码级迁移：app replay：--case 精确选择/未知列表、确定性 replay-report.md 写入与失败传播测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded Sources reader and Lens load**
+  - 源码级迁移：obligations Sources/Lens：source case 读取、config/units/new-app 拒绝、Lens load/recorded/explained/gains 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port install and sealed bench driver handshake**
+  - 源码级迁移：harness：Install 原子安装/dated 文件、SealedReport 校验、DriverInput/RunBenchDriver/scratch cwd 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: match raw request paths and decode route params**
+  - 源码级迁移：frontdoor 路由：原始 URI path 匹配、路由后 percent-decode 参数、%2F/%25/catch-all/非法转义与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port CLI evidence verdicts and CLI gains**
   - 源码级迁移：obligations evidence CLI 判定：command/flag/env verdict、window/歧义/未读说明、flag_hit/作用域/子命令遮蔽、candidate JSON、CLI gains 适配与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
