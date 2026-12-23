@@ -32,6 +32,10 @@ type knownDiffBaseline struct {
 	Asserts            *int      `json:"asserts,omitempty"`
 	Ignored            *int      `json:"ignored,omitempty"`
 	PanicRecoveries    *int      `json:"panic_recoveries,omitempty"`
+	// RecordedCases and SourceCases let the next gate notice a recording that shrank. SourceCases
+	// is kept even when zero so the lost-only-source-cases exception can be decided later.
+	RecordedCases *int `json:"recorded_cases,omitempty"`
+	SourceCases   *int `json:"source_cases,omitempty"`
 }
 
 // knownDiffID is the digest of the permission an accepted difference grants: the function and
@@ -138,6 +142,7 @@ func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, acce
 	}
 	entries := len(current)
 	counts := countPortTests(crateDir)
+	recorded, source, hasCases := countRecordedCases(crateDir)
 	baseline := knownDiffBaseline{
 		KnownDiffs:      &entries,
 		KnownDiffIDs:    &current,
@@ -146,6 +151,10 @@ func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, acce
 		Asserts:         &counts.Asserts,
 		Ignored:         &counts.Ignored,
 		PanicRecoveries: &counts.PanicRecoveries,
+	}
+	if hasCases {
+		baseline.RecordedCases = &recorded
+		baseline.SourceCases = &source
 	}
 	if accepted > 0 {
 		baseline.KnownDiffsAccepted = &accepted

@@ -777,18 +777,19 @@ func runDiff(args []string, gate bool) error {
 				flagName = flagName[:i]
 			}
 			switch flagName {
-			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures":
-				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review and JUnit reports belong to gate", flagName)
+			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures", "accept-smaller-recording":
+				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review, recording-shrink acceptance and JUnit reports belong to gate", flagName)
 			}
 		}
 	}
 	var (
-		heldout             *int
-		heldoutSeed         *int64
-		junitFrom           *string
-		junitOut            *string
-		acceptKnownDiffs    *int
-		acceptKnownFailures *int
+		heldout                *int
+		heldoutSeed            *int64
+		junitFrom              *string
+		junitOut               *string
+		acceptKnownDiffs       *int
+		acceptKnownFailures    *int
+		acceptSmallerRecording *bool
 	)
 	if gate {
 		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
@@ -797,6 +798,7 @@ func runDiff(args []string, gate bool) error {
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
 		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
 		acceptKnownFailures = fs.Int("accept-known-failures", 0, "number of entries added to known-failures.txt since the last passing gate; every added case needs this")
+		acceptSmallerRecording = fs.Bool("accept-smaller-recording", false, "accept a recording with fewer cases than at the last passing gate")
 	}
 	parseInterspersedFlags(fs, args)
 	if *floatTolerance > 0 {
@@ -1196,6 +1198,24 @@ func runDiff(args []string, gate bool) error {
 	}
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
+	}
+	// A recording with fewer cases than at the last passing gate makes the port easier to pass.
+	// Losing only cases derived from the source's constants is the one shrink that does not fail;
+	// anything else needs the owner to say so.
+	shrinkReview := checkRecordingShrink(crate, readKnownDiffBaseline(crate), *acceptSmallerRecording)
+	if shrinkReview != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: shrinkReview.Passed})
+		if shrinkReview.Passed {
+			if shrinkReview.Note != "" {
+				auditNotes = append(auditNotes, shrinkReview.Note)
+				if !*asJSON {
+					fmt.Printf("note: %s\n", shrinkReview.Note)
+				}
+			}
+		} else {
+			recordGate(false)
+			return fmt.Errorf("gate: recording: %s", shrinkReview.failureLine())
+		}
 	}
 	// Weakening the port's tests is not a way to pass. A first run has no counts to compare and
 	// saves them only after every other check and the baseline write succeed.
