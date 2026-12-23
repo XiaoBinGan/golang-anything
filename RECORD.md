@@ -507,8 +507,23 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（650 条）
+## 四、让检查本身可信（655 条）
 
+- **gate: fail when the tests baseline disappears after a passing gate**
+  - 源码级迁移：gate missing baseline：测试基线消失检测、LastGate/audit 先验证明、`--accept-missing-baseline <reason>`、diff 拒绝与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry bounded fixed scalar arrays end to end**
+  - 源码级迁移：Go 固定数组：`[N]T`（N 0..8，标量元素）analyze/record/scaffold/synth/gate 支持、--inputs 长度与类型校验及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TS routes and mounts surface chunk**
+  - 源码级迁移：obligations TS routes：Express/Koa/Fastify/Hono 路由/挂载/前缀、raw HTTP servers unresolved、路由引用检测与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: validate Scala --inputs and fix Scala harness quoting**
+  - 源码级迁移：record Scala inputs：整数/浮点/Char/字符串校验与编码、Scala 字面量/JSON 嵌入转义、coverage agent 跳过 scala/ 类及 scala-cli 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **fix: skip generated work state in gate fixture copies**
+  - 源码级迁移：gate fixture 隔离：复制临时测试 crate 时跳过 `work` 与 `.golang-anything` 生成状态，避免历史 gate/audit 污染测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: fail on a recording that shrank**
   - 源码级迁移：gate recording shrink：统计 cases/source cases、基线 tests.json 记录计数、--accept-smaller-recording、source-only 例外、audit/usage 与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

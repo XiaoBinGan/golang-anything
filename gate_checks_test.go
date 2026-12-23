@@ -24,7 +24,7 @@ func copyFixtureTree(t *testing.T, src, dst string) {
 		}
 		target := filepath.Join(dst, rel)
 		if info.IsDir() {
-			if info.Name() == ".golang-anything" {
+			if info.Name() == ".golang-anything" || info.Name() == "work" {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(target, info.Mode().Perm())
@@ -387,7 +387,7 @@ func TestGateReviewsKnownDiffsByIdentityEndToEnd(t *testing.T) {
 			}
 			target := filepath.Join(dst, rel)
 			if info.IsDir() {
-				if info.Name() == ".golang-anything" {
+				if info.Name() == ".golang-anything" || info.Name() == "work" {
 					return filepath.SkipDir
 				}
 				return os.MkdirAll(target, info.Mode().Perm())

@@ -7,6 +7,11 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: fail when the tests baseline disappears after a passing gate**：gate missing baseline：测试基线消失检测、LastGate/audit 先验证明、`--accept-missing-baseline <reason>`、diff 拒绝与测试。
+- **go: carry bounded fixed scalar arrays end to end**：Go 固定数组：`[N]T`（N 0..8，标量元素）analyze/record/scaffold/synth/gate 支持、--inputs 长度与类型校验及测试。
+- **obligations: port bounded TS routes and mounts surface chunk**：obligations TS routes：Express/Koa/Fastify/Hono 路由/挂载/前缀、raw HTTP servers unresolved、路由引用检测与测试。
+- **record: validate Scala --inputs and fix Scala harness quoting**：record Scala inputs：整数/浮点/Char/字符串校验与编码、Scala 字面量/JSON 嵌入转义、coverage agent 跳过 scala/ 类及 scala-cli 端到端测试。
+- **fix: skip generated work state in gate fixture copies**：gate fixture 隔离：复制临时测试 crate 时跳过 `work` 与 `.golang-anything` 生成状态，避免历史 gate/audit 污染测试。
 - **gate: fail on a recording that shrank**：gate recording shrink：统计 cases/source cases、基线 tests.json 记录计数、--accept-smaller-recording、source-only 例外、audit/usage 与端到端测试。
 - **obligations: port bounded TS parseArgs and argv surface chunk**：obligations TS CLI：node:util parseArgs 选项/别名/strict/positionals、process.argv/Bun.argv/Deno.args、commander/yargs 运行时 unresolved 与测试。
 - **record: validate Swift --inputs values and cover the path**：record Swift inputs：整数/无符号宽度、Float/Double 转换、Char/字符串转义、未知导出/参数错误 note、真实 swiftc 端到端测试。
