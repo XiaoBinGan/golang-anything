@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（642 条）
+## 四、让检查本身可信（646 条）
 
+- **gate: baseline Go test counts**
+  - 源码级迁移：gate test counts：Go AST 统计测试函数/断言/skip/recover，tests.json 基线对比、削弱检查、gate/audit 接入与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: support scalar slice and map fields in Go structs**
+  - 源码级迁移：Go structs 字段：一阶 scalar slice/map 字段 analyze→record→scaffold→synth→gate 支持、nil/空/byte64 输入及拒绝测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TS environment surface reader**
+  - 源码级迁移：obligations TS env surfaces：process.env/Bun.env/import.meta.env、process 模块别名/解构、动态读取/写入、Deno.env、子进程 env 转发与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: validate Kotlin --inputs values and cover the path**
+  - 源码级迁移：record Kotlin inputs：整数/范围/Char/字符串/Boolean/Double/Float 转换、字面量转义、--only 与 kotlinc/java 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **record: validate Java --inputs values and cover the path**
   - 源码级迁移：record Java inputs：严格整数/范围/nullable/char/float/decimal 转换、无符号/字符串序列化、跳过错误 note、真实 javac/java 端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

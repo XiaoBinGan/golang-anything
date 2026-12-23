@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: baseline Go test counts**：gate test counts：Go AST 统计测试函数/断言/skip/recover，tests.json 基线对比、削弱检查、gate/audit 接入与测试。
+- **feat: support scalar slice and map fields in Go structs**：Go structs 字段：一阶 scalar slice/map 字段 analyze→record→scaffold→synth→gate 支持、nil/空/byte64 输入及拒绝测试。
+- **obligations: port bounded TS environment surface reader**：obligations TS env surfaces：process.env/Bun.env/import.meta.env、process 模块别名/解构、动态读取/写入、Deno.env、子进程 env 转发与测试。
+- **record: validate Kotlin --inputs values and cover the path**：record Kotlin inputs：整数/范围/Char/字符串/Boolean/Double/Float 转换、字面量转义、--only 与 kotlinc/java 端到端测试。
 - **record: validate Java --inputs values and cover the path**：record Java inputs：严格整数/范围/nullable/char/float/decimal 转换、无符号/字符串序列化、跳过错误 note、真实 javac/java 端到端测试。
 - **profile: report Node frames through source maps**：profile Node source maps：按生成列映射、ignoreList/越界源码过滤、missing map/source 回退、changed_since_build、SourceMaps 报告与 Markdown 测试。
 - **feat(fuzz): ignore answers the original does not reproduce**：fuzz 非确定性：每轮原式双次观测、stableAnswers/同观测比较、错误类/容差/Skip 匹配、Nondeterministic/Dropped 计数与零可比较报错。
