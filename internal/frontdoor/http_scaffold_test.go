@@ -1,0 +1,412 @@
+package frontdoor
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/app"
+)
+
+func buildGeneratedFrontDoor(t *testing.T, dir string) string {
+	t.Helper()
+	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if _, err := os.Stat(goBin); err != nil {
+		goBin = "go"
+	}
+	binary := filepath.Join(t.TempDir(), "frontdoor")
+	cmd := exec.Command(goBin, "build", "-o", binary, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build generated front door: %v\n%s", err, out)
+	}
+	return binary
+}
+
+func TestScaffoldRecordedHTTPServerBuilds(t *testing.T) {
+	repo := t.TempDir()
+	casesDir := app.CasesDir(repo)
+	if err := os.MkdirAll(casesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := app.NewConfig("server")
+	config.Run = []string{"/bin/true"}
+	config.HTTP = json.RawMessage(`{"ready_request":"GET /health","ready_secs":9}`)
+	if err := config.Save(casesDir); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Scaffold(Options{Repo: repo})
+	if err != nil {
+		t.Fatalf("Scaffold HTTP: %v", err)
+	}
+	if out.Kind != AppHTTP || len(out.Routes) != 0 || len(out.Commands) != 0 {
+		t.Fatalf("HTTP outcome = %+v", out)
+	}
+	state, err := LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Kind != AppHTTP || len(state.Commands) != 0 || len(state.Routes) != 0 || len(state.Units) != 0 {
+		t.Fatalf("HTTP state = %+v", state)
+	}
+	for _, gone := range []string{"commands.go", "hooks.go", "hooks_wired.go"} {
+		if _, err := os.Stat(filepath.Join(out.Dir, gone)); !os.IsNotExist(err) {
+			t.Errorf("HTTP scaffold wrote CLI file %s: %v", gone, err)
+		}
+	}
+	mainGo, err := os.ReadFile(filepath.Join(out.Dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mainGo), httpFrontDoorMarker) {
+		t.Fatalf("main.go lacks HTTP marker:\n%s", mainGo)
+	}
+	original, err := os.ReadFile(filepath.Join(out.Dir, "original.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`readyRequest  = "GET /health"`, `readyTimeout  = 9 * time.Second`, `var originalCommand = []string{"/bin/true"}`} {
+		if !strings.Contains(string(original), want) {
+			t.Errorf("original.go missing %q", want)
+		}
+	}
+	buildGeneratedFrontDoor(t, out.Dir)
+}
+
+func TestWireRoutesRewritesGeneratedHTTPGlue(t *testing.T) {
+	repo := t.TempDir()
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:     repo,
+		Run:      []string{"/bin/true"},
+		Name:     "server",
+		Original: "/bin/true",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := WireRoutes(out.Dir,
+		[]string{"GET /users/{id}", "POST /save"},
+		"apiHandler", "example.com/api", "example.com/api/portstore", "Answer"); err != nil {
+		t.Fatalf("WireRoutes: %v", err)
+	}
+	gluePath := filepath.Join(out.Dir, "unit_apiHandler.go")
+	glue, err := os.ReadFile(gluePath)
+	if err != nil {
+		t.Fatalf("generated glue: %v", err)
+	}
+	for _, want := range []string{
+		`func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, params map[string]string)`,
+		"example.com/api/portstore.Answer",
+		"http.StatusNotImplemented",
+	} {
+		if !strings.Contains(string(glue), want) {
+			t.Errorf("glue missing %q:\n%s", want, glue)
+		}
+	}
+	const editMarker = "\n// kept across later wires\n"
+	if err := os.WriteFile(gluePath, append(glue, []byte(editMarker)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := WireRoutes(out.Dir,
+		[]string{"DELETE /users/{id}"}, "apiHandler", "example.com/api", "", ""); err != nil {
+		t.Fatalf("second WireRoutes: %v", err)
+	}
+	glueAfter, err := os.ReadFile(gluePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(glueAfter), editMarker) {
+		t.Fatal("route wiring overwrote edited unit glue")
+	}
+	if _, _, err := WireRoutes(out.Dir, []string{"*"}, "apiHandler", "example.com/api", "", ""); err != nil {
+		t.Fatalf("WireRoutes catch-all: %v", err)
+	}
+	routes, err := os.ReadFile(filepath.Join(out.Dir, httpWiringFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`key: "GET /users/{id}"`,
+		`key: "POST /save"`,
+		`key: "DELETE /users/{id}"`,
+		`key: "*"`,
+		`pattern: regexp.MustCompile("^users/([^/]+)$")`,
+		`names: []string{"id"}`,
+		`glue_apiHandler(w, r, "DELETE /users/{id}", PathParams(r))`,
+		`glue_apiHandler(w, r, "*", PathParams(r))`,
+	} {
+		if !strings.Contains(string(routes), want) {
+			t.Errorf("routes_wired.go missing %q:\n%s", want, routes)
+		}
+	}
+	state, err := LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Units) != 1 || len(state.Units[0].Routes) != 4 {
+		t.Fatalf("state after four route wires = %+v", state.Units)
+	}
+	buildGeneratedFrontDoor(t, out.Dir)
+}
+
+func buildTestOriginalServer(t *testing.T, repo string) string {
+	t.Helper()
+	source := filepath.Join(repo, "original-server.go")
+	body := `package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-From", "original")
+		fmt.Fprintf(w, "original %s %s", r.Method, r.URL.RequestURI())
+	})
+	if err := http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`
+	if err := os.WriteFile(source, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if _, err := os.Stat(goBin); err != nil {
+		goBin = "go"
+	}
+	binary := filepath.Join(repo, "original-server")
+	cmd := exec.Command(goBin, "build", "-o", binary, source)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build original server: %v\n%s", err, out)
+	}
+	return binary
+}
+
+func freeHTTPTestPort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	return port
+}
+
+func frontDoorTestEnv(extra ...string) []string {
+	env := make([]string, 0, len(os.Environ())+len(extra))
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "PORT=") || strings.HasPrefix(entry, "GOLANG_ANYTHING_") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, extra...)
+}
+
+func stopHTTPFrontDoor(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	if cmd == nil || cmd.Process == nil || cmd.ProcessState != nil {
+		return
+	}
+	_ = cmd.Process.Signal(os.Interrupt)
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+	}
+}
+
+func launchHTTPFrontDoor(t *testing.T, binary string, extraEnv ...string) (string, *bytes.Buffer, *exec.Cmd) {
+	t.Helper()
+	port := freeHTTPTestPort(t)
+	cmd := exec.Command(binary)
+	cmd.Env = frontDoorTestEnv(append([]string{"PORT=" + strconv.Itoa(port)}, extraEnv...)...)
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start generated HTTP front door: %v", err)
+	}
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, err := client.Get(base + "/ready")
+		if err == nil {
+			_ = resp.Body.Close()
+			return base, &output, cmd
+		}
+		if time.Now().After(deadline) {
+			stopHTTPFrontDoor(t, cmd)
+			t.Fatalf("generated HTTP front door did not start: %v\n%s", err, output.String())
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func httpTestGet(t *testing.T, url string) (int, string, string) {
+	t.Helper()
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(body), resp.Header.Get("X-From")
+}
+
+func TestGeneratedHTTPFrontDoorProxiesAndDispatchesWiredRoute(t *testing.T) {
+	repo := t.TempDir()
+	original := buildTestOriginalServer(t, repo)
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:         repo,
+		Run:          []string{original},
+		Name:         "server",
+		Original:     original,
+		ReadyRequest: "GET /",
+		ReadyTimeout: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := WireRoutes(out.Dir,
+		[]string{"GET /users/{id}"},
+		"apiHandler", "example.com/api", "example.com/api/portstore", "Answer"); err != nil {
+		t.Fatal(err)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	fallbackLog := filepath.Join(t.TempDir(), "fallback.log")
+
+	base, output, cmd := launchHTTPFrontDoor(t, binary, "GOLANG_ANYTHING_FALLBACK_LOG="+fallbackLog)
+	status, body, from := httpTestGet(t, base+"/elsewhere?q=1")
+	if status != http.StatusOK || body != "original GET /elsewhere?q=1" || from != "original" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("fallback response = %d %q %q\n%s", status, body, from, output.String())
+	}
+	status, body, _ = httpTestGet(t, base+"/users/42")
+	if status != http.StatusNotImplemented || !strings.Contains(body, "glue") {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("unfilled glue response = %d %q\n%s", status, body, output.String())
+	}
+	stopHTTPFrontDoor(t, cmd)
+
+	glue := `package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, params map[string]string) {
+	w.Header().Set("X-From", "go")
+	fmt.Fprintf(w, "go %s %s %s", route, params["id"], r.URL.RawQuery)
+}
+`
+	if err := os.WriteFile(filepath.Join(out.Dir, "unit_apiHandler.go"), []byte(glue), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binary = buildGeneratedFrontDoor(t, out.Dir)
+	base, output, cmd = launchHTTPFrontDoor(t, binary, "GOLANG_ANYTHING_FALLBACK_LOG="+fallbackLog)
+	status, body, from = httpTestGet(t, base+"/users/42?q=1")
+	if status != http.StatusOK || body != "go GET /users/{id} 42 q=1" || from != "go" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("wired route response = %d %q %q\n%s", status, body, from, output.String())
+	}
+	status, body, from = httpTestGet(t, base+"/users/42/extra")
+	if status != http.StatusOK || body != "original GET /users/42/extra" || from != "original" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("unmatched route response = %d %q %q\n%s", status, body, from, output.String())
+	}
+	stopHTTPFrontDoor(t, cmd)
+
+	base, output, cmd = launchHTTPFrontDoor(t, binary,
+		"GOLANG_ANYTHING_FALLBACK_LOG="+fallbackLog,
+		KillSwitch("example.com/api")+"=original")
+	status, body, from = httpTestGet(t, base+"/users/42")
+	if status != http.StatusOK || body != "original GET /users/42" || from != "original" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("kill switch response = %d %q %q\n%s", status, body, from, output.String())
+	}
+	stopHTTPFrontDoor(t, cmd)
+
+	logged, err := os.ReadFile(fallbackLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"GET /elsewhere?q=1", "GET /users/42/extra", "GET /users/42"} {
+		if !strings.Contains(string(logged), line) {
+			t.Errorf("fallback log missing %q:\n%s", line, logged)
+		}
+	}
+	if strings.Contains(string(logged), "GET /users/42?q=1") {
+		t.Errorf("wired request was logged as a fallback:\n%s", logged)
+	}
+}
+
+func TestScaffoldHTTPRefusesRecordedFixedPortAndFreshSnapshots(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		http string
+		want string
+	}{
+		{"fixed port", `{"port":3000}`, "port of its own"},
+		{"fresh snapshots", `{"fresh":["data"]}`, "http.fresh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			casesDir := app.CasesDir(repo)
+			if err := os.MkdirAll(casesDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			config := app.NewConfig("server")
+			config.Run = []string{"/bin/true"}
+			config.HTTP = json.RawMessage(tc.http)
+			if err := config.Save(casesDir); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Scaffold(Options{Repo: repo}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Scaffold error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(repo, Dir)); !os.IsNotExist(err) {
+				t.Fatalf("refused scaffold created %s: %v", Dir, err)
+			}
+		})
+	}
+}
+
+func TestScaffoldHTTPRejectsBadRoutes(t *testing.T) {
+	repo := t.TempDir()
+	if _, err := ScaffoldHTTP(HTTPOptions{Repo: repo, Run: []string{"/bin/true"}, Routes: []string{"FETCH /x"}}); err == nil || !strings.Contains(err.Error(), "method") {
+		t.Fatalf("bad route error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, Dir)); !os.IsNotExist(err) {
+		t.Fatalf("bad route scaffold created %s: %v", Dir, err)
+	}
+}

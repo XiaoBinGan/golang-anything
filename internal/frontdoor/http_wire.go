@@ -125,8 +125,19 @@ func WireRoutes(frontDoor string, routes []string, handlerName, unit, portModule
 	} else {
 		state.Units = append(state.Units, entry)
 	}
+	generated := generatedHTTPFrontDoor(dir)
+	if generated {
+		if _, err := httpRoutesGo(state); err != nil {
+			return "", nil, err
+		}
+	}
 	if err := saveStateDir(dir, state); err != nil {
 		return "", nil, err
+	}
+	if generated {
+		if err := writeHTTPWiring(dir, state, portModule, portFunc); err != nil {
+			return "", nil, err
+		}
 	}
 	return filepath.Join(dir, StateFile), requested, nil
 }

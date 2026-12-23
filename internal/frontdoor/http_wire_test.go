@@ -47,7 +47,7 @@ func TestWireRoutesRegistersHTTPRoutesInState(t *testing.T) {
 	if !reflect.DeepEqual(state.Routes, []string{"GET /recorded"}) {
 		t.Fatalf("recorded routes changed: %v", state.Routes)
 	}
-	for _, name := range []string{"commands.go", "hooks_wired.go"} {
+	for _, name := range []string{"commands.go", "hooks_wired.go", "routes_wired.go", "original.go"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Errorf("route wiring created CLI file %s: %v", name, err)
 		}

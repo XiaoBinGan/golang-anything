@@ -47,6 +47,10 @@ type Outcome struct {
 	Commands []Command `json:"commands"`
 	Files    []string  `json:"files"`
 	Notes    []string  `json:"notes,omitempty"`
+	// Kind is http for a server front door; empty keeps the legacy CLI outcome.
+	Kind AppKind `json:"kind,omitempty"`
+	// Routes are the recorded server routes, as "METHOD /path".
+	Routes []string `json:"routes,omitempty"`
 }
 
 // Scaffold writes the front door and returns what it laid out.
@@ -54,6 +58,9 @@ func Scaffold(opts Options) (Outcome, error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
 		return Outcome{}, err
+	}
+	if out, isHTTP, err := recordedHTTPScaffold(repo, opts); isHTTP {
+		return out, err
 	}
 	evidence, err := app.Recorded(repo)
 	if err != nil {

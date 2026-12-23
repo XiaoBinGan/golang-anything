@@ -4623,11 +4623,19 @@ func runFrontDoorNew(scope string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Front door for `%s` in %s (%d recorded commands):\n", res.Original, res.Dir, len(res.Commands))
+	if res.Kind == frontdoor.AppHTTP {
+		fmt.Printf("HTTP front door for `%s` in %s (%d recorded routes):\n", res.Original, res.Dir, len(res.Routes))
+	} else {
+		fmt.Printf("Front door for `%s` in %s (%d recorded commands):\n", res.Original, res.Dir, len(res.Commands))
+	}
 	for _, f := range res.Files {
 		fmt.Printf("  %s\n", f)
 	}
-	fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
+	if res.Kind == frontdoor.AppHTTP {
+		fmt.Println("Next: `golang-anything front-door wire --route … --port … --call … <dir>`, edit the unit glue it creates, then build it.")
+	} else {
+		fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
+	}
 	_ = audit.Append(fs.Arg(0), "front-door-new", "ok", res.Dir)
 	return nil
 }

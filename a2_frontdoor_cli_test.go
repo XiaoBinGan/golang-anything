@@ -586,3 +586,32 @@ func TestFrontDoorWireHelpDocumentsLibraryUnitFlags(t *testing.T) {
 		t.Errorf("usage missing library wire synopsis")
 	}
 }
+
+func TestFrontDoorNewReportsRecordedHTTPServer(t *testing.T) {
+	repo := t.TempDir()
+	cases := filepath.Join(repo, "golang-anything-cases")
+	if err := os.MkdirAll(cases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := `{"schema":"golang-anything/app-cases@1","name":"server","run":["/bin/true"],"timeout_secs":30,"http":{"ready_request":"GET /health"}}`
+	if err := os.WriteFile(filepath.Join(cases, "golang-anything.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := runFrontDoorCaptured(t, "new", repo)
+	if err != nil {
+		t.Fatalf("front-door new for HTTP: %v stderr=%q", err, errOut)
+	}
+	if !strings.Contains(out, "HTTP front door") || !strings.Contains(out, "--route") {
+		t.Fatalf("HTTP new output = %q", out)
+	}
+	state, err := frontdoor.LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Kind != frontdoor.AppHTTP || len(state.Commands) != 0 {
+		t.Fatalf("HTTP state after CLI new = %+v", state)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "go-app", "original.go")); err != nil {
+		t.Fatalf("CLI new did not write the HTTP runtime: %v", err)
+	}
+}
