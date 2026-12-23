@@ -73,6 +73,44 @@ type PprofInfo struct {
 	Warnings   []string `json:"warnings"`
 }
 
+// ChildAdvice is what to do instead of porting when most of the time goes to waiting on
+// child processes: the same work in the target language still waits.
+const ChildAdvice = "Porting code will not speed this up: keep one long-lived process open, batch the commands, or call the API directly."
+
+// MostlyWaits reports whether most of the function's inclusive time is spent waiting on
+// synchronous child processes. Such a function is not a useful port target.
+func (h Hot) MostlyWaits() bool {
+	return h.ChildPct != nil && *h.ChildPct >= 50
+}
+
+// ChildSummary describes the share of the whole run spent waiting on synchronous child
+// processes, or returns an empty string when that share is below one percent. Per-call sites
+// are not retained by this port, so the summary has no command or caller details.
+func (r Report) ChildSummary() string {
+	if r.ChildPct < 1 {
+		return ""
+	}
+	return fmt.Sprintf("%.0f%% of the run waits on child processes.", r.ChildPct)
+}
+
+// childWaitNotes warns when hot functions mostly wait on child processes, taking at most three
+// names so a long report stays readable.
+func childWaitNotes(hot []Hot) []string {
+	var names []string
+	for _, h := range hot {
+		if h.MostlyWaits() {
+			names = append(names, "`"+h.Function+"`")
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if len(names) > 3 {
+		names = names[:3]
+	}
+	return []string{fmt.Sprintf("Most of the time of %s goes to waiting on child processes: porting does not shorten a wait.", strings.Join(names, ", "))}
+}
+
 // goTestWorkload recognizes the live Go runner. Go has no profiler to attach from outside, so
 // the workload must be `go test`; the runner inserts -cpuprofile before the other test arguments.
 func goTestWorkload(command []string) (bool, error) {
@@ -314,6 +352,7 @@ func Run(opts Options) (Report, error) {
 		rep.Seconds = elapsed
 		rep.Written = goProfilePath
 		annotateUnits(repo, &rep, opts.Top)
+		rep.Notes = append(rep.Notes, childWaitNotes(rep.Hot)...)
 		return rep, nil
 	}
 	if isJava || isScala {
@@ -407,6 +446,7 @@ func Run(opts Options) (Report, error) {
 	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps, ChildPct: childPct}
 	rep.Notes = append(rep.Notes, sourceMapNotes(sourceMaps)...)
 	annotateUnits(repo, &rep, opts.Top)
+	rep.Notes = append(rep.Notes, childWaitNotes(rep.Hot)...)
 	return rep, nil
 }
 
@@ -610,6 +650,9 @@ func profileCallerAdvice(byFile map[string]analyze.Unit, h *Hot) string {
 // then the caller that pays for most of the function, then whether the export can cross the bridge.
 // Sampled CPU reports use a distinct sentence because they have no call counts or wall-clock waits.
 func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool) string {
+	if h.MostlyWaits() {
+		return fmt.Sprintf("Hot, but %.0f%% of its time waits on child processes. %s", *h.ChildPct, ChildAdvice)
+	}
 	if isProfileTopLevel(h.Function, h.Line) {
 		return "The file's top level: nothing calls it and there is nothing to port. See the functions it calls."
 	}
@@ -749,12 +792,18 @@ func (r Report) Markdown() string {
 		}
 		b.WriteString("\n")
 	}
+	writeChildProcesses := func() {
+		if summary := r.ChildSummary(); summary != "" {
+			fmt.Fprintf(&b, "\n## Child processes\n\n%s %s\n", summary, ChildAdvice)
+		}
+	}
 	if len(r.Hot) == 0 {
 		if r.Pprof != nil && r.TotalMS > 0 {
 			b.WriteString("No hot function to port: no sampled function reached 1% of CPU time in the repository's own code.\n")
 		} else {
 			b.WriteString("Nothing in the repository ran: the workload never reached its own code.\n")
 		}
+		writeChildProcesses()
 		for _, n := range r.Notes {
 			fmt.Fprintf(&b, "note: %s\n", n)
 		}
@@ -797,6 +846,7 @@ func (r Report) Markdown() string {
 			fmt.Fprintf(&b, "\nHot-path nesting is unproven: %s\n", esc(r.Nesting.Reason))
 		}
 	}
+	writeChildProcesses()
 	var advice strings.Builder
 	seen := map[string]bool{}
 	for _, h := range r.Hot {
