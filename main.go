@@ -848,9 +848,10 @@ func runDiff(args []string, gate bool) error {
 		return nil
 	}
 	var known map[string]string
+	var knownIDs []string
 	var err error
 	if gate {
-		known, err = loadKnownDiffs(crate)
+		known, knownIDs, err = loadKnownDiffState(crate)
 		if err != nil {
 			return err
 		}
@@ -1062,10 +1063,13 @@ func runDiff(args []string, gate bool) error {
 		audit.GateCheck{Name: "panics", Passed: checks.Panicked == 0},
 	)
 	// More than a tenth of the cases accepted as known differences is a different port, not an
-	// intended change. The count-only slice of upstream's accepted-diffs check requires the owner
-	// to name how many entries were reviewed; review-by-identity since the last passing gate is
-	// not tracked by this Go gate.
-	acceptedReview := checkAcceptedDiffs(crate, len(known), acceptedKnown, out.Cases, *acceptKnownDiffs)
+	// intended change. Entries added since the last passing gate need review even when their
+	// share stays small: replacing an accepted call must not inherit the earlier decision.
+	acceptedReview := checkAcceptedDiffs(crate, knownIDs, acceptedKnown, out.Cases, *acceptKnownDiffs)
+	bankedAcceptedKnown := 0
+	if acceptedReview != nil && (*acceptKnownDiffs > 0 || acceptedKnown > out.Cases/10) {
+		bankedAcceptedKnown = acceptedKnown
+	}
 	if acceptedReview != nil {
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "accepted diffs", Passed: acceptedReview.Passed})
 		if acceptedReview.Passed && *acceptKnownDiffs > 0 {
@@ -1159,6 +1163,11 @@ func runDiff(args []string, gate bool) error {
 	}
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
+	}
+	if err := saveKnownDiffBaseline(crate, knownIDs, bankedAcceptedKnown); err != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
+		recordGate(false)
+		return fmt.Errorf("gate: tests baseline: %w", err)
 	}
 	if !*asJSON {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
@@ -4670,6 +4679,38 @@ type knownDiff struct {
 
 // loadKnownDiffs reads known-diffs.json, or returns nil when the crate has none.
 func loadKnownDiffs(crateDir string) (map[string]string, error) {
+	entries, err := loadKnownDiffEntries(crateDir)
+	if err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		return nil, nil
+	}
+	out := make(map[string]string, len(entries))
+	for _, d := range entries {
+		out[diff.CallKey(d.Fn, d.Args)] = d.Why
+	}
+	return out, nil
+}
+
+// loadKnownDiffState reads each accepted difference once, returning both the call lookup the
+// replay uses and the reason-independent permission identities the review baseline records.
+func loadKnownDiffState(crateDir string) (map[string]string, []string, error) {
+	entries, err := loadKnownDiffEntries(crateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	known := make(map[string]string, len(entries))
+	ids := make([]string, 0, len(entries))
+	for _, d := range entries {
+		known[diff.CallKey(d.Fn, d.Args)] = d.Why
+		ids = append(ids, knownDiffID(d))
+	}
+	sort.Strings(ids)
+	return known, ids, nil
+}
+
+func loadKnownDiffEntries(crateDir string) ([]knownDiff, error) {
 	raw, err := os.ReadFile(filepath.Join(crateDir, "known-diffs.json"))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -4697,7 +4738,8 @@ func loadKnownDiffs(crateDir string) (map[string]string, error) {
 		}
 		return nil, fmt.Errorf("known-diffs.json: %w", err)
 	}
-	out := map[string]string{}
+	entries := make([]knownDiff, 0, len(rawList))
+	seen := map[string]bool{}
 	for _, d := range rawList {
 		if d.Fn == nil || strings.TrimSpace(*d.Fn) == "" {
 			return nil, fmt.Errorf("known-diffs.json: an entry has no fn")
@@ -4709,12 +4751,13 @@ func loadKnownDiffs(crateDir string) (map[string]string, error) {
 			return nil, fmt.Errorf("known-diffs.json: the entry for %s has no why", *d.Fn)
 		}
 		key := diff.CallKey(*d.Fn, *d.Args)
-		if _, dup := out[key]; dup {
+		if seen[key] {
 			return nil, fmt.Errorf("known-diffs.json: duplicate entry for %s", *d.Fn)
 		}
-		out[key] = *d.Why
+		seen[key] = true
+		entries = append(entries, knownDiff{Fn: *d.Fn, Args: *d.Args, Why: *d.Why})
 	}
-	return out, nil
+	return entries, nil
 }
 
 // coverageUnitPath resolves the recorded unit id (manifest.unit, relative to the repository root) by walking

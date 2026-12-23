@@ -60,8 +60,8 @@ func writeWhole(path string, raw []byte) error {
 	return werr
 }
 
-// Save writes value as pretty JSON atomically. A write failure is reported as a warning and false.
-func Save(crateDir, rel string, value any) bool {
+// Write writes value as pretty JSON atomically and returns any failure to the caller.
+func Write(crateDir, rel string, value any) error {
 	path := filepath.Join(crateDir, rel)
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err == nil {
@@ -69,7 +69,15 @@ func Save(crateDir, rel string, value any) bool {
 		err = writeWhole(path, raw)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %s was not written: %v\n", path, err)
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
+}
+
+// Save writes value as pretty JSON atomically. A write failure is reported as a warning and false.
+func Save(crateDir, rel string, value any) bool {
+	if err := Write(crateDir, rel, value); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 		return false
 	}
 	return true

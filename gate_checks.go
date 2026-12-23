@@ -1,17 +1,124 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
+	"github.com/XiaoBinGan/golang-anything/internal/state"
 )
 
-// acceptedDiffReview is the bounded Go port of upstream gate.rs's accepted-diffs check. Each
-// entry in known-diffs.json turns one recorded case that differs into a match, so the entries are
+// knownDiffBaselineFile holds the part of upstream's tests baseline needed to review accepted
+// differences by identity. It lives beside this Go port's other per-crate state.
+const knownDiffBaselineFile = ".golang-anything/tests.json"
+
+// knownDiffBaseline mirrors the known-difference fields of upstream's TestCounts. The pointer
+// fields distinguish an older baseline that counted entries but did not identify them from one
+// that reviewed an empty list.
+type knownDiffBaseline struct {
+	KnownDiffs         *int      `json:"known_diffs,omitempty"`
+	KnownDiffIDs       *[]string `json:"known_diff_ids,omitempty"`
+	KnownDiffsAccepted *int      `json:"known_diffs_accepted,omitempty"`
+}
+
+// knownDiffID is the digest of the permission an accepted difference grants: the function and
+// arguments, and nothing else. Reordering entries or editing the reason leaves it unchanged;
+// changing a call produces a new identity even when the list length stays the same.
+func knownDiffID(d knownDiff) string {
+	permission, _ := json.Marshal([]any{d.Fn, d.Args})
+	sum := sha256.Sum256(permission)
+	return hex.EncodeToString(sum[:])
+}
+
+// loadKnownDiffIDs reads the identities of the calls currently accepted in known-diffs.json.
+func loadKnownDiffIDs(crateDir string) ([]string, error) {
+	entries, err := loadKnownDiffEntries(crateDir)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, d := range entries {
+		ids = append(ids, knownDiffID(d))
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// readKnownDiffBaseline follows upstream's tests_baseline: a missing or malformed file is no
+// baseline. Every current entry then needs review, so failing closed does not require trusting
+// the damaged state.
+func readKnownDiffBaseline(crateDir string) *knownDiffBaseline {
+	raw, err := os.ReadFile(filepath.Join(crateDir, filepath.FromSlash(knownDiffBaselineFile)))
+	if err != nil {
+		return nil
+	}
+	var baseline knownDiffBaseline
+	if json.Unmarshal(raw, &baseline) != nil {
+		return nil
+	}
+	return &baseline
+}
+
+// knownDiffsAdded counts current identities not matched one-for-one by the baseline. Duplicates
+// are retained: adding a second copy of a reviewed entry is still another permission.
+func knownDiffsAdded(current []string, baseline *knownDiffBaseline) int {
+	if baseline == nil || baseline.KnownDiffIDs == nil {
+		return len(current)
+	}
+	remaining := make(map[string]int, len(*baseline.KnownDiffIDs))
+	for _, id := range *baseline.KnownDiffIDs {
+		remaining[id]++
+	}
+	added := 0
+	for _, id := range current {
+		if remaining[id] > 0 {
+			remaining[id]--
+		} else {
+			added++
+		}
+	}
+	return added
+}
+
+// saveKnownDiffBaseline records the identities the passing gate reviewed. It re-reads the file
+// first, as upstream does, so an edit made while the gate ran is not silently banked.
+func saveKnownDiffBaseline(crateDir string, reviewed []string, accepted int) error {
+	current, err := loadKnownDiffIDs(crateDir)
+	if err != nil {
+		return err
+	}
+	same := len(current) == len(reviewed)
+	if same {
+		for i := range current {
+			if current[i] != reviewed[i] {
+				same = false
+				break
+			}
+		}
+	}
+	if !same {
+		return fmt.Errorf("known-diffs.json changed while gate was running; review the changes and rerun gate")
+	}
+	entries := len(current)
+	baseline := knownDiffBaseline{KnownDiffs: &entries, KnownDiffIDs: &current}
+	if accepted > 0 {
+		baseline.KnownDiffsAccepted = &accepted
+	}
+	return state.Write(crateDir, knownDiffBaselineFile, baseline)
+}
+
+// acceptedDiffReview is the Go port of upstream gate.rs's accepted-diffs check. Each entry in
+// known-diffs.json turns one recorded case that differs into a match, so the entries are
 // decisions a person must be able to name.
 type acceptedDiffReview struct {
 	Entries      int
+	Added        int
 	Accepted     int
 	Total        int
 	Named        int
@@ -20,13 +127,12 @@ type acceptedDiffReview struct {
 	OwnerOptions string
 }
 
-// checkAcceptedDiffs applies the share rule upstream uses: more than a tenth of the recorded
-// cases may not be accepted as known differences unless the owner names that many entries with
-// --accept-known-diffs. Unlike upstream's reviewed_diffs_check, this Go gate has no tests baseline
-// with known-difference identities, so entries newly added since the last passing gate are not
-// detected here. A crate with no entries has nothing to review and gets no check.
-func checkAcceptedDiffs(crateDir string, entries, accepted, total, named int) *acceptedDiffReview {
-	if entries <= 0 {
+// checkAcceptedDiffs applies both upstream review rules: entries added since the last passing
+// gate need review even when their share is small, and more than a tenth of the recorded cases
+// needs the owner to name that many entries. A missing baseline makes every entry new.
+func checkAcceptedDiffs(crateDir string, ids []string, accepted, total, named int) *acceptedDiffReview {
+	entries := len(ids)
+	if entries == 0 {
 		return nil
 	}
 	if accepted < 0 {
@@ -35,45 +141,82 @@ func checkAcceptedDiffs(crateDir string, entries, accepted, total, named int) *a
 	if total < 0 {
 		total = 0
 	}
-	kind := "known differences"
-	if accepted == 1 {
-		kind = "a known difference"
+	baseline := readKnownDiffBaseline(crateDir)
+	added := knownDiffsAdded(ids, baseline)
+	before := 0
+	if baseline != nil && added == 0 && baseline.KnownDiffsAccepted != nil {
+		before = *baseline.KnownDiffsAccepted
 	}
-	entryWord := "entries"
-	if entries == 1 {
-		entryWord = "entry"
-	}
-	detail := fmt.Sprintf(
-		"%d of %d cases accepted as %s, %d %s in known-diffs.json",
-		accepted, total, kind, entries, entryWord,
-	)
-	if named > 0 {
-		detail += fmt.Sprintf("; %d named by --accept-known-diffs", named)
-	}
+	addedFails := added > named
+	shareFails := accepted > total/10 && accepted > max(named, before)
 	review := &acceptedDiffReview{
 		Entries:  entries,
+		Added:    added,
 		Accepted: accepted,
 		Total:    total,
 		Named:    named,
-		Passed:   true,
-		Detail:   detail,
+		Passed:   !addedFails && !shareFails,
 	}
-	if accepted > total/10 && accepted > named {
+	if review.Passed {
+		kind := "known differences"
+		if accepted == 1 {
+			kind = "a known difference"
+		}
+		entryWord := "entries"
+		if entries == 1 {
+			entryWord = "entry"
+		}
+		review.Detail = fmt.Sprintf(
+			"%d of %d cases accepted as %s, %d %s in known-diffs.json",
+			accepted, total, kind, entries, entryWord,
+		)
+		if named > 0 {
+			review.Detail += fmt.Sprintf("; %d named by --accept-known-diffs", named)
+		}
+		return review
+	}
+	var problems []string
+	if addedFails {
+		reason := ""
+		if baseline == nil {
+			reason = " (there is no baseline, so every entry counts)"
+		} else if baseline.KnownDiffIDs == nil {
+			reason = " (the old baseline did not identify the entries, so review them once)"
+		}
+		word := "entries were"
+		if added == 1 {
+			word = "entry was"
+		}
+		problems = append(problems, fmt.Sprintf(
+			"%d %s added to known-diffs.json since the last passing gate%s: each one makes a case that differs count as a match",
+			added, word, reason,
+		))
+	}
+	if shareFails {
 		denominator := total
 		if denominator < 1 {
 			denominator = 1
 		}
 		percent := accepted * 100 / denominator
-		review.Passed = false
-		review.Detail = fmt.Sprintf(
+		problems = append(problems, fmt.Sprintf(
 			"%d of %d recorded cases (%d%%) are accepted as known differences, more than a tenth: that is a different port, not an intended change",
 			accepted, total, percent,
-		)
-		review.OwnerOptions = fmt.Sprintf(
-			"read them, and if they are meant, run `golang-anything gate %s --accept-known-diffs %d`",
-			app.CLIPath(crateDir), accepted,
-		)
+		))
 	}
+	needed := 0
+	switch {
+	case addedFails && shareFails:
+		needed = max(added, accepted)
+	case addedFails:
+		needed = added
+	case shareFails:
+		needed = accepted
+	}
+	review.Detail = strings.Join(problems, "\n")
+	review.OwnerOptions = fmt.Sprintf(
+		"read them, and if they are meant, run `golang-anything gate %s --accept-known-diffs %d`",
+		app.CLIPath(crateDir), needed,
+	)
 	return review
 }
 
