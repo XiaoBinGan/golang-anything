@@ -51,6 +51,7 @@ type ShadowCLI struct {
 	Requests       int
 	RequestsSet    bool
 	Timeout        time.Duration
+	TimeoutSet     bool
 	Keep           bool
 	JSON           bool
 
@@ -72,7 +73,8 @@ type ShadowOptions struct {
 	SampleEvery int
 	// Requests stops after this many parsed requests. Zero means until Context ends.
 	Requests int
-	// Timeout bounds one exchange and process startup. Zero means ShadowDefaultTimeout.
+	// Timeout bounds one exchange and process startup. Zero uses the saved recording's
+	// timeout_secs when available and ShadowDefaultTimeout otherwise.
 	Timeout time.Duration
 	// Keep appends mismatching requests to shadow/inputs.jsonl with credential headers removed.
 	Keep bool
@@ -249,7 +251,7 @@ func ParseShadowFlags(args []string) (ShadowCLI, error) {
 			if err := timeout.Set(v); err != nil {
 				return ShadowCLI{}, err
 			}
-			cli.Timeout = timeout.value
+			cli.Timeout, cli.TimeoutSet = timeout.value, true
 		case "keep":
 			v, err := boolean()
 			if err != nil {
@@ -295,14 +297,14 @@ func ParseShadowFlags(args []string) (ShadowCLI, error) {
 	return cli, nil
 }
 
-// RunShadowCLI parses flags and runs Shadow. The caller uses ShadowCLI.JSON (via
-// ParseShadowFlags) to choose JSON output; the backend itself never writes to stdout.
-func RunShadowCLI(args []string) (ShadowOutcome, error) {
-	cli, err := ParseShadowFlags(args)
-	if err != nil {
-		return ShadowOutcome{}, err
+// shadowOptions converts parsed flags to backend options. An omitted --timeout stays zero so
+// Shadow can apply the recording's timeout_secs, as the upstream command does.
+func (cli ShadowCLI) shadowOptions() ShadowOptions {
+	timeout := cli.Timeout
+	if !cli.TimeoutSet {
+		timeout = 0
 	}
-	return Shadow(ShadowOptions{
+	return ShadowOptions{
 		Repo:        cli.Repo,
 		Build:       cli.Build,
 		Upstream:    cli.Upstream,
@@ -310,9 +312,19 @@ func RunShadowCLI(args []string) (ShadowOutcome, error) {
 		PathPrefix:  cli.PathPrefix,
 		SampleEvery: cli.SampleEvery,
 		Requests:    cli.Requests,
-		Timeout:     cli.Timeout,
+		Timeout:     timeout,
 		Keep:        cli.Keep,
-	}, nil)
+	}
+}
+
+// RunShadowCLI parses flags and runs Shadow. The caller uses ShadowCLI.JSON (via
+// ParseShadowFlags) to choose JSON output; the backend itself never writes to stdout.
+func RunShadowCLI(args []string) (ShadowOutcome, error) {
+	cli, err := ParseShadowFlags(args)
+	if err != nil {
+		return ShadowOutcome{}, err
+	}
+	return Shadow(cli.shadowOptions(), nil)
 }
 
 type shadowProcess struct {
@@ -395,41 +407,55 @@ func (p *shadowProcess) stop() {
 	}
 }
 
-// savedShadowOriginal reads the command recorded by `app record`. The existing recording saves
-// command and args in meta.json; run is accepted as a shell-split command for future recordings.
+// savedShadowOriginal reads the command recorded by `app record`. The legacy meta.json saves
+// command and args; a recording made by the current config keeps run as a command array. When
+// meta.json is absent, run is the saved original so a recording made without the legacy metadata
+// can still start its server.
 func savedShadowOriginal(repo string) ([]string, error) {
 	path := filepath.Join(CasesDir(repo), "meta.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("no --upstream and no saved original at %s: %w", path, err)
-	}
-	var meta struct {
-		Command string          `json:"command"`
-		Args    []string        `json:"args"`
-		Run     json.RawMessage `json:"run"`
-	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return nil, fmt.Errorf("reading saved original %s: %w", path, err)
-	}
-	if len(meta.Run) > 0 && string(meta.Run) != "null" {
-		var line string
-		if json.Unmarshal(meta.Run, &line) == nil {
-			argv, err := SplitShadowCommand(line)
-			if err != nil {
-				return nil, err
+	raw, metaErr := os.ReadFile(path)
+	if metaErr == nil {
+		var meta struct {
+			Command string          `json:"command"`
+			Args    []string        `json:"args"`
+			Run     json.RawMessage `json:"run"`
+		}
+		if err := json.Unmarshal(raw, &meta); err != nil {
+			return nil, fmt.Errorf("reading saved original %s: %w", path, err)
+		}
+		if len(meta.Run) > 0 && string(meta.Run) != "null" {
+			var line string
+			if json.Unmarshal(meta.Run, &line) == nil {
+				argv, err := SplitShadowCommand(line)
+				if err != nil {
+					return nil, err
+				}
+				return argv, nil
 			}
-			return argv, nil
+			var argv []string
+			if json.Unmarshal(meta.Run, &argv) == nil && len(argv) > 0 {
+				return argv, nil
+			}
+			return nil, fmt.Errorf("saved original %s has an invalid run command", path)
 		}
-		var argv []string
-		if json.Unmarshal(meta.Run, &argv) == nil && len(argv) > 0 {
-			return argv, nil
+		if meta.Command != "" {
+			return append([]string{meta.Command}, meta.Args...), nil
 		}
-		return nil, fmt.Errorf("saved original %s has an invalid run command", path)
+	} else if !errors.Is(metaErr, os.ErrNotExist) {
+		return nil, fmt.Errorf("no --upstream and no saved original at %s: %w", path, metaErr)
 	}
-	if meta.Command == "" {
-		return nil, fmt.Errorf("saved original %s has no command", path)
+
+	config, err := LoadConfig(repo)
+	if err != nil {
+		return nil, err
 	}
-	return append([]string{meta.Command}, meta.Args...), nil
+	if config != nil && len(config.Run) > 0 {
+		return append([]string(nil), config.Run...), nil
+	}
+	if metaErr != nil {
+		return nil, fmt.Errorf("no --upstream and no saved original at %s: %w", path, metaErr)
+	}
+	return nil, fmt.Errorf("saved original %s has no command", path)
 }
 
 func validShadowUpstreamSyntax(text string) bool {
@@ -884,6 +910,29 @@ func (r *shadowRun) handle(client net.Conn) error {
 	return r.addMismatch(failure, req)
 }
 
+// shadowEffectiveTimeout chooses the exchange timeout. An explicit backend option wins; a zero
+// option uses the saved recording's timeout_secs, and a repository without a recording keeps the
+// package default. An explicit saved zero is invalid, matching upstream's 1-second minimum.
+func shadowEffectiveTimeout(option time.Duration, config *Config) (time.Duration, error) {
+	if option < 0 {
+		return 0, errors.New("--timeout must not be negative")
+	}
+	if option > 0 {
+		return option, nil
+	}
+	if config == nil {
+		return ShadowDefaultTimeout, nil
+	}
+	if config.TimeoutSecs == 0 {
+		return 0, errors.New("--timeout must be at least 1 second (saved timeout_secs in golang-anything.json is 0)")
+	}
+	const maxSeconds = uint64((1<<63 - 1) / int64(time.Second))
+	if config.TimeoutSecs > maxSeconds {
+		return 0, fmt.Errorf("saved timeout_secs %d is too large", config.TimeoutSecs)
+	}
+	return time.Duration(config.TimeoutSecs) * time.Second, nil
+}
+
 // Shadow runs a serial HTTP/1.x shadow proxy on 127.0.0.1. It returns when the request limit is
 // reached, the context is cancelled, or a startup/recording error occurs.
 func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, error) {
@@ -904,17 +953,10 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 	if opts.SampleEvery < 0 {
 		return outcome, errors.New("--sample-every must be at least 1")
 	}
-	if opts.Timeout < 0 {
-		return outcome, errors.New("--timeout must not be negative")
-	}
 	if opts.PathPrefix != "" {
 		if err := validateShadowPrefix(opts.PathPrefix); err != nil {
 			return outcome, err
 		}
-	}
-	timeout := opts.Timeout
-	if timeout == 0 {
-		timeout = ShadowDefaultTimeout
 	}
 	repo := opts.Repo
 	if repo == "" {
@@ -935,6 +977,10 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 		return outcome, err
 	}
 	normalize, err := NewOutputNormalizer(config)
+	if err != nil {
+		return outcome, err
+	}
+	timeout, err := shadowEffectiveTimeout(opts.Timeout, config)
 	if err != nil {
 		return outcome, err
 	}

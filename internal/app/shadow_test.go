@@ -47,6 +47,9 @@ func TestShadowHelper(t *testing.T) {
 	}
 	mode := os.Args[sep+1]
 	extra := os.Args[sep+2:]
+	if mode == "slow" {
+		time.Sleep(3 * time.Second)
+	}
 	if mode == "exit" {
 		os.Exit(5)
 	}
@@ -566,6 +569,104 @@ func TestShadowStartsSavedOriginalWithPort(t *testing.T) {
 	}
 }
 
+func TestShadowUsesSavedRecordingTimeout(t *testing.T) {
+	repo := t.TempDir()
+	casesDir := filepath.Join(repo, Dir)
+	if err := os.MkdirAll(casesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config, err := json.Marshal(map[string]any{
+		"schema":       ConfigSchema,
+		"name":         "server",
+		"run":          []string{"server"},
+		"timeout_secs": 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(casesDir, ConfigFile), config, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err = Shadow(ShadowOptions{
+		Repo:     repo,
+		Build:    shadowBuild(t, "slow"),
+		Upstream: "127.0.0.1:1",
+		Context:  ctx,
+	}, nil)
+	elapsed := time.Since(started)
+	if err == nil || !strings.Contains(err.Error(), "within 1s") {
+		t.Fatalf("shadow timeout = %v, want the saved one-second timeout", err)
+	}
+	if elapsed >= 2500*time.Millisecond {
+		t.Fatalf("shadow used %s, want the saved one-second timeout instead of the default", elapsed)
+	}
+}
+
+func TestShadowStartsSavedOriginalFromConfig(t *testing.T) {
+	repo := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	casesDir := filepath.Join(repo, Dir)
+	if err := os.MkdirAll(casesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config, err := json.Marshal(map[string]any{
+		"schema":       ConfigSchema,
+		"name":         "server",
+		"run":          []string{exe, "-test.run=^TestShadowHelper$", "--", "ok"},
+		"timeout_secs": 5,
+		"http":         map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(casesDir, ConfigFile), config, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	session := startShadowSession(t, ShadowOptions{
+		Repo:     repo,
+		Build:    shadowBuild(t, "ok"),
+		Requests: 1,
+		Timeout:  5 * time.Second,
+	})
+	status, body, _ := shadowDo(t, shadowClient(), session.addr, "GET", "/saved-config-original", nil, "")
+	if status != 200 || string(body) != shadowOKBody {
+		t.Fatalf("saved config original answer = %d %q", status, body)
+	}
+	outcome := session.finish(t)
+	if outcome.Compared != 1 || outcome.Matched != 1 || outcome.OriginalErrors != 0 {
+		t.Fatalf("unexpected outcome: %+v", outcome)
+	}
+}
+
+func TestShadowEffectiveTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		option  time.Duration
+		config  *Config
+		want    time.Duration
+		wantErr bool
+	}{
+		{"no recording keeps default", 0, nil, ShadowDefaultTimeout, false},
+		{"saved timeout", 0, &Config{TimeoutSecs: 7}, 7 * time.Second, false},
+		{"explicit option wins", 250 * time.Millisecond, &Config{TimeoutSecs: 7}, 250 * time.Millisecond, false},
+		{"saved zero is rejected", 0, &Config{TimeoutSecs: 0}, 0, true},
+		{"negative option", -time.Second, nil, 0, true},
+		{"saved timeout overflow", 0, &Config{TimeoutSecs: ^uint64(0)}, 0, true},
+	} {
+		got, err := shadowEffectiveTimeout(tc.option, tc.config)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("%s: timeout = %s, err = %v; want %s, error=%v", tc.name, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
 func TestParseShadowFlagsAndJSON(t *testing.T) {
 	cli, err := ParseShadowFlags([]string{
 		"repo", "--build", `python3 -I "server path.py"`,
@@ -586,9 +687,15 @@ func TestParseShadowFlagsAndJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default parse: %v", err)
 	}
-	if defaults.Repo != "." || defaults.Timeout != ShadowDefaultTimeout || defaults.Listen != 0 ||
+	if defaults.Repo != "." || defaults.Timeout != ShadowDefaultTimeout || defaults.TimeoutSet || defaults.Listen != 0 ||
 		defaults.SampleEvery != 0 || defaults.Requests != 0 || defaults.Keep || defaults.JSON {
 		t.Fatalf("unexpected defaults: %+v", defaults)
+	}
+	if got := defaults.shadowOptions().Timeout; got != 0 {
+		t.Fatalf("omitted --timeout reached backend as %s; want zero to select the saved recording timeout", got)
+	}
+	if !cli.TimeoutSet || cli.shadowOptions().Timeout != 1500*time.Millisecond {
+		t.Fatalf("explicit --timeout was not forwarded: %+v", cli.shadowOptions())
 	}
 	interleaved, err := ParseShadowFlags([]string{"--build", "server", "repo2", "--timeout=250ms"})
 	if err != nil || interleaved.Repo != "repo2" || interleaved.Timeout != 250*time.Millisecond {
