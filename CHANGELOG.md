@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: fail on a recording that shrank**：gate recording shrink：统计 cases/source cases、基线 tests.json 记录计数、--accept-smaller-recording、source-only 例外、audit/usage 与端到端测试。
+- **obligations: port bounded TS parseArgs and argv surface chunk**：obligations TS CLI：node:util parseArgs 选项/别名/strict/positionals、process.argv/Bun.argv/Deno.args、commander/yargs 运行时 unresolved 与测试。
+- **record: validate Swift --inputs values and cover the path**：record Swift inputs：整数/无符号宽度、Float/Double 转换、Char/字符串转义、未知导出/参数错误 note、真实 swiftc 端到端测试。
+- **go: carry nested collection struct fields end to end**：Go structs nested：最多两层 scalar slice/map 字段 analyze→record→scaffold→synth→gate 支持，typed nil/字面量与拒绝测试。
 - **gate: baseline Go test counts**：gate test counts：Go AST 统计测试函数/断言/skip/recover，tests.json 基线对比、削弱检查、gate/audit 接入与测试。
 - **feat: support scalar slice and map fields in Go structs**：Go structs 字段：一阶 scalar slice/map 字段 analyze→record→scaffold→synth→gate 支持、nil/空/byte64 输入及拒绝测试。
 - **obligations: port bounded TS environment surface reader**：obligations TS env surfaces：process.env/Bun.env/import.meta.env、process 模块别名/解构、动态读取/写入、Deno.env、子进程 env 转发与测试。

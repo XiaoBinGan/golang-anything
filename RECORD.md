@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（646 条）
+## 四、让检查本身可信（650 条）
 
+- **gate: fail on a recording that shrank**
+  - 源码级迁移：gate recording shrink：统计 cases/source cases、基线 tests.json 记录计数、--accept-smaller-recording、source-only 例外、audit/usage 与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded TS parseArgs and argv surface chunk**
+  - 源码级迁移：obligations TS CLI：node:util parseArgs 选项/别名/strict/positionals、process.argv/Bun.argv/Deno.args、commander/yargs 运行时 unresolved 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: validate Swift --inputs values and cover the path**
+  - 源码级迁移：record Swift inputs：整数/无符号宽度、Float/Double 转换、Char/字符串转义、未知导出/参数错误 note、真实 swiftc 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry nested collection struct fields end to end**
+  - 源码级迁移：Go structs nested：最多两层 scalar slice/map 字段 analyze→record→scaffold→synth→gate 支持，typed nil/字面量与拒绝测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: baseline Go test counts**
   - 源码级迁移：gate test counts：Go AST 统计测试函数/断言/skip/recover，tests.json 基线对比、削弱检查、gate/audit 接入与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
