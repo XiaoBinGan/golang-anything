@@ -74,6 +74,9 @@ type pythonContext struct {
 	functions map[string]*sitter.Node
 	// mounts holds the composed Blueprint/APIRouter prefixes read once before the walk.
 	mounts *pyMountState
+	// leaks tracks argparse/Typer objects passed on without being read, and the functions that
+	// can hand a parameter on to code outside this file.
+	leaks *pyLeakState
 	// seenUnresolvedOnePerFunction prevents one dynamic call from being reported at every nested
 	// traversal. It is keyed by scope and family/reason, not by a count.
 	reported map[string]bool
@@ -119,6 +122,7 @@ func newPythonContext(path string, source []byte, root *sitter.Node) *pythonCont
 		clickDefs: map[string]pythonClickDef{},
 		functions: map[string]*sitter.Node{},
 		typer:     newPyTyperState(),
+		leaks:     newPythonLeakState(root, source),
 		reported:  map[string]bool{},
 	}
 }
@@ -384,6 +388,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 		if q == "os.environ" || q == "os.environb" {
 			c.environObjectUse(n, scope)
 		}
+		c.trackedReference(n, scope)
 	}
 	for _, child := range pyNamed(n) {
 		c.walk(child, scope, inMain)
