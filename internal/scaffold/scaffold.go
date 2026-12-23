@@ -17,6 +17,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -107,6 +108,9 @@ var Registry = map[string]Fn{
 		fmt.Fprintf(&buf, "\t%q: %s,\n", e.Name, names[i])
 	}
 	buf.WriteString("}\n\n")
+	for _, decl := range goNamedTypeDecls(goSigs) {
+		fmt.Fprintf(&buf, "type %s %s\n\n", decl.name, decl.underlying)
+	}
 	for i, e := range opts.Unit.Exports {
 		gname := names[i]
 		if e.Blocked != "" {
@@ -154,15 +158,23 @@ func %s(args []any) (any, error) {
 		return nil, err
 	}
 
+	goTypes := ""
+	if decls := goNamedTypeDecls(goSigs); len(decls) > 0 {
+		parts := make([]string, len(decls))
+		for i, decl := range decls {
+			parts[i] = fmt.Sprintf("%q:%q", decl.name, decl.underlying)
+		}
+		goTypes = fmt.Sprintf(",\n  \"go_types\": {%s}", strings.Join(parts, ","))
+	}
 	manifest := fmt.Sprintf(`{
   "schema": "golang-anything/port@1",
   "unit": %q,
   "crate": %q,
   "files": [%s],
   "exports": [%s],
-  "wire": "json"
+  "wire": "json"%s
 }
-`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports, goSigs))
+`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports, goSigs), goTypes)
 	manifestPath := filepath.Join(opts.CrateDir, "golang-anything.json")
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
 		return nil, err
@@ -369,16 +381,21 @@ func goType(t string, javaLike bool) string {
 
 // goSignature is the exact Go declaration analyze's language-neutral Export cannot carry.
 type goSignature struct {
-	Params       []goSignatureParam
-	Returns      string
-	ReturnsError bool
-	HasResult    bool
-	Valid        bool
+	Params            []goSignatureParam
+	Returns           string
+	ReturnsUnderlying string
+	ReturnsError      bool
+	HasResult         bool
+	Valid             bool
+	// Named maps same-file defined scalar types to the scalar they wrap. It is set only for names
+	// the generated port can declare without colliding with its fixed helpers.
+	Named map[string]string
 }
 
 type goSignatureParam struct {
-	Name string
-	Type string
+	Name       string
+	Type       string
+	Underlying string
 }
 
 func goSourceUnit(files []string) bool {
@@ -401,12 +418,13 @@ func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSigna
 		if file == nil {
 			continue
 		}
+		named := scaffoldNamedTypes(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 				continue
 			}
-			out[fn.Name.Name] = scaffoldGoSignatureOf(fn)
+			out[fn.Name.Name] = scaffoldGoSignatureOf(fn, named)
 		}
 	}
 	if len(out) == 0 {
@@ -415,7 +433,7 @@ func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSigna
 	return out
 }
 
-func scaffoldGoSignatureOf(fn *ast.FuncDecl) goSignature {
+func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string) goSignature {
 	sig := goSignature{Valid: true}
 	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
 		sig.Valid = false
@@ -425,12 +443,16 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl) goSignature {
 		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
 			sig.Valid = false
 		}
+		underlying := typ
+		if scalar := named[typ]; scalar != "" {
+			underlying = scalar
+		}
 		if len(field.Names) == 0 {
-			sig.Params = append(sig.Params, goSignatureParam{Type: typ})
+			sig.Params = append(sig.Params, goSignatureParam{Type: typ, Underlying: underlying})
 			continue
 		}
 		for _, name := range field.Names {
-			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ})
+			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ, Underlying: underlying})
 		}
 	}
 	var results []ast.Expr
@@ -454,10 +476,52 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl) goSignature {
 	case 1:
 		sig.HasResult = true
 		sig.Returns = types.ExprString(results[0])
+		sig.ReturnsUnderlying = sig.Returns
+		if scalar := named[sig.Returns]; scalar != "" {
+			sig.ReturnsUnderlying = scalar
+		}
 	default:
 		sig.Valid = false
 	}
+	sig.Named = named
 	return sig
+}
+
+// scaffoldNamedTypes mirrors the analyzer for the bounded defined scalar type chunk: exported,
+// non-generic type declarations in this file wrapping one JSON-safe scalar. It also drops names
+// that collide with identifiers the generated port always defines; those exports stay generic.
+func scaffoldNamedTypes(file *ast.File) map[string]string {
+	out := map[string]string{}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, item := range gen.Specs {
+			spec, ok := item.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) || goPortReserved[spec.Name.Name] {
+				continue
+			}
+			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
+				continue
+			}
+			underlying, ok := spec.Type.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			switch underlying.Name {
+			case "int", "int64", "uint8", "byte", "string", "bool":
+				out[spec.Name.Name] = underlying.Name
+			}
+		}
+	}
+	return out
+}
+
+// goPortReserved are identifiers the scaffolded port always defines or imports. A source type with
+// one of these names cannot be declared beside them, so its typed stub stays out.
+var goPortReserved = map[string]bool{
+	"Fn": true, "Registry": true, "DecodeArgs": true, "UTF16": true, "AbortSignal": true, "Text": true,
 }
 
 // findGoSourceRoot climbs from the crate until every unit file exists at the same level. The crate
@@ -527,11 +591,11 @@ func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) 
 		return ""
 	}
 	for _, p := range sig.Params {
-		if !goNativeParam(p.Type) {
+		if !goSignatureNativeParam(sig, p.Type) {
 			return ""
 		}
 	}
-	if sig.HasResult && !goNativeResult(sig.Returns) {
+	if sig.HasResult && !goSignatureNativeResult(sig, sig.Returns) {
 		return ""
 	}
 	params := make([]string, len(sig.Params))
@@ -556,7 +620,7 @@ func goTypedStub(e analyze.Export, sig goSignature, known bool, generic string) 
 	}
 	zero := "0"
 	if sig.HasResult {
-		zero = goNativeZero(sig.Returns)
+		zero = goSignatureZero(sig, sig.Returns)
 	}
 	var body string
 	switch {
@@ -579,6 +643,58 @@ func %s(%s)%s {
 		}
 		return " " + returnType
 	}(), body)
+}
+
+// goSignatureNativeParam and goSignatureNativeResult accept the builtin Go shapes plus defined
+// scalar types recorded in this signature's Named table.
+func goSignatureNativeParam(sig goSignature, t string) bool {
+	if underlying := sig.Named[t]; underlying != "" {
+		return goNativeScalar(underlying)
+	}
+	return goNativeParam(t)
+}
+
+func goSignatureNativeResult(sig goSignature, t string) bool {
+	if underlying := sig.Named[t]; underlying != "" {
+		return goNativeScalar(underlying)
+	}
+	return goNativeResult(t)
+}
+
+// goSignatureZero writes an error zero for a defined scalar type using a conversion from the
+// underlying scalar's empty value, so string and bool definitions stay valid.
+func goSignatureZero(sig goSignature, t string) string {
+	if underlying := sig.Named[t]; underlying != "" {
+		return t + "(" + goNativeZero(underlying) + ")"
+	}
+	return goNativeZero(t)
+}
+
+type goNamedTypeDecl struct {
+	name       string
+	underlying string
+}
+
+// goNamedTypeDecls returns deterministic local type declarations for the generated port. They let
+// scaffolded typed entry points name the original defined types before synth replaces the file
+// with the generic table.
+func goNamedTypeDecls(goSigs map[string]goSignature) []goNamedTypeDecl {
+	seen := map[string]string{}
+	for _, sig := range goSigs {
+		for name, underlying := range sig.Named {
+			seen[name] = underlying
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]goNamedTypeDecl, 0, len(names))
+	for _, name := range names {
+		out = append(out, goNamedTypeDecl{name: name, underlying: seen[name]})
+	}
+	return out
 }
 
 func goNativeScalar(t string) bool {

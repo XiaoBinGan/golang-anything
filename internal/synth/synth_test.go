@@ -274,6 +274,42 @@ func TestGenerateTableEmitsTypedSliceResults(t *testing.T) {
 	}
 }
 
+// Same-file defined scalar results keep their concrete named Go type in decision tables. The
+// manifest's bounded go_types table supplies the underlying scalar and the local declaration.
+func TestGenerateTableEmitsTypedNamedScalarResults(t *testing.T) {
+	manifest := `{"unit":"src/named.go","go_types":{"ID":"string","Count":"int64"},"exports":[
+		{"name":"Echo","params":["ID"],"returns":"ID"},
+		{"name":"Total","params":["Count"],"returns":"Count"}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Echo","args":["abc"],"ok":"abc"}`,
+		`{"fn":"Echo","args":[""],"ok":""}`,
+		`{"fn":"Total","args":[9],"ok":9}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 2 {
+		t.Fatalf("generated %v, skipped %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		"type ID string",
+		"type Count int64",
+		`return ID("abc"), nil`,
+		`return ID(""), nil`,
+		"return Count(9), nil",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+}
+
 func TestGoSliceResultElementsKeepTheirTypesAndRange(t *testing.T) {
 	good := []struct {
 		value any

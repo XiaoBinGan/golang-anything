@@ -26,16 +26,20 @@ import (
 // value, whether the last result is the error convention, and the exact predeclared type spelling.
 // analyze's Export is shared by every language, so the Go recorder reads the declaration again.
 type goSignature struct {
-	Params       []goSignatureParam
-	Returns      string
-	ReturnsError bool
-	HasResult    bool
-	Valid        bool
+	Params            []goSignatureParam
+	Returns           string
+	ReturnsUnderlying string
+	ReturnsError      bool
+	HasResult         bool
+	Valid             bool
 }
 
+// goSignatureParam keeps the source spelling and the scalar it crosses as. They differ only for
+// same-file defined scalar types, where the generated driver must cast samples back to the type.
 type goSignatureParam struct {
-	Name string
-	Type string
+	Name       string
+	Type       string
+	Underlying string
 }
 
 // SourceFingerprint is one original Go source file in recorded-from.json. The combined hash is the
@@ -96,12 +100,13 @@ func goSignatures(root string, files []string) (map[string]goSignature, error) {
 			}
 			return nil, fmt.Errorf("parsing Go source %s: %w", rel, parseErr)
 		}
+		named := goSignatureNamedTypes(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 				continue
 			}
-			out[fn.Name.Name] = goSignatureOf(fn)
+			out[fn.Name.Name] = goSignatureOf(fn, named)
 		}
 	}
 	return out, nil
@@ -115,7 +120,7 @@ func goSignatureForUnit(crateDir string, unit analyze.Unit) (map[string]goSignat
 	return goSignatures(root, unit.Files)
 }
 
-func goSignatureOf(fn *ast.FuncDecl) goSignature {
+func goSignatureOf(fn *ast.FuncDecl, named map[string]string) goSignature {
 	sig := goSignature{Valid: true}
 	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
 		sig.Valid = false
@@ -125,12 +130,13 @@ func goSignatureOf(fn *ast.FuncDecl) goSignature {
 		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
 			sig.Valid = false
 		}
+		underlying := goSignatureUnderlying(typ, named)
 		if len(field.Names) == 0 {
-			sig.Params = append(sig.Params, goSignatureParam{Type: typ})
+			sig.Params = append(sig.Params, goSignatureParam{Type: typ, Underlying: underlying})
 			continue
 		}
 		for _, name := range field.Names {
-			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ})
+			sig.Params = append(sig.Params, goSignatureParam{Name: name.Name, Type: typ, Underlying: underlying})
 		}
 	}
 	var results []ast.Expr
@@ -154,10 +160,50 @@ func goSignatureOf(fn *ast.FuncDecl) goSignature {
 	case 1:
 		sig.HasResult = true
 		sig.Returns = types.ExprString(results[0])
+		sig.ReturnsUnderlying = goSignatureUnderlying(sig.Returns, named)
 	default:
 		sig.Valid = false
 	}
 	return sig
+}
+
+// goSignatureUnderlying resolves a same-file defined scalar type to the scalar used for sample
+// values. Built-ins and unsupported spellings map to themselves.
+func goSignatureUnderlying(typ string, named map[string]string) string {
+	if underlying := named[typ]; underlying != "" {
+		return underlying
+	}
+	return typ
+}
+
+// goSignatureNamedTypes mirrors the analyzer's bounded named-type rule: exported, non-generic
+// defined types wrapping one JSON-safe scalar declared in this file. Aliases and chains stay out.
+func goSignatureNamedTypes(file *ast.File) map[string]string {
+	out := map[string]string{}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, item := range gen.Specs {
+			spec, ok := item.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) {
+				continue
+			}
+			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
+				continue
+			}
+			underlying, ok := spec.Type.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			switch underlying.Name {
+			case "int", "int64", "uint8", "byte", "string", "bool":
+				out[spec.Name.Name] = underlying.Name
+			}
+		}
+	}
+	return out
 }
 
 // goDriverImport describes the module that will import the original package. The driver module path
@@ -473,19 +519,22 @@ func main() {
 		if !ok || !sig.Valid {
 			return "", fmt.Errorf("Go function %s has no usable signature", name)
 		}
-		types := make([]string, len(sig.Params))
+		underlyings := make([]string, len(sig.Params))
 		for i, p := range sig.Params {
-			types[i] = p.Type
+			underlyings[i] = p.Underlying
+			if underlyings[i] == "" {
+				underlyings[i] = p.Type
+			}
 		}
-		if len(entry.Raw) > 0 && len(entry.Raw) != len(types) {
+		if len(entry.Raw) > 0 && len(entry.Raw) != len(underlyings) {
 			return "", fmt.Errorf("Go function %s signature changed while planning", name)
 		}
-		if !goAllScalarTypes(types, sig) {
+		if !goAllSignatureTypes(sig) {
 			fmt.Fprintf(os.Stderr, "golang-anything: Go function %s uses a type spelling the recorder cannot write; it is skipped\n", name)
 			continue
 		}
-		for _, args := range goPlanCalls(types) {
-			lits, ok := goLiterals(args, types)
+		for _, args := range goPlanCalls(underlyings) {
+			lits, ok := goSignatureLiterals(args, sig.Params)
 			if !ok {
 				continue
 			}
@@ -511,17 +560,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "golang-anything: note: %s takes %d argument(s), the input has %d\n", input.Fn, len(sig.Params), len(input.Args))
 			continue
 		}
-		types := make([]string, len(sig.Params))
-		for i, p := range sig.Params {
-			types[i] = p.Type
-		}
 		lits := make([]string, len(input.Args))
-		valid := sig.Valid && goAllScalarTypes(types, sig)
+		valid := sig.Valid && goAllSignatureTypes(sig)
 		for i, arg := range input.Args {
 			if !valid {
 				break
 			}
-			lit, ok := goInputLiteral(arg, sig.Params[i].Type)
+			lit, ok := goSignatureInputLiteral(arg, sig.Params[i])
 			if !ok {
 				fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n", input.Fn, i, sig.Params[i].Type)
 				valid = false
@@ -567,6 +612,47 @@ func goAllScalarTypes(params []string, sig goSignature) bool {
 		return false
 	}
 	return true
+}
+
+// goAllSignatureTypes validates the scalar shape of every parameter and result, using the
+// underlying scalar for same-file defined types while leaving their source spelling for casts.
+func goAllSignatureTypes(sig goSignature) bool {
+	for _, p := range sig.Params {
+		underlying := p.Underlying
+		if underlying == "" {
+			underlying = p.Type
+		}
+		if !goRecorderParam(underlying) {
+			return false
+		}
+		if p.Type != underlying && !goRecorderNamedScalar(underlying) {
+			return false
+		}
+	}
+	if sig.HasResult {
+		underlying := sig.ReturnsUnderlying
+		if underlying == "" {
+			underlying = sig.Returns
+		}
+		if !goRecorderResult(underlying) {
+			return false
+		}
+		if sig.Returns != underlying && !goRecorderNamedScalar(underlying) {
+			return false
+		}
+	}
+	return true
+}
+
+// goRecorderNamedScalar is the bounded underlying set for same-file defined scalar types. It is
+// narrower than the full scalar recorder set because named float recordings would need special
+// non-finite handling at every boundary.
+func goRecorderNamedScalar(t string) bool {
+	switch t {
+	case "int", "int64", "uint8", "byte", "string", "bool":
+		return true
+	}
+	return false
 }
 
 func goRecorderScalar(t string) bool {
@@ -774,6 +860,52 @@ func goValues(typ string) []any {
 		}
 	}
 	return nil
+}
+
+// goSignatureLiterals renders planned sample values, casting a defined scalar argument back to
+// the package-qualified type the original function expects.
+func goSignatureLiterals(values []any, params []goSignatureParam) ([]string, bool) {
+	out := make([]string, len(values))
+	for i, value := range values {
+		lit, ok := goLiteralForParam(value, params[i])
+		if !ok {
+			return nil, false
+		}
+		out[i] = lit
+	}
+	return out, true
+}
+
+func goLiteralForParam(value any, param goSignatureParam) (string, bool) {
+	underlying := param.Underlying
+	if underlying == "" {
+		underlying = param.Type
+	}
+	lit, ok := goLiteral(value, underlying)
+	if !ok {
+		return "", false
+	}
+	if param.Type != underlying {
+		return "unit." + param.Type + "(" + lit + ")", true
+	}
+	return lit, true
+}
+
+// goSignatureInputLiteral renders one --inputs argument with the same defined-type cast as the
+// generated sample calls.
+func goSignatureInputLiteral(value any, param goSignatureParam) (string, bool) {
+	underlying := param.Underlying
+	if underlying == "" {
+		underlying = param.Type
+	}
+	lit, ok := goInputLiteral(value, underlying)
+	if !ok {
+		return "", false
+	}
+	if param.Type != underlying {
+		return "unit." + param.Type + "(" + lit + ")", true
+	}
+	return lit, true
 }
 
 func goLiterals(values []any, types []string) ([]string, bool) {

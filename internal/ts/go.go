@@ -14,13 +14,13 @@ import (
 // dependency, so a Go-only plan works in both build modes, and build constraints are handled by the
 // caller that selects the files.
 //
-// P0 is deliberately narrow: exported package-level free functions, scalar, supported scalar-slice or
-// bounded string-keyed scalar-map parameters, 0 or 1 non-error result (scalar, supported scalar slice
-// or bounded string-keyed scalar map), and an optional trailing error. Every other shape is kept in
-// the plan with a reason instead of being silently dropped.
+// P0 is deliberately narrow: exported package-level free functions, scalar, supported scalar-slice,
+// bounded string-keyed scalar-map or same-file defined scalar-type parameters, 0 or 1 non-error
+// result with the same shapes, and an optional trailing error. Every other shape is kept in the plan
+// with a reason instead of being silently dropped.
 
-// goScalarTypes are the predeclared scalar types a P0 export may carry. Named types are not here
-// even when their underlying type is scalar: the signature does not say what values are legal.
+// goScalarTypes are the predeclared scalar types a P0 export may carry. Same-file defined scalar
+// types are resolved separately by goNamedScalarTypes; all other named types stay blocked.
 var goScalarTypes = map[string]bool{
 	"bool": true, "string": true,
 	"int": true, "int8": true, "int16": true, "int32": true, "int64": true,
@@ -45,6 +45,12 @@ var goScalarMapTypes = map[string]bool{
 	"map[string]byte": true, "map[string]string": true, "map[string]bool": true,
 }
 
+// goNamedScalarUnderlying are the predeclared scalars an exported defined type in the same file
+// may wrap. The set matches the JSON-safe slice/map element scalars, so records stay exact.
+var goNamedScalarUnderlying = map[string]bool{
+	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
+}
+
 // parseGoSource reads one Go file. Syntax errors leave ParseOK false and return the partial tree's
 // declarations rather than failing the whole repository walk.
 func parseGoSource(src []byte, path string) *File {
@@ -65,6 +71,7 @@ func parseGoSource(src []byte, path string) *File {
 		}
 		out.Imports = append(out.Imports, Import{Specifier: spec, Line: fset.Position(imp.Pos()).Line})
 	}
+	named := goNamedScalarTypes(astFile)
 	for _, decl := range astFile.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Recv != nil {
@@ -73,14 +80,14 @@ func parseGoSource(src []byte, path string) *File {
 		if fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 			continue
 		}
-		out.Fns = append(out.Fns, goFn(fset, fn))
+		out.Fns = append(out.Fns, goFn(fset, fn, named))
 	}
 	return out
 }
 
 // goFn turns an exported function declaration into an Fn. The body is not inspected: P0 decides
 // only whether the signature can cross as a scalar bridge call.
-func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
+func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
 	out := Fn{
 		Name:    fn.Name.Name,
 		Line:    fset.Position(fn.Pos()).Line,
@@ -95,7 +102,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 		out.Blocked = "has no body: the implementation is outside the Go source"
 	}
 	for _, field := range fn.Type.Params.List {
-		typ, supported := goParamType(field.Type)
+		typ, supported := goParamType(field.Type, named)
 		_, variadic := field.Type.(*ast.Ellipsis)
 		names := field.Names
 		if len(names) == 0 {
@@ -114,7 +121,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 			case variadic:
 				out.Blocked = fmt.Sprintf("has variadic parameter %s: P0 carries fixed scalar parameters only", goParamName(p))
 			case !supported:
-				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
+				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
 			}
 		}
 	}
@@ -130,10 +137,10 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl) Fn {
 			out.Blocked = fmt.Sprintf("returns %d values: P0 carries at most one non-error result, with an optional trailing error", len(results))
 		}
 	case len(nonError) == 1:
-		typ, supported := goResultType(nonError[0])
+		typ, supported := goResultType(nonError[0], named)
 		out.Returns = typ
 		if !supported && out.Blocked == "" {
-			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, supported scalar slice or string-keyed scalar map results only", typ)
+			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, supported scalar slice or string-keyed scalar map results only", typ)
 		}
 	default:
 		// No non-error result: either no results at all, or a single trailing error. Both cross as a
@@ -178,9 +185,9 @@ func goIsErrorType(expr ast.Expr) bool {
 	return ok && id.Name == "error"
 }
 
-// goParamType accepts a predeclared scalar, a slice of one of the supported scalar element types,
-// or one of the bounded string-keyed scalar maps.
-func goParamType(expr ast.Expr) (string, bool) {
+// goParamType accepts a predeclared scalar, a same-file defined scalar type, a slice of one of the
+// supported scalar element types, or one of the bounded string-keyed scalar maps.
+func goParamType(expr ast.Expr, named map[string]string) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
@@ -188,12 +195,12 @@ func goParamType(expr ast.Expr) (string, bool) {
 	if typ, ok := goSliceType(expr); ok {
 		return typ, true
 	}
-	return goScalarType(expr)
+	return goScalarType(expr, named)
 }
 
-// goResultType accepts the scalar results P0 always carried, the bounded map results and the same
-// bounded scalar slices that cross as parameters.
-func goResultType(expr ast.Expr) (string, bool) {
+// goResultType accepts the scalar results P0 always carried, the bounded map results, the same
+// bounded scalar slices that cross as parameters and same-file defined scalar results.
+func goResultType(expr ast.Expr, named map[string]string) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
@@ -201,7 +208,7 @@ func goResultType(expr ast.Expr) (string, bool) {
 	if typ, ok := goSliceType(expr); ok {
 		return typ, true
 	}
-	return goScalarType(expr)
+	return goScalarType(expr, named)
 }
 
 // goSliceType recognizes exactly the scalar slice spellings goScalarSliceTypes lists. Nested,
@@ -239,15 +246,74 @@ func goMapType(expr ast.Expr) (string, bool) {
 
 // goScalarType answers the source spelling of a scalar type and whether it is one of the
 // predeclared scalar types. Non-scalar expressions keep their source spelling for the reason.
-func goScalarType(expr ast.Expr) (string, bool) {
+func goScalarType(expr ast.Expr, named map[string]string) (string, bool) {
 	expr = goUnparen(expr)
 	switch t := expr.(type) {
 	case *ast.Ellipsis:
 		return "..." + goExprString(t.Elt), false
 	case *ast.Ident:
-		return t.Name, goScalarTypes[t.Name]
+		if goScalarTypes[t.Name] {
+			return t.Name, true
+		}
+		if named[t.Name] != "" {
+			return t.Name, true
+		}
+		return t.Name, false
 	}
 	return goExprString(expr), false
+}
+
+// goNamedScalarTypes reads exported non-generic defined types in one file whose underlying type is
+// one of the JSON-safe scalars. Type aliases, generic declarations, chains through another named
+// type and declarations in another package file stay outside this bounded chunk.
+func goNamedScalarTypes(file *ast.File) map[string]string {
+	out := map[string]string{}
+	custom := goCustomCodecTypes(file)
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, item := range gen.Specs {
+			spec, ok := item.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) || custom[spec.Name.Name] {
+				continue
+			}
+			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
+				continue
+			}
+			underlying, ok := goUnparen(spec.Type).(*ast.Ident)
+			if ok && goNamedScalarUnderlying[underlying.Name] {
+				out[spec.Name.Name] = underlying.Name
+			}
+		}
+	}
+	return out
+}
+
+// goCustomCodecTypes reports same-file receivers with a JSON or text codec method. Their wire
+// shape is not the plain underlying scalar, so the bounded named-type chunk leaves them blocked.
+func goCustomCodecTypes(file *ast.File) map[string]bool {
+	out := map[string]bool{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || fn.Name == nil || len(fn.Recv.List) == 0 {
+			continue
+		}
+		switch fn.Name.Name {
+		case "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText":
+		default:
+			continue
+		}
+		recv := goUnparen(fn.Recv.List[0].Type)
+		if ptr, ok := recv.(*ast.StarExpr); ok {
+			recv = goUnparen(ptr.X)
+		}
+		if id, ok := recv.(*ast.Ident); ok {
+			out[id.Name] = true
+		}
+	}
+	return out
 }
 
 func goUnparen(expr ast.Expr) ast.Expr {

@@ -93,8 +93,9 @@ func Generate(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	var manifest struct {
-		Unit    string  `json:"unit"`
-		Exports []Entry `json:"exports"`
+		Unit    string            `json:"unit"`
+		Exports []Entry           `json:"exports"`
+		GoTypes map[string]string `json:"go_types"`
 	}
 	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
 		return Result{}, err
@@ -104,6 +105,7 @@ func Generate(opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("no cases to generate from: %w", err)
 	}
+	namedTypes := manifest.GoTypes
 	byFn := map[string][]Case{}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -177,7 +179,7 @@ func Generate(opts Options) (Result, error) {
 			out.Skipped = append(out.Skipped, Skip{e.Name, fmt.Sprintf("%d cases is past the %d-case table limit: a lookup of that size is not a port", len(cases), maxTabled)})
 			continue
 		}
-		body, skip, err = table(e, cases)
+		body, skip, err = table(e, cases, namedTypes)
 		if err != nil {
 			return Result{}, err
 		}
@@ -226,6 +228,18 @@ func Generate(opts Options) (Result, error) {
 			if strings.Contains(it.code, "math.") {
 				imports["math"] = true
 			}
+		}
+	}
+	if len(namedTypes) > 0 {
+		names := make([]string, 0, len(namedTypes))
+		for name, underlying := range namedTypes {
+			if goNamedScalar(underlying) {
+				names = append(names, name)
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			helpers = append(helpers, fmt.Sprintf("type %s %s\n", name, namedTypes[name]))
 		}
 	}
 	src := render(manifest.Unit, items, helpers, imports, usedTable)
@@ -326,7 +340,7 @@ func sourceWrapper(e Entry, fn translate.Func) string {
 }
 
 // table writes one export: a switch over the calls, and an error for anything else.
-func table(e Entry, cases []Case) (string, string, error) {
+func table(e Entry, cases []Case, namedTypes map[string]string) (string, string, error) {
 	var b strings.Builder
 	nargs := len(e.Params)
 	fn := ident(e.Name)
@@ -344,7 +358,7 @@ func table(e Entry, cases []Case) (string, string, error) {
 		b.WriteString("\tswitch {\n")
 	}
 	for _, c := range cases {
-		answer, reason := literal(c.OK, c.Error, e.Returns)
+		answer, reason := literal(c.OK, c.Error, e.Returns, namedTypes)
 		if answer == "" && c.Error == "" {
 			trimmed := strings.TrimSpace(string(c.OK))
 			if (trimmed == "" || trimmed == "null") && (e.Returns == "error" || e.ReturnsError != nil) {
@@ -384,7 +398,7 @@ func statement(answer string) string {
 }
 
 // literal turns a recorded answer into a Go expression, or explains why it cannot be one.
-func literal(ok json.RawMessage, recordedErr, returns string) (string, string) {
+func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[string]string) (string, string) {
 	if recordedErr != "" {
 		// An error is a behaviour too, and gate compares it. The recorded text is the whole contract here.
 		b, _ := json.Marshal(recordedErr)
@@ -409,7 +423,24 @@ func literal(ok json.RawMessage, recordedErr, returns string) (string, string) {
 	if err := dec.Decode(&v); err != nil {
 		return "", "its recorded answer is not JSON"
 	}
+	if underlying := namedTypes[returns]; goNamedScalar(underlying) {
+		lit, why := goResultValue(v, underlying)
+		if lit == "" {
+			return "", why
+		}
+		return returns + "(" + lit + ")", ""
+	}
 	return goResultValue(v, returns)
+}
+
+// goNamedScalar reports the defined-type underlying scalars synth can render. These are the same
+// JSON-safe scalars analyze and scaffold accept for a bounded named type.
+func goNamedScalar(t string) bool {
+	switch t {
+	case "int", "int64", "uint8", "byte", "string", "bool":
+		return true
+	}
+	return false
 }
 
 // mapResultElems are the bounded map result spellings analyze/scaffold carry. A map answer is

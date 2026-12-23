@@ -731,6 +731,48 @@ func ClampSum(xs []int, limit int) (int, error) {
 	}
 }
 
+// Same-file defined scalar types use the underlying scalar for sample values and JSON range
+// checks, then cast generated literals to the package-qualified original type.
+func TestGoRecorderNamedScalarLiteralsAndInputs(t *testing.T) {
+	sig := goSignature{
+		Params: []goSignatureParam{
+			{Name: "id", Type: "ID", Underlying: "string"},
+			{Name: "count", Type: "Count", Underlying: "int64"},
+			{Name: "flag", Type: "Flag", Underlying: "bool"},
+		},
+		HasResult:         true,
+		Returns:           "ID",
+		ReturnsUnderlying: "string",
+		Valid:             true,
+	}
+	if !goAllSignatureTypes(sig) {
+		t.Fatal("defined scalar parameters and result should be recordable")
+	}
+	lits, ok := goSignatureLiterals([]any{"a\nb", int64(-2), true}, sig.Params)
+	if !ok {
+		t.Fatal("goSignatureLiterals rejected defined scalar samples")
+	}
+	for i, want := range []string{`unit.ID("a\nb")`, "unit.Count(int64(-2))", "unit.Flag(true)"} {
+		if lits[i] != want {
+			t.Errorf("literal %d = %q, want %q", i, lits[i], want)
+		}
+	}
+	input, ok := goSignatureInputLiteral(float64(255), goSignatureParam{Type: "Small", Underlying: "uint8"})
+	if !ok || input != "unit.Small(uint8(255))" {
+		t.Errorf("small input literal = %q, %v", input, ok)
+	}
+	if _, ok := goSignatureInputLiteral(float64(256), goSignatureParam{Type: "Small", Underlying: "uint8"}); ok {
+		t.Error("defined uint8 input accepted 256")
+	}
+	if _, ok := goSignatureInputLiteral("wrong", goSignatureParam{Type: "Count", Underlying: "int64"}); ok {
+		t.Error("defined int64 input accepted a string")
+	}
+	bad := goSignature{Params: []goSignatureParam{{Type: "Ratio", Underlying: "float64"}}, HasResult: true, Returns: "Ratio", ReturnsUnderlying: "float64", Valid: true}
+	if goAllSignatureTypes(bad) {
+		t.Error("a defined float type was accepted as recordable")
+	}
+}
+
 // Bounded map inputs are JSON objects, so the recorder validates every scalar value against the
 // map's Go element type and emits a typed composite literal. Generated samples must round-trip
 // through goValues -> goLiteral for every accepted spelling, including byte/uint8 aliases.
@@ -1270,6 +1312,224 @@ func TestTypedSliceSignaturesCompile(t *testing.T) {
 		`return []uint8{0, 1, 2}, nil`,
 		`return []string{"a", "b"}, nil`,
 		`return []bool{true, false, true}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Same-file defined scalar types cross analyze -> scaffold -> record -> synth -> bridge -> build
+// -> gate. Their source spelling stays in native signatures and driver literals, while JSON keeps
+// the plain scalar wire shape. Aliases, chains and nested named collections remain blocked.
+func TestGoNamedScalarsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gonamed\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "named", "named.go"), `package named
+
+import (
+	"errors"
+	"strconv"
+)
+
+type ID string
+type Count int64
+type Small uint8
+type Raw byte
+type Flag bool
+type Num int
+
+func Echo(id ID) ID { return id }
+
+func AddID(id ID, suffix string) ID { return ID(string(id) + suffix) }
+
+func Total(a Count, b Count) Count { return a + b }
+
+func Next(s Small) Small { return s + 1 }
+
+func RawNext(b Raw) Raw { return b + 1 }
+
+func Toggle(f Flag) Flag { return !f }
+
+func Double(n Num) Num { return n * 2 }
+
+func SplitID(id ID) (ID, error) {
+	if id == "" {
+		return "", errors.New("empty")
+	}
+	return ID(strconv.Itoa(len(id)) + ":" + string(id)), nil
+}
+`)
+	unit := findGoUnit(t, root, "named")
+	if unit.Bridgeable != 8 {
+		t.Fatalf("named fixture bridgeable = %d, want 8: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("named function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "named-go")
+	cratePath := "example.com/gonamed/go-ports/named-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type ID string",
+		"type Count int64",
+		"type Small uint8",
+		"type Raw byte",
+		"type Flag bool",
+		"type Num int",
+		"func Echo(id ID) ID {",
+		"func AddID(id ID, suffix string) ID {",
+		"func Total(a Count, b Count) Count {",
+		"func Toggle(f Flag) Flag {",
+		"func SplitID(id ID) (ID, error) {",
+		`return ID(""), err`,
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), `"go_types": {"Count":"int64","Flag":"bool","ID":"string","Num":"int","Raw":"byte","Small":"uint8"}`) {
+		t.Errorf("manifest is missing deterministic go_types:\n%s", manifest)
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_named_compile_test.go"), `package port
+
+import "testing"
+
+// The scaffold's native entry points keep concrete defined-type signatures. synth later replaces
+// them with the generic decision-table registry, which is what build/gate drive.
+func TestTypedNamedSignaturesCompile(t *testing.T) {
+	var _ func(ID) ID = Echo
+	var _ func(ID, string) ID = AddID
+	var _ func(Count, Count) Count = Total
+	var _ func(Small) Small = Next
+	var _ func(Raw) Raw = RawNext
+	var _ func(Flag) Flag = Toggle
+	var _ func(Num) Num = Double
+	var _ func(ID) (ID, error) = SplitID
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Echo","args":["abc"]}`,
+		`{"fn":"Echo","args":[""]}`,
+		`{"fn":"AddID","args":["a","b"]}`,
+		`{"fn":"Total","args":[4,5]}`,
+		`{"fn":"Next","args":[7]}`,
+		`{"fn":"RawNext","args":[7]}`,
+		`{"fn":"Toggle","args":[true]}`,
+		`{"fn":"Double","args":[7]}`,
+		`{"fn":"SplitID","args":["abcd"]}`,
+		`{"fn":"SplitID","args":[""]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 8 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		args, _ := json.Marshal(c.Args)
+		switch {
+		case c.Fn == "Echo" && string(args) == `["abc"]` && c.Err == "" && c.Ok == "abc":
+			seen["Echo-value"] = true
+		case c.Fn == "Echo" && string(args) == `[""]` && c.Err == "" && c.Ok == "":
+			seen["Echo-empty"] = true
+		case c.Fn == "AddID" && string(args) == `["a","b"]` && c.Err == "" && c.Ok == "ab":
+			seen["AddID-value"] = true
+		case c.Fn == "Total" && string(args) == `[4,5]` && c.Err == "" && c.Ok == float64(9):
+			seen["Total-value"] = true
+		case c.Fn == "Next" && string(args) == `[7]` && c.Err == "" && c.Ok == float64(8):
+			seen["Next-value"] = true
+		case c.Fn == "RawNext" && string(args) == `[7]` && c.Err == "" && c.Ok == float64(8):
+			seen["RawNext-value"] = true
+		case c.Fn == "Toggle" && string(args) == `[true]` && c.Err == "" && c.Ok == false:
+			seen["Toggle-value"] = true
+		case c.Fn == "Double" && string(args) == `[7]` && c.Err == "" && c.Ok == float64(14):
+			seen["Double-value"] = true
+		case c.Fn == "SplitID" && string(args) == `["abcd"]` && c.Err == "" && c.Ok == "4:abcd":
+			seen["SplitID-value"] = true
+		case c.Fn == "SplitID" && string(args) == `[""]` && c.Err == "empty":
+			seen["SplitID-error"] = true
+		}
+	}
+	for _, want := range []string{"Echo-value", "Echo-empty", "AddID-value", "Total-value", "Next-value", "RawNext-value", "Toggle-value", "Double-value", "SplitID-value", "SplitID-error"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 8 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type ID string",
+		"type Count int64",
+		`return ID("abc"), nil`,
+		`return ID("ab"), nil`,
+		`return ID("4:abcd"), nil`,
+		"return Count(9), nil",
+		"return Small(8), nil",
+		"return Raw(8), nil",
+		"return Flag(false), nil",
+		"return Num(14), nil",
 	} {
 		if !strings.Contains(string(synthSource), want) {
 			t.Errorf("synth did not emit %q:\n%s", want, synthSource)

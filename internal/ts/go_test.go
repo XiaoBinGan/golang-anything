@@ -194,7 +194,9 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 		{"any", "func Any(v any) {}", "any"},
 		{"error-param", "func ErrParam(e error) {}", "error"},
 		{"struct", "func StructParam(s struct{ X int }) {}", "struct"},
-		{"named", "type MyInt int\nfunc Named(x MyInt) MyInt { return x }", "MyInt"},
+		{"named-alias", "type MyInt = int\nfunc Named(x MyInt) MyInt { return x }", "MyInt"},
+		{"named-float", "type Ratio float64\nfunc Named(x Ratio) Ratio { return x }", "Ratio"},
+		{"named-chain", "type MyInt int\ntype Next MyInt\nfunc Named(x Next) Next { return x }", "Next"},
 		{"three-results", "func Three() (int, string, error) { return 0, \"\", nil }", "3 values"},
 		{"two-results", "func Two() (int, string) { return 0, \"\" }", "2 values"},
 		{"two-errors", "func TwoErr() (error, error) { return nil, nil }", "returns error"},
@@ -222,6 +224,72 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 				t.Errorf("%s reason %q does not mention %q", c.name, fn.Blocked, c.want)
 			}
 		})
+	}
+}
+
+// Defined scalar types declared in the same file preserve their source spelling while crossing
+// as the JSON-safe scalar they wrap. Type aliases, chains, generics and unexported definitions
+// stay outside this bounded chunk and keep their blocking reasons.
+func TestGoNamedScalarTypes(t *testing.T) {
+	src := []byte(`package sample
+
+type ID string
+type Count int64
+type Small uint8
+type Raw byte
+type Flag bool
+type Num int
+
+func Echo(id ID) ID { return id }
+func Add(id ID, suffix string) ID { return ID(string(id) + suffix) }
+func Total(a Count, b Count) Count { return a + b }
+func Kinds(a Small, b Raw, c Flag, d Num) (Count, error) { return Count(a), nil }
+
+type Alias = int
+func BadAlias(x Alias) Alias { return x }
+type Next ID
+func BadChain(x Next) Next { return x }
+type Ratio float64
+func BadFloat(x Ratio) Ratio { return x }
+type hidden string
+func BadHidden(x hidden) int { return 0 }
+type Codec string
+func (Codec) MarshalJSON() ([]byte, error) { return []byte("x"), nil }
+func BadCodec(x Codec) Codec { return x }
+`)
+	f, err := ParseSource(src, Go, "named.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid named-type source reported parse errors")
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	if fn := fns["Echo"]; fn.Blocked != "" || len(fn.Params) != 1 || fn.Params[0].Type != "ID" || fn.Returns != "ID" {
+		t.Errorf("Echo = %+v", fn)
+	}
+	if fn := fns["Total"]; fn.Blocked != "" || fn.Params[0].Type != "Count" || fn.Params[1].Type != "Count" || fn.Returns != "Count" {
+		t.Errorf("Total = %+v", fn)
+	}
+	if fn := fns["Kinds"]; fn.Blocked != "" || len(fn.Params) != 4 || fn.Returns != "Count" {
+		t.Errorf("Kinds = %+v", fn)
+	} else {
+		for i, want := range []string{"Small", "Raw", "Flag", "Num"} {
+			if fn.Params[i].Type != want {
+				t.Errorf("Kinds param %d = %q, want %q", i, fn.Params[i].Type, want)
+			}
+		}
+	}
+	for name, typeName := range map[string]string{
+		"BadAlias": "Alias", "BadChain": "Next", "BadFloat": "Ratio", "BadHidden": "hidden", "BadCodec": "Codec",
+	} {
+		fn := fns[name]
+		if fn.Blocked == "" || !strings.Contains(fn.Blocked, typeName) {
+			t.Errorf("%s reason %q does not mention %q", name, fn.Blocked, typeName)
+		}
 	}
 }
 

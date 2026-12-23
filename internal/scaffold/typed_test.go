@@ -141,6 +141,47 @@ func TestGoTypedStubAcceptsScalarSliceResults(t *testing.T) {
 	}
 }
 
+// Same-file defined scalar types keep their source spelling in typed stubs, with a local type
+// declaration and a zero converted from the underlying scalar. The generic bridge still carries
+// the plain JSON scalar that defined type wraps.
+func TestGoTypedStubAcceptsNamedScalarTypes(t *testing.T) {
+	e := analyze.Export{
+		Name:    "Echo",
+		Params:  []ts.Param{{Name: "id", Type: "ID"}},
+		Returns: "ID",
+	}
+	sig := goSignature{
+		Params:            []goSignatureParam{{Name: "id", Type: "ID", Underlying: "string"}},
+		Returns:           "ID",
+		ReturnsUnderlying: "string",
+		ReturnsError:      true,
+		HasResult:         true,
+		Valid:             true,
+		Named:             map[string]string{"ID": "string"},
+	}
+	got := goTypedStub(e, sig, true, "portEcho")
+	for _, want := range []string{
+		"func Echo(id ID) (ID, error) {",
+		"portEcho([]any{id})",
+		`return ID(""), err`,
+		"typed, ok := v.(ID)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
+		}
+	}
+	decls := goNamedTypeDecls(map[string]goSignature{"Echo": sig})
+	if len(decls) != 1 || decls[0].name != "ID" || decls[0].underlying != "string" {
+		t.Errorf("named type declarations = %+v, want ID string", decls)
+	}
+	if goSignatureNativeParam(sig, "Unknown") {
+		t.Error("an undeclared named type was accepted as a native parameter")
+	}
+	if goSignatureNativeParam(goSignature{}, "ID") {
+		t.Error("a named type without its declaration table was accepted")
+	}
+}
+
 func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 	e := analyze.Export{
 		Name:    "Counts",
