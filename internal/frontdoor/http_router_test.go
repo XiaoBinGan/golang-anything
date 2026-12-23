@@ -203,3 +203,69 @@ func TestPathParamsSupportsPrefixSuffixEscapedBracesAndCatchAll(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPMuxMatchesEscapedPathAndDecodesParametersAfterRouting(t *testing.T) {
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = io.WriteString(w, "original")
+	})
+	mux, err := NewHTTPMux([]HTTPRoute{
+		routeText(Route{Method: "GET", Path: "/users/me"}, "static"),
+		routeText(Route{Method: "GET", Path: "/users/{id}"}, "user"),
+		routeText(Route{Method: "GET", Path: "/files/{*rest}"}, "files"),
+	}, fallback)
+	if err != nil {
+		t.Fatalf("NewHTTPMux: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		target string
+		body   string
+		params map[string]string
+	}{
+		{"encoded slash stays inside one parameter", "/users/a%2Fb", "user", map[string]string{"id": "a/b"}},
+		{"encoded percent is decoded once", "/users/100%25", "user", map[string]string{"id": "100%"}},
+		{"invalid UTF-8 stays as sent", "/users/%FF", "user", map[string]string{"id": "%FF"}},
+		{"any invalid UTF-8 leaves the whole value as sent", "/users/%41%FF", "user", map[string]string{"id": "%41%FF"}},
+		{"plus is not a space", "/users/a+b", "user", map[string]string{"id": "a+b"}},
+		{"catch-all decodes slashes and spaces in its value", "/files/a%2Fb/c%20d", "files", map[string]string{"rest": "a/b/c d"}},
+		{"encoded static text does not select the static branch", "/users/%6De", "user", map[string]string{"id": "me"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://front"+tc.target, nil))
+			if recorder.Code != http.StatusAccepted {
+				t.Fatalf("GET %s status = %d, want 202", tc.target, recorder.Code)
+			}
+			if got := recorder.Body.String(); got != tc.body {
+				t.Fatalf("GET %s body = %q, want %q", tc.target, got, tc.body)
+			}
+			for name, want := range tc.params {
+				if got := recorder.Header().Get("X-Param-" + name); got != want {
+					t.Errorf("GET %s param %s = %q, want %q", tc.target, name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDecodeRouteParamLeavesMalformedEscapesLiteral(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"plain", "plain"},
+		{"a%2Fb", "a/b"},
+		{"a%2fb", "a/b"},
+		{"a%20b", "a b"},
+		{"a+b", "a+b"},
+		{"%", "%"},
+		{"%2", "%2"},
+		{"%2G", "%2G"},
+		{"%FF", "%FF"},
+		{"%41%FF", "%41%FF"},
+		{"%C3%A9", "é"},
+	} {
+		if got := decodeRouteParam(tc.in); got != tc.want {
+			t.Errorf("decodeRouteParam(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

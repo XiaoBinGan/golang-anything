@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // HTTPRoute registers the handler that answers one wired route. Unit is optional;
@@ -38,8 +39,9 @@ type compiledHTTPRoute struct {
 
 type pathParamsContextKey struct{}
 
-// PathParams returns the parameters captured for the matched route. It returns
-// an empty map when the request did not go through HTTPMux or the route has no
+// PathParams returns the percent-decoded parameters captured for the matched
+// route. A value whose escapes are not valid UTF-8 stays as sent. It returns an
+// empty map when the request did not go through HTTPMux or the route has no
 // parameters.
 func PathParams(r *http.Request) map[string]string {
 	if r != nil {
@@ -188,12 +190,15 @@ func compileRoutePath(path string) (*regexp.Regexp, []string, []int, error) {
 // original instead of dropping to a less specific parameter route. Only routes
 // on that best path compete by method; an explicit method beats an any-method
 // route, and HEAD may use a GET route when no HEAD route is registered.
+//
+// Matching uses the raw request path, as axum does, so an encoded slash stays
+// inside one parameter and is decoded only after the route has been selected.
 func (m *HTTPMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if m == nil {
 		http.NotFound(w, r)
 		return
 	}
-	target := strings.TrimPrefix(r.URL.Path, "/")
+	target := routeRequestPath(r)
 	type pathCandidate struct {
 		route  *compiledHTTPRoute
 		params map[string]string
@@ -211,7 +216,7 @@ func (m *HTTPMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			for index, name := range route.names {
 				if index+1 < len(matched) {
-					params[name] = matched[index+1]
+					params[name] = decodeRouteParam(matched[index+1])
 				}
 			}
 		}
@@ -246,6 +251,63 @@ func (m *HTTPMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), pathParamsContextKey{}, selected.params))
 	}
 	selected.route.handler.ServeHTTP(w, r)
+}
+
+// routeRequestPath returns the path the client sent, without its leading slash.
+// RequestURI is authoritative for origin-form requests; otherwise RawPath keeps
+// non-canonical escapes that EscapedPath would normalize. A query is never part
+// of the routed path.
+func routeRequestPath(r *http.Request) string {
+	if r == nil || r.URL == nil {
+		return ""
+	}
+	target := r.RequestURI
+	if strings.HasPrefix(target, "/") {
+		if end := strings.IndexByte(target, '?'); end >= 0 {
+			target = target[:end]
+		}
+		return strings.TrimPrefix(target, "/")
+	}
+	if r.URL.RawPath != "" {
+		return strings.TrimPrefix(r.URL.RawPath, "/")
+	}
+	return strings.TrimPrefix(r.URL.EscapedPath(), "/")
+}
+
+// decodeRouteParam percent-decodes one captured path value. Malformed escapes
+// stay literal, '+' is not a space, and a value that does not decode to UTF-8 is
+// returned as sent, matching the original front door's path_params helper.
+func decodeRouteParam(text string) string {
+	decoded := make([]byte, 0, len(text))
+	for i := 0; i < len(text); {
+		if text[i] == '%' && i+2 < len(text) {
+			high, okHigh := routeHexValue(text[i+1])
+			low, okLow := routeHexValue(text[i+2])
+			if okHigh && okLow {
+				decoded = append(decoded, high<<4|low)
+				i += 3
+				continue
+			}
+		}
+		decoded = append(decoded, text[i])
+		i++
+	}
+	if !utf8.Valid(decoded) {
+		return text
+	}
+	return string(decoded)
+}
+
+func routeHexValue(b byte) (byte, bool) {
+	switch {
+	case '0' <= b && b <= '9':
+		return b - '0', true
+	case 'a' <= b && b <= 'f':
+		return b - 'a' + 10, true
+	case 'A' <= b && b <= 'F':
+		return b - 'A' + 10, true
+	}
+	return 0, false
 }
 
 func routeMethodRank(routeMethod, requestMethod string) int {

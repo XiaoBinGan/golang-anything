@@ -339,6 +339,11 @@ func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, param
 		stopHTTPFrontDoor(t, cmd)
 		t.Fatalf("wired route response = %d %q %q\n%s", status, body, from, output.String())
 	}
+	status, body, from = httpTestGet(t, base+"/users/a%2Fb?q=1")
+	if status != http.StatusOK || body != "go GET /users/{id} a/b q=1" || from != "go" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("encoded-slash route response = %d %q %q\n%s", status, body, from, output.String())
+	}
 	status, body, from = httpTestGet(t, base+"/users/42/extra")
 	if status != http.StatusOK || body != "original GET /users/42/extra" || from != "original" {
 		stopHTTPFrontDoor(t, cmd)

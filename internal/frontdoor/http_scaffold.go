@@ -762,6 +762,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 type routeSpec struct {
@@ -776,7 +777,8 @@ type routeSpec struct {
 
 type pathParamsKey struct{}
 
-// PathParams returns the path parameters captured for the matched wired route.
+// PathParams returns the percent-decoded path parameters captured for the
+// matched wired route. A value whose escapes are not valid UTF-8 stays as sent.
 func PathParams(r *http.Request) map[string]string {
 	if r != nil {
 		if params, ok := r.Context().Value(pathParamsKey{}).(map[string]string); ok {
@@ -805,7 +807,7 @@ func frontDoorHandler(fallback http.Handler) http.Handler {
 }
 
 func selectRoute(r *http.Request) (*routeSpec, map[string]string) {
-	target := strings.TrimPrefix(r.URL.Path, "/")
+	target := routeRequestPath(r)
 	type candidate struct {
 		route  *routeSpec
 		params map[string]string
@@ -823,7 +825,7 @@ func selectRoute(r *http.Request) (*routeSpec, map[string]string) {
 			}
 			for index, name := range route.names {
 				if index+1 < len(matched) {
-					params[name] = matched[index+1]
+					params[name] = decodeRouteParam(matched[index+1])
 				}
 			}
 		}
@@ -855,6 +857,63 @@ func selectRoute(r *http.Request) (*routeSpec, map[string]string) {
 		return nil, nil
 	}
 	return selected.route, selected.params
+}
+
+// routeRequestPath returns the path the client sent, without its leading slash.
+// RequestURI is authoritative for origin-form requests; otherwise RawPath keeps
+// non-canonical escapes that EscapedPath would normalize. A query is never part
+// of the routed path.
+func routeRequestPath(r *http.Request) string {
+	if r == nil || r.URL == nil {
+		return ""
+	}
+	target := r.RequestURI
+	if strings.HasPrefix(target, "/") {
+		if end := strings.IndexByte(target, '?'); end >= 0 {
+			target = target[:end]
+		}
+		return strings.TrimPrefix(target, "/")
+	}
+	if r.URL.RawPath != "" {
+		return strings.TrimPrefix(r.URL.RawPath, "/")
+	}
+	return strings.TrimPrefix(r.URL.EscapedPath(), "/")
+}
+
+// decodeRouteParam percent-decodes one captured path value. Malformed escapes
+// stay literal, '+' is not a space, and a value that does not decode to UTF-8 is
+// returned as sent, matching the original front door's path_params helper.
+func decodeRouteParam(text string) string {
+	decoded := make([]byte, 0, len(text))
+	for i := 0; i < len(text); {
+		if text[i] == '%' && i+2 < len(text) {
+			high, okHigh := routeHexValue(text[i+1])
+			low, okLow := routeHexValue(text[i+2])
+			if okHigh && okLow {
+				decoded = append(decoded, high<<4|low)
+				i += 3
+				continue
+			}
+		}
+		decoded = append(decoded, text[i])
+		i++
+	}
+	if !utf8.Valid(decoded) {
+		return text
+	}
+	return string(decoded)
+}
+
+func routeHexValue(b byte) (byte, bool) {
+	switch {
+	case '0' <= b && b <= '9':
+		return b - '0', true
+	case 'a' <= b && b <= 'f':
+		return b - 'a' + 10, true
+	case 'A' <= b && b <= 'F':
+		return b - 'A' + 10, true
+	}
+	return 0, false
 }
 
 func routeMethodRank(routeMethod, requestMethod string) int {
