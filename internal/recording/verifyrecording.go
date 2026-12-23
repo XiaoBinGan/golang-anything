@@ -182,9 +182,8 @@ func verifyOriginalSnapshot(v *Verification, saved map[string]any, manifest Veri
 		}
 		files = discovered
 	}
-	files = ImportedClosure(manifest.Root, files, manifest.Language)
-	ran := ranRelative(saved, manifest)
-	now, err := snapshotWithRan(manifest.Root, files, ran)
+	ran, _ := ranIn(saved, manifest)
+	now, err := snapshotForManifest(manifest, files, ran)
 	if err != nil {
 		path := filepath.Join(manifest.Root, filepath.FromSlash(manifest.Unit))
 		if _, statErr := os.Stat(path); os.IsNotExist(statErr) {

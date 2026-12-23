@@ -67,7 +67,7 @@ func snapshotForSave(manifest VerifyManifest) (Snapshot, bool) {
 	if err != nil || !found {
 		return Snapshot{}, false
 	}
-	snapshot, err := SnapshotOf(manifest.Root, files, manifest.Language)
+	snapshot, err := snapshotForManifest(manifest, files, nil)
 	if err != nil {
 		return Snapshot{}, false
 	}

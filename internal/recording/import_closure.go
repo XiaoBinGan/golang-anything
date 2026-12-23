@@ -32,7 +32,26 @@ func ImportedClosure(root string, files []string, language Language) []string {
 
 // SnapshotOf hashes a unit together with the repository files its imports reach. It is the
 // snapshot a recording keeps after the static import walk, before V8 `ran` files are added.
+// A Go snapshot covers the package and its first-party module imports, keyed from the nearest
+// module root; its package folder is taken from the selected files.
 func SnapshotOf(root string, files []string, language Language) (Snapshot, error) {
+	if language == LangGo && len(files) > 0 {
+		first := files[0]
+		if !filepath.IsAbs(first) {
+			first = filepath.Join(realPath(root), filepath.FromSlash(first))
+		}
+		rootPath := realPath(root)
+		folder, err := filepath.Rel(rootPath, filepath.Dir(first))
+		if err != nil {
+			return Snapshot{}, err
+		}
+		manifest := VerifyManifest{
+			InspectionManifest: InspectionManifest{Language: LangGo},
+			Root:               rootPath,
+			Unit:               filepath.ToSlash(folder),
+		}
+		return snapshotForManifest(manifest, files, nil)
+	}
 	return SnapshotFiles(root, ImportedClosure(root, files, language))
 }
 
