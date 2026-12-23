@@ -507,8 +507,47 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（684 条）
+## 四、让检查本身可信（697 条）
 
+- **frontdoor: type and validate the library public API state**
+  - 源码级迁移：frontdoor library state：APIUnit 类型/JSON 校验、State.APIUnits/FindAPIUnit、trailing-slash 匹配与错误、状态往返测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(app): attribute nested shadow differences in groups**
+  - 源码级迁移：app shadow nested：JSON body 首个差异 path/cause、quoted-key 脱敏、数组索引折叠、FNV group ID 与 live outcome 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port recording option guards and dropped allowance**
+  - 源码级迁移：harness 选项守卫：CheckCount/CheckNodeFlags/CheckOriginal/AllowDropped、Manifest language/unit 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: run the port's Go tests instead of only counting them**
+  - 源码级迁移：gate Go tests：在计数审查后执行 go test -count=1 ./...、失败输出尾部、独立 audit check 与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: annotate tools and validate prompt arguments**
+  - 源码级迁移：MCP tool 元数据：15 个工具 title/annotations、严格 prompt 可选参数校验、wire-level tools/list 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port Python package evidence detector**
+  - 源码级迁移：obligations Python packages：3.13 标准库/handled/inert、unknown package 分类、动态 import/entry_points sites 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: cover Go package imports in snapshots**
+  - 源码级迁移：recording Go snapshots：go.mod/go.sum、包内非测试源文件与可达第一方 Go 包纳入 SaveFingerprint/Verify/OriginalDigests 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): port hotpath source instrumentation mapping**
+  - 源码级迁移：profile hotpath source：保留行号的 measure 注入/移除、replay module/use 提取、测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(app): attribute shadow groups to nested JSON paths and causes**
+  - 源码级迁移：app shadow groups：路径/原因归因、数组索引规范化、FNV group ID、常见 wire marker 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): report child-process wait limits**
+  - 源码级迁移：profile child wait：MostlyWaits/ChildSummary/childWaitNotes、profile advice/Markdown Child processes 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port bounded Python hand-matched route evidence**
+  - 源码级迁移：obligations Python hand routes：self.path/environ/ASGI path、比较/startsWith/match、raw handler/WSGI/ASGI callable 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(app): align shadow comparison with recording rules**
+  - 源码级迁移：app shadow 比较：加载 Config 的 normalizer、media-type charset 参数规则、normalized body/length 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: port record option preflight guards**
+  - 源码级迁移：harness preflight：CheckCount/CheckNodeFlags 严格 TS/JS 语言与零值默认、语言显示名/错误顺序与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port bounded TS package evidence detector**
   - 源码级迁移：obligations TS packages：runtime import/require/dynamic/export 采集、Node builtins/KNOWN_INERT、unknown package command/flag/route/env sites、workspace/tsconfig ownership 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

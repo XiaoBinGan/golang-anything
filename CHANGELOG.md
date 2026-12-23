@@ -7,6 +7,19 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **frontdoor: type and validate the library public API state**：frontdoor library state：APIUnit 类型/JSON 校验、State.APIUnits/FindAPIUnit、trailing-slash 匹配与错误、状态往返测试。
+- **feat(app): attribute nested shadow differences in groups**：app shadow nested：JSON body 首个差异 path/cause、quoted-key 脱敏、数组索引折叠、FNV group ID 与 live outcome 测试。
+- **harness: port recording option guards and dropped allowance**：harness 选项守卫：CheckCount/CheckNodeFlags/CheckOriginal/AllowDropped、Manifest language/unit 与测试。
+- **gate: run the port's Go tests instead of only counting them**：gate Go tests：在计数审查后执行 go test -count=1 ./...、失败输出尾部、独立 audit check 与端到端测试。
+- **mcp: annotate tools and validate prompt arguments**：MCP tool 元数据：15 个工具 title/annotations、严格 prompt 可选参数校验、wire-level tools/list 与测试。
+- **obligations: port Python package evidence detector**：obligations Python packages：3.13 标准库/handled/inert、unknown package 分类、动态 import/entry_points sites 与测试。
+- **recording: cover Go package imports in snapshots**：recording Go snapshots：go.mod/go.sum、包内非测试源文件与可达第一方 Go 包纳入 SaveFingerprint/Verify/OriginalDigests 与测试。
+- **feat(profile): port hotpath source instrumentation mapping**：profile hotpath source：保留行号的 measure 注入/移除、replay module/use 提取、测试。
+- **feat(app): attribute shadow groups to nested JSON paths and causes**：app shadow groups：路径/原因归因、数组索引规范化、FNV group ID、常见 wire marker 与测试。
+- **feat(profile): report child-process wait limits**：profile child wait：MostlyWaits/ChildSummary/childWaitNotes、profile advice/Markdown Child processes 与测试。
+- **obligations: port bounded Python hand-matched route evidence**：obligations Python hand routes：self.path/environ/ASGI path、比较/startsWith/match、raw handler/WSGI/ASGI callable 与测试。
+- **feat(app): align shadow comparison with recording rules**：app shadow 比较：加载 Config 的 normalizer、media-type charset 参数规则、normalized body/length 与测试。
+- **harness: port record option preflight guards**：harness preflight：CheckCount/CheckNodeFlags 严格 TS/JS 语言与零值默认、语言显示名/错误顺序与测试。
 - **obligations: port bounded TS package evidence detector**：obligations TS packages：runtime import/require/dynamic/export 采集、Node builtins/KNOWN_INERT、unknown package command/flag/route/env sites、workspace/tsconfig ownership 与测试。
 - **feat(fuzz): replay shadow journals with stable-answer classification**：fuzz journal replay：读取/校验 JSONL、unported/recorded 计数、双次原式稳定答案过滤、--journal/--keep、冲突校验与 CLI 测试。
 - **gate: report port size against original source**：gate size：手写 Go port 与多文件 original 行数对比、3x+50 阈值、排除生成/测试/cmd、audit note 与 review-only 报告及测试。
