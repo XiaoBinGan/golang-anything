@@ -95,6 +95,8 @@ func TestVerifyFingerprintsStaticallyImportedFiles(t *testing.T) {
 		"fingerprint":    snapshot.Hash,
 		"files":          snapshot.Files,
 		FileDigestsField: stringDigests(snapshot.Digests),
+		closureField:     closureVersion,
+		"time_zone":      TimeZone(crate),
 		"cases":          len(rustLines(verifyCases)),
 		"cases_hash":     casesHashOf(verifyCases, len(rustLines(verifyCases))),
 		"generated":      5,

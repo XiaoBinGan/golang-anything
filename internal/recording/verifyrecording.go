@@ -17,8 +17,8 @@ type VerifyOptions struct {
 	PerExport bool
 	// AcceptDropped is the number of dropped generated inputs the caller has looked at.
 	AcceptDropped *uint64
-	// Runtime asks for the runtime-identity note. The identity probe itself is not ported;
-	// the field is kept so callers written against upstream's options compile unchanged.
+	// Runtime asks for the runtime-identity note: a different runtime version or ICU/tz data
+	// does not fail the recording, but the verdict says when the original ran under another one.
 	Runtime bool
 }
 
@@ -96,6 +96,16 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 		if dropped, ok := asUint64(saved["dropped"]); ok {
 			value := dropped
 			v.Dropped = &value
+		}
+		if opts.Runtime {
+			if _, present := saved["runtime"]; present {
+				if note, ok := runtimeNote(saved, RuntimeIdentity(manifest.Language), crateDir); ok {
+					v.Notes = append(v.Notes, note)
+				}
+			}
+		}
+		if note, ok := zoneNote(saved, TimeZone(crateDir), crateDir); ok {
+			v.Notes = append(v.Notes, note)
 		}
 		_, hasFingerprint := saved["fingerprint"].(string)
 		casesNumber, hasCases := asUint64(saved["cases"])
@@ -193,6 +203,12 @@ func verifyOriginalSnapshot(v *Verification, saved map[string]any, manifest Veri
 	changes, haveChanges := FileChangesFrom(saved, now.Digests)
 	savedFingerprint, _ := saved["fingerprint"].(string)
 	if savedFingerprint == now.Hash && (!haveChanges || changes.IsEmpty()) {
+		return
+	}
+	if problem, legacy := legacyVerdict(saved, manifest, crateDir); legacy {
+		if problem != "" {
+			v.Problems = append(v.Problems, problem)
+		}
 		return
 	}
 	var shown *FileChanges

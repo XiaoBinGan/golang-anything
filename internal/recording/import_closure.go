@@ -70,7 +70,7 @@ func repositoryClosure(root string, files []string, blocked map[string]bool, imp
 	for len(todo) > 0 {
 		file := todo[0]
 		todo = todo[1:]
-		source, err := os.ReadFile(file)
+		source, err := originalBytes(file)
 		if err != nil {
 			continue
 		}

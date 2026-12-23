@@ -35,6 +35,8 @@ func newVerifyFixture(t *testing.T, cases string) (string, string, VerifyManifes
 		"fingerprint":    snapshot.Hash,
 		"files":          snapshot.Files,
 		FileDigestsField: stringDigests(snapshot.Digests),
+		closureField:     closureVersion,
+		"time_zone":      TimeZone(crate),
 		"cases":          len(rustLines(cases)),
 		"cases_hash":     casesHashOf(cases, len(rustLines(cases))),
 		"generated":      5,

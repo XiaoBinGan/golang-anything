@@ -1,10 +1,7 @@
 package recording
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,12 +21,13 @@ type Snapshot struct {
 }
 
 // SnapshotFiles hashes the given files, named relative to root. Paths are read in sorted
-// order, and each contributes its slash-separated name, a NUL, its bytes, and a NUL to the
-// FNV-1a fingerprint. Digests are keyed with DigestKey, so no machine-local absolute path
-// reaches a committed recording. The result is the Go form of upstream's hash_files.
+// order, and each contributes its slash-separated name, a NUL, its original bytes without any
+// enable block, and a NUL to the FNV-1a fingerprint. Digests are keyed with DigestKey, so no
+// machine-local absolute path reaches a committed recording. The result is the Go form of
+// upstream's hash_files.
 func SnapshotFiles(root string, files []string) (Snapshot, error) {
 	ordered := append([]string(nil), files...)
-	sort.Strings(ordered)
+	sort.Slice(ordered, func(i, j int) bool { return legacyPathLess(ordered[i], ordered[j]) })
 	hash := uint64(0xcbf29ce484222325)
 	eat := func(bytes []byte) {
 		for _, b := range bytes {
@@ -40,7 +38,7 @@ func SnapshotFiles(root string, files []string) (Snapshot, error) {
 	digests := make(FileDigests, len(ordered))
 	for _, relative := range ordered {
 		path := filepath.Join(root, filepath.FromSlash(relative))
-		bytes, err := os.ReadFile(path)
+		bytes, err := originalBytes(path)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("reading %s: %w", path, err)
 		}
@@ -48,8 +46,7 @@ func SnapshotFiles(root string, files []string) (Snapshot, error) {
 		eat([]byte{0})
 		eat(bytes)
 		eat([]byte{0})
-		sum := sha256.Sum256(bytes)
-		digests[DigestKey(relative)] = hex.EncodeToString(sum[:])
+		digests[DigestKey(relative)] = sha256Digest(bytes)
 	}
 	return Snapshot{Hash: fmt.Sprintf("%016x", hash), Files: len(ordered), Digests: digests}, nil
 }
