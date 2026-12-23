@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（672 条）
+## 四、让检查本身可信（673 条）
 
+- **feat(gate): report and block hand-written stdlib copies**
+  - 源码级迁移：gate stdlib copies：7 类常见手写 stdlib routine 的 original/port 行级匹配、settings 开关/note、audit 与失败命令；新增排除/误报与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: check budgets against the last bench**
   - 源码级迁移：gate budgets：未超预算设置与 last-bench、max_times_original/max_ms、无/过期/未计时提示、源版本哈希、bench 保存与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

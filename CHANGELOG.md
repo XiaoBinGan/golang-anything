@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat(gate): report and block hand-written stdlib copies**：gate stdlib copies：7 类常见手写 stdlib routine 的 original/port 行级匹配、settings 开关/note、audit 与失败命令；新增排除/误报与端到端测试。
 - **gate: check budgets against the last bench**：gate budgets：未超预算设置与 last-bench、max_times_original/max_ms、无/过期/未计时提示、源版本哈希、bench 保存与端到端测试。
 - **obligations: port bounded TypeScript leak detector**：obligations TS leaks：跨 Env/Command/Flag 的 process 别名/export/import 泄露、env/argv/parser 对象逃逸与 consumed 过滤测试。
 - **feat(profile): attribute multi-file units and advise on hot rows**：profile advice：多文件/Go 包/次级 frame 归属、可移植性、热调用者/导出/blocked 建议、Markdown What to port 与测试。
