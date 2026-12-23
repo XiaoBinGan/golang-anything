@@ -79,6 +79,13 @@ func TestShadowHelper(t *testing.T) {
 			w.Header().Set("X-Shadow", shadowBuildHeader)
 			w.WriteHeader(500)
 			_, _ = io.WriteString(w, `{"value":"`+shadowBuildSecret+`"}`)
+		case "normalized":
+			// The recording's timestamp normalizer makes this differ from the original only
+			// in the header and body timestamps, and JSON charset is optional.
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-At", "2025-06-07T08:09:10Z")
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"at":"2025-06-07T08:09:10Z","value":"same"}`)
 		case "buildfail":
 			hijacker, ok := w.(http.Hijacker)
 			if !ok {

@@ -14,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -513,23 +513,138 @@ func shadowHeaderSet(headers []httpHeader) map[string][]string {
 	return out
 }
 
-func sameShadowMediaType(a, b string) bool {
-	ma, _, errA := mime.ParseMediaType(a)
-	mb, _, errB := mime.ParseMediaType(b)
-	if errA != nil || errB != nil {
-		return a == b
+// splitShadowMediaSegments splits a media type at semicolons outside quoted values, as
+// upstream split_form_segments does. It is deliberately only a splitter: parsing rules live
+// in sameShadowMediaType so an ambiguous value can be reported as unequal instead of reused.
+func splitShadowMediaSegments(text string) []string {
+	var out []string
+	start := 0
+	inQuotes := false
+	for i := 0; i < len(text); {
+		switch text[i] {
+		case '\\':
+			if inQuotes && i+1 < len(text) {
+				i += 2
+				continue
+			}
+			i++
+		case '"':
+			inQuotes = !inQuotes
+			i++
+		case ';':
+			if !inQuotes {
+				out = append(out, text[start:i])
+				i++
+				start = i
+				continue
+			}
+			i++
+		default:
+			i++
+		}
 	}
-	return ma == mb
+	return append(out, text[start:])
+}
+
+// unquoteShadowMediaValue reads one RFC 9110 quoted parameter value, or keeps the text as
+// written when it is not exactly one quoted value. A quoted-pair stands for its second byte.
+func unquoteShadowMediaValue(text string) string {
+	if !strings.HasPrefix(text, "\"") {
+		return text
+	}
+	rest := text[1:]
+	out := make([]byte, 0, len(rest))
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case '\\':
+			i++
+			if i >= len(rest) {
+				return text
+			}
+			out = append(out, rest[i])
+		case '"':
+			if i == len(rest)-1 {
+				return string(out)
+			}
+			return text
+		default:
+			out = append(out, rest[i])
+		}
+	}
+	return text
+}
+
+// parseShadowMediaType reads a media type the way upstream's same_media_type does: type,
+// subtype and parameter names are case-insensitive, parameter order is irrelevant, a charset
+// value is case-insensitive, repeated parameter names are ambiguous, and charset=utf-8 on
+// JSON (including +json types) is the same as no charset. Other parameter values stay
+// case-sensitive.
+func parseShadowMediaType(text string) (string, map[string]string, bool) {
+	parts := splitShadowMediaSegments(text)
+	essence := strings.ToLower(strings.TrimSpace(parts[0]))
+	params := make(map[string]string, len(parts)-1)
+	for _, part := range parts[1:] {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(part, "=")
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = unquoteShadowMediaValue(strings.TrimSpace(value))
+		if name == "charset" {
+			value = strings.ToLower(value)
+		}
+		if _, exists := params[name]; exists {
+			return "", nil, false
+		}
+		params[name] = value
+	}
+	if essence == "application/json" || strings.HasSuffix(essence, "+json") {
+		if params["charset"] == "utf-8" {
+			delete(params, "charset")
+		}
+	}
+	return essence, params, true
+}
+
+// sameShadowMediaType follows upstream's media-type equivalence rather than Go's MIME parser:
+// non-JSON Content-Type parameters are compared, while JSON charset=utf-8 is optional. Two
+// identical strings always match; a value whose parameters repeat a name does not.
+func sameShadowMediaType(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ae, ap, aok := parseShadowMediaType(a)
+	be, bp, bok := parseShadowMediaType(b)
+	if !aok || !bok {
+		return false
+	}
+	return ae == be && maps.Equal(ap, bp)
 }
 
 func shadowJoinedHeader(values []string) string {
 	return strings.Join(values, "\n")
 }
 
-// compareShadowResponses follows the recording's comparison rules: per-response and framing
-// headers are ignored, ETag and Last-Modified are presence-only, Content-Type is compared by media
-// type, and the body must be byte-identical. Problems contain no response values.
+// compareShadowResponses follows the recording's comparison rules without configured
+// normalizers: per-response and framing headers are ignored, ETag and Last-Modified are
+// presence-only, Content-Type is compared by media type, and the body must be byte-identical.
+// Problems contain no response values.
 func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
+	return compareShadowResponsesWithNormalizer(original, build, nil)
+}
+
+// compareShadowResponsesWithNormalizer applies the recording's configured normalization steps
+// to header values and body before comparing them. This mirrors upstream shadow: a configured
+// timestamp or id normalizer keeps a live answer from differing only by that value. Matching is
+// still literal after normalization, with no wildcard semantics.
+func compareShadowResponsesWithNormalizer(original, build *wireResponse, normalize *OutputNormalizer) []ShadowProblem {
+	normalizeText := func(text string) string {
+		if normalize == nil {
+			return text
+		}
+		return normalize.Apply(text)
+	}
 	var problems []ShadowProblem
 	if original.Code != build.Code {
 		problems = append(problems, ShadowProblem{
@@ -576,26 +691,28 @@ func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
 		case !ook && bok:
 			problems = append(problems, ShadowProblem{Field: field, Shape: "extra"})
 		case name == "content-type":
-			if !sameShadowMediaType(shadowJoinedHeader(ov), shadowJoinedHeader(bv)) {
+			if !sameShadowMediaType(normalizeText(shadowJoinedHeader(ov)), normalizeText(shadowJoinedHeader(bv))) {
 				problems = append(problems, ShadowProblem{Field: field, Shape: "differs"})
 			}
 		default:
-			if shadowJoinedHeader(ov) != shadowJoinedHeader(bv) {
+			if normalizeText(shadowJoinedHeader(ov)) != normalizeText(shadowJoinedHeader(bv)) {
 				problems = append(problems, ShadowProblem{Field: field, Shape: "differs"})
 			}
 		}
 	}
-	if !bytes.Equal(original.Body, build.Body) {
+	originalBody := []byte(normalizeText(string(original.Body)))
+	buildBody := []byte(normalizeText(string(build.Body)))
+	if !bytes.Equal(originalBody, buildBody) {
 		first := 0
-		for first < len(original.Body) && first < len(build.Body) && original.Body[first] == build.Body[first] {
+		for first < len(originalBody) && first < len(buildBody) && originalBody[first] == buildBody[first] {
 			first++
 		}
 		problem := ShadowProblem{
 			Field:              "body",
 			Shape:              "differs",
 			FirstDifferentByte: shadowIntPtr(first),
-			OriginalLength:     shadowIntPtr(len(original.Body)),
-			BuildLength:        shadowIntPtr(len(build.Body)),
+			OriginalLength:     shadowIntPtr(len(originalBody)),
+			BuildLength:        shadowIntPtr(len(buildBody)),
 		}
 		if location, ok := locateShadowJSONBody(original.Body, build.Body); ok {
 			problem.Shape = location.Kind
@@ -670,6 +787,7 @@ func appendShadowJSONL(path string, value any) error {
 type shadowRun struct {
 	opts      ShadowOptions
 	timeout   time.Duration
+	normalize *OutputNormalizer
 	upstream  string
 	buildAddr string
 	sampling  bool
@@ -754,7 +872,7 @@ func (r *shadowRun) handle(client net.Conn) error {
 		problems = []ShadowProblem{{Field: "response", Shape: "no response"}}
 	} else {
 		r.outcome.Compared++
-		problems = compareShadowResponses(resp, built)
+		problems = compareShadowResponsesWithNormalizer(resp, built, r.normalize)
 	}
 	if len(problems) == 0 {
 		r.outcome.Matched++
@@ -806,6 +924,17 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 	}
 	if info, statErr := os.Stat(repo); statErr != nil || !info.IsDir() {
 		return outcome, fmt.Errorf("repository %s is not a directory", repo)
+	}
+	// An existing recording's normalizers apply before shadow compares values, as upstream
+	// does. A repository with only an external upstream and no recording keeps literal
+	// comparison, so ShadowOptions remains usable without saved cases.
+	config, err := LoadConfig(repo)
+	if err != nil {
+		return outcome, err
+	}
+	normalize, err := NewOutputNormalizer(config)
+	if err != nil {
+		return outcome, err
 	}
 
 	upstream := ""
@@ -865,6 +994,7 @@ func Shadow(opts ShadowOptions, progress func(ShadowEvent)) (ShadowOutcome, erro
 	run := &shadowRun{
 		opts:      opts,
 		timeout:   timeout,
+		normalize: normalize,
 		upstream:  upstream,
 		buildAddr: build.addr,
 		sampling:  sampling,
