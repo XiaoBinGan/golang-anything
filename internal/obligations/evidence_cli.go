@@ -1,8 +1,9 @@
 // This file ports the case-admission half of upstream
 // src/obligations/evidence/cli.rs: building the CLI evidence index from the ledger's command
 // and flag obligations, deciding which recorded cases may credit an obligation, and explaining
-// a command line that no case records. The verdict presentation, candidate lines, environment
-// evidence and flag hits remain outside this bounded port.
+// a command line that no case records. Binding commands, flags and environment variables to
+// cases, with their notes and candidates, is in evidence_cli_verdict.go; the full evidence
+// report presentation remains outside this bounded port.
 
 package obligations
 

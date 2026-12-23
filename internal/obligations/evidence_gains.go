@@ -3,10 +3,10 @@
 // case, and every still-uncovered obligation that case would bind is recorded under the probe's
 // name. Only lines that move at least one obligation appear in the result.
 //
-// The full Lens, the CLI command/flag index, environment evidence and source loading remain
-// outside this bounded port. The generic aggregation takes the bound case references from its
-// caller; evidenceHTTPRouteGains supplies them from the existing HTTP route index for the route
-// family, with already-read cases and HTTP probes.
+// The full Lens, environment evidence and source loading remain outside this bounded port. The
+// generic aggregation takes the bound case references from its caller; evidenceHTTPRouteGains
+// supplies them from the existing HTTP route index for the route family, and evidenceCLIGains
+// from the CLI index for the command and flag families, with already-read cases and probes.
 
 package obligations
 
@@ -86,5 +86,33 @@ func evidenceHTTPRouteGains(ledger Ledger, recorded []evidenceHTTPCase, uncovere
 			return nil
 		}
 		return index.links[o.ID]
+	})
+}
+
+// evidenceCLIGains adds the CLI probes as successful recorded cases to the already-read CLI
+// cases and returns the command and flag obligations each probe would newly bind. Environment
+// obligations are not considered: a probe carries only arguments, never environment additions,
+// so it cannot newly set a variable. The probes go through the same admission and verdict rules
+// as recorded cases.
+func evidenceCLIGains(ledger Ledger, recorded []evidenceRecordedCase, uncovered map[string]bool, probes []FallbackCLIProbe) map[string][]string {
+	cases := make([]evidenceRecordedCase, 0, len(recorded)+len(probes))
+	cases = append(cases, recorded...)
+	for _, probe := range probes {
+		cases = append(cases, evidenceRecordedCase{
+			Name:   probe.Name,
+			Args:   probe.Args,
+			Status: evidenceRecordedStatus{kind: evidenceStatusCode, code: 0},
+		})
+	}
+	index := newEvidenceCLIIndex(ledger, cases)
+	return evidenceGains(ledger, uncovered, probes, nil, func(o Obligation) []string {
+		switch o.Family {
+		case FamilyCommand:
+			return index.command(o).Cases
+		case FamilyFlag:
+			return index.flag(o).Cases
+		default:
+			return nil
+		}
 	})
 }
