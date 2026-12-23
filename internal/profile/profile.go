@@ -39,6 +39,7 @@ type Hot struct {
 	SelfMS   float64  `json:"self_ms,omitempty"`
 	TotalMS  float64  `json:"total_ms,omitempty"`  // inclusive time, when the profiler reports it
 	TotalPct float64  `json:"total_pct,omitempty"` // inclusive share of the whole run, when measurable
+	Ceiling  *float64 `json:"ceiling,omitempty"`   // Amdahl upper bound, with child-process waits left in place
 	Calls    int64    `json:"calls,omitempty"`     // calls, when the profiler counts them
 	Share    float64  `json:"share"`               // self share of the whole run
 	Callers  []Caller `json:"callers,omitempty"`
@@ -565,6 +566,9 @@ func annotateUnits(repo string, rep *Report, top int) {
 		h.Portable = profilePortableReason(unit)
 		h.Advice = profileAdvice(byFile, unit, h, rep.Pprof != nil)
 	}
+	for i := range rep.Hot {
+		rep.Hot[i].Ceiling = profileCeiling(rep.Hot[i].TotalPct, rep.Hot[i].ChildPct)
+	}
 	// Rows whose frames could not be mapped to a source file are not actionable.
 	kept := rep.Hot[:0]
 	for _, h := range rep.Hot {
@@ -829,6 +833,9 @@ func (r Report) Markdown() string {
 			fmt.Fprintf(&b, "| `%s` | `%s:%d` | %.1f%% | %s | %s |\n",
 				h.Function, h.File, h.Line, h.Share, orDash(h.Unit), esc(port))
 		}
+	}
+	if line := profileCeilingLine(r.Hot); line != "" {
+		fmt.Fprintf(&b, "\n%s\n", line)
 	}
 	if r.Nesting != nil {
 		if r.Nesting.Status == nestingComplete {
