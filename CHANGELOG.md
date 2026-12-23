@@ -7,6 +7,8 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: aggregate evidence gains for HTTP route probes**：obligations evidence gains：uncovered probe 引用聚合、去重/顺序、CLI/HTTP 同名行为、HTTP 200 route 族 gains 适配与测试。
+- **frontdoor: scaffold generated HTTP servers and wire unit glue**：frontdoor HTTP scaffold：stdlib Go HTTP 前门、原始私有端口/readiness、路径参数/方法优先级、kill switch、route glue 初次生成、proxy/回退日志与端到端测试。
 - **gate: save the last result for missing-baseline checks**：gate last result：每次 gate 持久化 .golang-anything/last-gate.json stamp/passed/failed，missing-baseline 直接读取并保留 audit fallback 与测试。
 - **obligations: port recorded evidence matching and unit case aggregation**：obligations evidence lens/unit：Digest/same_body、CLI/HTTP recorded 谓词、安全文件/stdin 读取、unit cases 聚合与测试。
 - **recording: verify minimized case receipts**：recording minimized：minimized 回执解析/校验、MinimizedFrom 授权条件、legacy/篡改/计数边界与测试。

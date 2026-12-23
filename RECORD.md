@@ -507,8 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（708 条）
+## 四、让检查本身可信（710 条）
 
+- **obligations: aggregate evidence gains for HTTP route probes**
+  - 源码级迁移：obligations evidence gains：uncovered probe 引用聚合、去重/顺序、CLI/HTTP 同名行为、HTTP 200 route 族 gains 适配与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: scaffold generated HTTP servers and wire unit glue**
+  - 源码级迁移：frontdoor HTTP scaffold：stdlib Go HTTP 前门、原始私有端口/readiness、路径参数/方法优先级、kill switch、route glue 初次生成、proxy/回退日志与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: save the last result for missing-baseline checks**
   - 源码级迁移：gate last result：每次 gate 持久化 .golang-anything/last-gate.json stamp/passed/failed，missing-baseline 直接读取并保留 audit fallback 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
