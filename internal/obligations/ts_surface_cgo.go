@@ -53,6 +53,7 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	ctx.seedAliases(root)
 	ctx.seedTSRoutes(root)
 	ctx.walk(root)
+	ctx.findTSLeaks(root)
 	ctx.tsFinishCommander()
 	ctx.emitTSRoutes()
 	ctx.reportParserImports()
@@ -447,7 +448,9 @@ func (c *tsContext) processLeak(at *sitter.Node) {
 	if at == nil {
 		return
 	}
-	c.unresolved(FamilyEnv, tsLine(at), tsProcessLeak)
+	line := tsLine(at)
+	c.unresolved(FamilyEnv, line, tsProcessLeak)
+	c.unresolvedCLI(line, tsProcessLeak)
 }
 
 func tsDefaultDetail(pattern *sitter.Node, source []byte) *string {
@@ -1266,8 +1269,9 @@ func (c *tsContext) walk(n *sitter.Node) {
 		if parent := n.Parent(); parent != nil {
 			switch parent.Type() {
 			case "formal_parameters", "required_parameter", "optional_parameter", "catch_clause",
-				"rest_pattern", "shorthand_property_identifier_pattern":
+				"rest_pattern", "shorthand_property_identifier_pattern", "export_specifier":
 				// Parameter and pattern names are bindings, not uses of an environment alias.
+				// Export specifiers are read by the leak pass after this visit.
 				return
 			}
 		}
@@ -1281,11 +1285,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 			c.wholeEnv(n, n)
 			return
 		}
-		if text == "process" || c.processNames[text] {
-			// A bare process object leaves whole; member reads above are handled before this.
-			c.processLeak(n)
-			return
-		}
+		// A bare process object is read by the leak pass after this visit.
 	default:
 		if c.isEnvObject(n) {
 			if !c.forwarded[n.StartByte()] {
