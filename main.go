@@ -1197,6 +1197,14 @@ func runDiff(args []string, gate bool) error {
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
 	}
+	// Weakening the port's tests is not a way to pass. A first run has no counts to compare and
+	// saves them only after every other check and the baseline write succeed.
+	testsReview := checkPortTests(crate)
+	auditChecks = append(auditChecks, audit.GateCheck{Name: "tests", Passed: testsReview.Passed, Skipped: testsReview.Skipped})
+	if !testsReview.Passed {
+		recordGate(false)
+		return fmt.Errorf("gate: tests: %s", testsReview.Detail)
+	}
 	if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "tests baseline", Passed: false})
 		recordGate(false)

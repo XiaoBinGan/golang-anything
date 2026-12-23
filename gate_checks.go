@@ -19,14 +19,19 @@ import (
 // differences and known failures by identity. It lives beside this Go port's other per-crate state.
 const knownDiffBaselineFile = ".golang-anything/tests.json"
 
-// knownDiffBaseline mirrors the known-difference and known-failure fields of upstream's
-// TestCounts. The pointer fields distinguish an older baseline that counted entries but did not
-// identify them from one that reviewed an empty list.
+// knownDiffBaseline holds the parts of upstream's tests baseline this port has reached: the
+// known-difference and known-failure identities, and the Go test counts that detect weakened
+// tests. Pointer fields distinguish an older baseline that did not keep a value from one that
+// reviewed or counted zero.
 type knownDiffBaseline struct {
 	KnownDiffs         *int      `json:"known_diffs,omitempty"`
 	KnownDiffIDs       *[]string `json:"known_diff_ids,omitempty"`
 	KnownDiffsAccepted *int      `json:"known_diffs_accepted,omitempty"`
 	KnownFailures      *[]string `json:"known_failures,omitempty"`
+	Tests              *int      `json:"tests,omitempty"`
+	Asserts            *int      `json:"asserts,omitempty"`
+	Ignored            *int      `json:"ignored,omitempty"`
+	PanicRecoveries    *int      `json:"panic_recoveries,omitempty"`
 }
 
 // knownDiffID is the digest of the permission an accepted difference grants: the function and
@@ -132,10 +137,15 @@ func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, acce
 		return fmt.Errorf("known-failures.txt changed while gate was running; review the changes and rerun gate")
 	}
 	entries := len(current)
+	counts := countPortTests(crateDir)
 	baseline := knownDiffBaseline{
-		KnownDiffs:    &entries,
-		KnownDiffIDs:  &current,
-		KnownFailures: &currentFailures,
+		KnownDiffs:      &entries,
+		KnownDiffIDs:    &current,
+		KnownFailures:   &currentFailures,
+		Tests:           &counts.Tests,
+		Asserts:         &counts.Asserts,
+		Ignored:         &counts.Ignored,
+		PanicRecoveries: &counts.PanicRecoveries,
 	}
 	if accepted > 0 {
 		baseline.KnownDiffsAccepted = &accepted
