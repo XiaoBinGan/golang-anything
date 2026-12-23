@@ -2,7 +2,8 @@
 // and the batch-sweep run orchestration: the options a recording run carries
 // and the guards that refuse impossible ones, module resolution for a case's
 // unit, the environment-secret scan, Python keyword-only argument splitting,
-// and dated library installation.
+// library installation, and the sealed handshake the bench driver uses to
+// return timings.
 //
 // The Go pipeline records through internal/record, diffs through internal/diff
 // and generates fresh calls through internal/fuzz; this package holds the

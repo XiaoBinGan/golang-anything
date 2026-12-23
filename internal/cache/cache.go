@@ -386,6 +386,13 @@ func isHex(value string) bool {
 	return true
 }
 
+// Install copies built to dest by renaming, dating the installed file now: a
+// copy that kept its source's time would look older than a port written after
+// the build it came from. It is upstream's harness::install.
+func Install(built, dest string) error {
+	return copyDated(built, dest, time.Now())
+}
+
 // InstallDated copies built to dest by renaming, dating it when the build that
 // produced it began, or when Cargo.lock was written if that came later.
 func InstallDated(built, dest, crateDir string, started time.Time) error {
