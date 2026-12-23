@@ -1161,6 +1161,19 @@ func runDiff(args []string, gate bool) error {
 	if literals.Checked && !*asJSON {
 		fmt.Printf("literals: %s\n", literals.Detail)
 	}
+	// Budgets use the last successful bench of this exact port version. An over-budget function
+	// fails gate; no bench, a stale bench, or an untimed function is reported as not checked.
+	budgetReview := checkGateBudgets(crate)
+	if budgetReview != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "budgets", Passed: budgetReview.Passed})
+		if !budgetReview.Passed {
+			recordGate(false)
+			return fmt.Errorf("gate: budgets: %s", budgetReview.failureLine())
+		}
+		if !*asJSON {
+			fmt.Printf("budgets: %s\n", budgetReview.Detail)
+		}
+	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
 	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
 	var allError []string
@@ -1518,9 +1531,16 @@ func runBench(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("bench takes one crate folder")
 	}
-	res, err := bench.Run(bench.Options{CrateDir: fs.Arg(0), MinMS: *minMS, Repeat: *repeat})
+	crateDir := fs.Arg(0)
+	// Stamp the port before timing it: a source edit during the run must make these rows stale,
+	// not attach the new code to timings measured on the old code.
+	stamp := newBenchStamp(crateDir)
+	res, err := bench.Run(bench.Options{CrateDir: crateDir, MinMS: *minMS, Repeat: *repeat})
 	if err != nil {
 		return err
+	}
+	if err := saveBenchResults(crateDir, stamp, res.Rows); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 	}
 	if *asJSON {
 		// The table is for a person; a number that another tool has to read should not be scraped out of
