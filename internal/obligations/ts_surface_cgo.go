@@ -49,9 +49,11 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 		return ctx.out, true
 	}
 	ctx.readImportsAndBindings(root)
+	ctx.tsSeedCommander(root)
 	ctx.seedAliases(root)
 	ctx.seedTSRoutes(root)
 	ctx.walk(root)
+	ctx.tsFinishCommander()
 	ctx.emitTSRoutes()
 	ctx.reportParserImports()
 	return ctx.out, true
@@ -80,6 +82,8 @@ type tsContext struct {
 	runtimePkgs   map[string]bool
 	routes        *tsRouteState
 	utilRuntime   bool
+	commanderLib  bool
+	cmds          tsCommanderState
 }
 
 func tsText(n *sitter.Node, source []byte) string {
@@ -686,9 +690,15 @@ func (c *tsContext) readImportsAndBindings(root *sitter.Node) {
 			// require("express")() and require("http").createServer(...) outside declarations.
 			if pkg := c.requirePackage(n); pkg != "" {
 				c.runtimePkgs[pkg] = true
+				if tsCommanderPackage(pkg) {
+					c.tsNoteCommander(pkg)
+				}
 			}
 			if pkg := c.importCallPackage(n); pkg != "" {
 				c.runtimePkgs[pkg] = true
+				if tsCommanderPackage(pkg) {
+					c.tsNoteCommander(pkg)
+				}
 			}
 		case "variable_declarator":
 			name := tsField(n, "name")
@@ -755,6 +765,9 @@ func (c *tsContext) readImportDeclaration(n *sitter.Node) {
 	if tsImportRuntime(n, c.source) {
 		if pkg == "util" {
 			c.utilRuntime = true
+		}
+		if tsCommanderPackage(pkg) {
+			c.tsNoteCommander(pkg)
 		}
 		c.noteParserImport(pkg, tsLine(n))
 	}
@@ -966,6 +979,9 @@ func (c *tsContext) member(n *sitter.Node) bool {
 		c.wholeEnv(n, n)
 		return true
 	}
+	if c.tsCommanderArgRead(n) {
+		return true
+	}
 	if reason, owner, ok := c.argvMemberReason(n); ok {
 		if !c.argvAllowed(n, owner) {
 			c.rawArgv(tsLine(n), reason)
@@ -1167,6 +1183,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 	case "import_statement":
 		return
 	case "variable_declarator":
+		c.tsCommanderDeclarator(n)
 		if c.declarator(n) {
 			return
 		}
@@ -1203,6 +1220,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 			return
 		}
 	case "call_expression":
+		c.tsCommanderCall(n)
 		c.tsRouteCall(n)
 		if c.isParseArgsCall(n) {
 			c.parseArgsCall(n)

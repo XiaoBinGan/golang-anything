@@ -4,9 +4,10 @@ package obligations
 
 // This file is the bounded TypeScript/JavaScript CLI surface chunk: node:util parseArgs flags,
 // hand-read process/Bun/Deno arguments, and parsers without a detector. It follows upstream
-// src/obligations/ts/cli.rs for those forms only. commander, yargs and every parser in
-// tsUnsupportedParsers stay unresolved at their runtime import; a file with no parser and no
-// argv read is enumerated as having no command or flag surface.
+// src/obligations/ts/cli.rs for those forms only. yargs and every parser in
+// tsUnsupportedParsers stay unresolved at their runtime import; commander is read by the
+// bounded detector in ts_commander_cgo.go. A file with no parser and no argv read is
+// enumerated as having no command or flag surface.
 
 import (
 	"fmt"

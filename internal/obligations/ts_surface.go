@@ -6,8 +6,9 @@ package obligations
 // command and flag surface declared through node:util parseArgs, reporting argv read by hand
 // and argument parsers without a detector as unresolved sites; and it reads a bounded route
 // surface for express, koa-router/@koa/router, fastify and hono, including literal in-file
-// mounts and raw HTTP servers as fail-closed sites. Commander and yargs remain unresolved,
-// and the reader never reports an empty complete surface for work it did not do.
+// mounts and raw HTTP servers as fail-closed sites. Commander commands, options, positionals
+// and Option environment variables have a bounded detector; yargs remains unresolved, and the
+// reader never reports an empty complete surface for work it did not do.
 
 import "strings"
 
@@ -18,11 +19,11 @@ var tsUnsupportedEnv = []string{
 	"@t3-oss/env-nextjs", "znv", "dotenv-safe", "dotenv-flow",
 }
 
-// Argument parsers this bounded reader does not follow. commander and yargs have upstream
-// detectors that are not ported here, so they are unresolved like the parsers upstream never
-// reads. Every runtime import of one of these packages is reported once, at its first import.
+// Argument parsers this bounded reader does not follow. They are unresolved like the parsers
+// upstream never reads. Every runtime import of one of these packages is reported once, at its
+// first import.
 var tsUnsupportedParsers = []string{
-	"commander", "@commander-js/extra-typings", "yargs",
+	"yargs",
 	"minimist", "meow", "cac", "arg", "command-line-args", "oclif", "@oclif/core",
 	"clipanion", "citty", "sade", "mri", "caporal", "@caporal/core", "yargs-parser",
 	"optionator", "nopt", "getopts",

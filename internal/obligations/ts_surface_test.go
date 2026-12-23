@@ -495,11 +495,11 @@ func TestTSUnsupportedParserImportsAreReportedOnce(t *testing.T) {
 			t.Errorf("%s sites = %v, want %v", family, got, want)
 		}
 	}
-	typeOnly := scanTS(t, "import type lib from 'minimist';\nimport { type A, type B } from 'commander';")
+	typeOnly := scanTS(t, "import type lib from 'minimist';\nimport { type A, type B } from 'meow';")
 	tsNoCommandOrFlagSites(t, typeOnly, "type-only parser imports")
 
 	for _, pkg := range []string{
-		"commander", "@commander-js/extra-typings", "yargs", "meow", "cac", "arg",
+		"yargs", "meow", "cac", "arg",
 		"command-line-args", "oclif", "@oclif/core", "clipanion", "citty", "sade",
 		"mri", "caporal", "@caporal/core", "yargs-parser", "optionator", "nopt", "getopts",
 	} {
