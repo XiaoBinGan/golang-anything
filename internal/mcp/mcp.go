@@ -14,8 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -186,16 +188,18 @@ func tools() []tool {
 		{
 			Name: "diff",
 			Description: "Replay the recorded cases against the port and answer matched/total, the " +
-				"mismatches and the exports still missing. Read-only.",
+				"mismatches and the exports still missing. A failed verdict sets isError and " +
+				"verdict: \"fail\".",
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
-				"shown": num("mismatches to return (default 10)"),
+				"shown": integer("mismatches to return (default 10)"),
 			}, "crate"),
 		},
 		{
 			Name: "gate",
 			Description: "The definition of done: every case matches, every export is in the port, and " +
-				"every `throw` has a recorded failing case. Answers a verdict with the reasons that failed.",
+				"every `throw` has a recorded failing case. Answers a verdict with the reasons that failed; " +
+				"a failed verdict sets isError and verdict: \"fail\".",
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
 			}, "crate"),
@@ -207,17 +211,18 @@ func tools() []tool {
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
 				"unit":  str("unit id from analyze"),
-				"count": num("cases per function (default 200)"),
+				"count": integer("cases per function (default 200)"),
 			}, "crate", "unit"),
 		},
 		{
 			Name: "fuzz",
 			Description: "Throw fresh inputs from a seed at the original and the port and answer where " +
-				"they differ. `keep` appends what failed to cases.jsonl so gate checks it from then on.",
+				"they differ. `keep` appends what failed to cases.jsonl so gate checks it from then on. " +
+				"A failed verdict sets isError and verdict: \"fail\".",
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
-				"count": num("fresh calls per function (default 50)"),
-				"seed":  num("seed to replay a run; random when left out"),
+				"count": integer("fresh calls per function (default 50)"),
+				"seed":  integer("seed to replay a run; random when left out"),
 				"keep":  boolean("append the failing calls to cases.jsonl"),
 			}, "crate"),
 		},
@@ -287,7 +292,7 @@ func tools() []tool {
 			InputSchema: obj(map[string]any{
 				"repo":    str("repository root"),
 				"command": str("the workload, e.g. test/index.mjs or -e <script>"),
-				"top":     num("rows to return (default 12)"),
+				"top":     integer("rows to return (default 12)"),
 			}, "repo", "command"),
 		},
 	})
@@ -306,8 +311,10 @@ func str(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
-func num(description string) map[string]any {
-	return map[string]any{"type": "number", "description": description}
+// integer describes a count, index or seed. Keeping these as JSON integers, rather than the
+// broader number type, lets an MCP client reject fractional and negative values before the call.
+func integer(description string) map[string]any {
+	return map[string]any{"type": "integer", "minimum": 0, "description": description}
 }
 
 func boolean(description string) map[string]any {
@@ -451,8 +458,12 @@ func statelessResult(method string, result map[string]any) {
 	result["_meta"] = meta
 }
 
-// handle answers one request; ok is false for notifications.
+// handle answers one request; ok is false for notifications. JSON-RPC notifications carry no id,
+// whatever their method, and must never receive a response.
 func handle(req request, log io.Writer) (response, bool) {
+	if len(req.ID) == 0 {
+		return response{}, false
+	}
 	reply := response{JSONRPC: "2.0", ID: req.ID}
 	params := paramsObject(req.Params)
 	meta := metaOf(params)
@@ -501,14 +512,12 @@ func handle(req request, log io.Writer) (response, bool) {
 		}
 		result, err := callTool(call.Name, call.Arguments, log)
 		if err != nil {
-			// A tool that fails answers with content, not a protocol error: the agent can read why.
-			reply.Result = map[string]any{
-				"content": []map[string]any{{"type": "text", "text": err.Error()}},
-				"isError": true,
-			}
+			// A tool that fails answers with content and structured failure metadata, not a protocol
+			// error: the agent can read why and what to try next.
+			reply.Result = failedToolResult(err.Error(), callArguments(call.Arguments))
 			break
 		}
-		reply.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": result}}}
+		reply.Result = toolResult(call.Name, result)
 	case "prompts/list":
 		reply.Result = promptList()
 	case "prompts/get":
@@ -550,7 +559,7 @@ func handle(req request, log io.Writer) (response, bool) {
 		if len(req.ID) == 0 {
 			return response{}, false
 		}
-		reply.Error = &rpcError{Code: -32601, Message: "unknown method " + req.Method}
+		reply.Error = &rpcError{Code: -32601, Message: fmt.Sprintf("unknown method `%s`", req.Method)}
 	}
 	if stateless && reply.Error == nil {
 		if result, ok := reply.Result.(map[string]any); ok {
@@ -576,6 +585,190 @@ func hasString(list []string, want string) bool {
 	return false
 }
 
+// toolResult is the tools/call result for a tool that ran. JSON output becomes structuredContent as
+// well as text. A tool with a verdict says pass or fail in the structured result; a failed verdict
+// sets isError, as upstream does, so a client that only checks isError still sees a failed gate.
+func toolResult(name, text string) map[string]any {
+	result := map[string]any{
+		"content": []map[string]any{{"type": "text", "text": text}},
+	}
+	var value any
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return result
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return result
+	}
+	object, isObject := value.(map[string]any)
+	if isObject {
+		if failed, hasVerdict := verdictFailed(name, object); hasVerdict {
+			verdict := "pass"
+			if failed {
+				verdict = "fail"
+			}
+			object["verdict"] = verdict
+			object["ok"] = !failed
+			if raw, err := json.MarshalIndent(object, "", "  "); err == nil {
+				text = string(raw)
+				result["content"] = []map[string]any{{"type": "text", "text": text}}
+			}
+			result["isError"] = failed
+		}
+	}
+	result["structuredContent"] = value
+	return result
+}
+
+// verdictFailed reports whether a tool with a verdict said no. A missing verdict field leaves the
+// tool without one: only the tools whose answers carry these fields are judged.
+func verdictFailed(name string, object map[string]any) (failed, hasVerdict bool) {
+	switch name {
+	case "gate", "diff":
+		passed, ok := object["passed"].(bool)
+		if !ok {
+			return false, false
+		}
+		return !passed, true
+	case "fuzz":
+		raw, ok := object["mismatches"]
+		if !ok {
+			return false, false
+		}
+		mismatches, _ := raw.([]any)
+		return len(mismatches) > 0, true
+	}
+	return false, false
+}
+
+// callArguments recovers the argument object for failure metadata. Malformed arguments are already
+// reported as an error by callTool, so no further error is needed here.
+func callArguments(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil
+	}
+	return args
+}
+
+// failedToolResult is the tools/call result for a tool that could not run. The content keeps the
+// original diagnostic; structuredContent classifies it with a stable code and, when known, the
+// next command to run.
+func failedToolResult(text string, args map[string]any) map[string]any {
+	result := map[string]any{
+		"content": []map[string]any{{"type": "text", "text": text}},
+		"isError": true,
+	}
+	structured := map[string]any{"message": text}
+	code, retryable, next := classifyToolFailure(text)
+	structured["code"] = code
+	structured["retryable"] = retryable
+	structured["next"] = nil
+	if next != "" {
+		path := "<crate>"
+		for _, key := range []string{"crate", "repo", "root"} {
+			if value, ok := args[key].(string); ok && value != "" {
+				path = value
+				break
+			}
+		}
+		structured["next"] = strings.ReplaceAll(next, "{path}", path)
+	}
+	result["structuredContent"] = structured
+	return result
+}
+
+// classifyToolFailure maps the diagnostics this Go implementation emits to the stable failure
+// vocabulary upstream exposes. Specific rules come first; anything unrecognised stays "failed".
+func classifyToolFailure(text string) (code string, retryable bool, next string) {
+	switch {
+	case isInvalidArguments(text):
+		return "invalid_arguments", false, ""
+	case strings.HasPrefix(text, "unknown tool"):
+		return "unknown_tool", false, "call tools/list for the tool names"
+	case strings.Contains(text, "no recorded cases") ||
+		strings.Contains(text, "no cases.jsonl") ||
+		strings.Contains(text, "no cases to compare") ||
+		strings.Contains(text, "no cases to time"):
+		return "no_recording", false, "golang-anything record {path}"
+	case strings.Contains(text, "still running after"):
+		return "timed_out", true, "retry; if it times out again, check the workload timeout"
+	case strings.HasPrefix(text, "no folder") || strings.Contains(text, "No such file or directory"):
+		return "not_found", false, ""
+	default:
+		return "failed", false, ""
+	}
+}
+
+func isInvalidArguments(text string) bool {
+	if strings.HasPrefix(text, "invalid arguments:") || strings.HasPrefix(text, "arguments must be an object") {
+		return true
+	}
+	for _, name := range []string{"analyze", "map", "diff", "gate", "record", "fuzz", "profile"} {
+		if strings.HasPrefix(text, name+" needs `") {
+			return true
+		}
+	}
+	return false
+}
+
+// toolNamed finds a tool in the catalog. Unknown names are rejected before arguments are parsed,
+// matching upstream: the name is the first thing wrong with the call.
+func toolNamed(name string) (tool, bool) {
+	for _, entry := range tools() {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return tool{}, false
+}
+
+// validateToolArguments enforces the inputSchema the server advertises. Required strings may not
+// be blank, and declared scalar types (including non-negative JSON integers) must match. Extra
+// properties stay allowed, as the schemas do not set additionalProperties: false.
+func validateToolArguments(name string, args map[string]any, spec tool) error {
+	required, _ := spec.InputSchema["required"].([]string)
+	for _, key := range required {
+		value, ok := args[key].(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			return fmt.Errorf("invalid arguments: %s needs `%s`", name, key)
+		}
+	}
+	properties, _ := spec.InputSchema["properties"].(map[string]any)
+	keys := make([]string, 0, len(args))
+	for key := range args {
+		if _, ok := properties[key].(map[string]any); ok {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		raw := args[key]
+		schema := properties[key].(map[string]any)
+		want, _ := schema["type"].(string)
+		switch want {
+		case "string":
+			if _, ok := raw.(string); !ok {
+				return fmt.Errorf("invalid arguments: %s: `%s` needs a string", name, key)
+			}
+		case "boolean":
+			if _, ok := raw.(bool); !ok {
+				return fmt.Errorf("invalid arguments: %s: `%s` needs a boolean", name, key)
+			}
+		case "integer":
+			number, ok := raw.(float64)
+			if !ok || math.Trunc(number) != number || number < 0 {
+				return fmt.Errorf("invalid arguments: %s: `%s` needs a non-negative integer", name, key)
+			}
+		}
+	}
+	return nil
+}
+
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
 // commands holds the tools the CLI implements. main fills it, so the tool and the command are the same
 // code: `golang-anything check` and tools/call "check" cannot drift apart.
@@ -585,11 +778,18 @@ var commands = map[string]func(map[string]any) (string, error){}
 func SetCommands(m map[string]func(map[string]any) (string, error)) { commands = m }
 
 func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
+	spec, ok := toolNamed(name)
+	if !ok {
+		return "", fmt.Errorf("unknown tool `%s`", name)
+	}
 	var args map[string]any
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return "", fmt.Errorf("arguments must be an object: %w", err)
 		}
+	}
+	if err := validateToolArguments(name, args, spec); err != nil {
+		return "", err
 	}
 	get := func(key string) string {
 		if v, ok := args[key].(string); ok {
@@ -716,7 +916,7 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		}
 		return out, nil
 	}
-	return "", fmt.Errorf("unknown tool %q", name)
+	return "", fmt.Errorf("unknown tool `%s`", name)
 }
 
 // unitOf finds the unit a crate ports, by id, through the plan of the repository above it.
