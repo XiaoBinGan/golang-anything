@@ -369,7 +369,7 @@ func statelessRefusal(meta map[string]any) *rpcError {
 // names the server, and the list results carry the cache fields a client may honour.
 func statelessResult(method string, result map[string]any) {
 	switch method {
-	case "server/discover", "tools/list":
+	case "server/discover", "tools/list", "prompts/list", "resources/list", "resources/read":
 		fresh(result)
 	}
 	result["resultType"] = "complete"
@@ -405,14 +405,16 @@ func handle(req request, log io.Writer) (response, bool) {
 		reply.Result = map[string]any{
 			"protocolVersion": version,
 			"serverInfo":      serverInfo(),
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    capabilities(),
+			"instructions":    instructions,
 		}
 	case "notifications/initialized", "initialized":
 		return response{}, false
 	case "server/discover":
 		reply.Result = map[string]any{
 			"supportedVersions": supportedVersions(),
-			"capabilities":      map[string]any{"tools": map[string]any{}},
+			"capabilities":      capabilities(),
+			"instructions":      instructions,
 		}
 	case "ping":
 		reply.Result = map[string]any{}
@@ -437,6 +439,43 @@ func handle(req request, log io.Writer) (response, bool) {
 			break
 		}
 		reply.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": result}}}
+	case "prompts/list":
+		reply.Result = promptList()
+	case "prompts/get":
+		name, _ := params["name"].(string)
+		arguments, _ := params["arguments"].(map[string]any)
+		prompt, err := promptGet(name, arguments)
+		if err != nil {
+			reply.Error = &rpcError{Code: -32602, Message: err.Error()}
+			break
+		}
+		reply.Result = prompt
+	case "skills/list":
+		reply.Result = fresh(map[string]any{"skills": []map[string]any{skillEntry()}})
+	case "skills/get":
+		uri, _ := params["uri"].(string)
+		skill, ok := skillByURI(uri)
+		if !ok {
+			reply.Error = &rpcError{Code: -32602, Message: fmt.Sprintf("no skill at `%s`", uri)}
+			break
+		}
+		reply.Result = fresh(map[string]any{"skill": skill})
+	case "resources/list":
+		reply.Result = map[string]any{"resources": resourceList()}
+	case "resources/read":
+		uri, _ := params["uri"].(string)
+		text, ok := resourceText(uri)
+		if !ok {
+			code := -32002
+			if stateless {
+				code = -32602
+			}
+			reply.Error = &rpcError{Code: code, Message: fmt.Sprintf("resource not found: `%s`", uri)}
+			break
+		}
+		reply.Result = fresh(map[string]any{"contents": []map[string]any{
+			{"uri": uri, "mimeType": "text/markdown", "text": text},
+		}})
 	default:
 		if len(req.ID) == 0 {
 			return response{}, false
