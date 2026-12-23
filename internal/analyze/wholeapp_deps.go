@@ -11,47 +11,65 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
-// wholeAppDependencies ports the upstream dependency part of the whole-app planner for
-// TypeScript and JavaScript: every runtime external import from a unit and every runtime
-// dependency declared in the root package.json. A package missing from the crate table is
-// reported as fit=unknown rather than guessed. The crate row is upstream's Rust-target data,
-// kept so the report's shape and fit labels match; the decisions stay Go-targeted.
+// wholeAppDependencies ports the upstream dependency part of the whole-app planner: every
+// runtime external import from a TypeScript/JavaScript unit and every runtime dependency
+// declared in a root manifest. The manifest readers cover Go, Python, Ruby, PHP and Java; source
+// imports from those languages are the next bounded chunk, so their rows are declared-only for
+// now. A package missing from the crate table is reported as fit=unknown rather than guessed.
+// The crate row is upstream's Rust-target data, kept so the report's shape and fit labels match;
+// the decisions stay Go-targeted.
 func wholeAppDependencies(root string, report *Report) []Dependency {
 	out := []Dependency{}
 	if report == nil {
 		return out
 	}
-	declared := wholeAppDeclaredPackages(root)
+	declaredByLang := wholeAppDeclaredDependencies(root, report)
 	type grouped struct {
-		row      wholeAppTSCrate
-		known    bool
-		names    map[string]bool
-		declared bool
-		usedBy   int
+		row           wholeAppTSCrate
+		known         bool
+		names         map[string]bool
+		declared      bool
+		declaredNames map[string]bool
+		usedBy        int
 	}
 	groups := map[string]*grouped{}
-	add := func(name string, isDeclared bool) *grouped {
-		row, known := wholeAppTSCrateFor(name)
-		key := "name:" + name
-		if known {
-			key = "crate:" + strconv.Itoa(row.row)
+	add := func(name string, lang ts.Lang, isDeclared bool) *grouped {
+		row, known := wholeAppTSCrate{}, false
+		key := string(lang) + ":name:" + name
+		if lang == ts.TypeScript {
+			row, known = wholeAppTSCrateFor(name)
+			if known {
+				key = "crate:" + strconv.Itoa(row.row)
+			}
 		}
 		g, ok := groups[key]
 		if !ok {
-			g = &grouped{row: row, known: known, names: map[string]bool{}}
+			g = &grouped{row: row, known: known, names: map[string]bool{}, declaredNames: map[string]bool{}}
 			groups[key] = g
 		}
 		g.names[name] = true
 		g.declared = g.declared || isDeclared
+		if isDeclared {
+			g.declaredNames[name] = true
+		}
 		return g
 	}
-	for name := range declared {
-		add(name, true)
+	langs := make([]string, 0, len(declaredByLang))
+	for lang := range declaredByLang {
+		langs = append(langs, string(lang))
 	}
+	sort.Strings(langs)
+	for _, rawLang := range langs {
+		lang := ts.Lang(rawLang)
+		for name := range declaredByLang[lang] {
+			add(name, lang, true)
+		}
+	}
+	tsDeclared := declaredByLang[ts.TypeScript]
 	for _, unit := range report.Units {
 		seen := map[*grouped]bool{}
 		for _, name := range wholeAppUnitExternalPackages(root, unit) {
-			g := add(name, declared[name])
+			g := add(name, ts.TypeScript, tsDeclared[name])
 			if !seen[g] {
 				g.usedBy++
 				seen[g] = true
@@ -77,7 +95,7 @@ func wholeAppDependencies(root string, report *Report) []Dependency {
 			dep.Note = g.row.note
 		}
 		for _, name := range names {
-			if declared[name] {
+			if g.declaredNames[name] {
 				dep.Name = name
 				break
 			}

@@ -142,6 +142,12 @@ func wholeAppEntryPoints(root string, report *Report) []EntryPoint {
 	if wholeAppHasLanguage(report, ts.Php) {
 		entries = append(entries, phpManifestEntries(root)...)
 	}
+	if wholeAppHasLanguage(report, ts.Python) {
+		entries = append(entries, pyprojectManifestEntries(root)...)
+	}
+	if wholeAppHasLanguage(report, ts.Ruby) {
+		entries = append(entries, gemspecManifestEntries(root)...)
+	}
 	files := wholeAppSourceFiles(root, report)
 	paths := make([]string, 0, len(files))
 	for file := range files {
