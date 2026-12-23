@@ -3,6 +3,8 @@ package record
 import (
 	"fmt"
 	"math"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -82,22 +84,48 @@ fun quote(s: String): String {
 		}
 	}
 	// Calls from --inputs: written into Recorder.kt, the way the plan calls are.
+	// Unlike generated table values, these come straight from JSON: validate each one against the declared
+	// Kotlin type instead of letting KotlinLiteral truncate a fraction, wrap a width, or write an invalid
+	// Char. A bad line is skipped with a note rather than making kotlinc reject the whole recording.
 	for _, list := range extras {
 		for _, c := range list {
 			entry, ok := plan[c.Fn]
-			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+			if !ok {
+				if len(only) == 0 || only[c.Fn] {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s is not an export of this unit\n", c.Fn)
+				}
 				continue
 			}
+			if len(only) > 0 && !only[c.Fn] {
+				continue
+			}
+			if len(c.Args) != len(entry.Types) {
+				fmt.Fprintf(os.Stderr, "golang-anything: note: %s takes %d argument(s), the input has %d\n",
+					c.Fn, len(entry.Types), len(c.Args))
+				continue
+			}
+			wire := make([]any, len(c.Args))
 			lits := make([]string, len(c.Args))
+			valid := true
 			for i, v := range c.Args {
-				lits[i] = KotlinLiteral(v, entry.Types[i])
+				w, lit, ok := kotlinInputLiteral(v, entry.Types[i])
+				if !ok {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n",
+						c.Fn, i, entry.Types[i])
+					valid = false
+					break
+				}
+				wire[i], lits[i] = w, lit
+			}
+			if !valid {
+				continue
 			}
 			callee := c.Fn
 			if entry.Path != "" {
 				callee = entry.Path
 			}
 			invocation := kotlinInvocation(callee, lits, entry.Extension)
-			argsJSON := kotlinString(wireArgsJSON(c.Args, entry.Types))
+			argsJSON := kotlinString(wireArgsJSON(wire, entry.Types))
 			callLines = append(callLines, "try { emit("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", "+invocation+") }\ncatch (t: Throwable) { fail("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", t) }")
 		}
 	}
@@ -129,42 +157,20 @@ func KotlinLiteral(v any, dialect string) string {
 	case int64:
 		return kotlinIntLiteral(x, dialect)
 	case float64:
-		if dialect == "float32" {
-			// A Kotlin Float parameter cannot take a Double literal: write 0.5f / Float.NaN /
-			// Float.POSITIVE_INFINITY instead (kotlinc: actual type is Double, but Float was expected).
-			switch {
-			case x != x:
-				return "Float.NaN"
-			case x > 1e308:
-				return "Float.POSITIVE_INFINITY"
-			case x < -1e308:
-				return "Float.NEGATIVE_INFINITY"
-			}
-			lit := fmt.Sprintf("%v", x)
-			if !strings.ContainsAny(lit, ".eE") {
-				lit += ".0"
-			}
-			return lit + "f"
-		}
-		switch {
-		case x != x:
-			return "Double.NaN"
-		case x > 1e308:
-			return "Double.POSITIVE_INFINITY"
-		case x < -1e308:
-			return "Double.NEGATIVE_INFINITY"
-		}
 		if dialect == "int" || dialect == "long" || dialect == "short" || dialect == "byte" {
 			// --inputs numbers decode as float64: an Int parameter still needs an Int literal, not 5.0.
+			// The input path validates the value first; this keeps generated table calls unchanged.
+			switch {
+			case math.IsNaN(x):
+				return "Double.NaN"
+			case x > 1e308:
+				return "Double.POSITIVE_INFINITY"
+			case x < -1e308:
+				return "Double.NEGATIVE_INFINITY"
+			}
 			return kotlinIntLiteral(int64(x), dialect)
 		}
-		lit := fmt.Sprintf("%v", x)
-		// Kotlin does not widen an Int literal to Double: a whole float like 2 must be written 2.0, or
-		// `half(2)` fails with "actual type is Int, but Double was expected".
-		if (dialect == "float" || dialect == "double") && !strings.ContainsAny(lit, ".eE") {
-			lit += ".0"
-		}
-		return lit
+		return kotlinFloatLiteral(x, dialect)
 	case bool:
 		return fmt.Sprintf("%v", x)
 	case string:
@@ -176,13 +182,157 @@ func KotlinLiteral(v any, dialect string) string {
 	return "null"
 }
 
+// kotlinFloatLiteral writes one Go float64 as a Kotlin Double or Float expression. The declared type decides
+// the spelling: Float needs the f suffix, and a whole Double needs 2.0 because Kotlin does not widen an Int
+// literal to Double. A Float outside float32's range becomes the infinity the compiler would store, and a
+// nonzero value below float32's smallest subnormal becomes the signed zero the parameter receives.
+func kotlinFloatLiteral(x float64, dialect string) string {
+	if dialect == "float32" {
+		switch {
+		case math.IsNaN(x):
+			return "Float.NaN"
+		case math.IsInf(x, 1) || x > math.MaxFloat32:
+			return "Float.POSITIVE_INFINITY"
+		case math.IsInf(x, -1) || x < -math.MaxFloat32:
+			return "Float.NEGATIVE_INFINITY"
+		case x != 0 && math.Abs(x) < math.SmallestNonzeroFloat32:
+			if math.Signbit(x) {
+				return "-0.0f"
+			}
+			return "0.0f"
+		}
+		lit := strconv.FormatFloat(x, 'g', -1, 64)
+		if !strings.ContainsAny(lit, ".eE") {
+			lit += ".0"
+		}
+		return lit + "f"
+	}
+	switch {
+	case math.IsNaN(x):
+		return "Double.NaN"
+	case math.IsInf(x, 1):
+		return "Double.POSITIVE_INFINITY"
+	case math.IsInf(x, -1):
+		return "Double.NEGATIVE_INFINITY"
+	}
+	lit := strconv.FormatFloat(x, 'g', -1, 64)
+	if (dialect == "float" || dialect == "double") && !strings.ContainsAny(lit, ".eE") {
+		lit += ".0"
+	}
+	return lit
+}
+
+// kotlinCharLiteral writes one rune as a Kotlin Char literal. Kotlin Chars are UTF-16 code units, so a rune
+// outside the BMP has no single Char to name. Controls and Unicode line separators are escaped so they cannot
+// break the generated source.
+func kotlinCharLiteral(r rune) (string, bool) {
+	if r < 0 || r > 0xFFFF || (r >= 0xD800 && r <= 0xDFFF) {
+		return "", false
+	}
+	switch r {
+	case '\\':
+		return `'\\'`, true
+	case '\'':
+		return `'\''`, true
+	case '\n':
+		return `'\n'`, true
+	case '\r':
+		return `'\r'`, true
+	case '\t':
+		return `'\t'`, true
+	}
+	if r < 0x20 || r == 0x7F || r == 0x85 || r == 0x2028 || r == 0x2029 {
+		return fmt.Sprintf(`'\u%04x'`, r), true
+	}
+	return "'" + string(r) + "'", true
+}
+
+// kotlinInputLiteral validates one JSON-decoded --inputs argument against the declared Kotlin dialect and
+// returns the value that goes on the wire with the Kotlin expression that passes it. Generated table calls
+// keep using KotlinLiteral: their values already have the declared kind. A Float parameter receives a real
+// float32, so the wire value is the rounded value rather than the wider JSON number.
+func kotlinInputLiteral(v any, dialect string) (any, string, bool) {
+	switch dialect {
+	case "int", "long", "short", "byte":
+		n, ok := javaInputSigned(v)
+		if !ok || !javaSignedFits(dialect, n) {
+			return nil, "", false
+		}
+		return n, kotlinIntLiteral(n, dialect), true
+	case "boolean":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "boolean?":
+		if v == nil {
+			return nil, "null", true
+		}
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "String":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		return s, kotlinString(s), true
+	case "char":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		runes := []rune(s)
+		if len(runes) != 1 {
+			return nil, "", false
+		}
+		lit, ok := kotlinCharLiteral(runes[0])
+		if !ok {
+			return nil, "", false
+		}
+		return s, lit, true
+	case "float", "double":
+		f, ok := javaInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		return f, kotlinFloatLiteral(f, dialect), true
+	case "float32":
+		f, ok := javaInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		// The target is a Kotlin Float: round first so the compiled call and the recorded wire agree.
+		f = float64(float32(f))
+		return f, kotlinFloatLiteral(f, "float32"), true
+	case "any":
+		switch x := v.(type) {
+		case nil:
+			return nil, "null", true
+		case bool, string:
+			return x, KotlinLiteral(x, "any"), true
+		case int64:
+			return x, strconv.FormatInt(x, 10), true
+		case int:
+			return int64(x), strconv.Itoa(x), true
+		case float64:
+			return x, KotlinLiteral(x, "any"), true
+		}
+	}
+	return nil, "", false
+}
+
 // wireArgsJSON is the case's arguments as the wire spells them, unquoted.
 func wireArgsJSON(args []any, types []string) string {
 	parts := make([]string, len(args))
 	for i, v := range args {
-		// Raw characters, not \uXXXX: Kotlin has no \u escape in string literals, and a source file is
-		// UTF-8 anyway. Writing the escape produced cases whose arguments were the six characters u d 8 3 d
-		// — which the recording then showed as a mismatch in a port that was right.
+		// Raw characters in the JSON, not a \uXXXX escape for every non-ASCII rune: the Kotlin string literal
+		// writer escapes what the source needs. Writing every non-ASCII rune as an escape produced cases
+		// whose arguments were the six characters u d 8 3 d — which the recording then showed as a mismatch
+		// in a port that was right.
 		parts[i] = wireJSONUTF8(v, types[i])
 	}
 	return "[" + strings.Join(parts, ",") + "]"
@@ -208,6 +358,10 @@ func kotlinString(s string) string {
 		case '$':
 			b.WriteString(`\$`)
 		default:
+			if r < 0x20 || r == 0x7F || r == 0x85 || r == 0x2028 || r == 0x2029 {
+				fmt.Fprintf(&b, `\u%04x`, r)
+				continue
+			}
 			b.WriteRune(r)
 		}
 	}
