@@ -32,6 +32,10 @@ type HTTPOptions struct {
 	Routes       []string
 	ReadyRequest string
 	ReadyTimeout time.Duration
+	// FreshDir is an optional snapshot directory materialized as the original's
+	// working directory. recordedHTTPScaffold takes it from <cases>/http/files
+	// when the recording has --fresh paths.
+	FreshDir string
 }
 
 type recordedHTTPConfig struct {
@@ -84,6 +88,18 @@ func ScaffoldHTTP(opts HTTPOptions) (Outcome, error) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return Outcome{}, err
 	}
+	freshSource := ""
+	var freshFiles []string
+	if opts.FreshDir != "" {
+		freshFiles, err = copyFreshSnapshot(opts.FreshDir, filepath.Join(out, httpFreshDir))
+		if err != nil {
+			return Outcome{}, err
+		}
+		freshSource, err = filepath.Abs(filepath.Join(out, httpFreshDir))
+		if err != nil {
+			return Outcome{}, err
+		}
+	}
 	module := "example.com/" + strings.ReplaceAll(name, " ", "-") + "/go-app"
 	if raw, err := os.ReadFile(filepath.Join(repo, "go.mod")); err == nil {
 		if m := moduleOf(string(raw)); m != "" {
@@ -112,7 +128,9 @@ func ScaffoldHTTP(opts HTTPOptions) (Outcome, error) {
 	files := map[string]string{
 		"go.mod":       fmt.Sprintf("module %s\n\ngo 1.24\n", module),
 		"main.go":      httpMainGo(),
-		"original.go":  httpOriginalGo(repo, run, opts.ReadyRequest, ready),
+		"original.go":  httpOriginalGo(repo, run, opts.ReadyRequest, ready, freshSource),
+		"dispatch.go":  httpDispatchGo(),
+		"journal.go":   httpJournalGo(),
 		httpWiringFile: routesGo,
 		"README.md":    httpReadme(name, run[0]),
 	}
@@ -131,6 +149,7 @@ func ScaffoldHTTP(opts HTTPOptions) (Outcome, error) {
 		return Outcome{}, err
 	}
 	written = append(written, StateFile)
+	written = append(written, freshFiles...)
 	sort.Strings(written)
 	return Outcome{
 		Dir:      out,
@@ -157,8 +176,13 @@ func recordedHTTPScaffold(repo string, opts Options) (Outcome, bool, error) {
 	if httpConfig.Port != nil {
 		return Outcome{}, true, fmt.Errorf("the front door starts the original on a port of its own: make the original take its port from PORT or `{port}` in its command, then record again without --port")
 	}
+	freshDir := ""
 	if len(httpConfig.Fresh) > 0 {
-		return Outcome{}, true, fmt.Errorf("the recording uses http.fresh snapshots: the generated HTTP front door does not materialize fresh snapshots yet, so record without --fresh")
+		f := httpFreshSnapshotPath(repo)
+		if info, err := os.Stat(f); err != nil || !info.IsDir() {
+			return Outcome{}, true, fmt.Errorf("no %s: record again to snapshot the fresh files", f)
+		}
+		freshDir = f
 	}
 	run := append([]string{}, config.Run...)
 	if opts.Original != "" {
@@ -175,6 +199,7 @@ func recordedHTTPScaffold(repo string, opts Options) (Outcome, bool, error) {
 		Name:         opts.Name,
 		Out:          opts.Out,
 		ReadyTimeout: ready,
+		FreshDir:     freshDir,
 	}
 	if httpOpts.Name == "" {
 		httpOpts.Name = config.Name
@@ -208,15 +233,18 @@ import (
 	"time"
 )
 
+const frontDoorLifted = false
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	reportFallbacks()
 	original, err := startOriginal(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer original.stop()
-	handler := frontDoorHandler(newOriginalProxy(original))
+	handler := frontDoorHandler(newFallbackProxy(original))
 	listener, err := net.Listen("tcp", ":"+publicPort())
 	if err != nil {
 		log.Fatal(err)
@@ -251,7 +279,70 @@ func publicPort() string {
 `
 }
 
-func httpOriginalGo(repo string, run []string, readyRequest string, ready time.Duration) string {
+func httpLiftedMainGo() string {
+	return httpFrontDoorMarker + `
+// Lifted by golang-anything: every wired route runs in Go and no original server is carried.
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+const (
+	frontDoorLifted = true
+	maxHTTPBody     = 64 << 20
+)
+
+// logFallback is a no-op once lifted: no request reaches an original server.
+func logFallback(*http.Request) {}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	handler := frontDoorHandler(http.NotFoundHandler())
+	listener, err := net.Listen("tcp", ":"+publicPort())
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Handler: handler}
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- server.Serve(listener)
+	}()
+	log.Printf("lifted front door listening on %s", listener.Addr())
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("lifted front door server: %v", err)
+		}
+		stop()
+	}
+	drain, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(drain); err != nil {
+		log.Printf("lifted front door drain: %v", err)
+	}
+}
+
+func publicPort() string {
+	if port := os.Getenv("PORT"); port != "" {
+		return port
+	}
+	return "8080"
+}
+`
+}
+
+func httpOriginalGo(repo string, run []string, readyRequest string, ready time.Duration, freshSource string) string {
 	words := make([]string, 0, len(run))
 	for _, word := range run {
 		words = append(words, strconv.Quote(word))
@@ -260,13 +351,15 @@ func httpOriginalGo(repo string, run []string, readyRequest string, ready time.D
 	if seconds <= 0 {
 		seconds = int64(httpDefaultReady / time.Second)
 	}
-	return fmt.Sprintf(`// Generated by golang-anything: original server, fallback proxy and route dispatch.
+	return fmt.Sprintf(`// Generated by golang-anything: original server and fallback proxy.
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -274,7 +367,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,19 +378,22 @@ const (
 	originalRoot  = %q
 	readyRequest  = %q
 	readyTimeout  = %d * time.Second
+	freshSource   = %q
 	maxHTTPBody   = 64 << 20
 	fallbackLogEnv = "GOLANG_ANYTHING_FALLBACK_LOG"
+	journalEnv     = "GOLANG_ANYTHING_FALLBACK_JOURNAL"
 )
 
 var originalCommand = []string{%s}
 
 type original struct {
-	cmd   *exec.Cmd
-	base  *url.URL
-	exit  chan error
-	once  sync.Once
-	exited atomic.Bool
+	cmd     *exec.Cmd
+	base    *url.URL
+	exit    chan error
+	once    sync.Once
+	exited  atomic.Bool
 	exitErr error
+	cwd     string
 }
 
 func (o *original) stop() {
@@ -310,6 +405,9 @@ func (o *original) stop() {
 		case <-o.exit:
 		case <-time.After(5 * time.Second):
 		}
+		if o.cwd != "" {
+			_ = os.RemoveAll(o.cwd)
+		}
 	})
 }
 
@@ -320,18 +418,34 @@ func startOriginal(ctx context.Context) (*original, error) {
 		if err != nil {
 			return nil, err
 		}
+		workDir := originalRoot
+		freshCwd := ""
+		if freshSource != "" {
+			dir, mkErr := os.MkdirTemp("", "golang-anything-fresh-")
+			if mkErr != nil {
+				return nil, mkErr
+			}
+			if copyErr := copyTree(freshSource, dir); copyErr != nil {
+				_ = os.RemoveAll(dir)
+				return nil, fmt.Errorf("materialize fresh snapshot: %%w", copyErr)
+			}
+			workDir, freshCwd = dir, dir
+		}
 		cmd := exec.Command(resolveOriginal(originalCommand[0], port), resolvedOriginalArgs(port)...)
 		cmd.Args = append(cmd.Args, os.Args[1:]...)
-		if originalRoot != "" {
-			cmd.Dir = originalRoot
+		if workDir != "" {
+			cmd.Dir = workDir
 		}
 		cmd.Env = originalEnvironment(port)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Start(); err != nil {
+			if freshCwd != "" {
+				_ = os.RemoveAll(freshCwd)
+			}
 			return nil, fmt.Errorf("start the original: %%w", err)
 		}
 		exit := make(chan error, 1)
-		running := &original{cmd: cmd, exit: exit}
+		running := &original{cmd: cmd, exit: exit, cwd: freshCwd}
 		go func() {
 			err := cmd.Wait()
 			running.exitErr = err
@@ -482,12 +596,49 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+func copyTree(from, to string) error {
+	return filepath.WalkDir(from, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		destination := filepath.Join(to, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(destination, 0o755)
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(destination, raw, info.Mode().Perm())
+	})
+}
+
 func originalEnvironment(port int) []string {
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {
-		case "PORT", "GOLANG_ANYTHING_FALLBACK_LOG", "GOLANG_ANYTHING_TRACE":
+		case "PORT", "GOLANG_ANYTHING_FALLBACK_LOG", "GOLANG_ANYTHING_FALLBACK_JOURNAL", "GOLANG_ANYTHING_TRACE":
 			continue
 		}
 		env = append(env, entry)
@@ -506,6 +657,56 @@ func portIsTaken(port int) bool {
 	return false
 }
 
+type httpJournalContextKey struct{}
+
+type httpJournalRecord struct {
+	method, target string
+	body           []byte
+	written        bool
+}
+
+func journalWrite(r *http.Request, status int) {
+	if record, ok := r.Context().Value(httpJournalContextKey{}).(*httpJournalRecord); ok && !record.written {
+		record.written = true
+		recordHTTPFallback(record.method, record.target, record.body, status)
+	}
+}
+
+// newFallbackProxy journals each fallback at the status the original announced,
+// before its response body is streamed to the client.
+func newFallbackProxy(source *original) http.Handler {
+	proxy := newOriginalProxy(source)
+	proxy.ModifyResponse = func(response *http.Response) error {
+		journalWrite(response.Request, response.StatusCode)
+		return nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := "/"
+		if r.URL != nil && r.URL.RequestURI() != "" {
+			target = r.URL.RequestURI()
+		}
+		logFallback(r)
+		if os.Getenv(journalEnv) != "" {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, "front door: request body too large or unreadable", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body.Close()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			record := &httpJournalRecord{method: r.Method, target: target, body: body}
+			r = r.WithContext(context.WithValue(r.Context(), httpJournalContextKey{}, record))
+			proxy.ServeHTTP(w, r)
+			if !record.written {
+				record.written = true
+				recordHTTPFallback(record.method, record.target, record.body, 0)
+			}
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
 func newOriginalProxy(source *original) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(source.base)
 	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
@@ -519,6 +720,7 @@ func newOriginalProxy(source *original) *httputil.ReverseProxy {
 		req.Host = source.base.Host
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		journalWrite(r, 0)
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			http.Error(w, "front door: request body too large or unreadable", http.StatusRequestEntityTooLarge)
@@ -541,6 +743,21 @@ func logFallback(r *http.Request) {
 	defer file.Close()
 	fmt.Fprintf(file, "%%s %%s\n", r.Method, r.URL.RequestURI())
 }
+
+`, repo, readyRequest, seconds, freshSource, strings.Join(words, ", "))
+}
+
+func httpDispatchGo() string {
+	return `// Generated by golang-anything: wired route dispatch, shared by the front door and its lifted build.
+package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+)
 
 type routeSpec struct {
 	key        string
@@ -569,7 +786,9 @@ func frontDoorHandler(fallback http.Handler) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, maxHTTPBody)
 		route, params := selectRoute(r)
 		if route == nil {
-			logFallback(r)
+			if !frontDoorLifted {
+				logFallback(r)
+			}
 			fallback.ServeHTTP(w, r)
 			return
 		}
@@ -668,7 +887,123 @@ func compareRouteScore(a, b []int) int {
 	}
 	return 0
 }
-`, repo, readyRequest, seconds, strings.Join(words, ", "))
+`
+}
+
+func httpJournalGo() string {
+	return `// Generated by golang-anything: bounded JSON fallback journal.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+const (
+	journalMaxFile = 1024 * 1024
+	journalMaxLine = 64 * 1024
+)
+
+func httpJournalLine(method, target string, body []byte, status int) string {
+	if !strings.HasPrefix(target, "/") {
+		return skippedJournalLine(len(target), []byte(target))
+	}
+	var line strings.Builder
+	line.WriteString("{\"v\":1,\"kind\":\"http\",\"method\":")
+	line.WriteString(quoteJournalText(method))
+	line.WriteString(",\"path\":")
+	line.WriteString(quoteJournalText(target))
+	if len(body) > 0 {
+		fmt.Fprintf(&line, ",\"body_bytes\":%d,\"body_fnv\":\"%s\"", len(body), fnv1a64Hex(body))
+	}
+	if status >= 100 && status <= 999 {
+		fmt.Fprintf(&line, ",\"status\":%d", status)
+	}
+	line.WriteByte('}')
+	if line.Len() > journalMaxLine {
+		raw := line.String()
+		return skippedJournalLine(len(raw), []byte(raw))
+	}
+	return line.String()
+}
+
+// reportFallbacks opens the journal even when this run makes no fallbacks, so a
+// replay can tell zero fallbacks from a build that does not report them.
+func reportFallbacks() {
+	path := os.Getenv(journalEnv)
+	if path == "" {
+		return
+	}
+	if file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		_ = file.Close()
+	}
+}
+
+func recordHTTPFallback(method, target string, body []byte, status int) {
+	path := os.Getenv(journalEnv)
+	if path == "" {
+		return
+	}
+	if info, err := os.Stat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return
+		}
+	} else if !os.IsNotExist(err) {
+		return
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() >= journalMaxFile {
+		return
+	}
+	for _, standard := range []*os.File{os.Stdout, os.Stderr} {
+		if standard != nil {
+			if standardInfo, statErr := standard.Stat(); statErr == nil && os.SameFile(info, standardInfo) {
+				return
+			}
+		}
+	}
+	_, _ = file.Write(append([]byte(httpJournalLine(method, target, body, status)), '\n'))
+}
+
+func fnv1a64Hex(data []byte) string {
+	hash := uint64(0xcbf29ce484222325)
+	for _, b := range data {
+		hash ^= uint64(b)
+		hash *= 0x100000001b3
+	}
+	return fmt.Sprintf("%016x", hash)
+}
+
+func quoteJournalText(text string) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '"':
+			out.WriteString("\\\"")
+		case c == '\\':
+			out.WriteString("\\\\")
+		case c < 0x20:
+			fmt.Fprintf(&out, "\\u%04x", c)
+		default:
+			out.WriteByte(c)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
+}
+
+func skippedJournalLine(size int, what []byte) string {
+	return fmt.Sprintf("{\"v\":1,\"kind\":\"skipped\",\"bytes\":%d,\"fnv\":\"%s\"}", size, fnv1a64Hex(what))
+}
+`
 }
 
 func httpReadme(name, original string) string {
@@ -690,9 +1025,13 @@ receives the request, the normalized route and its path parameters. Set the
 unit's GOLANG_ANYTHING_UNIT_<NAME>=original kill switch to send it back to the
 original. Set GOLANG_ANYTHING_FALLBACK_LOG to a file path to log fallbacks.
 
-The generated server proxies with net/http's reverse proxy and has no journal;
-app replay and lift are not attached to this HTTP front door yet.
-`, name, original, name, name)
+Set GOLANG_ANYTHING_FALLBACK_JOURNAL to a file path for the bounded JSON fallback
+journal. golang-anything app replay sets it for its own run and reports which fixtures fell
+back. When the recording has --fresh paths, their http/files snapshot is copied
+into the generated front door and materialized as the original's working
+directory. golang-anything front-door lift removes the original once every wired unit has
+left the generated glue stub, then records the lift in golang-anything.json.
+\`, name, original, name, name)
 }
 
 func generatedHTTPFrontDoor(dir string) bool {

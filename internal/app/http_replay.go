@@ -216,9 +216,17 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	for i := range argv {
 		argv[i] = substituteHTTPReplayPort(argv[i], port)
 	}
+	journalFile, err := os.CreateTemp("", "golang-anything-http-fallback-*.log")
+	if err != nil {
+		return outcome, err
+	}
+	journalPath := journalFile.Name()
+	_ = journalFile.Close()
+	_ = os.Remove(journalPath)
+	defer os.Remove(journalPath)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = repoAbs
-	cmd.Env = withHTTPReplayPort(os.Environ(), port)
+	cmd.Env = withHTTPReplayJournal(withHTTPReplayPort(os.Environ(), port), journalPath)
 	proc, err := startHTTPReplayProcess(cmd)
 	if err != nil {
 		return outcome, fmt.Errorf("start --build command: %w", err)
@@ -247,7 +255,17 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
 		}
+		before, beforeKnown := httpFallbackLines(journalPath)
 		why := replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
+		after, afterKnown := httpFallbackLines(journalPath)
+		switch {
+		case beforeKnown && afterKnown && after > before:
+			outcome.Notes = append(outcome.Notes, fixtureFailureName(fixture.name)+": fell back to the original")
+		case beforeKnown && (!afterKnown || after < before):
+			outcome.Notes = append(outcome.Notes, fixtureFailureName(fixture.name)+": fallback journal was truncated or disappeared")
+		case !beforeKnown && afterKnown:
+			outcome.Notes = append(outcome.Notes, fixtureFailureName(fixture.name)+": fallback evidence began mid-run")
+		}
 		if err := ctx.Err(); err != nil {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
@@ -260,6 +278,29 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	}
 	outcome.Seconds = time.Since(started).Seconds()
 	return outcome, nil
+}
+
+// withHTTPReplayJournal replaces any inherited journal path so a shell export
+// cannot add fallback lines to this replay's evidence.
+func withHTTPReplayJournal(env []string, path string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "GOLANG_ANYTHING_FALLBACK_JOURNAL=") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, "GOLANG_ANYTHING_FALLBACK_JOURNAL="+path)
+}
+
+// httpFallbackLines counts the append-only journal. Missing means the build did
+// not report fallbacks, which is different from a journal reporting zero.
+func httpFallbackLines(path string) (int, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	return bytes.Count(raw, []byte{'\n'}), true
 }
 
 func fixtureFailureName(name string) string {

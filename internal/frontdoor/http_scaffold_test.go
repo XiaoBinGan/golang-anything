@@ -370,14 +370,14 @@ func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, param
 	}
 }
 
-func TestScaffoldHTTPRefusesRecordedFixedPortAndFreshSnapshots(t *testing.T) {
+func TestScaffoldHTTPRefusesRecordedFixedPortAndMissingFreshSnapshot(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		http string
 		want string
 	}{
 		{"fixed port", `{"port":3000}`, "port of its own"},
-		{"fresh snapshots", `{"fresh":["data"]}`, "http.fresh"},
+		{"fresh without snapshot", `{"fresh":["data"]}`, "record again to snapshot the fresh files"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := t.TempDir()
@@ -408,5 +408,165 @@ func TestScaffoldHTTPRejectsBadRoutes(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, Dir)); !os.IsNotExist(err) {
 		t.Fatalf("bad route scaffold created %s: %v", Dir, err)
+	}
+}
+
+func TestScaffoldHTTPMaterializesRecordedFreshSnapshot(t *testing.T) {
+	repo := t.TempDir()
+	source := filepath.Join(repo, "fresh-server.go")
+	body := `package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+)
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		value, err := os.ReadFile("data/value.txt")
+		if err != nil {
+			value = []byte("missing:" + err.Error())
+		}
+		cwd, _ := os.Getwd()
+		fmt.Fprintf(w, "%s|%s", value, cwd)
+	})
+	if err := http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`
+	if err := os.WriteFile(source, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if _, err := os.Stat(goBin); err != nil {
+		goBin = "go"
+	}
+	original := filepath.Join(repo, "fresh-server")
+	cmd := exec.Command(goBin, "build", "-o", original, source)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build original server: %v\n%s", err, out)
+	}
+	casesDir := app.CasesDir(repo)
+	if err := os.MkdirAll(casesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := app.NewConfig("server")
+	config.Run = []string{original}
+	config.HTTP = json.RawMessage(`{"fresh":["data"],"ready_request":"GET /"}`)
+	if err := config.Save(casesDir); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := filepath.Join(casesDir, app.HTTPDir, "files", "data")
+	if err := os.MkdirAll(snapshot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(snapshot, "value.txt"), []byte("fresh-value"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "data.txt"), []byte("repo-value"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Scaffold(Options{Repo: repo})
+	if err != nil {
+		t.Fatalf("Scaffold with fresh: %v", err)
+	}
+	copied := filepath.Join(out.Dir, httpFreshDir, "data", "value.txt")
+	raw, err := os.ReadFile(copied)
+	if err != nil || string(raw) != "fresh-value" {
+		t.Fatalf("generated fresh snapshot = %q, %v", raw, err)
+	}
+	found := false
+	for _, file := range out.Files {
+		if file == "fresh/data/value.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("outcome files omit generated fresh snapshot: %v", out.Files)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	base, output, cmd := launchHTTPFrontDoor(t, binary)
+	status, got, _ := httpTestGet(t, base+"/")
+	stopHTTPFrontDoor(t, cmd)
+	if status != http.StatusOK || !strings.HasPrefix(got, "fresh-value|") {
+		t.Fatalf("fresh fallback = %d %q\n%s", status, got, output.String())
+	}
+	cwd := strings.TrimPrefix(got, "fresh-value|")
+	if cwd == repo {
+		t.Fatalf("original ran in the repository instead of a materialized snapshot: %q", cwd)
+	}
+}
+
+func TestGeneratedHTTPFrontDoorWritesBoundedFallbackJournal(t *testing.T) {
+	repo := t.TempDir()
+	original := buildTestOriginalServer(t, repo)
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:         repo,
+		Run:          []string{original},
+		Name:         "server",
+		Original:     original,
+		ReadyRequest: "GET /",
+		ReadyTimeout: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := WireRoutes(out.Dir,
+		[]string{"GET /users/{id}"},
+		"apiHandler", "example.com/api", "example.com/api/portstore", "Answer"); err != nil {
+		t.Fatal(err)
+	}
+	glue := `package main
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, params map[string]string) {
+	fmt.Fprintf(w, "go %s", params["id"])
+}
+`
+	if err := os.WriteFile(filepath.Join(out.Dir, "unit_apiHandler.go"), []byte(glue), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	journal := filepath.Join(t.TempDir(), "fallback.jsonl")
+	base, output, cmd := launchHTTPFrontDoor(t, binary, FallbackJournalEnv+"="+journal)
+	status, got, _ := httpTestGet(t, base+"/users/42?q=1")
+	if status != http.StatusOK || got != "go 42" {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatalf("wired response = %d %q\n%s", status, got, output.String())
+	}
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Post(base+"/save?q=1", "text/plain", strings.NewReader("hello"))
+	if err != nil {
+		stopHTTPFrontDoor(t, cmd)
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	stopHTTPFrontDoor(t, cmd)
+	raw, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	want := HTTPJournalLine("POST", "/save?q=1", []byte("hello"), http.StatusOK)
+	found := false
+	for _, line := range lines {
+		if strings.Contains(line, `"path":"/users/42?q=1"`) {
+			t.Fatalf("wired request reached the journal: %s", line)
+		}
+		if line == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("journal lacks the fallback line %s:\n%s", want, raw)
 	}
 }

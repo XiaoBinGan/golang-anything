@@ -104,7 +104,9 @@ func httpReplayTestBuild(t *testing.T, mode string) string {
 		t.Fatal(err)
 	}
 	args := []string{"env", "GA_HTTP_REPLAY_HELPER=1"}
-	if mode != "" {
+	if mode == "journal" {
+		args = append(args, "GA_HTTP_REPLAY_HELPER_JOURNAL=1")
+	} else if mode != "" {
 		args = append(args, "GA_HTTP_REPLAY_HELPER_MODE="+mode)
 	}
 	args = append(args, httpReplayTestQuote(executable), "-test.run=^TestHTTPReplayHelperProcess$")
@@ -368,6 +370,17 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "PORT was not injected")
 		os.Exit(2)
 	}
+	journalPath := os.Getenv("GOLANG_ANYTHING_FALLBACK_JOURNAL")
+	if os.Getenv("GA_HTTP_REPLAY_HELPER_JOURNAL") == "1" {
+		if journalPath == "" {
+			fmt.Fprintln(os.Stderr, "fallback journal was not injected")
+			os.Exit(2)
+		}
+		if err := os.WriteFile(journalPath, nil, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	var step atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/step1", func(w http.ResponseWriter, r *http.Request) {
@@ -410,6 +423,17 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 			_, _ = io.WriteString(w, body)
 		}
 	}
+	mux.HandleFunc("/journal-ok", writeBody(http.StatusOK, "text/plain; charset=utf-8", "ok"))
+	mux.HandleFunc("/journal-fallback", func(w http.ResponseWriter, r *http.Request) {
+		file, err := os.OpenFile(journalPath, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = file.WriteString("{\"kind\":\"http\"}\n")
+		_ = file.Close()
+		writeBody(http.StatusOK, "text/plain; charset=utf-8", "fallback")(w, r)
+	})
 	mux.HandleFunc("/bad-body", writeBody(http.StatusOK, "text/plain; charset=utf-8", "wrong"))
 	mux.HandleFunc("/bad-status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -445,5 +469,49 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 	if err := server.ListenAndServe(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+func TestHTTPReplayReportsFallbackJournalEvidence(t *testing.T) {
+	repo := t.TempDir()
+	writeHTTPReplayTestManifest(t, repo, []string{
+		"http/capture-0000000001.toml",
+		"http/capture-0000000002.toml",
+	})
+	for _, tc := range []struct {
+		name, path, body string
+	}{
+		{"capture-0000000001", "/journal-ok", "ok"},
+		{"capture-0000000002", "/journal-fallback", "fallback"},
+	} {
+		writeHTTPReplayTestFixture(t, repo, tc.name, httpReplayTestFixture{
+			method:          "GET",
+			path:            tc.path,
+			status:          http.StatusOK,
+			responseHeaders: map[string]string{"content-type": "text/plain; charset=utf-8", "x-stable": "yes"},
+			responseBody:    tc.body,
+		})
+	}
+	inherited := filepath.Join(t.TempDir(), "inherited.log")
+	t.Setenv("GOLANG_ANYTHING_FALLBACK_JOURNAL", inherited)
+	outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
+		Build:        httpReplayTestBuild(t, "journal"),
+		Timeout:      5 * time.Second,
+		ReadyTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ReplayHTTP: %v", err)
+	}
+	if outcome.Cases != 2 || outcome.Passed != 2 || len(outcome.Failed) != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+	if len(outcome.Notes) != 1 || !strings.Contains(outcome.Notes[0], "http/capture-0000000002.toml: fell back to the original") {
+		t.Fatalf("fallback notes = %v", outcome.Notes)
+	}
+	if strings.Contains(strings.Join(outcome.Notes, "\n"), "capture-0000000001") {
+		t.Fatalf("a non-fallback case was reported: %v", outcome.Notes)
+	}
+	if _, err := os.Stat(inherited); !os.IsNotExist(err) {
+		t.Fatalf("inherited journal path was used: %v", err)
 	}
 }

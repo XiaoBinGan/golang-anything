@@ -431,11 +431,20 @@ func wireGo(existing, key, handlerName, portModule, portFunc string) string {
 	return body
 }
 
-// CanLift says whether the fallback path can go: every recorded command must be wired.
+// CanLift says whether the fallback path can go: every recorded command must
+// be wired. An HTTP front door needs every wired unit to have left the
+// generated glue stub instead.
 func CanLift(frontDoor string) (bool, int, int, error) {
 	dir, err := filepath.Abs(frontDoor)
 	if err != nil {
 		return false, 0, 0, err
+	}
+	state, hasState, err := loadOptionalState(dir)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	if hasState && state.Kind == AppHTTP {
+		return canLiftHTTP(dir, state)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "commands.go"))
 	if err != nil {
@@ -456,13 +465,6 @@ func CanLift(frontDoor string) (bool, int, int, error) {
 
 // Lift removes the fallback: the front door stops carrying the original.
 func Lift(frontDoor string) (string, error) {
-	ok, wired, total, err := CanLift(frontDoor)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", fmt.Errorf("%d of %d commands are wired: wire the rest, or keep the fallback", wired, total)
-	}
 	dir, err := filepath.Abs(frontDoor)
 	if err != nil {
 		return "", err
@@ -470,6 +472,16 @@ func Lift(frontDoor string) (string, error) {
 	state, hasState, err := loadOptionalState(dir)
 	if err != nil {
 		return "", err
+	}
+	if hasState && state.Kind == AppHTTP {
+		return liftHTTP(dir, state)
+	}
+	ok, wired, total, err := CanLift(frontDoor)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("%d of %d commands are wired: wire the rest, or keep the fallback", wired, total)
 	}
 	path := filepath.Join(dir, "main.go")
 	raw, err := os.ReadFile(path)
