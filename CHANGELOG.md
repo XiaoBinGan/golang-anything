@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: review known failures by identity**：gate known-failures 复审：--accept-known-failures N、已接受已知失败身份基线、same-count 替换检测、运行中改动检查、audit/usage 与端到端测试。
+- **record: validate C# --inputs values and cover the path**：record C# inputs：严格类型/范围/字符/无符号转换、字面量转义、未知函数/参数错误 note、--only 与 dotnet 端到端测试。
+- **obligations: port fallback evidence classification**：obligations fallback classify：FallbackClass/JudgedFallback、CLI/HTTP/Lens 接口、refusal-first 分类、gains/去重排序与测试。
+- **go: carry same-file scalar structs end to end**：Go structs：同文件 scalar struct 的 analyze/record/scaffold/stdlib/synth/gate 支持、字段/JSON 重命名与不支形状阻断测试。
 - **fix: require owner acceptance in known-diff negative control**：已知差异身份复审启用后，负向控制需显式 `--accept-known-diffs 1` 才能通过；同步更新脚本并在共享树验证 133 controls。
 - **gate: review accepted differences by identity**：gate known-diff 身份复审：baseline known_diffs/known_diff_ids、新增 identity 检查、>10% 共享复审、tests.json 原子写、gate 通过后重读并测试。
 - **obligations: port guarded atomic decision writes from act.rs**：obligations decisions 写入：仓库锁、目标链接守卫、不可预测临时名、O_EXCL/fsync/rename、失败清理、ADR 先写后 decisions 与跨平台锁测试。

@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（633 条）
+## 四、让检查本身可信（637 条）
 
+- **gate: review known failures by identity**
+  - 源码级迁移：gate known-failures 复审：--accept-known-failures N、已接受已知失败身份基线、same-count 替换检测、运行中改动检查、audit/usage 与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: validate C# --inputs values and cover the path**
+  - 源码级迁移：record C# inputs：严格类型/范围/字符/无符号转换、字面量转义、未知函数/参数错误 note、--only 与 dotnet 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port fallback evidence classification**
+  - 源码级迁移：obligations fallback classify：FallbackClass/JudgedFallback、CLI/HTTP/Lens 接口、refusal-first 分类、gains/去重排序与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry same-file scalar structs end to end**
+  - 源码级迁移：Go structs：同文件 scalar struct 的 analyze/record/scaffold/stdlib/synth/gate 支持、字段/JSON 重命名与不支形状阻断测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: require owner acceptance in known-diff negative control**
   - 修复：已知差异身份复审启用后，负向控制需显式 `--accept-known-diffs 1` 才能通过；同步更新脚本并在共享树验证 133 controls。
   - 文档：CHANGELOG 新增 +1；站点重建。
