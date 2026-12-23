@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -419,5 +420,169 @@ func TestFrontDoorWireRouteRegistersHTTPRoutesAndKeepsCommandMode(t *testing.T) 
 	}
 	if !strings.Contains(out, "--route") || !strings.Contains(out, "--call") || !strings.Contains(out, "--command") {
 		t.Errorf("wire --help missing flags: %q", out)
+	}
+}
+
+// libraryFrontDoorRepo writes a library front door state with two public API
+// units, the shape upstream's library scaffold saves.
+func libraryFrontDoorRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	state := frontdoor.State{
+		Schema:   frontdoor.StateSchema,
+		Name:     "lib",
+		Commands: []string{},
+		Units:    []frontdoor.WiredUnit{},
+		Kind:     frontdoor.AppLibrary,
+		API: []json.RawMessage{
+			json.RawMessage(`{"unit":"src/textkit/","module":"textkit","exports":["split","join"],"future":{"kept":true}}`),
+			json.RawMessage(`{"unit":"src/net","module":"net","exports":["get"]}`),
+		},
+	}
+	dir := filepath.Join(repo, frontdoor.Dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := frontdoor.SaveState(repo, state); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestFrontDoorWireLibraryUnitAndRewire(t *testing.T) {
+	dir := libraryFrontDoorRepo(t)
+	out, errOut, err := runFrontDoorCaptured(t, "wire", dir,
+		"--unit", "src/textkit", "--crate", "textkit-go", "--port", "../textkit-go",
+		"--shadow", "../textkit-shadow", "--keep", "render", "--keep", "parse")
+	if err != nil {
+		t.Fatalf("front-door wire --unit failed: %v stderr=%q", err, errOut)
+	}
+	for _, want := range []string{
+		`Wired library unit "src/textkit/" as "textkit"`,
+		"GOLANG_ANYTHING_UNIT_TEXTKIT_GO=original",
+		"Shadow: ../textkit-shadow",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("front-door wire --unit stdout = %q, want %q", out, want)
+		}
+	}
+
+	state, err := frontdoor.LoadState(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Units) != 1 {
+		t.Fatalf("wired library units = %+v", state.Units)
+	}
+	unit := state.Units[0]
+	if unit.Name != "textkit" || unit.Crate != "textkit-go" || unit.Path != "../textkit-go" {
+		t.Fatalf("wired library unit = %+v", unit)
+	}
+	if unit.Unit == nil || *unit.Unit != "src/textkit/" {
+		t.Fatalf("wired library unit id = %v, want stored API spelling", unit.Unit)
+	}
+	if unit.Switch != frontdoor.KillSwitch("textkit-go") {
+		t.Fatalf("wired library switch = %q", unit.Switch)
+	}
+	if unit.Shadow == nil || *unit.Shadow != "../textkit-shadow" || strings.Join(unit.Kept, ",") != "render,parse" {
+		t.Fatalf("wired library optional fields = shadow %v kept %v", unit.Shadow, unit.Kept)
+	}
+	if len(unit.Commands) != 0 || len(unit.Routes) != 0 {
+		t.Fatalf("library wire filled commands/routes: %+v", unit)
+	}
+	if len(state.API) != 2 {
+		t.Fatalf("library wire changed the public API: %q", state.API)
+	}
+
+	// The app alias shares the same implementation. A trailing slash selects the same
+	// stored API unit, and omitted crate, path and kept values survive the rewire.
+	out, errOut, err = runAppCaptured(t, "wire", dir, "--unit", "src/textkit/",
+		"--shadow", "../new-shadow", "--port", "../new-port")
+	if err != nil {
+		t.Fatalf("app wire --unit rewire failed: %v stderr=%q", err, errOut)
+	}
+	if !strings.Contains(out, `Wired library unit "src/textkit/"`) || !strings.Contains(out, "Shadow: ../new-shadow") {
+		t.Errorf("app wire --unit stdout = %q", out)
+	}
+	state, err = frontdoor.LoadState(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Units) != 1 {
+		t.Fatalf("rewire duplicated the library unit: %+v", state.Units)
+	}
+	unit = state.Units[0]
+	if unit.Name != "textkit" || unit.Crate != "textkit-go" || unit.Path != "../new-port" {
+		t.Fatalf("rewired library unit = %+v", unit)
+	}
+	if unit.Shadow == nil || *unit.Shadow != "../new-shadow" || strings.Join(unit.Kept, ",") != "render,parse" {
+		t.Fatalf("rewire lost optional fields: shadow %v kept %v", unit.Shadow, unit.Kept)
+	}
+}
+
+func TestFrontDoorWireLibraryRefusesInvalidModeAndLeavesStateUntouched(t *testing.T) {
+	dir := libraryFrontDoorRepo(t)
+	cliRepo := t.TempDir()
+	cliDir := filepath.Join(cliRepo, frontdoor.Dir)
+	if err := os.MkdirAll(cliDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := frontdoor.SaveState(cliRepo, frontdoor.State{
+		Schema: frontdoor.StateSchema, Name: "cli", Commands: []string{},
+		Units: []frontdoor.WiredUnit{}, Kind: frontdoor.AppCLI,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		dir  string
+		args []string
+		want string
+	}{
+		{"unit with command", dir, []string{"wire", dir, "--unit", "src/textkit", "--command", "--version", "--crate", "c", "--port", "p"}, "takes --unit or --command/--route, not both"},
+		{"unit with route", dir, []string{"wire", dir, "--unit", "src/textkit", "--route", "GET /x", "--crate", "c", "--port", "p"}, "takes --unit or --command/--route, not both"},
+		{"unit with call", dir, []string{"wire", dir, "--unit", "src/textkit", "--crate", "c", "--port", "p", "--call", "fn"}, "--unit takes no --call"},
+		{"library flag in command mode", dir, []string{"wire", dir, "--command", "--version", "--call", "fn", "--crate", "c"}, "--crate applies only to --unit library wiring"},
+		{"new wiring without crate", dir, []string{"wire", dir, "--unit", "src/textkit", "--port", "p"}, "name the unit crate"},
+		{"new wiring without port", dir, []string{"wire", dir, "--unit", "src/textkit", "--crate", "c"}, "name the port path"},
+		{"unknown API unit", dir, []string{"wire", dir, "--unit", "src/missing", "--crate", "c", "--port", "p"}, "not part of the public API"},
+		{"non-library state", cliDir, []string{"wire", cliDir, "--unit", "src/textkit", "--crate", "c", "--port", "p"}, "library wire only wires library front doors"},
+		{"missing folder", dir, []string{"wire", "--unit", "src/textkit"}, "needs --unit and one front door folder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statePath := filepath.Join(tc.dir, frontdoor.StateFile)
+			if tc.name == "missing folder" {
+				statePath = filepath.Join(dir, frontdoor.StateFile)
+			}
+			before, err := os.ReadFile(statePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := runFrontDoorCaptured(t, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s error = %v, want it to contain %q", tc.name, err, tc.want)
+			}
+			after, err := os.ReadFile(statePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(before) != string(after) {
+				t.Fatalf("%s modified the state:\nbefore:\n%s\nafter:\n%s", tc.name, before, after)
+			}
+		})
+	}
+}
+
+func TestFrontDoorWireHelpDocumentsLibraryUnitFlags(t *testing.T) {
+	out, errOut, err := runFrontDoorCaptured(t, "wire", "--help")
+	if err != nil {
+		t.Fatalf("front-door wire --help: %v stderr=%q", err, errOut)
+	}
+	for _, flag := range []string{"--unit", "--crate", "--port", "--shadow", "--keep", "--command", "--route", "--call"} {
+		if !strings.Contains(out, flag) {
+			t.Errorf("wire --help = %q, want flag %s", out, flag)
+		}
+	}
+	if !strings.Contains(usage.Text, "front-door wire <repo> --unit UNIT") {
+		t.Errorf("usage missing library wire synopsis")
 	}
 }

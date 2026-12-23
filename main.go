@@ -4484,12 +4484,13 @@ func mergeServers(path string, cfg map[string]any) error {
 	return os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
-// frontDoorUsage lists the four entry-point commands. The top-level front-door spelling is
+// frontDoorUsage lists the entry-point commands. The top-level front-door spelling is
 // kept; `app front-door`/`wire`/`lift`/`drift` route to the same implementations.
 const frontDoorUsage = `usage:
   golang-anything front-door new   [--original CMD] [--name NAME] [--out DIR] <repo>
   golang-anything front-door wire  <dir> --command CMD --call FN [--port MODULE]
   golang-anything front-door wire  <dir> --route ROUTE --call FN [--port MODULE]
+  golang-anything front-door wire  <dir> --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...]
   golang-anything front-door lift  <dir>
   golang-anything front-door drift <dir> [--binary FILE]
   golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0] [-- original args...]
@@ -4508,6 +4509,7 @@ func newFrontDoorFlagSet(name string) *flag.FlagSet {
 var frontDoorFlagOwners = map[string]string{
 	"original": "new", "name": "new", "out": "new",
 	"command": "wire", "route": "wire", "port": "wire", "call": "wire",
+	"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire",
 	"binary": "drift",
 	"listen": "serve", "workdir": "serve", "ready-request": "serve",
 	"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
@@ -4629,19 +4631,74 @@ func runFrontDoorNew(scope string, args []string) error {
 	return nil
 }
 
-// runFrontDoorWire sends one recorded command or HTTP route to a function in the port.
+// runFrontDoorWire sends one recorded command or HTTP route to a function in the port,
+// or records one public API unit in a library front door.
 func runFrontDoorWire(scope string, args []string) error {
 	fs := newFrontDoorFlagSet(scope)
 	key := fs.String("command", "", "the recorded command, e.g. \"--count\"")
 	var routeValues multiValue
 	fs.Var(&routeValues, "route", "for an http front door: a route the handler answers, e.g. \"GET /users/{id}\" (repeatable)")
-	portModule := fs.String("port", "", "import path of the port crate")
+	unit := fs.String("unit", "", "for a library front door: the public API unit id, e.g. \"src/textkit\"")
+	crate := fs.String("crate", "", "for a library unit: the unit crate; kept from the previous wiring when empty")
+	shadow := fs.String("shadow", "", "for a library unit: the drop-in shadow path; kept from the previous wiring when empty")
+	var keptValues multiValue
+	fs.Var(&keptValues, "keep", "for a library unit: an export that stays in the original language (repeatable)")
+	portModule := fs.String("port", "", "import path of the port crate or library unit")
 	portFunc := fs.String("call", "", "the port function that answers the command or route")
-	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE]", args); err != nil || help {
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE] | --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...]", args); err != nil || help {
 		return err
 	}
 	commandSet := appFlagWasSet(fs, "command")
 	routeSet := appFlagWasSet(fs, "route")
+	unitSet := appFlagWasSet(fs, "unit")
+	if unitSet {
+		if commandSet || routeSet {
+			return fmt.Errorf("%s takes --unit or --command/--route, not both", scope)
+		}
+		if fs.NArg() != 1 || strings.TrimSpace(*unit) == "" {
+			return fmt.Errorf("%s needs --unit and one front door folder", scope)
+		}
+		if appFlagWasSet(fs, "call") {
+			return fmt.Errorf("%s --unit takes no --call: a library unit answers its exports", scope)
+		}
+		opts := frontdoor.LibraryWireOptions{
+			Unit:   *unit,
+			Crate:  *crate,
+			Path:   *portModule,
+			Shadow: *shadow,
+		}
+		if appFlagWasSet(fs, "keep") {
+			opts.Kept = append([]string{}, keptValues...)
+		}
+		dir, err := filepath.Abs(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		entry, err := frontdoor.WireLibrary(dir, opts)
+		if err != nil {
+			return err
+		}
+		unitID := entry.Name
+		if entry.Unit != nil {
+			unitID = *entry.Unit
+		}
+		fmt.Printf("Wired library unit %q as %q to %s in %s; %s=original sends it back to the original\n",
+			unitID, entry.Name, entry.Crate, filepath.Join(dir, frontdoor.StateFile), entry.Switch)
+		if entry.Shadow != nil {
+			fmt.Printf("Shadow: %s\n", *entry.Shadow)
+		}
+		audit.Wired(auditRepoForFrontDoor(dir), audit.WireOutcome{
+			CrateDir: dir,
+			Unit:     entry.Name,
+			Shadow:   stringValue(entry.Shadow),
+		}, false)
+		return nil
+	}
+	for _, name := range []string{"crate", "shadow", "keep"} {
+		if appFlagWasSet(fs, name) {
+			return fmt.Errorf("%s: --%s applies only to --unit library wiring", scope, name)
+		}
+	}
 	if commandSet && routeSet {
 		return fmt.Errorf("%s takes --command or --route, not both", scope)
 	}
@@ -4839,6 +4896,13 @@ func parseFrontDoorServe(scope string, args []string) (frontDoorServeOptions, bo
 		fallbackLog:  *fallbackLog,
 		maxBody:      *maxBody,
 	}, false, nil
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // handlerName turns a command key into a Go identifier the wire step can name.
