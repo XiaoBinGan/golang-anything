@@ -28,18 +28,20 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	defer tree.Close()
 	root := tree.RootNode()
 	ctx := &tsContext{
-		source:        []byte(source),
-		processNames:  map[string]bool{},
-		envAliases:    map[string]bool{},
-		viteAliases:   map[string]bool{},
-		argvNames:     map[string]bool{},
-		imports:       map[string]tsImport{},
-		bindCounts:    map[string]int{},
-		forwarded:     map[uint32]bool{},
-		envLibUsed:    map[string]bool{},
-		allowedArgv:   map[int]bool{},
-		parserImports: map[string]uint32{},
-		runtimePkgs:   map[string]bool{},
+		source:            []byte(source),
+		processNames:      map[string]bool{},
+		envAliases:        map[string]bool{},
+		viteAliases:       map[string]bool{},
+		argvNames:         map[string]bool{},
+		imports:           map[string]tsImport{},
+		bindCounts:        map[string]int{},
+		forwarded:         map[uint32]bool{},
+		envLibUsed:        map[string]bool{},
+		allowedArgv:       map[int]bool{},
+		parserImports:     map[string]uint32{},
+		runtimePkgs:       map[string]bool{},
+		manualPathAliases: map[string]bool{},
+		manualURLNames:    map[string]bool{},
 	}
 	if root.HasError() {
 		line := tsFirstErrorLine(root)
@@ -49,6 +51,7 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 		return ctx.out, true
 	}
 	ctx.readImportsAndBindings(root)
+	ctx.manualFileConvention(path)
 	ctx.tsSeedCommander(root)
 	ctx.seedAliases(root)
 	ctx.seedTSRoutes(root)
@@ -68,25 +71,27 @@ type tsImport struct {
 // tsContext is the state of one TS/JS file. Imports are read before the visit because aliases
 // declared below a function are visible inside it; the visit only decides which reads count.
 type tsContext struct {
-	source        []byte
-	out           tsScan
-	imports       map[string]tsImport
-	processNames  map[string]bool
-	envAliases    map[string]bool
-	viteAliases   map[string]bool
-	argvNames     map[string]bool
-	bindCounts    map[string]int
-	forwarded     map[uint32]bool
-	envLibUsed    map[string]bool
-	allowedArgv   map[int]bool
-	parserImports map[string]uint32
-	runtimePkgs   map[string]bool
-	routes        *tsRouteState
-	utilRuntime   bool
-	commanderLib  bool
-	yargsLib      bool
-	cmds          tsCommanderState
-	yargs         tsYargsState
+	source            []byte
+	out               tsScan
+	imports           map[string]tsImport
+	processNames      map[string]bool
+	envAliases        map[string]bool
+	viteAliases       map[string]bool
+	argvNames         map[string]bool
+	bindCounts        map[string]int
+	forwarded         map[uint32]bool
+	envLibUsed        map[string]bool
+	allowedArgv       map[int]bool
+	parserImports     map[string]uint32
+	runtimePkgs       map[string]bool
+	manualPathAliases map[string]bool
+	manualURLNames    map[string]bool
+	routes            *tsRouteState
+	utilRuntime       bool
+	commanderLib      bool
+	yargsLib          bool
+	cmds              tsCommanderState
+	yargs             tsYargsState
 }
 
 func tsText(n *sitter.Node, source []byte) string {
@@ -1193,6 +1198,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 	case "variable_declarator":
 		c.tsCommanderDeclarator(n)
 		c.tsYargsDeclarator(n)
+		c.manualDeclarator(n)
 		if c.declarator(n) {
 			return
 		}
@@ -1217,6 +1223,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 			}
 		}
 	case "binary_expression":
+		c.manualBinary(n)
 		left := tsField(n, "left")
 		right := tsField(n, "right")
 		op := tsField(n, "operator")
@@ -1229,6 +1236,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 			return
 		}
 	case "call_expression":
+		c.manualCall(n)
 		c.tsCommanderCall(n)
 		c.tsYargsCall(n)
 		c.tsRouteCall(n)
@@ -1250,6 +1258,8 @@ func (c *tsContext) walk(n *sitter.Node) {
 		if c.envLibraryUse(n) {
 			// Still visit arguments: an environment read in them is a separate obligation.
 		}
+	case "switch_statement":
+		c.manualSwitch(n)
 	case "member_expression":
 		if c.member(n) {
 			return
