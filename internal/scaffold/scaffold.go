@@ -817,13 +817,14 @@ func goNativeMap(t string) bool {
 	return false
 }
 
-// goNativeResult accepts scalar, bounded scalar-slice, fixed scalar array and bounded map results.
+// goNativeResult accepts scalar, bounded scalar-slice, fixed scalar array, bounded map and bounded
+// two-layer slice/map collection results.
 func goNativeResult(t string) bool {
-	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t) || gotypes.NestedCollection(t)
 }
 
 func goNativeParam(t string) bool {
-	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t) || gotypes.NestedCollection(t)
 }
 
 // goNativeZero returns a valid zero value for a supported native return type. Maps and slices are
@@ -838,7 +839,7 @@ func goNativeZero(t string) string {
 	if goNativeArray(t) {
 		return t + "{}"
 	}
-	if goNativeMap(t) || goNativeSlice(t) {
+	if goNativeMap(t) || goNativeSlice(t) || gotypes.NestedCollection(t) {
 		return "nil"
 	}
 	return "0"

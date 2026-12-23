@@ -17,12 +17,12 @@ import (
 // caller that selects the files.
 //
 // P0 is deliberately narrow: exported package-level free functions with scalar, supported
-// scalar-slice (including float32/float64), bounded string-keyed scalar-map, small fixed scalar array, same-file defined
-// scalar-type or same-file struct parameters, 0 or 1 non-error result with the same shapes, and an
-// optional trailing error. Fixed arrays are bounded to plain decimal lengths up to
-// gotypes.FixedArrayMaxLen. A struct carries exported JSON-safe scalar fields or up to two scalar
-// slice/string-keyed map layers. Every other shape is kept in the plan with a reason instead of
-// being silently dropped.
+// scalar-slice (including float32/float64), bounded string-keyed scalar-map, bounded two-layer
+// slice/map collections, small fixed scalar array, same-file defined scalar-type or same-file
+// struct parameters, 0 or 1 non-error result with the same shapes, and an optional trailing error.
+// Fixed arrays are bounded to plain decimal lengths up to gotypes.FixedArrayMaxLen. A struct
+// carries exported JSON-safe scalar fields or up to two scalar slice/string-keyed map layers.
+// Every other shape is kept in the plan with a reason instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Same-file defined scalar
 // types are resolved separately by goNamedScalarTypes; all other named types stay blocked.
@@ -132,7 +132,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, struct
 				if issue := goStructIssue(typ, structs); issue != "" {
 					out.Blocked = fmt.Sprintf("has parameter %s: %s", goParamName(p), issue)
 				} else {
-					out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice, small fixed scalar array or string-keyed scalar map parameters only", goParamName(p), typ)
+					out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice, small fixed scalar array, string-keyed scalar map or bounded two-layer slice/map collection parameters only", goParamName(p), typ)
 				}
 			}
 		}
@@ -155,7 +155,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, struct
 			if issue := goStructIssue(typ, structs); issue != "" {
 				out.Blocked = "returns " + issue
 			} else {
-				out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice, small fixed scalar array or string-keyed scalar map results only", typ)
+				out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice, small fixed scalar array, string-keyed scalar map or bounded two-layer slice/map collection results only", typ)
 			}
 		}
 	default:
@@ -247,21 +247,23 @@ func goResultType(expr ast.Expr, named map[string]string, structs gotypes.Set) (
 	return goScalarType(expr, named, structs)
 }
 
-// goSliceType recognizes exactly the scalar slice spellings goScalarSliceTypes lists. Nested,
-// array and unsupported-element spellings return false and keep their source spelling for the reason.
+// goSliceType recognizes exactly the one-layer scalar slice spellings goScalarSliceTypes lists
+// and the bounded two-layer slice/map collections gotypes.NestedCollection admits. Nested arrays
+// and unsupported-element spellings return false and keep their source spelling for the reason.
 func goSliceType(expr ast.Expr) (string, bool) {
 	slice, ok := goUnparen(expr).(*ast.ArrayType)
 	if !ok || slice.Len != nil {
 		return "", false
 	}
-	elem, ok := goUnparen(slice.Elt).(*ast.Ident)
-	if !ok || !goScalarSliceTypes[elem.Name] {
-		return "", false
+	if elem, ok := goUnparen(slice.Elt).(*ast.Ident); ok && goScalarSliceTypes[elem.Name] {
+		return "[]" + elem.Name, true
 	}
-	return "[]" + elem.Name, true
+	spelling := goExprString(slice)
+	return spelling, gotypes.NestedCollection(spelling)
 }
 
-// goMapType recognizes exactly the map spellings goScalarMapTypes lists. Unsupported maps return
+// goMapType recognizes exactly the one-layer map spellings goScalarMapTypes lists and the
+// bounded two-layer slice/map collections gotypes.NestedCollection admits. Unsupported maps return
 // false and are named by goScalarType's source-spelling fallback in the blocking reason.
 func goMapType(expr ast.Expr) (string, bool) {
 	m, ok := goUnparen(expr).(*ast.MapType)
@@ -272,12 +274,14 @@ func goMapType(expr ast.Expr) (string, bool) {
 	if !ok || key.Name != "string" {
 		return "", false
 	}
-	elem, ok := goUnparen(m.Value).(*ast.Ident)
-	if !ok {
-		return "", false
+	if elem, ok := goUnparen(m.Value).(*ast.Ident); ok {
+		spelling := "map[string]" + elem.Name
+		if goScalarMapTypes[spelling] {
+			return spelling, true
+		}
 	}
-	spelling := "map[string]" + elem.Name
-	return spelling, goScalarMapTypes[spelling]
+	spelling := goExprString(m)
+	return spelling, gotypes.NestedCollection(spelling)
 }
 
 // goScalarType answers the source spelling of a scalar type and whether it is one of the

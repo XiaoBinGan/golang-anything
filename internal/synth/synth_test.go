@@ -236,6 +236,50 @@ func TestGenerateTableEmitsTypedMapResults(t *testing.T) {
 	}
 }
 
+// Direct nested collection results use the same concrete two-layer literals as struct fields: no
+// map[string]any fallback, typed nils at collection positions, and element literals matching the
+// declared leaf type.
+func TestGenerateTableEmitsTypedNestedCollectionResults(t *testing.T) {
+	manifest := `{"unit":"src/nested.go","exports":[
+		{"name":"Matrix","params":["[][]int"],"returns":"[][]int","returns_error":true},
+		{"name":"Groups","params":["map[string][]string"],"returns":"map[string][]int","returns_error":true},
+		{"name":"Rows","params":["[]map[string]int"],"returns":"[]map[string]bool","returns_error":true},
+		{"name":"Lookup","params":["map[string]map[string]int64"],"returns":"map[string]map[string]int64","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Matrix","args":[[[1,2]]],"ok":[[1,2],[],null]}`,
+		`{"fn":"Matrix","args":[[null]],"ok":null}`,
+		`{"fn":"Groups","args":[{"a":["x"]}],"ok":{"a":[1,2],"none":null}}`,
+		`{"fn":"Rows","args":[[{"ok":true}]],"ok":[{"ok":true},{}]}`,
+		`{"fn":"Lookup","args":[{"a":{"n":3}}],"ok":{"a":{"n":3}}}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 4 {
+		t.Fatalf("generated %v, skipped %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		`return [][]int{[]int{1, 2}, []int{}, []int(nil)}, nil`,
+		`return [][]int(nil), nil`,
+		`return map[string][]int{"a": []int{1, 2}, "none": []int(nil)}, nil`,
+		`return []map[string]bool{map[string]bool{"ok": true}, map[string]bool{}}, nil`,
+		`return map[string]map[string]int64{"a": map[string]int64{"n": 3}}, nil`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated nested table is missing %q:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, `return map[string]any{`) {
+		t.Errorf("a nested collection answer fell back to map[string]any:\n%s", src)
+	}
+}
+
 // A bounded scalar slice answer crosses the table with its concrete Go type, including nil and
 // empty slices. Element literals are validated against the slice type so no wrong-kind or
 // out-of-range answer is emitted as a different Go value.

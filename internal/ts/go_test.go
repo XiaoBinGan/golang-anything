@@ -43,7 +43,7 @@ func SliceKinds(a []int, b []int64, c []uint8, d []byte, e []string, f []bool, g
 	return len(a) + len(b) + len(c) + len(d) + len(e) + len(g) + len(h), nil
 }
 
-func BadParam(xs [][]string) int { return len(xs) }
+func BadParam(xs [][][]string) int { return len(xs) }
 
 func BadResult() []complex128 { return nil }
 
@@ -115,7 +115,7 @@ func NoBody(x int) int
 			}
 		}
 	}
-	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[][]string") || !strings.Contains(b.Blocked, "scalar") {
+	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[][][]string") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadParam: %q", b.Blocked)
 	}
 	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]complex128") || !strings.Contains(b.Blocked, "scalar") {
@@ -129,8 +129,8 @@ func NoBody(x int) int
 	}
 }
 
-// Bounded scalar slices cross in both directions. Nested and unsupported-element slices remain
-// blocked with a reason naming the source spelling; small fixed scalar arrays are covered below.
+// Bounded scalar slices cross in both directions. Unsupported-element slices remain blocked with
+// a reason naming the source spelling; bounded two-layer collections have their own test below.
 func TestGoScalarSliceResults(t *testing.T) {
 	src := []byte(`package sample
 
@@ -161,7 +161,7 @@ func Array() [2]int { return [2]int{} }
 	}
 	want := map[string]string{
 		"Ints": "[]int", "Int64s": "[]int64", "Bytes": "[]byte", "Uint8s": "[]uint8",
-		"Names": "[]string", "Flags": "[]bool", "Pair": "[]int",
+		"Names": "[]string", "Flags": "[]bool", "Pair": "[]int", "Nested": "[][]string",
 		"Floats": "[]float64", "Float32s": "[]float32",
 	}
 	for name, returns := range want {
@@ -171,7 +171,7 @@ func Array() [2]int { return [2]int{} }
 		}
 	}
 	for name, reason := range map[string]string{
-		"Two": "at most one non-error", "Nested": "[][]string", "Complex": "[]complex128",
+		"Two": "at most one non-error", "Complex": "[]complex128",
 	} {
 		fn := fns[name]
 		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
@@ -298,13 +298,71 @@ func ArrayComplex(xs [2]complex128) int { return 0 }
 	}
 }
 
+// The bounded two-layer collection shape crosses direct calls as well as struct fields. It uses
+// the same leaves struct fields carry, so nested floats, nested byte slices, arrays as elements
+// and a third collection layer keep explicit blocking reasons.
+func TestGoNestedCollectionShapes(t *testing.T) {
+	src := []byte(`package sample
+
+func Matrix(xs [][]int) [][]int { return xs }
+func Groups(m map[string][]int) map[string][]int { return m }
+func Rows(xs []map[string]int) []map[string]int { return xs }
+func Lookup(m map[string]map[string]bool) map[string]map[string]bool { return m }
+func Texts(m map[string][]string) []map[string]byte { return nil }
+func NestedBytes(xs [][]byte) int { return 0 }
+func NestedFloats(xs [][]float64) int { return 0 }
+func NestedInt8(m map[string][]int8) int { return 0 }
+func ArrayElement(xs [][2]int) int { return 0 }
+func Deep(m map[string][][]int) int { return 0 }
+`)
+	f, err := ParseSource(src, Go, "nested.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid Go source reported parse errors")
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	for name, want := range map[string]struct{ param, result string }{
+		"Matrix": {"[][]int", "[][]int"},
+		"Groups": {"map[string][]int", "map[string][]int"},
+		"Rows":   {"[]map[string]int", "[]map[string]int"},
+		"Lookup": {"map[string]map[string]bool", "map[string]map[string]bool"},
+		"Texts":  {"map[string][]string", "[]map[string]byte"},
+	} {
+		fn := fns[name]
+		if fn.Blocked != "" {
+			t.Errorf("%s was blocked: %q", name, fn.Blocked)
+			continue
+		}
+		if len(fn.Params) != 1 || fn.Params[0].Type != want.param || fn.Returns != want.result {
+			t.Errorf("%s signature = %+v, want param %s and result %s", name, fn, want.param, want.result)
+		}
+	}
+	for name, reason := range map[string]string{
+		"NestedBytes": "[][]byte", "NestedFloats": "[][]float64",
+		"NestedInt8": "map[string][]int8", "ArrayElement": "[][2]int",
+		"Deep": "map[string][][]int",
+	} {
+		fn := fns[name]
+		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
+			t.Errorf("%s reason %q does not mention %q", name, fn.Blocked, reason)
+		}
+	}
+}
+
 func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 	cases := []struct {
 		name, decl, want string
 	}{
 		{"variadic", "func Variadic(xs ...int) int { return 0 }", "variadic"},
 		{"pointer", "func Pointer(p *int) int { return 0 }", "*int"},
-		{"nested-slice", "func Slice(xs [][]string) {}", "[][]string"},
+		{"nested-slice", "func Slice(xs [][][]string) {}", "[][][]string"},
+		{"nested-byte-slice", "func Slice(xs [][]byte) {}", "[][]byte"},
+		{"nested-float-slice", "func Slice(xs [][]float64) {}", "[][]float64"},
 		{"complex-slice", "func ComplexSlice(xs []complex128) {}", "[]complex128"},
 		{"named-float-slice", "type Ratio float64\nfunc FloatSlice(xs []Ratio) {}", "[]Ratio"},
 		{"float-map", "func FloatMap(m map[string]float64) map[string]float64 { return m }", "map[string]float64"},
@@ -327,7 +385,7 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 		{"two-errors", "func TwoErr() (error, error) { return nil, nil }", "returns error"},
 		{"error-first", "func ErrFirst() (error, int) { return nil, 0 }", "2 values"},
 		{"alias-trailing", "type MyErr = error\nfunc AliasErr() (int, MyErr) { return 0, nil }", "2 values"},
-		{"non-scalar-result", "func BadReturn() map[string][]int { return nil }", "map[string][]int"},
+		{"non-scalar-result", "func BadReturn() map[string][2]int { return nil }", "map[string][2]int"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -465,7 +523,7 @@ func Bytes(m map[string]uint8) map[string]byte { return nil }
 
 	for _, decl := range []string{
 		"func NonStringKey(m map[int]string) int { return len(m) }",
-		"func NestedValue(m map[string][]int) int { return len(m) }",
+		"func DeepValue(m map[string]map[string]map[string]int) int { return len(m) }",
 		"func FloatValue(m map[string]float64) int { return len(m) }",
 		"func ComplexValue() map[string]complex64 { return nil }",
 		"func AnyValue(m map[string]any) int { return len(m) }",

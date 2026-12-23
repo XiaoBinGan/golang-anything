@@ -97,7 +97,7 @@ func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
 			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
 		}
 	}
-	for _, unsupported := range []string{"[]complex128", "[][]int", "[]any", "[]rune"} {
+	for _, unsupported := range []string{"[]complex128", "[][]float64", "[][]byte", "[]any", "[]rune"} {
 		if goNativeParam(unsupported) {
 			t.Errorf("goNativeParam(%q) accepted an unsupported slice", unsupported)
 		}
@@ -105,6 +105,14 @@ func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
 	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"} {
 		if !goNativeParam(supported) {
 			t.Errorf("goNativeParam(%q) rejected a supported scalar slice", supported)
+		}
+	}
+	for _, supported := range []string{"[][]int", "map[string][]int", "[]map[string]bool", "map[string]map[string]int64"} {
+		if !goNativeParam(supported) || !goNativeResult(supported) {
+			t.Errorf("nested collection %q was rejected as a parameter or result", supported)
+		}
+		if got := goNativeZero(supported); got != "nil" {
+			t.Errorf("goNativeZero(%q) = %q, want nil", supported, got)
 		}
 	}
 }
@@ -212,7 +220,7 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("goNativeParam(%q) rejected a supported map", supported)
 		}
 	}
-	for _, unsupported := range []string{"map[int]int", "map[string][]int", "map[string]float64", "map[string]any"} {
+	for _, unsupported := range []string{"map[int]int", "map[string][]byte", "map[string]float64", "map[string]any"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("map spelling %q was accepted", unsupported)
 		}
@@ -222,7 +230,7 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("slice spelling %q was rejected as a parameter or result", supported)
 		}
 	}
-	for _, unsupported := range []string{"[][]int", "[]complex64", "[]Ratio", "[]MyInt"} {
+	for _, unsupported := range []string{"[][]float64", "[][]byte", "[]complex64", "[]Ratio", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("slice spelling %q was accepted", unsupported)
 		}
@@ -238,6 +246,34 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 	for _, unsupported := range []string{"[9]int", "[2]complex128", "[N]int", "[0x3]int", "[2][3]int", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("array spelling %q was accepted", unsupported)
+		}
+	}
+}
+
+// Nested collection parameters and results keep concrete native signatures too, with a nil error
+// zero and an assertion of the concrete nested type the table emits.
+func TestGoTypedStubAcceptsNestedCollections(t *testing.T) {
+	e := analyze.Export{
+		Name:    "Groups",
+		Params:  []ts.Param{{Name: "m", Type: "map[string][]int"}},
+		Returns: "[]map[string]int",
+	}
+	sig := goSignature{
+		Params:       []goSignatureParam{{Name: "m", Type: "map[string][]int"}},
+		Returns:      "[]map[string]int",
+		ReturnsError: true,
+		HasResult:    true,
+		Valid:        true,
+	}
+	got := goTypedStub(e, sig, true, "portGroups")
+	for _, want := range []string{
+		"func Groups(m map[string][]int) ([]map[string]int, error) {",
+		"portGroups([]any{m})",
+		"return nil, err",
+		"typed, ok := v.([]map[string]int)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
 		}
 	}
 }

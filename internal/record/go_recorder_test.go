@@ -1206,8 +1206,8 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 	if goAllScalarTypes([]string{"map[string]float64"}, goSignature{}) {
 		t.Error("an unsupported map parameter was accepted")
 	}
-	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "map[string][]int"}) {
-		t.Error("a nested map result was accepted")
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "map[string][][]int"}) {
+		t.Error("a deeper map result was accepted")
 	}
 	if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
 		t.Error("a supported scalar slice result should be recordable")
@@ -1217,7 +1217,12 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 			t.Errorf("supported slice result %q was rejected", returns)
 		}
 	}
-	for _, returns := range []string{"[][]int", "[]complex128", "[]complex64", "[9]int", "[]MyInt"} {
+	for _, returns := range []string{"[][]int", "map[string][]string", "[]map[string]bool", "map[string]map[string]int64"} {
+		if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
+			t.Errorf("supported nested collection result %q was rejected", returns)
+		}
+	}
+	for _, returns := range []string{"[][]byte", "[][]float64", "[][][]int", "[]complex128", "[]complex64", "[9]int", "[]MyInt"} {
 		if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
 			t.Errorf("unsupported slice result %q was accepted", returns)
 		}
@@ -1448,6 +1453,246 @@ func TestTypedMapSignaturesCompile(t *testing.T) {
 	}
 	if !strings.Contains(string(synthSource), `return map[string]int(nil), nil`) {
 		t.Errorf("synth did not emit a nil map result for Maybe(-1):\n%s", synthSource)
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Two-layer collection parameters and results cross analyze -> scaffold -> record -> synth ->
+// bridge -> build -> gate. The generated native stubs keep concrete nested signatures, the
+// recorder samples and --inputs literals preserve typed nil collections, and synth emits concrete
+// nested literals so the gate compares the recorded answers exactly.
+func TestGoNestedCollectionsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gonested\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "nested", "nested.go"), `package nested
+
+import "errors"
+
+func Matrix(rows [][]int) [][]int { return rows }
+
+func Group(m map[string][]int) map[string][]int { return m }
+
+func Rows(rows []map[string]int) []map[string]int { return rows }
+
+func Lookup(m map[string]map[string]bool) map[string]map[string]bool { return m }
+
+func Total(rows [][]int) int {
+	total := 0
+	for _, row := range rows {
+		for _, v := range row {
+			total += v
+		}
+	}
+	return total
+}
+
+func Maybe(n int) [][]string {
+	if n < 0 {
+		return nil
+	}
+	if n == 0 {
+		return [][]string{}
+	}
+	return [][]string{{"n"}, {}}
+}
+
+func Fail(n int) (map[string][]int, error) {
+	if n < 0 {
+		return nil, errors.New("negative")
+	}
+	return map[string][]int{"n": {n}}, nil
+}
+
+func Count(m map[string][]string) int {
+	total := 0
+	for _, xs := range m {
+		total += len(xs)
+	}
+	return total
+}
+`)
+	unit := findGoUnit(t, root, "nested")
+	if unit.Bridgeable != 8 {
+		t.Fatalf("nested collection fixture bridgeable = %d, want 8: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("nested collection function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "nested-go")
+	cratePath := "example.com/gonested/go-ports/nested-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func Matrix(rows [][]int) [][]int {",
+		"func Group(m map[string][]int) map[string][]int {",
+		"func Rows(rows []map[string]int) []map[string]int {",
+		"func Lookup(m map[string]map[string]bool) map[string]map[string]bool {",
+		"func Total(rows [][]int) int {",
+		"func Maybe(n int) [][]string {",
+		"func Fail(n int) (map[string][]int, error) {",
+		"func Count(m map[string][]string) int {",
+		"return nil, err",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_nested_compile_test.go"), `package port
+
+import "testing"
+
+func TestTypedNestedCollectionSignaturesCompile(t *testing.T) {
+	var _ func([][]int) [][]int = Matrix
+	var _ func(map[string][]int) map[string][]int = Group
+	var _ func([]map[string]int) []map[string]int = Rows
+	var _ func(map[string]map[string]bool) map[string]map[string]bool = Lookup
+	var _ func([][]int) int = Total
+	var _ func(int) [][]string = Maybe
+	var _ func(int) (map[string][]int, error) = Fail
+	var _ func(map[string][]string) int = Count
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Matrix","args":[[[1,2],[],null]]}`,
+		`{"fn":"Group","args":[{"a":[1,2],"none":null}]}`,
+		`{"fn":"Rows","args":[[{"ok":1},null]]}`,
+		`{"fn":"Lookup","args":[{"a":{"n":true},"b":null}]}`,
+		`{"fn":"Total","args":[[[1,2],[3]]]}`,
+		`{"fn":"Maybe","args":[0]}`,
+		`{"fn":"Maybe","args":[-1]}`,
+		`{"fn":"Fail","args":[-1]}`,
+		`{"fn":"Fail","args":[4]}`,
+		`{"fn":"Count","args":[{"a":["x","y"],"b":[]}]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 8 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		args, _ := json.Marshal(c.Args)
+		switch {
+		case c.Fn == "Matrix" && string(args) == `[[[1,2],[],null]]` && c.Err == "":
+			rows, ok := c.Ok.([]any)
+			if ok && len(rows) == 3 {
+				first, _ := rows[0].([]any)
+				second, _ := rows[1].([]any)
+				if len(first) == 2 && first[0] == float64(1) && first[1] == float64(2) && len(second) == 0 && rows[2] == nil {
+					seen["Matrix-input"] = true
+				}
+			}
+		case c.Fn == "Group" && string(args) == `[{"a":[1,2],"none":null}]` && c.Err == "":
+			m, ok := c.Ok.(map[string]any)
+			if ok && m["none"] == nil {
+				a, okA := m["a"].([]any)
+				seen["Group-input"] = okA && len(a) == 2
+			}
+		case c.Fn == "Rows" && string(args) == `[[{"ok":1},null]]` && c.Err == "":
+			rows, ok := c.Ok.([]any)
+			if ok && len(rows) == 2 && rows[1] == nil {
+				first, _ := rows[0].(map[string]any)
+				seen["Rows-input"] = first["ok"] == float64(1)
+			}
+		case c.Fn == "Lookup" && string(args) == `[{"a":{"n":true},"b":null}]` && c.Err == "":
+			m, ok := c.Ok.(map[string]any)
+			if ok && m["b"] == nil {
+				a, _ := m["a"].(map[string]any)
+				seen["Lookup-input"] = a["n"] == true
+			}
+		case c.Fn == "Total" && string(args) == `[[[1,2],[3]]]` && c.Err == "" && c.Ok == float64(6):
+			seen["Total-input"] = true
+		case c.Fn == "Maybe" && string(args) == `[0]` && c.Err == "":
+			rows, ok := c.Ok.([]any)
+			seen["Maybe-empty"] = ok && len(rows) == 0
+		case c.Fn == "Maybe" && string(args) == `[-1]` && c.Err == "" && c.Ok == nil:
+			seen["Maybe-nil"] = true
+		case c.Fn == "Fail" && string(args) == `[-1]` && c.Err == "negative":
+			seen["Fail-error"] = true
+		case c.Fn == "Fail" && string(args) == `[4]` && c.Err == "":
+			m, ok := c.Ok.(map[string]any)
+			if ok {
+				n, _ := m["n"].([]any)
+				seen["Fail-value"] = len(n) == 1 && n[0] == float64(4)
+			}
+		case c.Fn == "Count" && string(args) == `[{"a":["x","y"],"b":[]}]` && c.Err == "" && c.Ok == float64(2):
+			seen["Count-input"] = true
+		}
+	}
+	for _, want := range []string{"Matrix-input", "Group-input", "Rows-input", "Lookup-input", "Total-input", "Maybe-empty", "Maybe-nil", "Fail-error", "Fail-value", "Count-input"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 8 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`return [][]int{[]int{1, 2}, []int{}, []int(nil)}, nil`,
+		`return map[string][]int{"a": []int{1, 2}, "none": []int(nil)}, nil`,
+		`return []map[string]int{map[string]int{"ok": 1}, map[string]int(nil)}, nil`,
+		`return map[string]map[string]bool{"a": map[string]bool{"n": true}, "b": map[string]bool(nil)}, nil`,
+		`return [][]string{}, nil`,
+		`return [][]string(nil), nil`,
+		`return nil, fmt.Errorf("%s", "negative")`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
 	}
 
 	var exports []string
@@ -2216,6 +2461,46 @@ func TestGoCollectionStructLiteralsAndInputs(t *testing.T) {
 	bad := map[string]any{"Raw": "not base64!"}
 	if lit, ok := goInputLiteralWithStructs(bad, "Profile", structs); ok {
 		t.Errorf("invalid base64 field was accepted: %q", lit)
+	}
+}
+
+// Direct two-layer collection parameters and results reuse the field literal writers. Generated
+// samples carry concrete nested Go types, and --inputs JSON keeps typed nils at null collection
+// positions instead of collapsing to map[string]any.
+func TestGoNestedCollectionLiteralsAndInputs(t *testing.T) {
+	for _, typ := range []string{"[][]int", "map[string][]string", "[]map[string]bool", "map[string]map[string]int64"} {
+		samples := goValuesFor(typ, gotypes.Set{})
+		if len(samples) == 0 {
+			t.Errorf("goValuesFor(%q) returned no generated samples", typ)
+			continue
+		}
+		for _, sample := range samples {
+			lit, ok := goLiteral(sample, typ)
+			if !ok || !strings.HasPrefix(lit, typ+"{") {
+				t.Errorf("goLiteral(%#v, %q) = %q, %v; want a concrete %s literal", sample, typ, lit, ok, typ)
+			}
+		}
+	}
+	inputs := []struct {
+		typ  string
+		in   any
+		want string
+	}{
+		{"[][]int", []any{[]any{float64(1), float64(2)}, []any{}, nil}, `[][]int{[]int{1, 2}, []int{}, []int(nil)}`},
+		{"map[string][]string", map[string]any{"a": []any{"x", "y"}, "none": nil}, `map[string][]string{"a": []string{"x", "y"}, "none": []string(nil)}`},
+		{"[]map[string]bool", []any{map[string]any{"ok": true}, nil}, `[]map[string]bool{map[string]bool{"ok": true}, map[string]bool(nil)}`},
+		{"map[string]map[string]int64", map[string]any{"a": map[string]any{"n": float64(3)}, "b": nil}, `map[string]map[string]int64{"a": map[string]int64{"n": int64(3)}, "b": map[string]int64(nil)}`},
+	}
+	for _, c := range inputs {
+		lit, ok := goInputLiteral(c.in, c.typ)
+		if !ok || lit != c.want {
+			t.Errorf("goInputLiteral(%#v, %q) = %q, %v; want %q, true", c.in, c.typ, lit, ok, c.want)
+		}
+	}
+	for _, typ := range []string{"[][]int", "map[string][]string", "[]map[string]bool", "map[string]map[string]int64"} {
+		if lit, ok := goInputLiteral(nil, typ); !ok || lit != typ+"(nil)" {
+			t.Errorf("goInputLiteral(nil, %q) = %q, %v; want %s(nil), true", typ, lit, ok, typ)
+		}
 	}
 }
 

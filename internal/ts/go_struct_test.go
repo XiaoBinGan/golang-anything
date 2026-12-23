@@ -101,9 +101,9 @@ func Current() Profile { return Profile{} }
 	}
 }
 
-// Nested scalar collections in struct fields cross under the struct's source name. Functions with
-// nested collections of their own stay blocked; a small fixed scalar array is a direct-call shape
-// carried separately, and a struct field holding one keeps its own blocking reason.
+// Nested scalar collections in struct fields and direct two-layer function signatures cross under
+// their source names. Three-layer collections stay blocked; a small fixed scalar array is a
+// direct-call shape carried separately, and a struct field holding one keeps its own reason.
 func TestGoSameFileNestedCollectionStructs(t *testing.T) {
 	src := []byte(`package sample
 
@@ -118,6 +118,8 @@ type Report struct {
 func Echo(r Report) Report { return r }
 
 func Matrix(values [][]int) [][]int { return values }
+
+func Deep(values [][][]int) [][]int { return nil }
 
 func Fixed(values [2]int) [2]int { return values }
 `)
@@ -135,8 +137,11 @@ func Fixed(values [2]int) [2]int { return values }
 	if fn, ok := fns["Echo"]; !ok || fn.Blocked != "" || fn.Returns != "Report" {
 		t.Fatalf("Echo lost its nested-field struct signature: %+v", fn)
 	}
-	if fn := fns["Matrix"]; fn.Blocked == "" || !strings.Contains(fn.Blocked, "[][]int") {
-		t.Errorf("Matrix should stay blocked naming its parameter type: %+v", fn)
+	if fn := fns["Matrix"]; fn.Blocked != "" || len(fn.Params) != 1 || fn.Params[0].Type != "[][]int" || fn.Returns != "[][]int" {
+		t.Errorf("Matrix should cross as a bounded two-layer collection: %+v", fn)
+	}
+	if fn := fns["Deep"]; fn.Blocked == "" || !strings.Contains(fn.Blocked, "[][][]int") {
+		t.Errorf("Deep should stay blocked naming its parameter type: %+v", fn)
 	}
 	if fn := fns["Fixed"]; fn.Blocked != "" || len(fn.Params) != 1 || fn.Params[0].Type != "[2]int" || fn.Returns != "[2]int" {
 		t.Errorf("Fixed should cross as a small fixed scalar array: %+v", fn)

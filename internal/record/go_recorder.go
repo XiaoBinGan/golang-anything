@@ -753,16 +753,16 @@ func goRecorderFieldCollection(t string) bool {
 // goRecorderMapElem returns the scalar value spelling of a supported map type.
 func goRecorderMapElem(t string) string { return strings.TrimPrefix(t, "map[string]") }
 
-// goRecorderResult accepts the scalar, bounded scalar-slice, fixed scalar array and bounded map
-// result spellings.
+// goRecorderResult accepts the scalar, bounded scalar-slice, fixed scalar array, bounded map and
+// bounded two-layer slice/map collection result spellings.
 func goRecorderResult(t string) bool {
 	_, _, array := goRecorderArray(t)
-	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array || gotypes.NestedCollection(t)
 }
 
 func goRecorderParam(t string) bool {
 	_, _, array := goRecorderArray(t)
-	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array || gotypes.NestedCollection(t)
 }
 
 // goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
@@ -833,6 +833,9 @@ func goPlanCallsFor(types []string, structs gotypes.Set) [][]any {
 // struct parameter needs a typed composite literal, not a map, so these values are only an
 // intermediate shape for goStructLiteral.
 func goValuesFor(typ string, structs gotypes.Set) []any {
+	if gotypes.NestedCollection(typ) {
+		return goFieldValues(typ)
+	}
 	if st, ok := structs.Structs[typ]; ok {
 		const samples = 5
 		columns := make([][]any, len(st.Fields))
