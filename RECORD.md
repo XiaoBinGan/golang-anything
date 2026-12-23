@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（697 条）
+## 四、让检查本身可信（698 条）
 
+- **record: validate C and C++ --inputs values**
+  - 源码级迁移：record C/C++ inputs：int/float/bool/String/char 校验、字面量/线值转换、非法行 note、clang/clang++ 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **frontdoor: type and validate the library public API state**
   - 源码级迁移：frontdoor library state：APIUnit 类型/JSON 校验、State.APIUnits/FindAPIUnit、trailing-slash 匹配与错误、状态往返测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

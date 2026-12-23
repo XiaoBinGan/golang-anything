@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record: validate C and C++ --inputs values**：record C/C++ inputs：int/float/bool/String/char 校验、字面量/线值转换、非法行 note、clang/clang++ 端到端测试。
 - **frontdoor: type and validate the library public API state**：frontdoor library state：APIUnit 类型/JSON 校验、State.APIUnits/FindAPIUnit、trailing-slash 匹配与错误、状态往返测试。
 - **feat(app): attribute nested shadow differences in groups**：app shadow nested：JSON body 首个差异 path/cause、quoted-key 脱敏、数组索引折叠、FNV group ID 与 live outcome 测试。
 - **harness: port recording option guards and dropped allowance**：harness 选项守卫：CheckCount/CheckNodeFlags/CheckOriginal/AllowDropped、Manifest language/unit 与测试。
