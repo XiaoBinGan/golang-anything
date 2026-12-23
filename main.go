@@ -1149,6 +1149,18 @@ func runDiff(args []string, gate bool) error {
 		recordGate(false)
 		return fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; "))
 	}
+	// Cheat guard, second half: hard-coded recorded results are a lookup table even when no
+	// recording file is opened. Values the original never spells out, and three or more values
+	// hidden behind // recorded-literal: markers, fail the gate.
+	literals := diff.RecordedLiterals(crate)
+	auditChecks = append(auditChecks, audit.GateCheck{Name: "literals", Passed: literals.Passed})
+	if !literals.Passed {
+		recordGate(false)
+		return fmt.Errorf("gate: literals: %s", literals.Detail)
+	}
+	if literals.Checked && !*asJSON {
+		fmt.Printf("literals: %s\n", literals.Detail)
+	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
 	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
 	var allError []string
