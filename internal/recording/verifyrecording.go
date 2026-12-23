@@ -121,6 +121,8 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 			verifyOriginalSnapshot(&v, saved, manifest, crateDir)
 			if problem := casesTamperedSince(text, casesNumber, casesHash); problem != "" {
 				v.Problems = append(v.Problems, problem)
+			} else if minimized, ok := parseMinimized(saved, casesHash); ok {
+				v.minimized = &minimized
 			}
 		}
 		verifyLoosening(&v, saved, manifest)

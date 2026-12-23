@@ -60,6 +60,10 @@ type Verification struct {
 	Generated *uint64
 	Dropped   *uint64
 	Legacy    bool
+	// minimized is the receipt of a minimized recording, present only when the recorded lines
+	// are intact and the receipt names their current case hash. MinimizedFrom decides whether
+	// it may be credited.
+	minimized *Minimization
 }
 
 // OK reports whether inspecting the recording found no problem.
