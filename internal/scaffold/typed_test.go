@@ -97,12 +97,12 @@ func TestGoTypedStubAcceptsScalarSlicesAndTrailingError(t *testing.T) {
 			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
 		}
 	}
-	for _, unsupported := range []string{"[]float64", "[][]int", "[]any", "[]rune"} {
+	for _, unsupported := range []string{"[]complex128", "[][]int", "[]any", "[]rune"} {
 		if goNativeParam(unsupported) {
 			t.Errorf("goNativeParam(%q) accepted an unsupported slice", unsupported)
 		}
 	}
-	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"} {
 		if !goNativeParam(supported) {
 			t.Errorf("goNativeParam(%q) rejected a supported scalar slice", supported)
 		}
@@ -217,17 +217,17 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("map spelling %q was accepted", unsupported)
 		}
 	}
-	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+	for _, supported := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"} {
 		if !goNativeParam(supported) || !goNativeResult(supported) {
 			t.Errorf("slice spelling %q was rejected as a parameter or result", supported)
 		}
 	}
-	for _, unsupported := range []string{"[][]int", "[]float64", "[]float32", "[]MyInt"} {
+	for _, unsupported := range []string{"[][]int", "[]complex64", "[]Ratio", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("slice spelling %q was accepted", unsupported)
 		}
 	}
-	for _, supported := range []string{"[0]int", "[2]int", "[3]byte", "[4]string", "[5]bool"} {
+	for _, supported := range []string{"[0]int", "[2]int", "[3]byte", "[4]string", "[5]bool", "[2]float64", "[3]float32"} {
 		if !goNativeParam(supported) || !goNativeResult(supported) {
 			t.Errorf("fixed array %q was rejected as a parameter or result", supported)
 		}
@@ -235,7 +235,7 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("goNativeZero(%q) = %q, want the empty array literal", supported, got)
 		}
 	}
-	for _, unsupported := range []string{"[9]int", "[2]float64", "[N]int", "[0x3]int", "[2][3]int", "[]MyInt"} {
+	for _, unsupported := range []string{"[9]int", "[2]complex128", "[N]int", "[0x3]int", "[2][3]int", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("array spelling %q was accepted", unsupported)
 		}

@@ -421,6 +421,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 
 	unit `)
 	fmt.Fprintf(&b, "%q", importPath)
@@ -472,6 +473,17 @@ func wire(v any) any {
 		out := make([]any, len(x))
 		for i, b := range x {
 			out[i] = b
+		}
+		return out
+	}
+	rv := reflect.ValueOf(v)
+	if rv.IsValid() && (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array) {
+		if rv.Kind() == reflect.Slice && rv.IsNil() {
+			return v
+		}
+		out := make([]any, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			out[i] = wire(rv.Index(i).Interface())
 		}
 		return out
 	}
@@ -683,7 +695,7 @@ func goRecorderScalar(t string) bool {
 // their values are included.
 func goRecorderSlice(t string) bool {
 	switch t {
-	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
+	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64":
 		return true
 	}
 	return false
@@ -963,6 +975,10 @@ func goValues(typ string) []any {
 		return []any{[]string{}, []string{""}, []string{"a", "abc"}, []string{"a b  c", "  ", "héllo"}, []string{"中文 字", "a\nb", "$(id)"}}
 	case "[]bool":
 		return []any{[]bool{}, []bool{false}, []bool{true, false}, []bool{true, true, false}}
+	case "[]float32":
+		return []any{[]float32{}, []float32{0}, []float32{1, -1, 2}, []float32{0.5, -1.25, 3.5}, []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)), float32(math.Copysign(0, -1))}}
+	case "[]float64":
+		return []any{[]float64{}, []float64{0}, []float64{1, -1, 2}, []float64{0.5, -1.25, 3.5}, []float64{math.NaN(), math.Inf(1), math.Inf(-1), math.Copysign(0, -1), math.SmallestNonzeroFloat64}}
 	case "map[string]int":
 		return []any{
 			map[string]int{},
@@ -1341,6 +1357,22 @@ func goSliceLiteral(value any, typ string) (string, bool) {
 		for _, v := range values {
 			parts = append(parts, strconv.FormatBool(v))
 		}
+	case "[]float32":
+		values, ok := value.([]float32)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, goFloatLiteral(float64(v), "float32"))
+		}
+	case "[]float64":
+		values, ok := value.([]float64)
+		if !ok {
+			return "", false
+		}
+		for _, v := range values {
+			parts = append(parts, goFloatLiteral(v, "float64"))
+		}
 	default:
 		return "", false
 	}
@@ -1415,6 +1447,19 @@ func goArrayElemLiteral(value any, elem string, input bool) (string, bool) {
 			return "", false
 		}
 		return strconv.FormatBool(v), true
+	case "float32", "float64":
+		if input {
+			f, ok := goInputFloat(value)
+			if !ok || (elem == "float32" && (math.IsInf(f, 0) || f > math.MaxFloat32 || f < -math.MaxFloat32)) {
+				return "", false
+			}
+			return goFloatLiteral(f, elem), true
+		}
+		f, ok := value.(float64)
+		if !ok {
+			return "", false
+		}
+		return goFloatLiteral(f, elem), true
 	}
 	return "", false
 }
@@ -1575,6 +1620,18 @@ func goSliceElements(value any) ([]any, bool) {
 			out[i] = v
 		}
 		return out, true
+	case []float32:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = float64(v)
+		}
+		return out, true
+	case []float64:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = v
+		}
+		return out, true
 	}
 	return nil, false
 }
@@ -1634,6 +1691,12 @@ func goInputSliceLiteral(value any, typ string) (string, bool) {
 				return "", false
 			}
 			parts[i] = strconv.FormatBool(v)
+		case "[]float32", "[]float64":
+			f, ok := goInputFloat(elem)
+			if !ok || (typ == "[]float32" && (math.IsInf(f, 0) || f > math.MaxFloat32 || f < -math.MaxFloat32)) {
+				return "", false
+			}
+			parts[i] = goFloatLiteral(f, strings.TrimPrefix(typ, "[]"))
 		default:
 			return "", false
 		}

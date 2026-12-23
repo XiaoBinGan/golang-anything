@@ -794,7 +794,7 @@ func goNativeScalar(t string) bool {
 // parameters and as results.
 func goNativeSlice(t string) bool {
 	switch t {
-	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool":
+	case "[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64":
 		return true
 	}
 	return false

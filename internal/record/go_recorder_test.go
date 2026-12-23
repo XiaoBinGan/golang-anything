@@ -344,6 +344,8 @@ func TestGoRecorderScalarSliceLiteralsAndInputs(t *testing.T) {
 		{"[]byte", []any{float64(0), float64(255)}, "[]byte{0, 255}", []any{float64(256)}},
 		{"[]string", []any{"a", "a\nb"}, `[]string{"a", "a\nb"}`, []any{float64(1)}},
 		{"[]bool", []any{true, false}, "[]bool{true, false}", []any{"true"}},
+		{"[]float32", []any{float64(1), float64(-2.5)}, "[]float32{float32(1), float32(-2.5)}", []any{float64(1e39)}},
+		{"[]float64", []any{float64(1), float64(-2.5)}, "[]float64{float64(1), float64(-2.5)}", []any{"1"}},
 	}
 	for _, c := range cases {
 		got, ok := goInputLiteral(c.values, c.typ)
@@ -362,16 +364,16 @@ func TestGoRecorderScalarSliceLiteralsAndInputs(t *testing.T) {
 			}
 		}
 	}
-	if goAllScalarTypes([]string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"}, goSignature{HasResult: true, Returns: "int"}) != true {
+	if goAllScalarTypes([]string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"}, goSignature{HasResult: true, Returns: "int"}) != true {
 		t.Error("all supported scalar slice parameters and a scalar result should be recordable")
 	}
-	if goAllScalarTypes([]string{"[]float64"}, goSignature{}) {
+	if goAllScalarTypes([]string{"[]complex128"}, goSignature{}) {
 		t.Error("an unsupported slice parameter was accepted")
 	}
 	if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
 		t.Error("a supported slice result was rejected")
 	}
-	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]float64"}) {
+	if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]complex128"}) {
 		t.Error("an unsupported slice result was accepted")
 	}
 	if got, ok := goLiteral([]int{1, 2}, "[]int64"); ok {
@@ -396,6 +398,8 @@ func TestGoRecorderFixedArrayLiteralsAndInputs(t *testing.T) {
 		{"[2]string", []any{"a", "a\nb"}, `[2]string{"a", "a\nb"}`, []any{float64(1), "b"}},
 		{"[3]bool", []any{true, false, true}, "[3]bool{true, false, true}", []any{true, false}},
 		{"[0]int", []any{}, "[0]int{}", []any{float64(1)}},
+		{"[2]float32", []any{float64(1), float64(-2.5)}, "[2]float32{float32(1), float32(-2.5)}", []any{float64(1e39), float64(0)}},
+		{"[2]float64", []any{float64(1), float64(-2.5)}, "[2]float64{float64(1), float64(-2.5)}", []any{"1", float64(0)}},
 	}
 	for _, c := range cases {
 		got, ok := goInputLiteral(c.values, c.typ)
@@ -418,10 +422,10 @@ func TestGoRecorderFixedArrayLiteralsAndInputs(t *testing.T) {
 			}
 		}
 	}
-	if !goAllScalarTypes([]string{"[3]int", "[2]string", "[5]byte"}, goSignature{HasResult: true, Returns: "[3]bool"}) {
+	if !goAllScalarTypes([]string{"[3]int", "[2]string", "[5]byte", "[2]float32", "[3]float64"}, goSignature{HasResult: true, Returns: "[3]bool"}) {
 		t.Error("supported fixed array parameters and result should be recordable")
 	}
-	for _, typ := range []string{"[9]int", "[2]float64", "[N]int", "[0x3]int", "[2][3]int"} {
+	for _, typ := range []string{"[9]int", "[2]complex128", "[N]int", "[0x3]int", "[2][3]int"} {
 		if goAllScalarTypes([]string{typ}, goSignature{}) {
 			t.Errorf("unsupported fixed array %q was accepted", typ)
 		}
@@ -938,6 +942,177 @@ func Empty(seed [0]int) [0]int {
 	}
 }
 
+// Float slices and small fixed float arrays survive scaffold -> record -> synth -> bridge -> build
+// -> gate together. Non-finite elements and negative zero use the wire's $number markers inside
+// collections, so generated samples, recorded inputs and gate answers all compare by value.
+func TestGoRecordFloatCollectionsEndToEnd(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gofloats\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "floats", "floats.go"), `package floats
+
+import (
+	"errors"
+	"math"
+)
+
+func Scale(xs []float64) []float64 {
+	out := make([]float64, len(xs))
+	for i, v := range xs {
+		out[i] = v * 2
+	}
+	return out
+}
+
+func Half32(xs []float32) ([]float32, error) {
+	if len(xs) == 0 {
+		return nil, errors.New("empty float slice")
+	}
+	out := make([]float32, len(xs))
+	for i, v := range xs {
+		out[i] = v / 2
+	}
+	return out, nil
+}
+
+func NonFinite() []float64 {
+	return []float64{math.NaN(), math.Inf(1), math.Inf(-1), math.Copysign(0, -1), math.SmallestNonzeroFloat64}
+}
+
+func Fixed(xs [3]float64) [3]float64 {
+	return [3]float64{xs[2], xs[1], xs[0]}
+}
+
+func Fixed32(xs [2]float32) [2]float32 {
+	return [2]float32{xs[1] + 0.5, xs[0]}
+}
+`)
+	unit := findGoUnit(t, root, "floats")
+	if unit.Bridgeable != 5 {
+		t.Fatalf("float fixture bridgeable = %d, want 5: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("float function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "floats-go")
+	cratePath := "example.com/gofloats/go-ports/floats-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func Scale(xs []float64) []float64 {",
+		"func Half32(xs []float32) ([]float32, error) {",
+		"func NonFinite() []float64 {",
+		"func Fixed(xs [3]float64) [3]float64 {",
+		"func Fixed32(xs [2]float32) [2]float32 {",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Scale","args":[[1.5,-2.25]]}`,
+		`{"fn":"Half32","args":[[2,4]]}`,
+		`{"fn":"Half32","args":[[]]}`,
+		`{"fn":"Fixed","args":[[1.5,-2.5,3.25]]}`,
+		`{"fn":"Fixed32","args":[[1.25,-0.5]]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 5 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		args, _ := json.Marshal(c.Args)
+		ok, _ := json.Marshal(c.Ok)
+		switch {
+		case c.Fn == "Scale" && string(args) == "[[1.5,-2.25]]" && c.Err == "" && string(ok) == "[3,-4.5]":
+			seen["Scale-input"] = true
+		case c.Fn == "Half32" && string(args) == "[[2,4]]" && c.Err == "" && string(ok) == "[1,2]":
+			seen["Half32-input"] = true
+		case c.Fn == "Half32" && string(args) == "[[]]" && c.Err == "empty float slice":
+			seen["Half32-error"] = true
+		case c.Fn == "Fixed" && string(args) == "[[1.5,-2.5,3.25]]" && c.Err == "" && string(ok) == "[3.25,-2.5,1.5]":
+			seen["Fixed-input"] = true
+		case c.Fn == "Fixed32" && string(args) == "[[1.25,-0.5]]" && c.Err == "" && string(ok) == "[0,1.25]":
+			seen["Fixed32-input"] = true
+		case c.Fn == "NonFinite" && c.Err == "" && string(ok) == `[{"$number":"NaN"},{"$number":"Infinity"},{"$number":"-Infinity"},{"$number":"-0"},5e-324]`:
+			seen["NonFinite-result"] = true
+		}
+	}
+	for _, want := range []string{"Scale-input", "Half32-input", "Half32-error", "Fixed-input", "Fixed32-input", "NonFinite-result"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 5 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`return []float64{float64(3), float64(-4.5)}, nil`,
+		`return []float32{float32(1), float32(2)}, nil`,
+		`return []float64{float64(math.NaN()), float64(math.Inf(1)), float64(math.Inf(-1)), float64(math.Copysign(0, -1)), float64(5e-324)}, nil`,
+		`return [3]float64{float64(3.25), float64(-2.5), float64(1.5)}, nil`,
+		`return [2]float32{float32(0), float32(1.25)}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth port.go is missing %q:\n%s", want, synthSource)
+		}
+	}
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
 // Same-file defined scalar types use the underlying scalar for sample values and JSON range
 // checks, then cast generated literals to the package-qualified original type.
 func TestGoRecorderNamedScalarLiteralsAndInputs(t *testing.T) {
@@ -1037,12 +1212,12 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 	if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: "[]int"}) {
 		t.Error("a supported scalar slice result should be recordable")
 	}
-	for _, returns := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+	for _, returns := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"} {
 		if !goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
 			t.Errorf("supported slice result %q was rejected", returns)
 		}
 	}
-	for _, returns := range []string{"[][]int", "[]float64", "[]float32", "[9]int", "[]MyInt"} {
+	for _, returns := range []string{"[][]int", "[]complex128", "[]complex64", "[9]int", "[]MyInt"} {
 		if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
 			t.Errorf("unsupported slice result %q was accepted", returns)
 		}

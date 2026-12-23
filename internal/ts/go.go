@@ -17,7 +17,7 @@ import (
 // caller that selects the files.
 //
 // P0 is deliberately narrow: exported package-level free functions with scalar, supported
-// scalar-slice, bounded string-keyed scalar-map, small fixed scalar array, same-file defined
+// scalar-slice (including float32/float64), bounded string-keyed scalar-map, small fixed scalar array, same-file defined
 // scalar-type or same-file struct parameters, 0 or 1 non-error result with the same shapes, and an
 // optional trailing error. Fixed arrays are bounded to plain decimal lengths up to
 // gotypes.FixedArrayMaxLen. A struct carries exported JSON-safe scalar fields or up to two scalar
@@ -35,11 +35,13 @@ var goScalarTypes = map[string]bool{
 }
 
 // goScalarSliceTypes are the scalar element types the Go bridge carries as slice parameters.
-// Only the element types the recorder can spell with JSON-compatible literals without losing the
-// element values are listed; floats, complex numbers, named types and nested collections stay
-// blocked. byte is uint8's predeclared alias, so []byte crosses by the same array shape.
+// Only the element types the recorder can spell without losing element values are listed; complex
+// numbers, named types and nested collections stay blocked. float32/float64 values use the same
+// $number wire markers as scalar floats for NaN, infinities and negative zero. byte is uint8's
+// predeclared alias, so []byte crosses by the same array shape.
 var goScalarSliceTypes = map[string]bool{
 	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
+	"float32": true, "float64": true,
 }
 
 // goScalarMapTypes are the string-keyed map spellings the bridge carries. The key is always the

@@ -39,13 +39,13 @@ func Wide(a int) (int, int) { return a, a }
 
 func Sum(xs []int) int { return len(xs) }
 
-func SliceKinds(a []int, b []int64, c []uint8, d []byte, e []string, f []bool) (int, error) {
-	return len(a) + len(b) + len(c) + len(d) + len(e), nil
+func SliceKinds(a []int, b []int64, c []uint8, d []byte, e []string, f []bool, g []float32, h []float64) (int, error) {
+	return len(a) + len(b) + len(c) + len(d) + len(e) + len(g) + len(h), nil
 }
 
 func BadParam(xs [][]string) int { return len(xs) }
 
-func BadResult() []float64 { return nil }
+func BadResult() []complex128 { return nil }
 
 func Generic[T any](x T) T { return x }
 
@@ -106,10 +106,10 @@ func NoBody(x int) int
 	if sum := fns["Sum"]; sum.Blocked != "" || len(sum.Params) != 1 || sum.Params[0].Type != "[]int" || sum.Returns != "int" {
 		t.Errorf("Sum([]int) int should be bridgeable: %+v", sum)
 	}
-	if slices := fns["SliceKinds"]; slices.Blocked != "" || len(slices.Params) != 6 || slices.Returns != "int" {
+	if slices := fns["SliceKinds"]; slices.Blocked != "" || len(slices.Params) != 8 || slices.Returns != "int" {
 		t.Errorf("SliceKinds should accept the supported scalar slice types with a trailing error: %+v", slices)
 	} else {
-		for i, want := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool"} {
+		for i, want := range []string{"[]int", "[]int64", "[]uint8", "[]byte", "[]string", "[]bool", "[]float32", "[]float64"} {
 			if slices.Params[i].Type != want {
 				t.Errorf("SliceKinds param %d type = %q, want %q", i, slices.Params[i].Type, want)
 			}
@@ -118,7 +118,7 @@ func NoBody(x int) int
 	if b := fns["BadParam"]; !strings.Contains(b.Blocked, "[][]string") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadParam: %q", b.Blocked)
 	}
-	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]float64") || !strings.Contains(b.Blocked, "scalar") {
+	if b := fns["BadResult"]; !strings.Contains(b.Blocked, "[]complex128") || !strings.Contains(b.Blocked, "scalar") {
 		t.Errorf("BadResult: %q", b.Blocked)
 	}
 	if g := fns["Generic"]; !g.Generic || !strings.Contains(g.Blocked, "generic") {
@@ -144,6 +144,8 @@ func Pair() ([]int, error) { return nil, nil }
 func Two() ([]int, []string) { return nil, nil }
 func Nested() [][]string { return nil }
 func Floats() []float64 { return nil }
+func Float32s() []float32 { return nil }
+func Complex() []complex128 { return nil }
 func Array() [2]int { return [2]int{} }
 `)
 	f, err := ParseSource(src, Go, "slices.go")
@@ -160,6 +162,7 @@ func Array() [2]int { return [2]int{} }
 	want := map[string]string{
 		"Ints": "[]int", "Int64s": "[]int64", "Bytes": "[]byte", "Uint8s": "[]uint8",
 		"Names": "[]string", "Flags": "[]bool", "Pair": "[]int",
+		"Floats": "[]float64", "Float32s": "[]float32",
 	}
 	for name, returns := range want {
 		fn := fns[name]
@@ -168,7 +171,7 @@ func Array() [2]int { return [2]int{} }
 		}
 	}
 	for name, reason := range map[string]string{
-		"Two": "at most one non-error", "Nested": "[][]string", "Floats": "[]float64",
+		"Two": "at most one non-error", "Nested": "[][]string", "Complex": "[]complex128",
 	} {
 		fn := fns[name]
 		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
@@ -194,6 +197,8 @@ func Hex(xs [0x3]int) int { return 0 }
 func TooLong(xs [9]int) int { return 0 }
 func ConstLen(xs [N]int) int { return 0 }
 func Float(xs [2]float64) int { return 0 }
+func Float32s(xs [3]float32) float32 { return 0 }
+func Complex(xs [2]complex128) int { return 0 }
 func Nested(xs [2][3]int) int { return 0 }
 func SliceOfArray() [][2]int { return nil }
 `)
@@ -209,12 +214,14 @@ func SliceOfArray() [][2]int { return nil }
 		fns[fn.Name] = fn
 	}
 	for name, want := range map[string]struct{ param, result string }{
-		"Sum3":   {"[3]int", "int"},
-		"Names":  {"[4]string", "[4]string"},
-		"Flags":  {"", "[2]bool"},
-		"Empty":  {"", "[0]int"},
-		"Bytes":  {"[5]byte", "[5]byte"},
-		"Uint8s": {"[2]uint8", "uint8"},
+		"Sum3":     {"[3]int", "int"},
+		"Names":    {"[4]string", "[4]string"},
+		"Flags":    {"", "[2]bool"},
+		"Empty":    {"", "[0]int"},
+		"Bytes":    {"[5]byte", "[5]byte"},
+		"Uint8s":   {"[2]uint8", "uint8"},
+		"Float":    {"[2]float64", "int"},
+		"Float32s": {"[3]float32", "float32"},
 	} {
 		fn := fns[name]
 		if fn.Blocked != "" {
@@ -230,7 +237,59 @@ func SliceOfArray() [][2]int { return nil }
 	}
 	for name, reason := range map[string]string{
 		"Hex": "[0x3]int", "TooLong": "[9]int", "ConstLen": "[N]int",
-		"Float": "[2]float64", "Nested": "[2][3]int", "SliceOfArray": "[][2]int",
+		"Complex": "[2]complex128", "Nested": "[2][3]int", "SliceOfArray": "[][2]int",
+	} {
+		fn := fns[name]
+		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
+			t.Errorf("%s reason %q does not mention %q", name, fn.Blocked, reason)
+		}
+	}
+}
+
+// Float slices cross directly with the same predeclared element widths the scalar bridge uses.
+// Named float element types, nested float collections and float maps keep their explicit reasons.
+func TestGoFloatCollectionShapes(t *testing.T) {
+	src := []byte(`package sample
+
+type Ratio float64
+
+func Scale(xs []float64) []float64 { return xs }
+func Half(xs []float32) ([]float32, error) { return xs, nil }
+func Empty() []float64 { return nil }
+func NamedElement(xs []Ratio) []Ratio { return xs }
+func Nested(xs [][]float64) [][]float64 { return xs }
+func Map(m map[string]float64) map[string]float64 { return m }
+func Complex(xs []complex128) []complex128 { return xs }
+func ArrayComplex(xs [2]complex128) int { return 0 }
+`)
+	f, err := ParseSource(src, Go, "floats.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	for name, want := range map[string]struct{ param, result string }{
+		"Scale": {"[]float64", "[]float64"},
+		"Half":  {"[]float32", "[]float32"},
+		"Empty": {"", "[]float64"},
+	} {
+		fn := fns[name]
+		if fn.Blocked != "" {
+			t.Errorf("%s was blocked: %q", name, fn.Blocked)
+			continue
+		}
+		if want.param != "" && (len(fn.Params) != 1 || fn.Params[0].Type != want.param) {
+			t.Errorf("%s params = %+v, want %q", name, fn.Params, want.param)
+		}
+		if fn.Returns != want.result {
+			t.Errorf("%s returns = %q, want %q", name, fn.Returns, want.result)
+		}
+	}
+	for name, reason := range map[string]string{
+		"NamedElement": "[]Ratio", "Nested": "[][]float64", "Map": "map[string]float64",
+		"Complex": "[]complex128", "ArrayComplex": "[2]complex128",
 	} {
 		fn := fns[name]
 		if fn.Blocked == "" || !strings.Contains(fn.Blocked, reason) {
@@ -246,14 +305,15 @@ func TestGoBlocksEveryNonScalarShapeWithAReason(t *testing.T) {
 		{"variadic", "func Variadic(xs ...int) int { return 0 }", "variadic"},
 		{"pointer", "func Pointer(p *int) int { return 0 }", "*int"},
 		{"nested-slice", "func Slice(xs [][]string) {}", "[][]string"},
-		{"float-slice", "func FloatSlice(xs []float64) {}", "[]float64"},
-		{"float-slice-result", "func SliceResult() []float64 { return nil }", "[]float64"},
+		{"complex-slice", "func ComplexSlice(xs []complex128) {}", "[]complex128"},
+		{"named-float-slice", "type Ratio float64\nfunc FloatSlice(xs []Ratio) {}", "[]Ratio"},
+		{"float-map", "func FloatMap(m map[string]float64) map[string]float64 { return m }", "map[string]float64"},
 		{"map-int-key", "func Map(m map[int]int) {}", "map[int]int"},
 		{"func", "func Fn(f func(int) int) {}", "func(int) int"},
 		{"chan", "func Chan(c chan int) {}", "chan int"},
 		{"array-too-long", "func Array(a [9]int) {}", "[9]int"},
 		{"array-const-length", "const N = 3\nfunc Array(a [N]int) {}", "[N]int"},
-		{"array-float", "func Array(a [2]float64) {}", "[2]float64"},
+		{"array-complex", "func Array(a [2]complex128) {}", "[2]complex128"},
 		{"array-nested", "func Array(a [2][3]int) {}", "[2][3]int"},
 		{"interface", "func Iface(v interface{}) {}", "interface{}"},
 		{"any", "func Any(v any) {}", "any"},

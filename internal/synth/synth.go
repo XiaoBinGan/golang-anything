@@ -228,7 +228,7 @@ func Generate(opts Options) (Result, error) {
 		}
 	}
 	if usedTable {
-		for _, imp := range []string{"encoding/json", "fmt", "strconv", "strings"} {
+		for _, imp := range []string{"encoding/json", "fmt", "math", "strconv", "strings"} {
 			imports[imp] = true
 		}
 		for _, it := range items {
@@ -485,6 +485,7 @@ var mapResultElems = map[string]string{
 var sliceResultElems = map[string]string{
 	"[]int": "int", "[]int64": "int64", "[]uint8": "uint8",
 	"[]byte": "byte", "[]string": "string", "[]bool": "bool",
+	"[]float32": "float32", "[]float64": "float64",
 }
 
 func goResultValue(v any, returns string) (string, string) {
@@ -730,8 +731,78 @@ func goResultElem(value any, elem, where string) (string, string) {
 			return "", fmt.Sprintf("its answer has an element outside %s: %s", where, string(n))
 		}
 		return strconv.FormatUint(v, 10), ""
+	case "float32", "float64":
+		f, ok := goResultFloat(value, elem)
+		if !ok {
+			return "", fmt.Sprintf("its answer has a non-number element for %s", where)
+		}
+		return goFloatResultLiteral(f, elem), ""
 	}
 	return "", "its answer has a collection element this generator cannot write"
+}
+
+// goResultFloat reads one recorded float element. Plain JSON numbers stay finite; the wire's
+// $number markers carry NaN, the infinities and negative zero that JSON itself cannot spell.
+func goResultFloat(value any, elem string) (float64, bool) {
+	switch x := value.(type) {
+	case json.Number:
+		f, err := strconv.ParseFloat(string(x), 64)
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+			return 0, false
+		}
+		if elem == "float32" {
+			if f > math.MaxFloat32 || f < -math.MaxFloat32 {
+				return 0, false
+			}
+			f = float64(float32(f))
+		}
+		return f, true
+	case map[string]any:
+		if len(x) != 1 {
+			return 0, false
+		}
+		name, ok := x["$number"].(string)
+		if !ok {
+			return 0, false
+		}
+		switch name {
+		case "NaN":
+			return math.NaN(), true
+		case "Infinity":
+			return math.Inf(1), true
+		case "-Infinity":
+			return math.Inf(-1), true
+		case "-0":
+			return math.Copysign(0, -1), true
+		}
+	}
+	return 0, false
+}
+
+// goFloatResultLiteral spells a typed float element. Non-finite values and negative zero use the
+// math helpers instead of Go constants, which cannot carry them (and would fold -0 to 0).
+func goFloatResultLiteral(f float64, elem string) string {
+	core := ""
+	switch {
+	case math.IsNaN(f):
+		core = "math.NaN()"
+	case math.IsInf(f, 1):
+		core = "math.Inf(1)"
+	case math.IsInf(f, -1):
+		core = "math.Inf(-1)"
+	case f == 0 && math.Signbit(f):
+		core = "math.Copysign(0, -1)"
+	default:
+		bits := 64
+		if elem == "float32" {
+			bits = 32
+		}
+		core = strconv.FormatFloat(f, 'g', -1, bits)
+	}
+	if elem == "float32" {
+		return "float32(" + core + ")"
+	}
+	return "float64(" + core + ")"
 }
 
 // goValue writes a JSON value as a Go expression.
@@ -1018,7 +1089,7 @@ func join(args []any) string {
 		case float64:
 			one = "\x00n:" + strconv.FormatFloat(x, 'g', -1, 64)
 		default:
-			raw, _ := json.Marshal(x)
+			raw, _ := json.Marshal(joinValue(x))
 			one = "\x00j:" + string(raw)
 		}
 		b.WriteString(strconv.Itoa(len(one)))
@@ -1027,6 +1098,43 @@ func join(args []any) string {
 		b.WriteString("|")
 	}
 	return b.String()
+}
+
+// joinValue turns the decoded special floats back into the wire markers the case keys use, so a
+// nested float slice with NaN, an infinity or -0 compares equal to the recorded argument.
+func joinValue(v any) any {
+	switch x := v.(type) {
+	case float64:
+		marker := ""
+		switch {
+		case math.IsNaN(x):
+			marker = "NaN"
+		case math.IsInf(x, 1):
+			marker = "Infinity"
+		case math.IsInf(x, -1):
+			marker = "-Infinity"
+		case x == 0 && math.Signbit(x):
+			marker = "-0"
+		}
+		if marker != "" {
+			out := map[string]any{"$number": marker}
+			return out
+		}
+		return x
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = joinValue(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = joinValue(item)
+		}
+		return out
+	}
+	return v
 }
 
 `)

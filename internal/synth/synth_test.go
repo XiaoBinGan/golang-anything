@@ -326,6 +326,62 @@ func TestGenerateTableEmitsTypedFixedArrayResults(t *testing.T) {
 	}
 }
 
+// Float slices and small fixed float arrays keep concrete element widths in decision tables.
+// Finite JSON numbers become typed constants, while $number markers become math helpers so NaN,
+// the infinities and negative zero survive the table exactly.
+func TestGenerateTableEmitsTypedFloatCollectionResults(t *testing.T) {
+	manifest := `{"unit":"src/floats.go","exports":[
+		{"name":"Echo","params":["[]float64"],"returns":"[]float64","returns_error":true},
+		{"name":"Pair","params":["[2]float32"],"returns":"[2]float32","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Echo","args":[[1,2.5]],"ok":[1.5,{"$number":"NaN"},{"$number":"Infinity"},{"$number":"-Infinity"},{"$number":"-0"}]}`,
+		`{"fn":"Echo","args":[[0]],"ok":null}`,
+		`{"fn":"Echo","args":[[2]],"error":"empty"}`,
+		`{"fn":"Pair","args":[[0.5,-1.25]],"ok":[{"$number":"NaN"},{"$number":"-0"}]}`,
+		`{"fn":"Pair","args":[[1,2]],"ok":[0.5,-2.5]}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 2 {
+		t.Fatalf("generated %v, skipped: %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		`return []float64{float64(1.5), float64(math.NaN()), float64(math.Inf(1)), float64(math.Inf(-1)), float64(math.Copysign(0, -1))}, nil`,
+		`return []float64(nil), nil`,
+		`return nil, fmt.Errorf("%s", "empty")`,
+		`return [2]float32{float32(math.NaN()), float32(math.Copysign(0, -1))}, nil`,
+		`return [2]float32{float32(0.5), float32(-2.5)}, nil`,
+		`func joinValue(v any) any`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+
+	bad := crate(t, `{"unit":"src/floats.go","exports":[{"name":"Big","params":["[1]float32"],"returns":"[1]float32"}]}`, []string{
+		`{"fn":"Big","args":[[1]],"ok":[1e39]}`,
+	})
+	if res, err := Generate(Options{CrateDir: bad}); err == nil || len(res.Generated) != 0 {
+		t.Fatalf("out-of-range float32 answer was generated: %+v", res)
+	} else if len(res.Skipped) != 1 {
+		t.Fatalf("float32 overflow reason = %+v, want one skipped export", res.Skipped)
+	}
+
+	badElem := crate(t, `{"unit":"src/floats.go","exports":[{"name":"Echo","params":["[]float64"],"returns":"[]float64"}]}`, []string{
+		`{"fn":"Echo","args":[[1]],"ok":["1"]}`,
+	})
+	if res, err := Generate(Options{CrateDir: badElem}); err == nil || len(res.Generated) != 0 {
+		t.Fatalf("non-number float element was generated: %+v", res)
+	}
+}
+
 // Same-file defined scalar results keep their concrete named Go type in decision tables. The
 // manifest's bounded go_types table supplies the underlying scalar and the local declaration.
 func TestGenerateTableEmitsTypedNamedScalarResults(t *testing.T) {

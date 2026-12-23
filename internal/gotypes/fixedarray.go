@@ -13,10 +13,12 @@ import (
 const FixedArrayMaxLen = 8
 
 // fixedArrayElemTypes are the element spellings a direct fixed-array parameter or result may carry.
-// They match the JSON-safe scalar slice elements: every value survives the JSON round trip with its
-// Go type and range intact. Struct fields keep their own narrower, array-free grammar.
+// They match the direct scalar slice elements: every value survives the JSON round trip with its
+// Go type and range intact, with float32/float64 non-finite values carried as wire markers.
+// Struct fields keep their own narrower, array-free grammar.
 var fixedArrayElemTypes = map[string]bool{
 	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
+	"float32": true, "float64": true,
 }
 
 // FixedArrayType recognizes a direct fixed-array type expression and returns its canonical spelling,

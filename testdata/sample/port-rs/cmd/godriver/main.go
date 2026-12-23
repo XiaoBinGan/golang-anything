@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/testdata/sample/port-rs"
@@ -104,6 +105,19 @@ func mark(v any) any {
 			return map[string]any{"$number": "-0"}
 		}
 		return x
+	case float32:
+		f := float64(x)
+		switch {
+		case math.IsNaN(f):
+			return map[string]any{"$number": "NaN"}
+		case math.IsInf(f, 1):
+			return map[string]any{"$number": "Infinity"}
+		case math.IsInf(f, -1):
+			return map[string]any{"$number": "-Infinity"}
+		case f == 0 && math.Signbit(f):
+			return map[string]any{"$number": "-0"}
+		}
+		return x
 	case []uint8:
 		// encoding/json spells []byte as base64, a string, but a scalar slice crosses as a JSON
 		// array (the recorder's wire does the same), so the port's byte slices keep that shape.
@@ -129,6 +143,17 @@ func mark(v any) any {
 		out := make(map[string]any, len(x))
 		for k, item := range x {
 			out[k] = mark(item)
+		}
+		return out
+	}
+	rv := reflect.ValueOf(v)
+	if rv.IsValid() && (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array) {
+		if rv.Kind() == reflect.Slice && rv.IsNil() {
+			return v
+		}
+		out := make([]any, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			out[i] = mark(rv.Index(i).Interface())
 		}
 		return out
 	}
