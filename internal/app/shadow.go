@@ -81,18 +81,27 @@ type ShadowOptions struct {
 }
 
 // ShadowProblem is one redacted difference. Values, header values and body text are never kept:
-// only a field name, a shape and lengths or the first differing byte.
+// only a field name, a shape, an optional redacted JSON path and cause, and lengths or the first
+// differing byte.
 type ShadowProblem struct {
-	Field              string `json:"field"`
-	Shape              string `json:"shape"`
+	Field string `json:"field"`
+	Shape string `json:"shape"`
+	// Path is the redacted JSON path of a structured body difference, when both bodies
+	// are objects or arrays. Cause classifies a value difference without keeping either value.
+	Path               string `json:"path,omitempty"`
+	Cause              string `json:"cause,omitempty"`
 	FirstDifferentByte *int   `json:"first_different_byte,omitempty"`
 	OriginalLength     *int   `json:"original_length,omitempty"`
 	BuildLength        *int   `json:"build_length,omitempty"`
 }
 
-// ShadowFailure is one mismatch. Case and Args use a hash of the raw request target, so the
-// client's path and query do not enter the log.
+// ShadowFailure is one mismatch. Function optionally attributes it to a unit function; live HTTP
+// shadow leaves it empty. Case and Args use a hash of the raw request target, so the client's path
+// and query do not enter the log.
 type ShadowFailure struct {
+	// Function optionally attributes a failure to a unit function. Live HTTP shadow
+	// requests carry no function, so this stays empty there and keeps logs unchanged.
+	Function string          `json:"fn,omitempty"`
 	Case     string          `json:"case"`
 	Args     []string        `json:"args"`
 	Problems []ShadowProblem `json:"problems"`
@@ -583,9 +592,12 @@ func compareShadowResponses(original, build *wireResponse) []ShadowProblem {
 		for first < len(original.Body) && first < len(build.Body) && original.Body[first] == build.Body[first] {
 			first++
 		}
+		path, cause := shadowBodyLocation(original.Body, build.Body)
 		problems = append(problems, ShadowProblem{
 			Field:              "body",
 			Shape:              "differs",
+			Path:               path,
+			Cause:              cause,
 			FirstDifferentByte: shadowIntPtr(first),
 			OriginalLength:     shadowIntPtr(len(original.Body)),
 			BuildLength:        shadowIntPtr(len(build.Body)),
