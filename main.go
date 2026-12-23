@@ -1043,8 +1043,9 @@ func runDiff(args []string, gate bool) error {
 		if !gate {
 			return
 		}
-		recordGateAudit(crate, out, auditChecks, auditHeldOut, auditNotes, passed)
-		saveLastGateResult(crate, auditChecks, passed)
+		outcome := gateAuditOutcome(out, auditChecks, auditHeldOut, auditNotes, passed)
+		audit.Gate(crate, outcome)
+		saveLastGateOutcome(crate, outcome)
 	}
 	if len(staleKnown) > 0 {
 		recordGate(false)

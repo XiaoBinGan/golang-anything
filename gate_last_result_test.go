@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -41,6 +43,81 @@ func TestSaveLastGateResultKeepsOnlyFailedChecks(t *testing.T) {
 	}
 }
 
+func TestSaveLastGateOutcomePersistsGateEvidence(t *testing.T) {
+	dir := t.TempDir()
+	heldOut := &audit.HeldOutCounts{Requested: 5, Seed: 42, Fresh: 3, Accepted: 2, Failed: 1}
+	checks := []audit.GateCheck{
+		{Name: "behavior", Passed: true},
+		{Name: "tests baseline", Passed: false},
+		{Name: "held-out", Passed: true, Skipped: true},
+	}
+	saveLastGateOutcome(dir, audit.GateOutcome{
+		Passed:      false,
+		Checks:      checks,
+		Cases:       &audit.Count{Matched: 7, Total: 9},
+		HeldOut:     heldOut,
+		Notes:       []string{"accepted 1 known difference"},
+		Comparison:  "float tolerance 1e-06",
+		GateInputID: "inputs789",
+		ReplayID:    "replay012",
+	})
+
+	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(state.LastGate)))
+	if err != nil {
+		t.Fatalf("read last gate: %v", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("decode last gate: %v", err)
+	}
+	if _, nested := fields["stamp"]; nested {
+		t.Fatalf("last gate = %s, want the stamp flattened like upstream GateOutcome", raw)
+	}
+	for _, key := range []string{
+		"schema", "at", "port", "passed", "failed", "behavior", "checks",
+		"held_out", "notes", "gate_input_id", "replay_id",
+	} {
+		if _, ok := fields[key]; !ok {
+			t.Errorf("last gate has no %q field: %s", key, raw)
+		}
+	}
+
+	var saved lastGateResult
+	if err := state.Load(dir, state.LastGate, &saved); err != nil {
+		t.Fatalf("load last gate: %v", err)
+	}
+	if saved.Passed {
+		t.Fatalf("saved = %+v, want failed", saved)
+	}
+	if saved.Schema != state.Schema("gate") || saved.At == "" || saved.Port != portVersion(dir) {
+		t.Fatalf("stamp = %+v, want the gate schema, a time and the port version", saved.Stamp)
+	}
+	if !reflect.DeepEqual(saved.Failed, []string{"tests baseline"}) {
+		t.Fatalf("failed checks = %v, want [tests baseline]", saved.Failed)
+	}
+	if saved.Behavior == nil || *saved.Behavior != (audit.Count{Matched: 7, Total: 9}) {
+		t.Fatalf("behavior = %+v, want 7/9 recorded cases", saved.Behavior)
+	}
+	wantChecks := []lastGateCheck{
+		{Name: "behavior", Passed: true},
+		{Name: "tests baseline", Passed: false},
+		{Name: "held-out", Passed: true, Skipped: true},
+	}
+	if !reflect.DeepEqual(saved.Checks, wantChecks) {
+		t.Fatalf("checks = %+v, want %+v", saved.Checks, wantChecks)
+	}
+	if saved.HeldOut == nil || *saved.HeldOut != *heldOut {
+		t.Fatalf("held_out = %+v, want %+v", saved.HeldOut, heldOut)
+	}
+	wantNotes := []string{"accepted 1 known difference", "float tolerance 1e-06"}
+	if !reflect.DeepEqual(saved.Notes, wantNotes) {
+		t.Fatalf("notes = %v, want %v", saved.Notes, wantNotes)
+	}
+	if saved.GateInputID != "inputs789" || saved.ReplayID != "replay012" {
+		t.Fatalf("receipt ids = %q, %q", saved.GateInputID, saved.ReplayID)
+	}
+}
+
 func TestGateSavesLastResultAndMissingBaselineUsesItWithoutTheAuditLog(t *testing.T) {
 	repo := t.TempDir()
 	crate := filepath.Join(repo, "testdata", "sample", "port-rs")
@@ -70,6 +147,12 @@ func TestCount(t *testing.T) {
 	if !saved.Passed || len(saved.Failed) != 0 {
 		t.Fatalf("first saved result = %+v, want passed", saved)
 	}
+	if saved.Behavior == nil || saved.Behavior.Total == 0 || saved.Behavior.Matched != saved.Behavior.Total {
+		t.Fatalf("first saved behavior = %+v, want every recorded case to match", saved.Behavior)
+	}
+	if len(saved.Checks) == 0 {
+		t.Fatal("first saved result has no checks")
+	}
 
 	// A gate-settings failure is recorded too, both in the audit log and in the saved result:
 	// the next run must not mistake an earlier pass for the current verdict.
@@ -83,6 +166,18 @@ func TestCount(t *testing.T) {
 	}
 	if saved.Passed || !sameStrings(saved.Failed, []string{"anneal"}) {
 		t.Fatalf("saved settings failure = %+v, want only anneal failed", saved)
+	}
+	if saved.Behavior == nil || saved.Behavior.Total == 0 {
+		t.Fatalf("failed gate lost its recorded cases: %+v", saved.Behavior)
+	}
+	foundAnneal := false
+	for _, check := range saved.Checks {
+		if check.Name == "anneal" {
+			foundAnneal = !check.Passed
+		}
+	}
+	if !foundAnneal {
+		t.Fatalf("failed gate checks = %+v, want the failed anneal check", saved.Checks)
 	}
 	entry := gateAuditEntryForTest(t, crate)
 	if entry.Gate == nil || entry.Gate.Passed || !containsAuditName(entry.Gate.Failed, "anneal") {

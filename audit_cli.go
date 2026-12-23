@@ -39,17 +39,23 @@ func gateAuditNotes(tolerance float64, acceptedKnown int) []string {
 	return notes
 }
 
-// recordGateAudit writes one gate entry through the upstream-shaped audit writer. A crate with
-// no manifest has no audit repository and the writer records nothing, leaving the gate result
-// unchanged.
-func recordGateAudit(crate string, out diff.Outcome, checks []audit.GateCheck, heldOut *audit.HeldOutCounts, notes []string, passed bool) {
-	audit.Gate(crate, audit.GateOutcome{
+// gateAuditOutcome fills the GateOutcome both the audit log and the saved last-gate receipt
+// report, so the two records cannot disagree about the verdict or the evidence behind it.
+func gateAuditOutcome(out diff.Outcome, checks []audit.GateCheck, heldOut *audit.HeldOutCounts, notes []string, passed bool) audit.GateOutcome {
+	return audit.GateOutcome{
 		Passed:  passed,
 		Checks:  checks,
 		Cases:   &audit.Count{Matched: out.Matched, Total: out.Cases},
 		HeldOut: heldOut,
 		Notes:   notes,
-	})
+	}
+}
+
+// recordGateAudit writes one gate entry through the upstream-shaped audit writer. A crate with
+// no manifest has no audit repository and the writer records nothing, leaving the gate result
+// unchanged.
+func recordGateAudit(crate string, out diff.Outcome, checks []audit.GateCheck, heldOut *audit.HeldOutCounts, notes []string, passed bool) {
+	audit.Gate(crate, gateAuditOutcome(out, checks, heldOut, notes, passed))
 }
 
 // auditRepoForFrontDoor returns the repository an app wire or app lift belongs to. The front
