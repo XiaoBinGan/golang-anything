@@ -34,6 +34,7 @@ func Build(repo string) (*Ledger, error) {
 			for _, s := range scan {
 				addTSScan(&inv, s.path, s.scan)
 			}
+			addTSUnknownPackages(&inv, scan, tsPackageResolver(plan.Root))
 			ctx.Reader = "ts-surface"
 			ctx.HasCLI = tsScanHasCLI(scan)
 			ctx.HasServer = tsScanHasServer(scan)

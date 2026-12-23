@@ -36,12 +36,13 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 		imports:           map[string]tsImport{},
 		bindCounts:        map[string]int{},
 		forwarded:         map[uint32]bool{},
-		envLibUsed:        map[string]bool{},
 		allowedArgv:       map[int]bool{},
 		parserImports:     map[string]uint32{},
 		runtimePkgs:       map[string]bool{},
 		manualPathAliases: map[string]bool{},
 		manualURLNames:    map[string]bool{},
+		handledRequires:   map[uint32]bool{},
+		reportedLibs:      map[string]bool{},
 	}
 	if root.HasError() {
 		line := tsFirstErrorLine(root)
@@ -57,6 +58,7 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	ctx.seedTSRoutes(root)
 	ctx.walk(root)
 	ctx.findTSLeaks(root)
+	ctx.reportPackageEffects()
 	ctx.tsFinishCommander()
 	ctx.emitTSRoutes()
 	ctx.reportParserImports()
@@ -80,12 +82,13 @@ type tsContext struct {
 	argvNames         map[string]bool
 	bindCounts        map[string]int
 	forwarded         map[uint32]bool
-	envLibUsed        map[string]bool
 	allowedArgv       map[int]bool
 	parserImports     map[string]uint32
 	runtimePkgs       map[string]bool
 	manualPathAliases map[string]bool
 	manualURLNames    map[string]bool
+	handledRequires   map[uint32]bool
+	reportedLibs      map[string]bool
 	routes            *tsRouteState
 	utilRuntime       bool
 	commanderLib      bool
@@ -285,23 +288,73 @@ func (c *tsContext) requirePackage(call *sitter.Node) string {
 }
 
 func (c *tsContext) importCallPackage(call *sitter.Node) string {
+	if spec, ok := c.tsDynamicImportSpec(call); ok {
+		return tsModuleHead(spec)
+	}
+	return ""
+}
+
+// tsRequireSpec returns the literal specifier of a commonjs require call.
+func (c *tsContext) tsRequireSpec(call *sitter.Node) (string, bool) {
 	call = tsUnwrap(call)
 	if call == nil || call.Type() != "call_expression" {
-		return ""
+		return "", false
 	}
-	callee := tsField(call, "function")
-	if callee == nil || callee.Type() != "import" {
-		return ""
+	callee := tsUnwrap(tsField(call, "function"))
+	if callee == nil || callee.Type() != "identifier" || tsText(callee, c.source) != "require" {
+		return "", false
 	}
 	args := tsCallArgs(call)
 	if len(args) != 1 {
-		return ""
+		return "", false
 	}
-	spec, ok := tsStringValue(args[0], c.source)
-	if !ok {
-		return ""
+	return tsStringValue(args[0], c.source)
+}
+
+// tsDynamicImportSpec returns the literal specifier of import("x").
+func (c *tsContext) tsDynamicImportSpec(call *sitter.Node) (string, bool) {
+	call = tsUnwrap(call)
+	if call == nil || call.Type() != "call_expression" {
+		return "", false
 	}
-	return tsModuleHead(spec)
+	callee := tsField(call, "function")
+	if callee == nil || callee.Type() != "import" {
+		return "", false
+	}
+	args := tsCallArgs(call)
+	if len(args) != 1 {
+		return "", false
+	}
+	return tsStringValue(args[0], c.source)
+}
+
+// tsRequiredCall recognizes require("x") and require("x").member, the two initializers
+// upstream records as a loaded package that binds a value.
+func (c *tsContext) tsRequiredCall(expr *sitter.Node) (*sitter.Node, string, bool) {
+	expr = tsUnwrap(expr)
+	if expr == nil {
+		return nil, "", false
+	}
+	if spec, ok := c.tsRequireSpec(expr); ok {
+		return expr, spec, true
+	}
+	if expr.Type() == "member_expression" || expr.Type() == "subscript_expression" {
+		object := tsUnwrap(tsField(expr, "object"))
+		if spec, ok := c.tsRequireSpec(object); ok {
+			return object, spec, true
+		}
+	}
+	return nil, "", false
+}
+
+func (c *tsContext) notePackageUse(spec string, line uint32, bare bool) {
+	c.out.PackageUses = append(c.out.PackageUses, tsPackageUse{
+		PackageName:   tsModuleHead(spec),
+		Specifier:     spec,
+		Line:          line,
+		Bare:          bare,
+		BuiltinPrefix: strings.HasPrefix(spec, "node:") || strings.HasPrefix(spec, "bun:"),
+	})
 }
 
 func (c *tsContext) isImportMeta(n *sitter.Node) bool {
@@ -712,9 +765,23 @@ func (c *tsContext) readImportsAndBindings(root *sitter.Node) {
 				}
 				c.tsNoteYargs(pkg)
 			}
+			// A require that is not the initializer of a declarator, and every literal
+			// dynamic import, loads its package for its effect.
+			if spec, ok := c.tsRequireSpec(n); ok && !c.handledRequires[n.StartByte()] {
+				c.notePackageUse(spec, tsLine(n), true)
+			}
+			if spec, ok := c.tsDynamicImportSpec(n); ok {
+				c.notePackageUse(spec, tsLine(n), true)
+			}
+		case "export_statement":
+			c.readTSExportValue(n)
 		case "variable_declarator":
 			name := tsField(n, "name")
 			value := tsField(n, "value")
+			if call, spec, ok := c.tsRequiredCall(value); ok {
+				c.handledRequires[call.StartByte()] = true
+				c.notePackageUse(spec, tsLine(call), false)
+			}
 			for _, local := range c.patternNames(name) {
 				c.bindCounts[local]++
 			}
@@ -760,6 +827,84 @@ func (c *tsContext) bindCountsForRequire(name *sitter.Node) {
 	}
 }
 
+// tsImportClause returns the import clause of a static import, if it has one.
+func tsImportClause(n *sitter.Node) *sitter.Node {
+	clause := tsField(n, "import_clause")
+	if clause != nil {
+		return clause
+	}
+	for _, child := range tsSkipComments(tsNamed(n)) {
+		if child.Type() == "import_clause" {
+			return child
+		}
+	}
+	return nil
+}
+
+// tsImportBare reports an import that binds no name: `import "x"` or `import {} from "x"`.
+func tsImportBare(n *sitter.Node) bool {
+	clause := tsImportClause(n)
+	if clause == nil {
+		return true
+	}
+	if clause.Type() != "named_imports" {
+		return false
+	}
+	for _, spec := range tsSkipComments(tsNamed(clause)) {
+		if spec.Type() == "import_specifier" {
+			return false
+		}
+	}
+	return true
+}
+
+// readTSExportValue records a runtime `export … from "x"`. Type-only re-exports are erased.
+func (c *tsContext) readTSExportValue(n *sitter.Node) {
+	sourceNode := tsField(n, "source")
+	if sourceNode == nil {
+		for _, child := range tsSkipComments(tsNamed(n)) {
+			if child.Type() == "string" {
+				sourceNode = child
+			}
+		}
+	}
+	spec, ok := tsStringValue(sourceNode, c.source)
+	if !ok {
+		return
+	}
+	text := strings.TrimSpace(tsText(n, c.source))
+	if strings.HasPrefix(text, "export type") {
+		return
+	}
+	clause := tsField(n, "export_clause")
+	if clause == nil {
+		for _, child := range tsSkipComments(tsNamed(n)) {
+			if child.Type() == "export_clause" {
+				clause = child
+				break
+			}
+		}
+	}
+	if clause != nil {
+		specifiers := 0
+		value := false
+		for _, child := range tsSkipComments(tsNamed(clause)) {
+			if child.Type() != "export_specifier" {
+				continue
+			}
+			specifiers++
+			fields := strings.Fields(tsText(child, c.source))
+			if len(fields) == 0 || fields[0] != "type" {
+				value = true
+			}
+		}
+		if specifiers > 0 && !value {
+			return
+		}
+	}
+	c.notePackageUse(spec, tsLine(n), false)
+}
+
 func (c *tsContext) readImportDeclaration(n *sitter.Node) {
 	sourceNode := tsField(n, "source")
 	if sourceNode == nil {
@@ -775,6 +920,7 @@ func (c *tsContext) readImportDeclaration(n *sitter.Node) {
 	}
 	pkg := tsModuleHead(spec)
 	if tsImportRuntime(n, c.source) {
+		c.notePackageUse(spec, tsLine(n), tsImportBare(n))
 		if pkg == "util" {
 			c.utilRuntime = true
 		}
@@ -1159,7 +1305,7 @@ func (c *tsContext) envLibraryUse(n *sitter.Node) bool {
 	if pkg == "" {
 		pkg = c.requirePackage(n)
 	}
-	if pkg == "" || !tsIsEnvLibrary(pkg) {
+	if pkg == "" || (!tsIsEnvLibrary(pkg) && !tsIsUnsupportedServerPackage(pkg)) {
 		return false
 	}
 	if localName != "" {
@@ -1180,12 +1326,35 @@ func (c *tsContext) envLibraryUse(n *sitter.Node) bool {
 			return true
 		}
 	}
-	if c.envLibUsed[localName+"|"+pkg+"|"+strconv.Itoa(int(tsLine(n)))] {
-		return true
-	}
-	c.envLibUsed[localName+"|"+pkg+"|"+strconv.Itoa(int(tsLine(n)))] = true
-	c.unresolved(FamilyEnv, tsLine(n), "environment is read through "+pkg+", which has no detector")
+	c.reportLibrary(pkg, tsLine(n))
 	return true
+}
+
+// reportLibrary records the first use of a known library without a detector. Environment
+// libraries may read variables for the app; unsupported servers may declare routes.
+func (c *tsContext) reportLibrary(pkg string, line uint32) {
+	if c.reportedLibs[pkg] {
+		return
+	}
+	if tsIsEnvLibrary(pkg) {
+		c.reportedLibs[pkg] = true
+		c.unresolved(FamilyEnv, line, "environment is read through "+pkg+", which has no detector")
+		return
+	}
+	if tsIsUnsupportedServerPackage(pkg) {
+		c.reportedLibs[pkg] = true
+		c.unresolved(FamilyRoute, line, "routes are declared by "+pkg+", which has no detector")
+	}
+}
+
+// reportPackageEffects covers a library loaded for its side effect with no bound local name:
+// `import "x/register"`, `require("x")` and `import("x")`. TypeScript never erases those.
+func (c *tsContext) reportPackageEffects() {
+	for _, use := range c.out.PackageUses {
+		if use.Bare {
+			c.reportLibrary(use.PackageName, use.Line)
+		}
+	}
 }
 
 func (c *tsContext) walk(n *sitter.Node) {

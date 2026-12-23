@@ -54,15 +54,26 @@ const (
 	tsProcessLeak     = "the process object is passed on, exported or taken apart, so the environment variables and arguments read through it cannot be listed"
 )
 
+// tsPackageUse is one runtime loaded package specifier in a TS/JS file. It is kept as written
+// (before stripping a subpath) so a repository-owned tsconfig alias can be resolved later.
+type tsPackageUse struct {
+	PackageName   string
+	Specifier     string
+	Line          uint32
+	Bare          bool
+	BuiltinPrefix bool
+}
+
 // tsScan is the surface one TS/JS file declares. HasCLI records that the file reads arguments
 // or imports an argument parser, and HasServer records that it imports a route framework or
 // serves raw HTTP, so an empty surface is not read as an absent entry point.
 type tsScan struct {
-	Found      []Found
-	Unresolved []pythonUnresolved
-	Recognised []Recognition
-	HasCLI     bool
-	HasServer  bool
+	Found       []Found
+	Unresolved  []pythonUnresolved
+	Recognised  []Recognition
+	PackageUses []tsPackageUse
+	HasCLI      bool
+	HasServer   bool
 }
 
 func addTSScan(inv *Inventory, file string, scan tsScan) {
