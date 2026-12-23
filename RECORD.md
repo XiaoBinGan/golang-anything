@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（638 条）
+## 四、让检查本身可信（642 条）
 
+- **record: validate Java --inputs values and cover the path**
+  - 源码级迁移：record Java inputs：严格整数/范围/nullable/char/float/decimal 转换、无符号/字符串序列化、跳过错误 note、真实 javac/java 端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **profile: report Node frames through source maps**
+  - 源码级迁移：profile Node source maps：按生成列映射、ignoreList/越界源码过滤、missing map/source 回退、changed_since_build、SourceMaps 报告与 Markdown 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(fuzz): ignore answers the original does not reproduce**
+  - 源码级迁移：fuzz 非确定性：每轮原式双次观测、stableAnswers/同观测比较、错误类/容差/Skip 匹配、Nondeterministic/Dropped 计数与零可比较报错。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: print Rust vectors and byte containers**
+  - 源码级迁移：Rust recorder：Vec/bytes 返回值打印、&String 实参、i128/u128 字面量、byte 范围与容器分类，新增 rustc 真实编译运行测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: isolate gate review tests from generated baselines**
   - 修复：gate 复审测试复制 fixture 时跳过本地生成的 `.golang-anything` 状态，避免 contract/gate 运行后的基线污染测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

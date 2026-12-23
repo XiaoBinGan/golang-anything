@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record: validate Java --inputs values and cover the path**：record Java inputs：严格整数/范围/nullable/char/float/decimal 转换、无符号/字符串序列化、跳过错误 note、真实 javac/java 端到端测试。
+- **profile: report Node frames through source maps**：profile Node source maps：按生成列映射、ignoreList/越界源码过滤、missing map/source 回退、changed_since_build、SourceMaps 报告与 Markdown 测试。
+- **feat(fuzz): ignore answers the original does not reproduce**：fuzz 非确定性：每轮原式双次观测、stableAnswers/同观测比较、错误类/容差/Skip 匹配、Nondeterministic/Dropped 计数与零可比较报错。
+- **record: print Rust vectors and byte containers**：Rust recorder：Vec/bytes 返回值打印、&String 实参、i128/u128 字面量、byte 范围与容器分类，新增 rustc 真实编译运行测试。
 - **fix: isolate gate review tests from generated baselines**：gate 复审测试复制 fixture 时跳过本地生成的 `.golang-anything` 状态，避免 contract/gate 运行后的基线污染测试。
 - **gate: review known failures by identity**：gate known-failures 复审：--accept-known-failures N、已接受已知失败身份基线、same-count 替换检测、运行中改动检查、audit/usage 与端到端测试。
 - **record: validate C# --inputs values and cover the path**：record C# inputs：严格类型/范围/字符/无符号转换、字面量转义、未知函数/参数错误 note、--only 与 dotnet 端到端测试。
