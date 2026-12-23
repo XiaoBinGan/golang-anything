@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（628 条）
+## 四、让检查本身可信（632 条）
 
+- **gate: review accepted differences by identity**
+  - 源码级迁移：gate known-diff 身份复审：baseline known_diffs/known_diff_ids、新增 identity 检查、>10% 共享复审、tests.json 原子写、gate 通过后重读并测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port guarded atomic decision writes from act.rs**
+  - 源码级迁移：obligations decisions 写入：仓库锁、目标链接守卫、不可预测临时名、O_EXCL/fsync/rename、失败清理、ADR 先写后 decisions 与跨平台锁测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: serve portable prompts, resources and workflow skills**
+  - 源码级迁移：MCP prompts/resources/skills：prompts/list/get、resources/list/read、skill URI、initialize/discover 能力与 stateless cache envelope，嵌入 Go 迁移 skill 文档。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry same-file defined scalar types end to end**
+  - 源码级迁移：Go named scalar：同文件 defined scalar 参数/返回值 analyze→record→scaffold→synth→build→gate 全链路支持与拒绝测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: require reviewed known differences over a tenth of cases**
   - 源码级迁移：gate 已知差异比例：--accept-known-diffs N、超过 1/10 时的 finding/百分比/清除非命令、gate 失败原因与 audit check 接入。
   - 文档：CHANGELOG 新增 +1；站点重建。

@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: review accepted differences by identity**：gate known-diff 身份复审：baseline known_diffs/known_diff_ids、新增 identity 检查、>10% 共享复审、tests.json 原子写、gate 通过后重读并测试。
+- **obligations: port guarded atomic decision writes from act.rs**：obligations decisions 写入：仓库锁、目标链接守卫、不可预测临时名、O_EXCL/fsync/rename、失败清理、ADR 先写后 decisions 与跨平台锁测试。
+- **mcp: serve portable prompts, resources and workflow skills**：MCP prompts/resources/skills：prompts/list/get、resources/list/read、skill URI、initialize/discover 能力与 stateless cache envelope，嵌入 Go 迁移 skill 文档。
+- **go: carry same-file defined scalar types end to end**：Go named scalar：同文件 defined scalar 参数/返回值 analyze→record→scaffold→synth→build→gate 全链路支持与拒绝测试。
 - **gate: require reviewed known differences over a tenth of cases**：gate 已知差异比例：--accept-known-diffs N、超过 1/10 时的 finding/百分比/清除非命令、gate 失败原因与 audit check 接入。
 - **mcp: negotiate protocol versions and serve stateless requests**：MCP 协议：initialize 版本协商、2026-07-28 stateless discover/list/call、_meta 校验、错误数据与版本拒绝及测试。
 - **obligations: port TOML decisions and waiver resolution**：obligations decisions：严格 TOML TOML reader、Waive/Attest/Size/Decisions 查找、reason/date/ADR/重复项校验、Reopen/alias、路径越界保护与测试。
