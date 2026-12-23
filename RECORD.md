@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（637 条）
+## 四、让检查本身可信（638 条）
 
+- **fix: isolate gate review tests from generated baselines**
+  - 修复：gate 复审测试复制 fixture 时跳过本地生成的 `.golang-anything` 状态，避免 contract/gate 运行后的基线污染测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: review known failures by identity**
   - 源码级迁移：gate known-failures 复审：--accept-known-failures N、已接受已知失败身份基线、same-count 替换检测、运行中改动检查、audit/usage 与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

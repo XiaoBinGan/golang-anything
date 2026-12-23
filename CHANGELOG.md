@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **fix: isolate gate review tests from generated baselines**：gate 复审测试复制 fixture 时跳过本地生成的 `.golang-anything` 状态，避免 contract/gate 运行后的基线污染测试。
 - **gate: review known failures by identity**：gate known-failures 复审：--accept-known-failures N、已接受已知失败身份基线、same-count 替换检测、运行中改动检查、audit/usage 与端到端测试。
 - **record: validate C# --inputs values and cover the path**：record C# inputs：严格类型/范围/字符/无符号转换、字面量转义、未知函数/参数错误 note、--only 与 dotnet 端到端测试。
 - **obligations: port fallback evidence classification**：obligations fallback classify：FallbackClass/JudgedFallback、CLI/HTTP/Lens 接口、refusal-first 分类、gains/去重排序与测试。
