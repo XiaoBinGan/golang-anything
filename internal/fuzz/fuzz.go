@@ -42,6 +42,10 @@ type Options struct {
 	// It runs with GOLANG_ANYTHING_SEED/GOLANG_ANYTHING_CASES (and the upstream RUST_ANYTHING_
 	// names) set to this run's seed and per-export count, so it can replay a run exactly.
 	Generator []string
+	// Journal replays the calls a shadow module journaled instead of generating inputs. Each call
+	// runs twice through the original and is compared only when both answers agree. It cannot be
+	// combined with Generator, Seed or TimeBudget.
+	Journal string
 }
 
 // Result is what a run found.
@@ -60,8 +64,10 @@ type Result struct {
 	Nondeterministic int `json:"nondeterministic,omitempty"`
 	// Dropped counts calls the original did not record in the first observation, so there was no
 	// answer to observe a second time or compare.
-	Dropped   int      `json:"dropped,omitempty"`
-	Untouched []string `json:"untouched"`
+	Dropped int `json:"dropped,omitempty"`
+	// Journal is present only for a journal replay: what the file held, by what became of each call.
+	Journal   *JournalCounts `json:"journal,omitempty"`
+	Untouched []string       `json:"untouched"`
 }
 
 // originalScript answers a list of calls on the original: the same wire markers the recorder uses.
@@ -264,14 +270,11 @@ func Run(opts Options) (Result, error) {
 	} else if msg != "" {
 		fmt.Fprintln(os.Stderr, msg)
 	}
+	if opts.Journal != "" && (len(opts.Generator) > 0 || opts.Seed != 0 || opts.TimeBudget > 0) {
+		return Result{}, fmt.Errorf("`--journal` replays the calls a shadow journaled: it takes no `--generator`, `--seed` or `--time`")
+	}
 	if opts.Count <= 0 {
 		opts.Count = 50
-	}
-	if opts.Seed == 0 {
-		opts.Seed = rand.Int63()
-		if opts.Seed == 0 {
-			opts.Seed = 1 // keep zero meaning "random" at the public boundary only
-		}
 	}
 	seen := map[string]bool{}
 	recorded, err := cases.Read(filepath.Join(dir, "cases.jsonl"))
@@ -280,6 +283,20 @@ func Run(opts Options) (Result, error) {
 	}
 	for _, c := range recorded {
 		seen[diff.CallKey(c.Fn, c.Args)] = true
+	}
+	if opts.Journal != "" {
+		// A journal is its own fixed input list: no seed, time budget or extra round.
+		res, err := runRound(roundOptions{Options: opts, seen: seen})
+		if err != nil {
+			return Result{}, err
+		}
+		return res, nil
+	}
+	if opts.Seed == 0 {
+		opts.Seed = rand.Int63()
+		if opts.Seed == 0 {
+			opts.Seed = 1 // keep zero meaning "random" at the public boundary only
+		}
 	}
 	shown := opts.Shown
 	if shown <= 0 {
@@ -367,7 +384,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 		count = 50
 	}
 	seed := opts.Seed
-	if seed == 0 {
+	if seed == 0 && opts.Journal == "" {
 		seed = rand.Int63()
 	}
 	gen := newSource(seed)
@@ -385,7 +402,22 @@ func runRound(opts roundOptions) (result Result, err error) {
 	if typed {
 		typeOf = record.DialectType
 	}
-	if len(opts.Generator) > 0 {
+	var journal *JournalCounts
+	if opts.Journal != "" {
+		exports := make(map[string]bool, len(m.Exports))
+		for _, e := range m.Exports {
+			exports[e.Name] = true
+		}
+		if opts.seen == nil {
+			opts.seen = map[string]bool{}
+		}
+		var counts JournalCounts
+		calls, counts, err = journalCalls(opts.Journal, exports, opts.seen)
+		if err != nil {
+			return Result{}, err
+		}
+		journal = &counts
+	} else if len(opts.Generator) > 0 {
 		calls, err = runGenerator(opts.Generator, seed, count)
 		if err != nil {
 			return Result{}, err
@@ -424,10 +456,19 @@ func runRound(opts roundOptions) (result Result, err error) {
 	// requested count, as it always has; with a time budget both generators share the recording
 	// and earlier rounds so a small domain runs out instead of repeating forever.
 	rawCalls := len(calls)
-	if opts.seen != nil && (len(opts.Generator) > 0 || opts.dedupe) {
+	if journal == nil && opts.seen != nil && (len(opts.Generator) > 0 || opts.dedupe) {
 		calls = freshCalls(calls, opts.seen)
 	}
 	if len(calls) == 0 {
+		if journal != nil {
+			out := Result{Seed: seed, Journal: journal}
+			for _, e := range m.Exports {
+				if e.Blocked != "" {
+					out.Untouched = append(out.Untouched, e.Name)
+				}
+			}
+			return out, nil
+		}
 		if opts.allowEmpty {
 			return Result{}, errEmptyRound
 		}
@@ -913,6 +954,10 @@ func runRound(opts roundOptions) (result Result, err error) {
 		tol = 1e-9
 	}
 	want, nondeterministic, dropped := stableAnswers(calls, first, second, tol)
+	if journal != nil {
+		journal.Nondeterministic += nondeterministic
+		journal.NotRecorded += dropped
+	}
 	if err := cases.Write(origOut, want); err != nil {
 		return Result{}, err
 	}
@@ -956,7 +1001,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 	if shown <= 0 {
 		shown = 10
 	}
-	out := Result{Seed: seed, Calls: len(want), Nondeterministic: nondeterministic, Dropped: dropped}
+	out := Result{Seed: seed, Calls: len(want), Nondeterministic: nondeterministic, Dropped: dropped, Journal: journal}
 	var keepList []cases.Case
 	for _, w := range want {
 		if w.Skip != "" {

@@ -3281,6 +3281,7 @@ func runFuzz(args []string) error {
 	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout (gets GOLANG_ANYTHING_SEED and GOLANG_ANYTHING_CASES)")
+	journal := fs.String("journal", "", "replay calls from a shadow module's JSONL journal instead of generating inputs (no --generator, --seed or --time)")
 	parseInterspersedFlags(fs, args)
 	if *cases > 0 {
 		*count = *cases
@@ -3294,7 +3295,7 @@ func runFuzz(args []string) error {
 	}
 	res, err := fuzz.Run(fuzz.Options{
 		CrateDir: fs.Arg(0), Count: *count, Seed: *seed, TimeBudget: budget, Keep: *keep, Tolerance: *tolerance,
-		Generator: strings.Fields(*generator),
+		Generator: strings.Fields(*generator), Journal: *journal,
 	})
 	if err != nil {
 		return err
@@ -3306,6 +3307,12 @@ func runFuzz(args []string) error {
 		}
 		fmt.Println(string(raw))
 		compared := res.Calls - res.Skipped
+		if res.Journal != nil {
+			if compared > 0 && res.Matched != compared {
+				return fmt.Errorf("fuzz: %d of %d journaled calls differ (journal %s)", compared-res.Matched, compared, res.Journal.Path)
+			}
+			return nil
+		}
 		if compared == 0 && (res.Nondeterministic > 0 || res.Dropped > 0) {
 			return fuzzNoComparisonError(res)
 		}
@@ -3317,7 +3324,11 @@ func runFuzz(args []string) error {
 	// A call the original declined is neither a match nor a difference: it is left out of the count, and
 	// said out loud, because "61 of 80" reads like nineteen regressions when nineteen calls were skipped.
 	compared := res.Calls - res.Skipped
-	if res.Rounds > 1 {
+	if res.Journal != nil {
+		for _, line := range fuzz.JournalLines(res) {
+			fmt.Println(line)
+		}
+	} else if res.Rounds > 1 {
 		fmt.Printf("%d/%d fresh calls match (seed %d, %d rounds).\n", res.Matched, compared, res.Seed, res.Rounds)
 	} else {
 		fmt.Printf("%d/%d fresh calls match (seed %d).\n", res.Matched, compared, res.Seed)
@@ -3325,13 +3336,15 @@ func runFuzz(args []string) error {
 	if res.Skipped > 0 {
 		fmt.Printf("%d call(s) skipped: the original would not answer them within the limits.\n", res.Skipped)
 	}
-	if res.Nondeterministic > 0 {
-		fmt.Printf("%d call(s) answered differently by the original on two runs: not compared, not kept.\n", res.Nondeterministic)
+	if res.Journal == nil {
+		if res.Nondeterministic > 0 {
+			fmt.Printf("%d call(s) answered differently by the original on two runs: not compared, not kept.\n", res.Nondeterministic)
+		}
+		if res.Dropped > 0 {
+			fmt.Printf("%d call(s) dropped: the original did not record them on its first observation.\n", res.Dropped)
+		}
 	}
-	if res.Dropped > 0 {
-		fmt.Printf("%d call(s) dropped: the original did not record them on its first observation.\n", res.Dropped)
-	}
-	if compared == 0 && (res.Nondeterministic > 0 || res.Dropped > 0) {
+	if res.Journal == nil && compared == 0 && (res.Nondeterministic > 0 || res.Dropped > 0) {
 		return fuzzNoComparisonError(res)
 	}
 	if len(res.Mismatch) > 0 {
@@ -3349,6 +3362,10 @@ func runFuzz(args []string) error {
 		fmt.Printf("kept %d failing call(s) in cases.jsonl: `diff` and `gate` now check them.\n", res.Kept)
 	}
 	if compared > 0 && res.Matched != compared {
+		if res.Journal != nil {
+			return fmt.Errorf("fuzz: %d of %d journaled calls differ (journal %s)",
+				compared-res.Matched, compared, res.Journal.Path)
+		}
 		if res.Rounds > 1 {
 			return fmt.Errorf("fuzz: %d of %d fresh calls differ (replay with --seed %d --time %s)",
 				compared-res.Matched, compared, res.Seed, budget)
