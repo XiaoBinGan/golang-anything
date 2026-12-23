@@ -46,10 +46,10 @@ func (s Set) Issue(name string) string {
 
 // ParseStructs reads the exported struct declarations in one file. The supported shape is
 // deliberately small: direct exported fields whose types are predeclared int, int64, uint8, byte,
-// string or bool, a slice of one of those scalars, or a string-keyed map of one of them. Renamed
-// JSON tags are preserved; embedded and named-scalar fields, nested collections, options such as
-// omitempty/string, json:"-", unexported fields, duplicates, generics, aliases and custom codecs
-// stay blocked.
+// string or bool, or up to two collection layers made of scalar slices and string-keyed maps.
+// Renamed JSON tags are preserved; embedded and named-scalar fields, deeper collections, nested
+// byte slices, fixed arrays, options such as omitempty/string, json:"-", unexported fields,
+// duplicates, generics, aliases and custom codecs stay blocked.
 func ParseStructs(file *ast.File) Set {
 	out := Set{Structs: map[string]Struct{}, Issues: map[string]string{}}
 	if file == nil {
@@ -108,7 +108,7 @@ func structFields(typeName string, st *ast.StructType) ([]Field, string) {
 	seen := map[string]bool{}
 	for _, field := range st.Fields.List {
 		if len(field.Names) == 0 {
-			return nil, "struct " + typeName + " has an embedded field: P0 carries direct exported scalar fields only"
+			return nil, "struct " + typeName + " has an embedded field: P0 carries direct exported fields only"
 		}
 		jsonName, issue := fieldJSONName(field)
 		if issue != "" {
@@ -117,7 +117,7 @@ func structFields(typeName string, st *ast.StructType) ([]Field, string) {
 		typ, ok := structFieldType(field.Type)
 		if !ok {
 			return nil, "struct " + typeName + " has field " + field.Names[0].Name + " of type " + exprString(field.Type) +
-				": struct fields carry predeclared int, int64, uint8, byte, string or bool, or slices and string-keyed maps of those scalars only; named scalar and nested struct fields stay blocked"
+				": struct fields carry predeclared int, int64, uint8, byte, string or bool, or at most two collection layers of scalar slices and string-keyed maps; deeper collections, nested byte slices, fixed arrays, named scalar and nested struct fields stay blocked"
 		}
 		for _, name := range field.Names {
 			if name.Name == "_" {
@@ -142,35 +142,63 @@ func structFields(typeName string, st *ast.StructType) ([]Field, string) {
 	return out, ""
 }
 
-// structFieldType recognizes the bounded field types: one predeclared JSON-safe scalar, a slice of
-// one, or a string-keyed map of one. The source spelling is returned so the recorder and synth can
-// build the same concrete Go value the original declares.
+// structFieldType recognizes a predeclared JSON-safe scalar or a bounded scalar collection. Two
+// collection layers admit shapes such as [][]int, map[string][]string and []map[string]bool while
+// keeping the recursive literal writers finite. A []byte inside another collection is refused:
+// encoding/json turns every byte slice into a base64 string, not the number array the outer shape
+// suggests. The source spelling is returned so every later stage builds exactly what the original
+// declares.
 func structFieldType(expr ast.Expr) (string, bool) {
+	return structFieldTypeLayers(expr, 0)
+}
+
+func structFieldTypeLayers(expr ast.Expr, layers int) (string, bool) {
 	expr = unparen(expr)
 	switch t := expr.(type) {
 	case *ast.Ident:
-		return t.Name, scalarField(t.Name)
+		return t.Name, layers <= 2 && scalarField(t.Name)
 	case *ast.ArrayType:
-		if t.Len != nil {
+		if t.Len != nil || layers >= 2 {
 			return "", false
 		}
-		elem, ok := unparen(t.Elt).(*ast.Ident)
-		if !ok || !scalarField(elem.Name) {
+		if layers > 0 {
+			if elem, ok := unparen(t.Elt).(*ast.Ident); ok && (elem.Name == "byte" || elem.Name == "uint8") {
+				return "", false
+			}
+		}
+		elem, ok := structFieldTypeLayers(t.Elt, layers+1)
+		if !ok {
 			return "", false
 		}
-		return "[]" + elem.Name, true
+		return "[]" + elem, true
 	case *ast.MapType:
+		if layers >= 2 {
+			return "", false
+		}
 		key, ok := unparen(t.Key).(*ast.Ident)
 		if !ok || key.Name != "string" {
 			return "", false
 		}
-		elem, ok := unparen(t.Value).(*ast.Ident)
-		if !ok || !scalarField(elem.Name) {
+		value, ok := structFieldTypeLayers(t.Value, layers+1)
+		if !ok {
 			return "", false
 		}
-		return "map[string]" + elem.Name, true
+		return "map[string]" + value, true
 	}
 	return "", false
+}
+
+// SplitCollection separates one canonical collection layer from the rest of a bounded Go type.
+// The recorder and synth use it on the spellings ParseStructs emitted, so they walk exactly the
+// same field grammar as the analyzer. ok is false for a scalar or a non-canonical spelling.
+func SplitCollection(typ string) (elem string, isMap bool, ok bool) {
+	switch {
+	case strings.HasPrefix(typ, "[]"):
+		return strings.TrimPrefix(typ, "[]"), false, len(typ) > 2
+	case strings.HasPrefix(typ, "map[string]"):
+		return strings.TrimPrefix(typ, "map[string]"), true, len(typ) > len("map[string]")
+	}
+	return "", false, false
 }
 
 // fieldJSONName reads one field's JSON tag. An empty result keeps the field name. A json tag may

@@ -19,8 +19,8 @@ import (
 // P0 is deliberately narrow: exported package-level free functions with scalar, supported
 // scalar-slice, bounded string-keyed scalar-map, same-file defined scalar-type or same-file struct
 // parameters, 0 or 1 non-error result with the same shapes, and an optional trailing error. A struct
-// carries direct exported JSON-safe scalar fields only. Every other shape is kept in the plan with a
-// reason instead of being silently dropped.
+// carries exported JSON-safe scalar fields or up to two scalar slice/string-keyed map layers. Every
+// other shape is kept in the plan with a reason instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Same-file defined scalar
 // types are resolved separately by goNamedScalarTypes; all other named types stay blocked.
@@ -128,7 +128,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, struct
 				if issue := goStructIssue(typ, structs); issue != "" {
 					out.Blocked = fmt.Sprintf("has parameter %s: %s", goParamName(p), issue)
 				} else {
-					out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, same-file scalar-field struct, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
+					out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
 				}
 			}
 		}
@@ -151,7 +151,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, struct
 			if issue := goStructIssue(typ, structs); issue != "" {
 				out.Blocked = "returns " + issue
 			} else {
-				out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, same-file scalar-field struct, supported scalar slice or string-keyed scalar map results only", typ)
+				out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, same-file bounded-field struct, supported scalar slice or string-keyed scalar map results only", typ)
 			}
 		}
 	default:

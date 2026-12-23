@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A same-file struct with direct exported JSON-safe scalar fields is the next bounded Go shape.
+// A same-file struct with exported JSON-safe bounded fields is the next bounded Go shape.
 // It crosses under its source name, and the analyzer keeps mixed scalar/slice/map/named signatures.
 func TestGoSameFileScalarStructs(t *testing.T) {
 	src := []byte(`package sample
@@ -101,6 +101,53 @@ func Current() Profile { return Profile{} }
 	}
 }
 
+// Nested scalar collections in struct fields cross under the struct's source name. Functions with
+// nested collections or fixed arrays of their own stay blocked, so this chunk does not widen the
+// direct-call bridge signature.
+func TestGoSameFileNestedCollectionStructs(t *testing.T) {
+	src := []byte(`package sample
+
+type Report struct {
+	Title   string
+	Matrix  [][]int
+	Groups  map[string][]string
+	Rows    []map[string]bool
+	Lookup  map[string]map[string]int64
+}
+
+func Echo(r Report) Report { return r }
+
+func Matrix(values [][]int) [][]int { return values }
+
+func Fixed(values [2]int) [2]int { return values }
+`)
+	f, err := ParseSource(src, Go, "report.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.ParseOK {
+		t.Fatal("valid Go source reported parse errors")
+	}
+	fns := map[string]Fn{}
+	for _, fn := range f.Fns {
+		fns[fn.Name] = fn
+	}
+	if fn, ok := fns["Echo"]; !ok || fn.Blocked != "" || fn.Returns != "Report" {
+		t.Fatalf("Echo lost its nested-field struct signature: %+v", fn)
+	}
+	for _, name := range []string{"Matrix", "Fixed"} {
+		if fn := fns[name]; fn.Blocked == "" {
+			t.Errorf("%s should stay blocked at the direct-call boundary: %+v", name, fn)
+		}
+	}
+	if fn := fns["Matrix"]; !strings.Contains(fn.Blocked, "[][]int") {
+		t.Errorf("Matrix reason %q does not name its parameter type", fn.Blocked)
+	}
+	if fn := fns["Fixed"]; !strings.Contains(fn.Blocked, "[2]int") {
+		t.Errorf("Fixed reason %q does not name its parameter type", fn.Blocked)
+	}
+}
+
 // Every shape outside the bounded struct chunk keeps an explicit reason naming the broken field
 // or declaration, so callers can tell support apart from a silent omission.
 func TestGoStructsBlockUnsupportedDeclarationsExplicitly(t *testing.T) {
@@ -114,10 +161,11 @@ func TestGoStructsBlockUnsupportedDeclarationsExplicitly(t *testing.T) {
 		{"json-hidden", "type Tagged struct { Name string `json:\"-\"` }\nfunc Bad(p Tagged) {}", "json:\"-\""},
 		{"duplicate-json", "type Dup struct { A string `json:\"x\"`; B string `json:\"x\"` }\nfunc Bad(p Dup) {}", "two fields with JSON name x"},
 		{"slice-of-named-field", "type ID string\ntype Batch struct { Values []ID }\nfunc Bad(p Batch) {}", "field Values of type []ID"},
-		{"nested-slice-field", "type Batch struct { Values [][]int }\nfunc Bad(p Batch) {}", "field Values of type [][]int"},
+		{"deeper-slice-field", "type Batch struct { Values [][][]int }\nfunc Bad(p Batch) {}", "field Values of type [][][]int"},
+		{"nested-byte-slice-field", "type Batch struct { Values [][]byte }\nfunc Bad(p Batch) {}", "field Values of type [][]byte"},
 		{"fixed-array-field", "type Batch struct { Values [3]int }\nfunc Bad(p Batch) {}", "field Values of type [3]int"},
 		{"map-non-string-key-field", "type Lookup struct { Values map[int]int }\nfunc Bad(p Lookup) {}", "field Values of type map[int]int"},
-		{"map-nested-value-field", "type Lookup struct { Values map[string][]int }\nfunc Bad(p Lookup) {}", "field Values of type map[string][]int"},
+		{"map-of-byte-slice-field", "type Lookup struct { Values map[string][]byte }\nfunc Bad(p Lookup) {}", "field Values of type map[string][]byte"},
 		{"named-scalar-field", "type ID string\ntype Row struct { ID ID }\nfunc Bad(p Row) {}", "field ID of type ID"},
 		{"nested-struct-field", "type Inner struct { N int }\ntype Outer struct { In Inner }\nfunc Bad(p Outer) {}", "field In of type Inner"},
 		{"generic", "type Box[T any] struct { Value T }\nfunc Bad(p Box[int]) {}", "generic"},

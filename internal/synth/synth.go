@@ -430,6 +430,9 @@ func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[str
 		if elem, mapped := sliceResultElems[returns]; mapped {
 			return "[]" + elem + "(nil)", ""
 		}
+		if _, _, nested := gotypes.SplitCollection(returns); nested {
+			return returns + "(nil)", ""
+		}
 		// `undefined` and a null answer both arrive as null; a Go port has no undefined, so this export is
 		// left to a person who knows which one the original meant.
 		return "", "its recorded answer is undefined or null, which a generated Go value cannot stand for"
@@ -525,6 +528,9 @@ func goResultValue(v any, returns string) (string, string) {
 	}
 	elem, ok := mapResultElems[returns]
 	if !ok {
+		if _, _, nested := gotypes.SplitCollection(returns); nested {
+			return goNestedCollectionResultValue(v, returns)
+		}
 		return goValue(v)
 	}
 	obj, ok := v.(map[string]any)
@@ -545,6 +551,71 @@ func goResultValue(v any, returns string) (string, string) {
 		parts = append(parts, fmt.Sprintf("%q: %s", k, lit))
 	}
 	return "map[string]" + elem + "{" + strings.Join(parts, ", ") + "}", ""
+}
+
+// goNestedCollectionResultValue writes a concrete literal for a nested struct field or other
+// bounded two-layer collection. JSON null at any collection position becomes that collection's
+// typed nil, while scalar leaves keep the exact-value checks used for direct slices.
+func goNestedCollectionResultValue(v any, typ string) (string, string) {
+	elem, isMap, ok := gotypes.SplitCollection(typ)
+	if !ok {
+		return "", fmt.Sprintf("its answer has no collection spelling for %s", typ)
+	}
+	if v == nil {
+		return typ + "(nil)", ""
+	}
+	if isMap {
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return "", fmt.Sprintf("its answer is not a JSON object for %s", typ)
+		}
+		keys := make([]string, 0, len(obj))
+		for key := range obj {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, key := range keys {
+			lit, why := goCollectionElementResult(obj[key], elem)
+			if lit == "" {
+				return "", why
+			}
+			parts[i] = fmt.Sprintf("%q: %s", key, lit)
+		}
+		return typ + "{" + strings.Join(parts, ", ") + "}", ""
+	}
+	items, ok := v.([]any)
+	if !ok {
+		return "", fmt.Sprintf("its answer is not a JSON array for %s", typ)
+	}
+	parts := make([]string, len(items))
+	for i, item := range items {
+		lit, why := goCollectionElementResult(item, elem)
+		if lit == "" {
+			return "", why
+		}
+		parts[i] = lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", ""
+}
+
+func goCollectionElementResult(v any, typ string) (string, string) {
+	if v == nil {
+		if _, _, ok := gotypes.SplitCollection(typ); ok {
+			return typ + "(nil)", ""
+		}
+		return "", fmt.Sprintf("its answer has a null scalar element for %s", typ)
+	}
+	if _, _, collection := gotypes.SplitCollection(typ); collection {
+		if _, direct := sliceResultElems[typ]; direct {
+			return goResultValue(v, typ)
+		}
+		if _, direct := mapResultElems[typ]; direct {
+			return goResultValue(v, typ)
+		}
+		return goNestedCollectionResultValue(v, typ)
+	}
+	return goSliceResultElem(v, typ)
 }
 
 // goStructResult writes the body of a concrete struct literal from a recorded JSON object. Every

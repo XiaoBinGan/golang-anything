@@ -425,3 +425,46 @@ func TestGenerateGoCollectionStructResults(t *testing.T) {
 		}
 	}
 }
+
+// Two-layer fields become concrete nested Go literals. Nulls at either collection position stay
+// distinct typed nil values, so the synthesized answer marshals like the recorded object.
+func TestGenerateGoNestedCollectionStructResults(t *testing.T) {
+	manifest := `{"unit":"reports","exports":[
+		{"name":"Current","params":[],"returns":"Report"},
+		{"name":"Maybe","params":[],"returns":"Report"}],
+	"go_structs":{"Report":[
+		{"name":"Name","json":"name","type":"string"},
+		{"name":"Matrix","json":"matrix","type":"[][]int"},
+		{"name":"Groups","json":"groups","type":"map[string][]string"},
+		{"name":"Rows","json":"Rows","type":"[]map[string]bool"},
+		{"name":"Lookup","json":"Lookup","type":"map[string]map[string]int64"}
+	]}}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Current","args":[],"ok":{"name":"Ada","matrix":[[1,2],[],null],"groups":{"a":["x","y"],"none":null},"Rows":[{"ok":true}],"Lookup":{"a":{"n":3}}}}`,
+		`{"fn":"Maybe","args":[],"ok":{"name":"","matrix":null,"groups":null,"Rows":null,"Lookup":null}}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 2 {
+		t.Fatalf("generated %v, skipped %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		"Matrix [][]int             `json:\"matrix\"`",
+		"Groups map[string][]string `json:\"groups\"`",
+		"Rows   []map[string]bool",
+		"Lookup map[string]map[string]int64",
+		`return Report{Name: "Ada", Matrix: [][]int{[]int{1, 2}, []int{}, []int(nil)}, Groups: map[string][]string{"a": []string{"x", "y"}, "none": []string(nil)}, Rows: []map[string]bool{map[string]bool{"ok": true}}, Lookup: map[string]map[string]int64{"a": map[string]int64{"n": 3}}}, nil`,
+		`return Report{Name: "", Matrix: [][]int(nil), Groups: map[string][]string(nil), Rows: []map[string]bool(nil), Lookup: map[string]map[string]int64(nil)}, nil`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated nested struct table is missing %q:\n%s", want, src)
+		}
+	}
+}

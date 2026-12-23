@@ -237,6 +237,8 @@ func TestGoTypedStubAcceptsBoundedStructs(t *testing.T) {
 		{Name: "Name", JSONName: "Name", Type: "string"},
 		{Name: "Age", JSONName: "Age", Type: "int"},
 		{Name: "Alias", JSONName: "alias_name", Type: "string"},
+		{Name: "Matrix", JSONName: "Matrix", Type: "[][]int"},
+		{Name: "Groups", JSONName: "groups", Type: "map[string][]string"},
 	}}
 	structs := gotypes.Set{Structs: map[string]gotypes.Struct{"Profile": st}, Issues: map[string]string{}}
 	e := analyze.Export{
@@ -275,7 +277,14 @@ func TestGoTypedStubAcceptsBoundedStructs(t *testing.T) {
 		t.Fatalf("struct declarations = %+v", decls)
 	}
 	decl := goStructDeclSource(decls[0])
-	for _, want := range []string{"type Profile struct {", "Name string", "Age int", "Alias string `json:\"alias_name\"`"} {
+	for _, want := range []string{
+		"type Profile struct {",
+		"Name string",
+		"Age int",
+		"Alias string `json:\"alias_name\"`",
+		"Matrix [][]int",
+		"Groups map[string][]string `json:\"groups\"`",
+	} {
 		if !strings.Contains(decl, want) {
 			t.Errorf("struct declaration lacks %q:\n%s", want, decl)
 		}

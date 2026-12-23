@@ -34,7 +34,7 @@ type goSignature struct {
 	ReturnsError      bool
 	HasResult         bool
 	Valid             bool
-	// Structs are the same-file scalar-field structs this function may use. The recorder builds
+	// Structs are the same-file bounded-field structs this function may use. The recorder builds
 	// their sample values and qualified composite literals from these fields.
 	Structs gotypes.Set
 }
@@ -691,6 +691,41 @@ var goRecorderMapTypes = map[string]bool{
 
 func goRecorderMap(t string) bool { return goRecorderMapTypes[t] }
 
+// goRecorderFieldScalar is the scalar leaf set gotypes permits in struct fields.
+func goRecorderFieldScalar(t string) bool {
+	switch t {
+	case "int", "int64", "uint8", "byte", "string", "bool":
+		return true
+	}
+	return false
+}
+
+// goRecorderFieldType mirrors gotypes' bounded struct field grammar: up to two collection layers
+// over those scalars, with string map keys and no nested byte slice. Function parameters and
+// results keep the narrower direct-call check.
+func goRecorderFieldType(t string) bool {
+	return goRecorderFieldTypeDepth(t, 0)
+}
+
+func goRecorderFieldTypeDepth(t string, layers int) bool {
+	if goRecorderFieldScalar(t) {
+		return layers <= 2
+	}
+	elem, isMap, ok := gotypes.SplitCollection(t)
+	if !ok || layers >= 2 {
+		return false
+	}
+	if !isMap && layers > 0 && (elem == "byte" || elem == "uint8") {
+		return false
+	}
+	return goRecorderFieldTypeDepth(elem, layers+1)
+}
+
+func goRecorderFieldCollection(t string) bool {
+	_, _, ok := gotypes.SplitCollection(t)
+	return ok && goRecorderFieldType(t)
+}
+
 // goRecorderMapElem returns the scalar value spelling of a supported map type.
 func goRecorderMapElem(t string) string { return strings.TrimPrefix(t, "map[string]") }
 
@@ -775,7 +810,7 @@ func goValuesFor(typ string, structs gotypes.Set) []any {
 		const samples = 5
 		columns := make([][]any, len(st.Fields))
 		for i, field := range st.Fields {
-			columns[i] = goValues(field.Type)
+			columns[i] = goFieldValues(field.Type)
 			if len(columns[i]) == 0 {
 				return nil
 			}
@@ -791,6 +826,41 @@ func goValuesFor(typ string, structs gotypes.Set) []any {
 		return out
 	}
 	return goValues(typ)
+}
+
+// goFieldValues adds the nested collection samples a struct field can carry. Direct scalar,
+// slice and map fields keep the existing typed pools; a nested field gets JSON-shaped containers
+// whose leaves are the same scalar values, so its generated literal still has concrete Go types.
+func goFieldValues(typ string) []any {
+	if goRecorderScalar(typ) || goRecorderSlice(typ) || goRecorderMap(typ) {
+		return goValues(typ)
+	}
+	if !goRecorderFieldType(typ) {
+		return nil
+	}
+	elem, isMap, ok := gotypes.SplitCollection(typ)
+	if !ok {
+		return nil
+	}
+	children := goFieldValues(elem)
+	if len(children) == 0 {
+		return nil
+	}
+	pick := func(i int) any { return children[i%len(children)] }
+	if isMap {
+		return []any{
+			map[string]any{},
+			map[string]any{"a": pick(0)},
+			map[string]any{"a": pick(1), "b": pick(2)},
+			map[string]any{"a\nb": pick(0), "中文 字": pick(1)},
+		}
+	}
+	return []any{
+		[]any{},
+		[]any{pick(0)},
+		[]any{pick(1), pick(2)},
+		[]any{pick(3), pick(4), pick(0)},
+	}
 }
 
 func goValues(typ string) []any {
@@ -1008,7 +1078,7 @@ func goStructLiteral(value any, st gotypes.Struct, input bool) (string, bool) {
 				return "", false
 			}
 		} else if input {
-			if raw == nil && (goRecorderSlice(field.Type) || goRecorderMap(field.Type)) {
+			if raw == nil && (goRecorderSlice(field.Type) || goRecorderMap(field.Type) || goRecorderFieldCollection(field.Type)) {
 				// encoding/json decodes a null object field into a nil slice or map, unlike a
 				// top-level null argument which stays outside the direct-input chunk.
 				lit, ok = field.Type+"(nil)", true
@@ -1035,7 +1105,7 @@ func goStructLiteral(value any, st gotypes.Struct, input bool) (string, bool) {
 }
 
 func goStructZero(t string) (string, bool) {
-	if goRecorderSlice(t) || goRecorderMap(t) {
+	if goRecorderSlice(t) || goRecorderMap(t) || goRecorderFieldCollection(t) {
 		// Missing JSON fields take the nil slice or map, exactly as encoding/json leaves them.
 		return "nil", true
 	}
@@ -1062,6 +1132,9 @@ func goLiteral(value any, typ string) (string, bool) {
 	}
 	if goRecorderMap(typ) {
 		return goMapLiteral(value, typ)
+	}
+	if goRecorderFieldCollection(typ) {
+		return goNestedFieldLiteral(value, typ)
 	}
 	switch typ {
 	case "bool":
@@ -1233,6 +1306,126 @@ func goSliceLiteral(value any, typ string) (string, bool) {
 	return typ + "{" + strings.Join(parts, ", ") + "}", true
 }
 
+// goNestedFieldLiteral writes a generated sample for a field with two collection layers. The
+// containers are reflection-walked, but their leaves keep the concrete typed-literal writers, so
+// the result is a fully typed Go composite literal such as [][]int{[]int{1, 2}}.
+func goNestedFieldLiteral(value any, typ string) (string, bool) {
+	elem, isMap, ok := gotypes.SplitCollection(typ)
+	if !ok || !goRecorderFieldType(typ) {
+		return "", false
+	}
+	if value == nil {
+		return typ + "(nil)", true
+	}
+	rv := reflect.ValueOf(value)
+	if isMap {
+		if rv.Kind() != reflect.Map {
+			return "", false
+		}
+		keys := make([]string, 0, rv.Len())
+		for _, key := range rv.MapKeys() {
+			if key.Kind() != reflect.String {
+				return "", false
+			}
+			keys = append(keys, key.String())
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, key := range keys {
+			lit, ok := goFieldElementLiteral(rv.MapIndex(reflect.ValueOf(key)).Interface(), elem)
+			if !ok {
+				return "", false
+			}
+			parts[i] = strconv.Quote(key) + ": " + lit
+		}
+		return typ + "{" + strings.Join(parts, ", ") + "}", true
+	}
+	if rv.Kind() != reflect.Slice {
+		return "", false
+	}
+	parts := make([]string, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		lit, ok := goFieldElementLiteral(rv.Index(i).Interface(), elem)
+		if !ok {
+			return "", false
+		}
+		parts[i] = lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+// goInputNestedFieldLiteral is the --inputs side of a nested field literal. JSON arrays and
+// objects arrive as []any and map[string]any; null inner collections become typed nil values,
+// which is how encoding/json carries them into a [][]T or map[string][]T field.
+func goInputNestedFieldLiteral(value any, typ string) (string, bool) {
+	elem, isMap, ok := gotypes.SplitCollection(typ)
+	if !ok || !goRecorderFieldType(typ) {
+		return "", false
+	}
+	if value == nil {
+		return typ + "(nil)", true
+	}
+	if isMap {
+		entries, ok := value.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		keys := make([]string, 0, len(entries))
+		for key := range entries {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, key := range keys {
+			lit, ok := goFieldElementInputLiteral(entries[key], elem)
+			if !ok {
+				return "", false
+			}
+			parts[i] = strconv.Quote(key) + ": " + lit
+		}
+		return typ + "{" + strings.Join(parts, ", ") + "}", true
+	}
+	elems, ok := value.([]any)
+	if !ok {
+		return "", false
+	}
+	parts := make([]string, len(elems))
+	for i, elemValue := range elems {
+		lit, ok := goFieldElementInputLiteral(elemValue, elem)
+		if !ok {
+			return "", false
+		}
+		parts[i] = lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+func goFieldElementLiteral(value any, typ string) (string, bool) {
+	if goRecorderSlice(typ) || goRecorderMap(typ) || goRecorderFieldScalar(typ) {
+		return goLiteral(value, typ)
+	}
+	if goRecorderFieldCollection(typ) {
+		return goNestedFieldLiteral(value, typ)
+	}
+	return "", false
+}
+
+func goFieldElementInputLiteral(value any, typ string) (string, bool) {
+	if value == nil {
+		if _, _, ok := gotypes.SplitCollection(typ); ok {
+			return typ + "(nil)", true
+		}
+		return "", false
+	}
+	if goRecorderSlice(typ) || goRecorderMap(typ) || goRecorderFieldScalar(typ) {
+		return goInputLiteral(value, typ)
+	}
+	if goRecorderFieldCollection(typ) {
+		return goInputNestedFieldLiteral(value, typ)
+	}
+	return "", false
+}
+
 // goSliceElements accepts the []any JSON decoding produces and the typed slices a caller can
 // construct directly, so goInputLiteral has one element walk for both.
 func goSliceElements(value any) ([]any, bool) {
@@ -1358,6 +1551,9 @@ func goInputLiteral(value any, typ string) (string, bool) {
 	}
 	if goRecorderMap(typ) {
 		return goInputMapLiteral(value, typ)
+	}
+	if goRecorderFieldCollection(typ) {
+		return goInputNestedFieldLiteral(value, typ)
 	}
 	switch typ {
 	case "bool":

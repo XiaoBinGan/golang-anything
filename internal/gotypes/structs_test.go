@@ -17,9 +17,9 @@ func parseStructTestFile(t *testing.T, src string) *ast.File {
 	return file
 }
 
-// Scalar slices and string-keyed scalar maps are the next bounded struct field shapes. The
-// declaration keeps each field's source spelling and JSON name so every later stage builds the
-// concrete type the original declares.
+// Scalar slices and string-keyed scalar maps, including two collection layers, stay bounded
+// struct field shapes. The declaration keeps each field's source spelling and JSON name so every
+// later stage builds the concrete type the original declares.
 func TestParseStructsSupportsScalarSliceAndMapFields(t *testing.T) {
 	file := parseStructTestFile(t, `package p
 
@@ -37,6 +37,10 @@ type Row struct {
 	OctetsMap map[string]uint8
 	Strings   map[string]string
 	Bools     map[string]bool
+	Matrix    [][]int
+	Groups    map[string][]string
+	Rows      []map[string]bool
+	Lookup    map[string]map[string]int64
 	_         []string
 }
 `)
@@ -62,6 +66,10 @@ type Row struct {
 		{Name: "OctetsMap", JSONName: "OctetsMap", Type: "map[string]uint8"},
 		{Name: "Strings", JSONName: "Strings", Type: "map[string]string"},
 		{Name: "Bools", JSONName: "Bools", Type: "map[string]bool"},
+		{Name: "Matrix", JSONName: "Matrix", Type: "[][]int"},
+		{Name: "Groups", JSONName: "Groups", Type: "map[string][]string"},
+		{Name: "Rows", JSONName: "Rows", Type: "[]map[string]bool"},
+		{Name: "Lookup", JSONName: "Lookup", Type: "map[string]map[string]int64"},
 	}
 	if len(st.Fields) != len(want) {
 		t.Fatalf("fields = %+v, want %d", st.Fields, len(want))
@@ -79,11 +87,13 @@ func TestParseStructsBlocksUnsupportedCollectionFields(t *testing.T) {
 	}{
 		{"named-scalar", "ID ID"},
 		{"slice-of-named", "IDs []ID"},
-		{"nested-slice", "Matrix [][]int"},
+		{"deeper-slice", "Cube [][][]int"},
+		{"nested-byte-slice", "Encoded [][]byte"},
+		{"map-of-byte-slice", "EncodedByKey map[string][]uint8"},
 		{"fixed-array", "Fixed [3]int"},
 		{"unsupported-slice-element", "Floats []float64"},
 		{"non-string-map-key", "ByInt map[int]string"},
-		{"nested-map-value", "Nested map[string][]int"},
+		{"nested-map-key", "ByID map[string]map[int]string"},
 		{"map-of-named", "Named map[string]ID"},
 		{"unsupported-map-element", "Rates map[string]float64"},
 		{"nested-struct", "Inner Inner"},
@@ -102,7 +112,8 @@ type Row struct { `+c.field+` }
 			}
 			issue := set.Issue("Row")
 			if !strings.Contains(issue, "field "+strings.Fields(c.field)[0]+" of type") ||
-				!strings.Contains(issue, "named scalar and nested struct fields stay blocked") {
+				!strings.Contains(issue, "at most two collection layers") ||
+				!strings.Contains(issue, "deeper collections, nested byte slices, fixed arrays, named scalar and nested struct fields stay blocked") {
 				t.Errorf("Row issue = %q, want the field, its type, and the bounded-field rule", issue)
 			}
 		})

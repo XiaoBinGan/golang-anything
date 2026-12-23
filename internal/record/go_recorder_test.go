@@ -1838,6 +1838,50 @@ func TestGoCollectionStructLiteralsAndInputs(t *testing.T) {
 	}
 }
 
+// Two-layer fields keep concrete nested types in generated samples and --inputs literals. Null
+// inner and outer collections become typed nil values, as encoding/json decodes them.
+func TestGoNestedCollectionStructLiteralsAndInputs(t *testing.T) {
+	st := gotypes.Struct{Name: "Profile", Fields: []gotypes.Field{
+		{Name: "Matrix", JSONName: "Matrix", Type: "[][]int"},
+		{Name: "Groups", JSONName: "groups", Type: "map[string][]string"},
+		{Name: "Rows", JSONName: "Rows", Type: "[]map[string]bool"},
+		{Name: "Lookup", JSONName: "Lookup", Type: "map[string]map[string]int64"},
+		{Name: "Raw", JSONName: "Raw", Type: "[]byte"},
+	}}
+	structs := gotypes.Set{Structs: map[string]gotypes.Struct{"Profile": st}, Issues: map[string]string{}}
+	samples := goValuesFor("Profile", structs)
+	if len(samples) != 5 {
+		t.Fatalf("struct samples = %d, want 5", len(samples))
+	}
+	for _, sample := range samples {
+		lit, ok := goLiteralWithStructs(sample, "Profile", structs)
+		if !ok || !strings.HasPrefix(lit, "unit.Profile{Matrix: [][]int{") ||
+			!strings.Contains(lit, "Groups: map[string][]string{") ||
+			!strings.Contains(lit, "Rows: []map[string]bool{") ||
+			!strings.Contains(lit, "Lookup: map[string]map[string]int64{") {
+			t.Errorf("nested struct sample literal = %q, %v", lit, ok)
+		}
+	}
+	in := map[string]any{
+		"Matrix": []any{[]any{float64(1), float64(2)}, []any{}, nil},
+		"groups": map[string]any{"a": []any{"x", "y"}, "none": nil},
+		"Rows":   []any{map[string]any{"ok": true}},
+		"Lookup": map[string]any{"a": map[string]any{"n": float64(3)}},
+		"Raw":    "AQI=",
+	}
+	lit, ok := goInputLiteralWithStructs(in, "Profile", structs)
+	want := `unit.Profile{Matrix: [][]int{[]int{1, 2}, []int{}, []int(nil)}, Groups: map[string][]string{"a": []string{"x", "y"}, "none": []string(nil)}, Rows: []map[string]bool{map[string]bool{"ok": true}}, Lookup: map[string]map[string]int64{"a": map[string]int64{"n": int64(3)}}, Raw: []byte{1, 2}}`
+	if !ok || lit != want {
+		t.Errorf("nested struct input literal = %q, %v; want %q", lit, ok, want)
+	}
+	missing := map[string]any{"groups": map[string]any{}}
+	lit, ok = goInputLiteralWithStructs(missing, "Profile", structs)
+	want = `unit.Profile{Matrix: nil, Groups: map[string][]string{}, Rows: nil, Lookup: nil, Raw: nil}`
+	if !ok || lit != want {
+		t.Errorf("nested struct missing-field literal = %q, %v; want %q", lit, ok, want)
+	}
+}
+
 // Slice and map struct fields cross analyze -> scaffold -> record -> synth -> bridge -> build ->
 // gate. Missing or null collection fields stay nil, generated sample fields include concrete
 // slices/maps, and byte slices keep the base64 shape encoding/json writes inside a struct object.
@@ -2021,6 +2065,232 @@ func TestTypedCollectionStructSignaturesCompile(t *testing.T) {
 		"type Profile struct {",
 		`return Profile{Name: "Ada", Tags: []string{"a", "b"}, Counts: []int{1, 2}, Raw: []byte{0, 255}, Octets: []uint8{3, 4}, Flags: map[string]bool{"ok": true}, Levels: map[string]uint8{"low": 1}}, nil`,
 		`return Profile{Name: "empty", Tags: []string(nil), Counts: []int(nil), Raw: []byte(nil), Octets: []uint8(nil), Flags: map[string]bool(nil), Levels: map[string]uint8(nil)}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Nested scalar collection fields cross analyze -> scaffold -> record -> synth -> bridge -> build
+// -> gate. The fixture mixes slices of slices, maps of slices, slices of maps and maps of maps,
+// including null inner collections, so the generated literals and the JSON bridge are both tested.
+func TestGoNestedCollectionFieldsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gonestedstructs\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "reports", "reports.go"), `package reports
+
+import "errors"
+
+type Report struct {
+	Title   string `+"`json:\"title\"`"+`
+	Matrix  [][]int
+	Groups  map[string][]string
+	Rows    []map[string]bool
+	Lookup  map[string]map[string]int64
+}
+
+func Echo(r Report) Report { return r }
+
+func Current() Report {
+	return Report{
+		Title:  "Ada",
+		Matrix: [][]int{{1, 2}, {3}},
+		Groups: map[string][]string{"a": {"x", "y"}},
+		Rows:   []map[string]bool{{"ok": true}},
+		Lookup: map[string]map[string]int64{"a": {"n": 4}},
+	}
+}
+
+func Maybe(n int) Report {
+	if n < 0 {
+		return Report{Title: "empty"}
+	}
+	return Report{
+		Title:  "filled",
+		Matrix: [][]int{nil, {n}},
+		Groups: map[string][]string{"none": nil, "n": {"v"}},
+		Rows:   []map[string]bool{nil, {"yes": n > 0}},
+		Lookup: map[string]map[string]int64{"a": nil, "b": {"n": int64(n)}},
+	}
+}
+
+func Normalize(r Report) Report {
+	if r.Matrix == nil {
+		r.Matrix = [][]int{}
+	}
+	r.Matrix = append(r.Matrix, []int{len(r.Title)})
+	if r.Groups == nil {
+		r.Groups = map[string][]string{}
+	}
+	r.Groups["seen"] = append(r.Groups["seen"], r.Title)
+	return r
+}
+
+func Fail(r Report) (Report, error) {
+	if len(r.Matrix) == 0 {
+		return Report{}, errors.New("empty")
+	}
+	return r, nil
+}
+`)
+	unit := findGoUnit(t, root, "reports")
+	if unit.Bridgeable != 5 {
+		t.Fatalf("nested-field struct fixture bridgeable = %d, want 5: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("nested-field struct function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "reports-go")
+	cratePath := "example.com/gonestedstructs/go-ports/reports-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Report struct {",
+		"Title  string `json:\"title\"`",
+		"Matrix [][]int",
+		"Groups map[string][]string",
+		"Rows   []map[string]bool",
+		"Lookup map[string]map[string]int64",
+		"func Echo(r Report) Report {",
+		"func Maybe(n int) Report {",
+		"typed, ok := v.(Report)",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"name":"Matrix","json":"Matrix","type":"[][]int"}`,
+		`{"name":"Groups","json":"Groups","type":"map[string][]string"}`,
+		`{"name":"Rows","json":"Rows","type":"[]map[string]bool"}`,
+		`{"name":"Lookup","json":"Lookup","type":"map[string]map[string]int64"}`,
+	} {
+		if !strings.Contains(string(manifest), want) {
+			t.Errorf("manifest is missing %q:\n%s", want, manifest)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_nested_struct_compile_test.go"), `package port
+
+import "testing"
+
+func TestTypedNestedStructSignaturesCompile(t *testing.T) {
+	var _ func(Report) Report = Echo
+	var _ func() Report = Current
+	var _ func(int) Report = Maybe
+	var _ func(Report) Report = Normalize
+	var _ func(Report) (Report, error) = Fail
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Echo","args":[{"title":"Ada","Matrix":[[1,2],[],null],"Groups":{"a":["x","y"],"none":null},"Rows":[{"ok":true}],"Lookup":{"a":{"n":4}}}]}`,
+		`{"fn":"Echo","args":[{"title":"Min"}]}`,
+		`{"fn":"Maybe","args":[-1]}`,
+		`{"fn":"Maybe","args":[2]}`,
+		`{"fn":"Normalize","args":[{"title":"Lin","Matrix":null,"Groups":null,"Rows":null,"Lookup":null}]}`,
+		`{"fn":"Fail","args":[{"title":"NoMatrix","Matrix":[]}]}`,
+		`{"fn":"Fail","args":[{"title":"HasMatrix","Matrix":[[1]]}]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 5 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		raw, _ := json.Marshal(c.Ok)
+		var okObj map[string]any
+		_ = json.Unmarshal(raw, &okObj)
+		matrix, _ := okObj["Matrix"].([]any)
+		groups, _ := okObj["Groups"].(map[string]any)
+		switch {
+		case c.Fn == "Echo" && c.Err == "" && okObj["title"] == "Ada" &&
+			len(matrix) == 3 && matrix[2] == nil && groups["none"] == nil:
+			seen["Echo-nested-null-value"] = true
+		case c.Fn == "Echo" && c.Err == "" && okObj["title"] == "Min" && okObj["Matrix"] == nil && okObj["Groups"] == nil:
+			seen["Echo-missing-fields-nil"] = true
+		case c.Fn == "Maybe" && c.Err == "" && okObj["title"] == "empty" && len(matrix) == 0:
+			seen["Maybe-empty-value"] = true
+		case c.Fn == "Maybe" && c.Err == "" && okObj["title"] == "filled" && len(matrix) == 2 && matrix[0] == nil:
+			seen["Maybe-nested-null-value"] = true
+		case c.Fn == "Normalize" && c.Err == "" && okObj["title"] == "Lin" && len(matrix) == 1:
+			seen["Normalize-created-value"] = true
+		case c.Fn == "Fail" && c.Err == "empty":
+			seen["Fail-error"] = true
+		}
+	}
+	for _, want := range []string{"Echo-nested-null-value", "Echo-missing-fields-nil", "Maybe-empty-value", "Maybe-nested-null-value", "Normalize-created-value", "Fail-error"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 5 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Report struct {",
+		`return Report{Title: "Ada", Matrix: [][]int{[]int{1, 2}, []int{3}}, Groups: map[string][]string{"a": []string{"x", "y"}}, Rows: []map[string]bool{map[string]bool{"ok": true}}, Lookup: map[string]map[string]int64{"a": map[string]int64{"n": 4}}}, nil`,
+		`return Report{Title: "empty", Matrix: [][]int(nil), Groups: map[string][]string(nil), Rows: []map[string]bool(nil), Lookup: map[string]map[string]int64(nil)}, nil`,
+		`return Report{Title: "filled", Matrix: [][]int{[]int(nil), []int{2}}, Groups: map[string][]string{"n": []string{"v"}, "none": []string(nil)}, Rows: []map[string]bool{map[string]bool(nil), map[string]bool{"yes": true}}, Lookup: map[string]map[string]int64{"a": map[string]int64(nil), "b": map[string]int64{"n": 2}}}, nil`,
 	} {
 		if !strings.Contains(string(synthSource), want) {
 			t.Errorf("synth did not emit %q:\n%s", want, synthSource)

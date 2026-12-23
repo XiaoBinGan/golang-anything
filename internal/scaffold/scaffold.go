@@ -406,7 +406,7 @@ type goSignature struct {
 	// Named maps same-file defined scalar types to the scalar they wrap. It is set only for names
 	// the generated port can declare without colliding with its fixed helpers.
 	Named map[string]string
-	// Structs are the same-file scalar-field structs this signature may name. Their declarations
+	// Structs are the same-file bounded-field structs this signature may name. Their declarations
 	// are rendered into the scaffold so the native stubs compile.
 	Structs gotypes.Set
 }
