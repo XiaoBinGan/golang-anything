@@ -13,6 +13,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/synth"
 )
@@ -1561,5 +1562,242 @@ func TestTypedNamedSignaturesCompile(t *testing.T) {
 	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
 		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
 			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Same-file scalar-field structs cross the bridge as JSON objects. Native signatures and
+// scaffolded types keep the source spelling, the recorder constructs package-qualified struct
+// literals, synth returns concrete struct values, and the generic driver proves them through gate.
+// Slice/map fields, embedded fields, unexported fields, tag options and custom codecs stay blocked.
+func TestGoStructsAnalyzeScaffoldRecordSynthBuildGate(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/gostructs\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "people", "people.go"), `package people
+
+import "errors"
+
+type Profile struct {
+	Name   string
+	Age    int
+	Active bool
+	Score  int64
+	Level  uint8
+	Alias  string `+"`json:\"alias_name\"`"+`
+}
+
+func Echo(p Profile) Profile { return p }
+
+func Birthday(p Profile) Profile {
+	p.Age++
+	p.Score += 10
+	return p
+}
+
+func Rename(p Profile) (Profile, error) {
+	if p.Name == "" {
+		return Profile{}, errors.New("empty")
+	}
+	p.Name = p.Alias + p.Name
+	return p, nil
+}
+
+func Current() Profile {
+	return Profile{Name: "Ada", Age: 36, Active: true, Score: 42, Level: 7, Alias: "ada"}
+}
+
+func Adjust(p Profile, delta int64) Profile {
+	p.Score += delta
+	return p
+}
+`)
+	unit := findGoUnit(t, root, "people")
+	if unit.Bridgeable != 5 {
+		t.Fatalf("struct fixture bridgeable = %d, want 5: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("struct function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "people-go")
+	cratePath := "example.com/gostructs/go-ports/people-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Profile struct {",
+		"Name   string",
+		"Age    int",
+		"Active bool",
+		"Score  int64",
+		"Level  uint8",
+		"Alias  string `json:\"alias_name\"`",
+		"func Echo(p Profile) Profile {",
+		"func Birthday(p Profile) Profile {",
+		"func Rename(p Profile) (Profile, error) {",
+		"func Current() Profile {",
+		"func Adjust(p Profile, delta int64) Profile {",
+		"return Profile{}, err",
+		"typed, ok := v.(Profile)",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(crate, "golang-anything.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), `"go_structs": {"Profile":[{"name":"Name","json":"Name","type":"string"},{"name":"Age","json":"Age","type":"int"},{"name":"Active","json":"Active","type":"bool"},{"name":"Score","json":"Score","type":"int64"},{"name":"Level","json":"Level","type":"uint8"},{"name":"Alias","json":"alias_name","type":"string"}]}`) {
+		t.Errorf("manifest is missing deterministic go_structs:\n%s", manifest)
+	}
+	goBuildTest(t, crate, "build", ".")
+	writeGoFile(t, filepath.Join(crate, "typed_struct_compile_test.go"), `package port
+
+import "testing"
+
+func TestTypedStructSignaturesCompile(t *testing.T) {
+	var _ func(Profile) Profile = Echo
+	var _ func(Profile) Profile = Birthday
+	var _ func(Profile) (Profile, error) = Rename
+	var _ func() Profile = Current
+	var _ func(Profile, int64) Profile = Adjust
+}
+`)
+	goBuildTest(t, crate, "test", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"Echo","args":[{"Name":"Ada","Age":36,"Active":true,"Score":42,"Level":7,"alias_name":"ada"}]}`,
+		`{"fn":"Echo","args":[{"Name":"","Age":-5,"Active":false,"Score":0,"Level":0,"alias_name":""}]}`,
+		`{"fn":"Birthday","args":[{"Name":"Lin","Age":30,"Active":true,"Score":5,"Level":2,"alias_name":"lin"}]}`,
+		`{"fn":"Rename","args":[{"Name":"Ada","Age":36,"Active":true,"Score":42,"Level":7,"alias_name":"ada-"}]}`,
+		`{"fn":"Rename","args":[{"Name":"","Age":0,"Active":false,"Score":0,"Level":0,"alias_name":""}]}`,
+		`{"fn":"Adjust","args":[{"Name":"Ada","Age":36,"Active":true,"Score":42,"Level":7,"alias_name":"ada"},8]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 5 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		raw, _ := json.Marshal(c.Ok)
+		var okObj map[string]any
+		_ = json.Unmarshal(raw, &okObj)
+		switch {
+		case c.Fn == "Echo" && len(c.Args) == 1 && c.Err == "" && okObj["alias_name"] == "ada" && okObj["Age"] == float64(36):
+			seen["Echo-value"] = true
+		case c.Fn == "Birthday" && c.Err == "" && okObj["Age"] == float64(31) && okObj["Score"] == float64(15):
+			seen["Birthday-value"] = true
+		case c.Fn == "Rename" && c.Err == "" && okObj["Name"] == "ada-Ada":
+			seen["Rename-value"] = true
+		case c.Fn == "Rename" && c.Err == "empty":
+			seen["Rename-error"] = true
+		case c.Fn == "Adjust" && c.Err == "" && okObj["Score"] == float64(50):
+			seen["Adjust-value"] = true
+		case c.Fn == "Current" && c.Err == "" && okObj["Name"] == "Ada" && okObj["alias_name"] == "ada":
+			seen["Current-value"] = true
+		}
+	}
+	for _, want := range []string{"Echo-value", "Birthday-value", "Rename-value", "Rename-error", "Adjust-value", "Current-value"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 5 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"type Profile struct {",
+		"Alias  string `json:\"alias_name\"`",
+		`return Profile{Name: "ada-Ada", Age: 36, Active: true, Score: 42, Level: 7, Alias: "ada-"}, nil`,
+		`return Profile{Name: "Ada", Age: 36, Active: true, Score: 42, Level: 7, Alias: "ada"}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth did not emit %q:\n%s", want, synthSource)
+		}
+	}
+
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
+// Struct samples become package-qualified composite literals, and --inputs reads JSON field names.
+// Missing fields take their Go zero value; an unknown key is refused instead of silently dropped.
+func TestGoStructLiteralsAndInputs(t *testing.T) {
+	st := gotypes.Struct{Name: "Profile", Fields: []gotypes.Field{
+		{Name: "Name", JSONName: "Name", Type: "string"},
+		{Name: "Age", JSONName: "Age", Type: "int"},
+		{Name: "Score", JSONName: "Score", Type: "int64"},
+		{Name: "Level", JSONName: "Level", Type: "uint8"},
+		{Name: "Active", JSONName: "Active", Type: "bool"},
+		{Name: "Alias", JSONName: "alias_name", Type: "string"},
+	}}
+	structs := gotypes.Set{Structs: map[string]gotypes.Struct{"Profile": st}, Issues: map[string]string{}}
+	samples := goValuesFor("Profile", structs)
+	if len(samples) != 5 {
+		t.Fatalf("struct samples = %d, want 5", len(samples))
+	}
+	for _, sample := range samples {
+		lit, ok := goLiteralWithStructs(sample, "Profile", structs)
+		if !ok || !strings.HasPrefix(lit, "unit.Profile{Name: ") || !strings.Contains(lit, "Alias: ") {
+			t.Errorf("struct sample literal = %q, %v", lit, ok)
+		}
+	}
+	in := map[string]any{"Name": "Ada", "alias_name": "ada"}
+	lit, ok := goInputLiteralWithStructs(in, "Profile", structs)
+	want := `unit.Profile{Name: "Ada", Age: int(0), Score: int64(0), Level: uint8(0), Active: false, Alias: "ada"}`
+	if !ok || lit != want {
+		t.Errorf("struct input literal = %q, %v; want %q", lit, ok, want)
+	}
+	bad := map[string]any{"Name": "Ada", "unknown": true}
+	if lit, ok := goInputLiteralWithStructs(bad, "Profile", structs); ok {
+		t.Errorf("unknown struct field was accepted: %q", lit)
 	}
 }

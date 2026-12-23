@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -224,6 +225,59 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 	for _, unsupported := range []string{"[][]int", "[]float64", "[]float32", "[2]int", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("slice spelling %q was accepted", unsupported)
+		}
+	}
+}
+
+// A bounded struct keeps its source spelling in the typed entry point. The stub asserts the struct
+// value from the generic wrapper, and the scaffold renders the declaration with its JSON tag so a
+// table-returned value marshals like the original.
+func TestGoTypedStubAcceptsBoundedStructs(t *testing.T) {
+	st := gotypes.Struct{Name: "Profile", Fields: []gotypes.Field{
+		{Name: "Name", JSONName: "Name", Type: "string"},
+		{Name: "Age", JSONName: "Age", Type: "int"},
+		{Name: "Alias", JSONName: "alias_name", Type: "string"},
+	}}
+	structs := gotypes.Set{Structs: map[string]gotypes.Struct{"Profile": st}, Issues: map[string]string{}}
+	e := analyze.Export{
+		Name:    "Echo",
+		Params:  []ts.Param{{Name: "p", Type: "Profile"}},
+		Returns: "Profile",
+	}
+	sig := goSignature{
+		Params:            []goSignatureParam{{Name: "p", Type: "Profile", Underlying: "Profile"}},
+		Returns:           "Profile",
+		ReturnsUnderlying: "Profile",
+		ReturnsError:      true,
+		HasResult:         true,
+		Valid:             true,
+		Structs:           structs,
+	}
+	got := goTypedStub(e, sig, true, "portEcho")
+	for _, want := range []string{
+		"func Echo(p Profile) (Profile, error) {",
+		"portEcho([]any{p})",
+		"return Profile{}, err",
+		"typed, ok := v.(Profile)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goTypedStub is missing %q:\n%s", want, got)
+		}
+	}
+	if !goSignatureNativeParam(sig, "Profile") || !goSignatureNativeResult(sig, "Profile") {
+		t.Error("a declared struct was refused as a native parameter or result")
+	}
+	if goSignatureNativeParam(sig, "Unknown") {
+		t.Error("an undeclared struct was accepted")
+	}
+	decls := goStructTypeDecls(map[string]goSignature{"Echo": sig})
+	if len(decls) != 1 || decls[0].Name != "Profile" {
+		t.Fatalf("struct declarations = %+v", decls)
+	}
+	decl := goStructDeclSource(decls[0])
+	for _, want := range []string{"type Profile struct {", "Name string", "Age int", "Alias string `json:\"alias_name\"`"} {
+		if !strings.Contains(decl, want) {
+			t.Errorf("struct declaration lacks %q:\n%s", want, decl)
 		}
 	}
 }

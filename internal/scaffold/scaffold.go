@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 )
 
 // Options is one scaffold run.
@@ -111,6 +112,9 @@ var Registry = map[string]Fn{
 	for _, decl := range goNamedTypeDecls(goSigs) {
 		fmt.Fprintf(&buf, "type %s %s\n\n", decl.name, decl.underlying)
 	}
+	for _, st := range goStructTypeDecls(goSigs) {
+		buf.WriteString(goStructDeclSource(st))
+	}
 	for i, e := range opts.Unit.Exports {
 		gname := names[i]
 		if e.Blocked != "" {
@@ -166,15 +170,27 @@ func %s(args []any) (any, error) {
 		}
 		goTypes = fmt.Sprintf(",\n  \"go_types\": {%s}", strings.Join(parts, ","))
 	}
+	goStructs := ""
+	if decls := goStructTypeDecls(goSigs); len(decls) > 0 {
+		parts := make([]string, len(decls))
+		for i, st := range decls {
+			fields := make([]string, len(st.Fields))
+			for j, field := range st.Fields {
+				fields[j] = fmt.Sprintf(`{"name":%q,"json":%q,"type":%q}`, field.Name, field.JSONName, field.Type)
+			}
+			parts[i] = fmt.Sprintf("%q:[%s]", st.Name, strings.Join(fields, ","))
+		}
+		goStructs = fmt.Sprintf(",\n  \"go_structs\": {%s}", strings.Join(parts, ","))
+	}
 	manifest := fmt.Sprintf(`{
   "schema": "golang-anything/port@1",
   "unit": %q,
   "crate": %q,
   "files": [%s],
   "exports": [%s],
-  "wire": "json"%s
+  "wire": "json"%s%s
 }
-`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports, goSigs), goTypes)
+`, opts.Unit.ID, opts.Crate, quoteList(opts.Unit.Files), exportList(opts.Unit.Exports, goSigs), goTypes, goStructs)
 	manifestPath := filepath.Join(opts.CrateDir, "golang-anything.json")
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
 		return nil, err
@@ -390,6 +406,9 @@ type goSignature struct {
 	// Named maps same-file defined scalar types to the scalar they wrap. It is set only for names
 	// the generated port can declare without colliding with its fixed helpers.
 	Named map[string]string
+	// Structs are the same-file scalar-field structs this signature may name. Their declarations
+	// are rendered into the scaffold so the native stubs compile.
+	Structs gotypes.Set
 }
 
 type goSignatureParam struct {
@@ -419,12 +438,13 @@ func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSigna
 			continue
 		}
 		named := scaffoldNamedTypes(file)
+		structs := gotypes.ParseStructs(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 				continue
 			}
-			out[fn.Name.Name] = scaffoldGoSignatureOf(fn, named)
+			out[fn.Name.Name] = scaffoldGoSignatureOf(fn, named, structs)
 		}
 	}
 	if len(out) == 0 {
@@ -433,7 +453,7 @@ func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSigna
 	return out
 }
 
-func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string) goSignature {
+func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string, structs gotypes.Set) goSignature {
 	sig := goSignature{Valid: true}
 	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
 		sig.Valid = false
@@ -484,6 +504,7 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string) goSignatur
 		sig.Valid = false
 	}
 	sig.Named = named
+	sig.Structs = structs
 	return sig
 }
 
@@ -651,12 +672,18 @@ func goSignatureNativeParam(sig goSignature, t string) bool {
 	if underlying := sig.Named[t]; underlying != "" {
 		return goNativeScalar(underlying)
 	}
+	if sig.Structs.Supports(t) {
+		return true
+	}
 	return goNativeParam(t)
 }
 
 func goSignatureNativeResult(sig goSignature, t string) bool {
 	if underlying := sig.Named[t]; underlying != "" {
 		return goNativeScalar(underlying)
+	}
+	if sig.Structs.Supports(t) {
+		return true
 	}
 	return goNativeResult(t)
 }
@@ -667,7 +694,56 @@ func goSignatureZero(sig goSignature, t string) string {
 	if underlying := sig.Named[t]; underlying != "" {
 		return t + "(" + goNativeZero(underlying) + ")"
 	}
+	if sig.Structs.Supports(t) {
+		return t + "{}"
+	}
 	return goNativeZero(t)
+}
+
+// goStructTypeDecls gathers the bounded structs referenced by this unit, ordered by name so the
+// scaffold and manifest are byte-stable. Struct declarations that collide with generated helpers
+// were already refused by gotypes.
+func goStructTypeDecls(goSigs map[string]goSignature) []gotypes.Struct {
+	seen := map[string]gotypes.Struct{}
+	for _, sig := range goSigs {
+		for name, st := range sig.Structs.Structs {
+			if goPortReserved[name] {
+				continue
+			}
+			seen[name] = st
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]gotypes.Struct, 0, len(names))
+	for _, name := range names {
+		out = append(out, seen[name])
+	}
+	return out
+}
+
+// goStructDeclSource writes the native type the typed stub needs. Renamed JSON keys keep their
+// tags, because the same declaration is what a generated table returns to the driver.
+func goStructDeclSource(st gotypes.Struct) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "type %s struct {\n", st.Name)
+	for _, field := range st.Fields {
+		fmt.Fprintf(&b, "\t%s %s", field.Name, field.Type)
+		if field.JSONName != field.Name {
+			tag := "json:" + strconv.Quote(field.JSONName)
+			if !strings.ContainsAny(tag, "`\n\r") {
+				b.WriteString(" `" + tag + "`")
+			} else {
+				b.WriteString(" " + strconv.Quote(tag))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("}\n\n")
+	return b.String()
 }
 
 type goNamedTypeDecl struct {

@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 	"github.com/XiaoBinGan/golang-anything/internal/translate"
 )
 
@@ -93,9 +94,10 @@ func Generate(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	var manifest struct {
-		Unit    string            `json:"unit"`
-		Exports []Entry           `json:"exports"`
-		GoTypes map[string]string `json:"go_types"`
+		Unit      string                     `json:"unit"`
+		Exports   []Entry                    `json:"exports"`
+		GoTypes   map[string]string          `json:"go_types"`
+		GoStructs map[string][]gotypes.Field `json:"go_structs"`
 	}
 	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
 		return Result{}, err
@@ -106,6 +108,10 @@ func Generate(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("no cases to generate from: %w", err)
 	}
 	namedTypes := manifest.GoTypes
+	structTypes := map[string]gotypes.Struct{}
+	for name, fields := range manifest.GoStructs {
+		structTypes[name] = gotypes.Struct{Name: name, Fields: fields}
+	}
 	byFn := map[string][]Case{}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -179,7 +185,7 @@ func Generate(opts Options) (Result, error) {
 			out.Skipped = append(out.Skipped, Skip{e.Name, fmt.Sprintf("%d cases is past the %d-case table limit: a lookup of that size is not a port", len(cases), maxTabled)})
 			continue
 		}
-		body, skip, err = table(e, cases, namedTypes)
+		body, skip, err = table(e, cases, namedTypes, structTypes)
 		if err != nil {
 			return Result{}, err
 		}
@@ -228,6 +234,16 @@ func Generate(opts Options) (Result, error) {
 			if strings.Contains(it.code, "math.") {
 				imports["math"] = true
 			}
+		}
+	}
+	if len(structTypes) > 0 {
+		names := make([]string, 0, len(structTypes))
+		for name := range structTypes {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			helpers = append(helpers, goStructDeclSource(structTypes[name]))
 		}
 	}
 	if len(namedTypes) > 0 {
@@ -340,7 +356,7 @@ func sourceWrapper(e Entry, fn translate.Func) string {
 }
 
 // table writes one export: a switch over the calls, and an error for anything else.
-func table(e Entry, cases []Case, namedTypes map[string]string) (string, string, error) {
+func table(e Entry, cases []Case, namedTypes map[string]string, structTypes map[string]gotypes.Struct) (string, string, error) {
 	var b strings.Builder
 	nargs := len(e.Params)
 	fn := ident(e.Name)
@@ -358,7 +374,7 @@ func table(e Entry, cases []Case, namedTypes map[string]string) (string, string,
 		b.WriteString("\tswitch {\n")
 	}
 	for _, c := range cases {
-		answer, reason := literal(c.OK, c.Error, e.Returns, namedTypes)
+		answer, reason := literal(c.OK, c.Error, e.Returns, namedTypes, structTypes)
 		if answer == "" && c.Error == "" {
 			trimmed := strings.TrimSpace(string(c.OK))
 			if (trimmed == "" || trimmed == "null") && (e.Returns == "error" || e.ReturnsError != nil) {
@@ -398,7 +414,7 @@ func statement(answer string) string {
 }
 
 // literal turns a recorded answer into a Go expression, or explains why it cannot be one.
-func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[string]string) (string, string) {
+func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[string]string, structTypes map[string]gotypes.Struct) (string, string) {
 	if recordedErr != "" {
 		// An error is a behaviour too, and gate compares it. The recorded text is the whole contract here.
 		b, _ := json.Marshal(recordedErr)
@@ -429,6 +445,13 @@ func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[str
 			return "", why
 		}
 		return returns + "(" + lit + ")", ""
+	}
+	if st, declared := structTypes[returns]; declared {
+		body, why := goStructResult(v, st)
+		if why != "" {
+			return "", why
+		}
+		return returns + "{" + body + "}", ""
 	}
 	return goResultValue(v, returns)
 }
@@ -498,6 +521,50 @@ func goResultValue(v any, returns string) (string, string) {
 		parts = append(parts, fmt.Sprintf("%q: %s", k, lit))
 	}
 	return "map[string]" + elem + "{" + strings.Join(parts, ", ") + "}", ""
+}
+
+// goStructResult writes the body of a concrete struct literal from a recorded JSON object. Every
+// field is required because omitempty is outside the bounded struct shape; unknown keys are refused
+// so a renamed tag cannot silently lose a value. Field order follows the original declaration.
+func goStructResult(v any, st gotypes.Struct) (string, string) {
+	obj, ok := v.(map[string]any)
+	if !ok || len(obj) != len(st.Fields) {
+		return "", fmt.Sprintf("its answer is not a JSON object with exactly the fields of %s", st.Name)
+	}
+	parts := make([]string, len(st.Fields))
+	for i, field := range st.Fields {
+		raw, present := obj[field.JSONName]
+		if !present {
+			return "", fmt.Sprintf("its answer for %s lacks field %s", st.Name, field.JSONName)
+		}
+		lit, why := goSliceResultElem(raw, field.Type)
+		if lit == "" {
+			return "", fmt.Sprintf("its answer for %s field %s: %s", st.Name, field.Name, why)
+		}
+		parts[i] = field.Name + ": " + lit
+	}
+	return strings.Join(parts, ", "), ""
+}
+
+// goStructDeclSource writes the port's declaration for a supported struct. A renamed JSON key keeps
+// its tag so a value synthesized for the table marshals to the object the original returned.
+func goStructDeclSource(st gotypes.Struct) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "type %s struct {\n", st.Name)
+	for _, field := range st.Fields {
+		fmt.Fprintf(&b, "\t%s %s", field.Name, field.Type)
+		if field.JSONName != field.Name {
+			tag := "json:" + strconv.Quote(field.JSONName)
+			if !strings.ContainsAny(tag, "`\n\r") {
+				b.WriteString(" `" + tag + "`")
+			} else {
+				b.WriteString(" " + strconv.Quote(tag))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("}\n\n")
+	return b.String()
 }
 
 // goSliceResultElem writes one recorded slice element using only values the concrete element type

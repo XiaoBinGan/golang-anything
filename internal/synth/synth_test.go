@@ -347,3 +347,38 @@ func TestGoSliceResultElementsKeepTheirTypesAndRange(t *testing.T) {
 		}
 	}
 }
+
+// A supported struct result is synthesized as a concrete struct literal, not map[string]any. The
+// manifest's field table drives both the local declaration (with its JSON tag) and the literal body.
+func TestGenerateGoStructResultsAndDeclarations(t *testing.T) {
+	manifest := `{"unit":"people","exports":[{"name":"Current","params":[],"returns":"Profile"}],
+	"go_structs":{"Profile":[
+		{"name":"Name","json":"Name","type":"string"},
+		{"name":"Age","json":"Age","type":"int"},
+		{"name":"Alias","json":"alias_name","type":"string"}
+	]}}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Current","args":[],"ok":{"Name":"Ada","Age":36,"alias_name":"ada"}}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 1 || res.Generated[0] != "Current" {
+		t.Fatalf("generated %v, skipped %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		"type Profile struct {",
+		"Alias string `json:\"alias_name\"`",
+		`return Profile{Name: "Ada", Age: 36, Alias: "ada"}, nil`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated struct table is missing %q:\n%s", want, src)
+		}
+	}
+}

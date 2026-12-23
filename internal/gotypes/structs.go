@@ -1,0 +1,217 @@
+// Package gotypes holds the bounded Go type shapes that cross the JSON bridge. The analyzer, the
+// recorder and the scaffold all read the same declaration rules here, so a type one stage accepts
+// cannot become a later stage's surprise.
+package gotypes
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+// Field is one exported field of a supported struct. JSONName is the name encoding/json writes:
+// the field name, or the name part of a `json:"name"` tag. Field tags with options are refused.
+type Field struct {
+	Name     string `json:"name"`
+	JSONName string `json:"json"`
+	Type     string `json:"type"`
+}
+
+// Struct is one exported, non-generic, same-file defined struct.
+type Struct struct {
+	Name   string  `json:"name"`
+	Fields []Field `json:"fields"`
+}
+
+// Set is the struct declarations one Go source file makes available to its exported functions.
+// Issues holds the first reason a declaration of that name stays outside the bounded chunk.
+type Set struct {
+	Structs map[string]Struct
+	Issues  map[string]string
+}
+
+// Supports reports whether name is a declared struct this file can carry.
+func (s Set) Supports(name string) bool {
+	_, ok := s.Structs[name]
+	return ok
+}
+
+// Issue returns why a struct declaration is refused, or "" when the name is not a refused struct.
+func (s Set) Issue(name string) string {
+	return s.Issues[name]
+}
+
+// ParseStructs reads the exported struct declarations in one file. The supported shape is
+// deliberately small: direct exported fields whose types are int, int64, uint8, byte, string or
+// bool. Renamed JSON tags are preserved; embedded fields, options such as omitempty/string,
+// json:"-", unexported fields, duplicates, generics, aliases and custom codecs stay blocked.
+func ParseStructs(file *ast.File) Set {
+	out := Set{Structs: map[string]Struct{}, Issues: map[string]string{}}
+	if file == nil {
+		return out
+	}
+	custom := customCodecTypes(file)
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, item := range gen.Specs {
+			spec, ok := item.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) {
+				continue
+			}
+			st, ok := unparen(spec.Type).(*ast.StructType)
+			if !ok {
+				continue
+			}
+			name := spec.Name.Name
+			if reservedPortNames[name] {
+				out.Issues[name] = "struct " + name + " collides with a fixed identifier in the generated Go port"
+				continue
+			}
+			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
+				out.Issues[name] = "struct " + name + " is generic: P0 carries concrete structs only"
+				continue
+			}
+			if custom[name] {
+				out.Issues[name] = "struct " + name + " declares a custom JSON/text codec: its wire shape is not the plain struct"
+				continue
+			}
+			fields, issue := structFields(name, st)
+			if issue != "" {
+				out.Issues[name] = issue
+				continue
+			}
+			out.Structs[name] = Struct{Name: name, Fields: fields}
+		}
+	}
+	return out
+}
+
+// reservedPortNames are identifiers every generated port defines. A struct with one of these names
+// cannot be declared beside them, so it stays blocked from the analyzer onward.
+var reservedPortNames = map[string]bool{
+	"Fn": true, "Registry": true, "DecodeArgs": true, "UTF16": true, "AbortSignal": true, "Text": true,
+}
+
+func structFields(typeName string, st *ast.StructType) ([]Field, string) {
+	var out []Field
+	if st == nil || st.Fields == nil {
+		return out, ""
+	}
+	seen := map[string]bool{}
+	for _, field := range st.Fields.List {
+		if len(field.Names) == 0 {
+			return nil, "struct " + typeName + " has an embedded field: P0 carries direct exported scalar fields only"
+		}
+		jsonName, issue := fieldJSONName(field)
+		if issue != "" {
+			return nil, "struct " + typeName + " " + issue
+		}
+		typ, ok := unparen(field.Type).(*ast.Ident)
+		if !ok || !scalarField(typ.Name) {
+			return nil, "struct " + typeName + " has field " + field.Names[0].Name + " of type " + exprString(field.Type) +
+				": struct fields carry predeclared int, int64, uint8, byte, string or bool only"
+		}
+		for _, name := range field.Names {
+			if name.Name == "_" {
+				continue
+			}
+			if !ast.IsExported(name.Name) {
+				return nil, "struct " + typeName + " has unexported field " + name.Name +
+					": JSON cannot carry it"
+			}
+			key := jsonName
+			if key == "" {
+				key = name.Name
+			}
+			if seen[key] {
+				return nil, "struct " + typeName + " has two fields with JSON name " + key +
+					": encoding/json drops both"
+			}
+			seen[key] = true
+			out = append(out, Field{Name: name.Name, JSONName: key, Type: typ.Name})
+		}
+	}
+	return out, ""
+}
+
+// fieldJSONName reads one field's JSON tag. An empty result keeps the field name. A json tag may
+// rename the field, but options (omitempty, string, ...) and "-" are outside this bounded chunk.
+func fieldJSONName(field *ast.Field) (string, string) {
+	if field.Tag == nil {
+		return "", ""
+	}
+	tag, err := strconv.Unquote(field.Tag.Value)
+	if err != nil {
+		return "", "has a field tag that is not a Go string literal"
+	}
+	value, ok := reflect.StructTag(tag).Lookup("json")
+	if !ok {
+		return "", ""
+	}
+	parts := strings.Split(value, ",")
+	name := parts[0]
+	if name == "-" {
+		return "", "has a field tagged json:\"-\": JSON cannot carry it"
+	}
+	for _, option := range parts[1:] {
+		if option != "" {
+			return "", "has a field with json tag option " + strconv.Quote(option) +
+				": P0 carries a renamed JSON key only"
+		}
+	}
+	return name, ""
+}
+
+func scalarField(t string) bool {
+	switch t {
+	case "int", "int64", "uint8", "byte", "string", "bool":
+		return true
+	}
+	return false
+}
+
+func customCodecTypes(file *ast.File) map[string]bool {
+	out := map[string]bool{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || fn.Name == nil || len(fn.Recv.List) == 0 {
+			continue
+		}
+		switch fn.Name.Name {
+		case "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText":
+		default:
+			continue
+		}
+		recv := unparen(fn.Recv.List[0].Type)
+		if ptr, ok := recv.(*ast.StarExpr); ok {
+			recv = unparen(ptr.X)
+		}
+		if id, ok := recv.(*ast.Ident); ok {
+			out[id.Name] = true
+		}
+	}
+	return out
+}
+
+func unparen(expr ast.Expr) ast.Expr {
+	for {
+		p, ok := expr.(*ast.ParenExpr)
+		if !ok {
+			return expr
+		}
+		expr = p.X
+	}
+}
+
+func exprString(expr ast.Expr) string {
+	if expr == nil {
+		return "any"
+	}
+	return types.ExprString(expr)
+}

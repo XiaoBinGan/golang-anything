@@ -19,6 +19,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
 )
 
@@ -32,6 +33,9 @@ type goSignature struct {
 	ReturnsError      bool
 	HasResult         bool
 	Valid             bool
+	// Structs are the same-file scalar-field structs this function may use. The recorder builds
+	// their sample values and qualified composite literals from these fields.
+	Structs gotypes.Set
 }
 
 // goSignatureParam keeps the source spelling and the scalar it crosses as. They differ only for
@@ -101,12 +105,13 @@ func goSignatures(root string, files []string) (map[string]goSignature, error) {
 			return nil, fmt.Errorf("parsing Go source %s: %w", rel, parseErr)
 		}
 		named := goSignatureNamedTypes(file)
+		structs := gotypes.ParseStructs(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 				continue
 			}
-			out[fn.Name.Name] = goSignatureOf(fn, named)
+			out[fn.Name.Name] = goSignatureOf(fn, named, structs)
 		}
 	}
 	return out, nil
@@ -120,8 +125,8 @@ func goSignatureForUnit(crateDir string, unit analyze.Unit) (map[string]goSignat
 	return goSignatures(root, unit.Files)
 }
 
-func goSignatureOf(fn *ast.FuncDecl, named map[string]string) goSignature {
-	sig := goSignature{Valid: true}
+func goSignatureOf(fn *ast.FuncDecl, named map[string]string, structs gotypes.Set) goSignature {
+	sig := goSignature{Valid: true, Structs: structs}
 	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
 		sig.Valid = false
 	}
@@ -533,8 +538,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "golang-anything: Go function %s uses a type spelling the recorder cannot write; it is skipped\n", name)
 			continue
 		}
-		for _, args := range goPlanCalls(underlyings) {
-			lits, ok := goSignatureLiterals(args, sig.Params)
+		for _, args := range goPlanCallsFor(underlyings, sig.Structs) {
+			lits, ok := goSignatureLiteralsForStructs(args, sig.Params, sig.Structs)
 			if !ok {
 				continue
 			}
@@ -566,7 +571,7 @@ func main() {
 			if !valid {
 				break
 			}
-			lit, ok := goSignatureInputLiteral(arg, sig.Params[i])
+			lit, ok := goSignatureInputLiteralForStructs(arg, sig.Params[i], sig.Structs)
 			if !ok {
 				fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n", input.Fn, i, sig.Params[i].Type)
 				valid = false
@@ -622,7 +627,7 @@ func goAllSignatureTypes(sig goSignature) bool {
 		if underlying == "" {
 			underlying = p.Type
 		}
-		if !goRecorderParam(underlying) {
+		if !goRecorderParam(underlying) && !sig.Structs.Supports(underlying) {
 			return false
 		}
 		if p.Type != underlying && !goRecorderNamedScalar(underlying) {
@@ -634,7 +639,7 @@ func goAllSignatureTypes(sig goSignature) bool {
 		if underlying == "" {
 			underlying = sig.Returns
 		}
-		if !goRecorderResult(underlying) {
+		if !goRecorderResult(underlying) && !sig.Structs.Supports(underlying) {
 			return false
 		}
 		if sig.Returns != underlying && !goRecorderNamedScalar(underlying) {
@@ -700,13 +705,18 @@ func goRecorderParam(t string) bool {
 // goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
 // per Go predeclared type so uint8 never receives 4294967295 and int8 never receives 1<<20.
 func goPlanCalls(types []string) [][]any {
+	return goPlanCallsFor(types, gotypes.Set{})
+}
+
+// goPlanCallsFor is goPlanCalls with same-file structs available to expand their fields.
+func goPlanCallsFor(types []string, structs gotypes.Set) [][]any {
 	if len(types) == 0 {
 		return [][]any{{}}
 	}
 	tables := make([][]any, len(types))
 	longest := 0
 	for i, typ := range types {
-		tables[i] = goValues(typ)
+		tables[i] = goValuesFor(typ, structs)
 		if len(tables[i]) > longest {
 			longest = len(tables[i])
 		}
@@ -754,6 +764,32 @@ func goPlanCalls(types []string) [][]any {
 		}
 	}
 	return calls
+}
+
+// goValuesFor expands a supported struct into sample values whose keys are its Go field names. A
+// struct parameter needs a typed composite literal, not a map, so these values are only an
+// intermediate shape for goStructLiteral.
+func goValuesFor(typ string, structs gotypes.Set) []any {
+	if st, ok := structs.Structs[typ]; ok {
+		const samples = 5
+		columns := make([][]any, len(st.Fields))
+		for i, field := range st.Fields {
+			columns[i] = goValues(field.Type)
+			if len(columns[i]) == 0 {
+				return nil
+			}
+		}
+		out := make([]any, 0, samples)
+		for n := 0; n < samples; n++ {
+			value := make(map[string]any, len(st.Fields))
+			for i, field := range st.Fields {
+				value[field.Name] = columns[i][n%len(columns[i])]
+			}
+			out = append(out, value)
+		}
+		return out
+	}
+	return goValues(typ)
 }
 
 func goValues(typ string) []any {
@@ -865,9 +901,13 @@ func goValues(typ string) []any {
 // goSignatureLiterals renders planned sample values, casting a defined scalar argument back to
 // the package-qualified type the original function expects.
 func goSignatureLiterals(values []any, params []goSignatureParam) ([]string, bool) {
+	return goSignatureLiteralsForStructs(values, params, gotypes.Set{})
+}
+
+func goSignatureLiteralsForStructs(values []any, params []goSignatureParam, structs gotypes.Set) ([]string, bool) {
 	out := make([]string, len(values))
 	for i, value := range values {
-		lit, ok := goLiteralForParam(value, params[i])
+		lit, ok := goLiteralForParam(value, params[i], structs)
 		if !ok {
 			return nil, false
 		}
@@ -876,12 +916,12 @@ func goSignatureLiterals(values []any, params []goSignatureParam) ([]string, boo
 	return out, true
 }
 
-func goLiteralForParam(value any, param goSignatureParam) (string, bool) {
+func goLiteralForParam(value any, param goSignatureParam, structs gotypes.Set) (string, bool) {
 	underlying := param.Underlying
 	if underlying == "" {
 		underlying = param.Type
 	}
-	lit, ok := goLiteral(value, underlying)
+	lit, ok := goLiteralWithStructs(value, underlying, structs)
 	if !ok {
 		return "", false
 	}
@@ -894,11 +934,15 @@ func goLiteralForParam(value any, param goSignatureParam) (string, bool) {
 // goSignatureInputLiteral renders one --inputs argument with the same defined-type cast as the
 // generated sample calls.
 func goSignatureInputLiteral(value any, param goSignatureParam) (string, bool) {
+	return goSignatureInputLiteralForStructs(value, param, gotypes.Set{})
+}
+
+func goSignatureInputLiteralForStructs(value any, param goSignatureParam, structs gotypes.Set) (string, bool) {
 	underlying := param.Underlying
 	if underlying == "" {
 		underlying = param.Type
 	}
-	lit, ok := goInputLiteral(value, underlying)
+	lit, ok := goInputLiteralWithStructs(value, underlying, structs)
 	if !ok {
 		return "", false
 	}
@@ -918,6 +962,87 @@ func goLiterals(values []any, types []string) ([]string, bool) {
 		out[i] = lit
 	}
 	return out, true
+}
+
+// goLiteralWithStructs writes a generated sample as a predeclared literal or, for a supported
+// struct, a package-qualified composite literal. Struct values are generated with Go field names.
+func goLiteralWithStructs(value any, typ string, structs gotypes.Set) (string, bool) {
+	if st, ok := structs.Structs[typ]; ok {
+		return goStructLiteral(value, st, false)
+	}
+	return goLiteral(value, typ)
+}
+
+// goInputLiteralWithStructs is the --inputs side: object keys are the JSON names encoding/json
+// would read, missing fields become their zero value, and unknown keys are refused rather than
+// silently dropped.
+func goInputLiteralWithStructs(value any, typ string, structs gotypes.Set) (string, bool) {
+	if st, ok := structs.Structs[typ]; ok {
+		return goStructLiteral(value, st, true)
+	}
+	return goInputLiteral(value, typ)
+}
+
+func goStructLiteral(value any, st gotypes.Struct, input bool) (string, bool) {
+	entries, ok := value.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	known := make(map[string]bool, len(st.Fields))
+	parts := make([]string, 0, len(st.Fields))
+	for _, field := range st.Fields {
+		key := field.Name
+		if input {
+			key = field.JSONName
+		}
+		known[key] = true
+		raw, present := entries[key]
+		var lit string
+		if !present {
+			if !input {
+				return "", false
+			}
+			lit, ok = goStructZero(field.Type)
+			if !ok {
+				return "", false
+			}
+		} else if input {
+			lit, ok = goInputLiteral(raw, field.Type)
+			if !ok {
+				return "", false
+			}
+		} else {
+			lit, ok = goLiteral(raw, field.Type)
+			if !ok {
+				return "", false
+			}
+		}
+		parts = append(parts, field.Name+": "+lit)
+	}
+	for key := range entries {
+		if !known[key] {
+			return "", false
+		}
+	}
+	return "unit." + st.Name + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+func goStructZero(t string) (string, bool) {
+	switch t {
+	case "int":
+		return "int(0)", true
+	case "int64":
+		return "int64(0)", true
+	case "uint8":
+		return "uint8(0)", true
+	case "byte":
+		return "byte(0)", true
+	case "string":
+		return `""`, true
+	case "bool":
+		return "false", true
+	}
+	return "", false
 }
 
 func goLiteral(value any, typ string) (string, bool) {

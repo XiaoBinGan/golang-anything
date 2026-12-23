@@ -8,16 +8,19 @@ import (
 	"go/types"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
 )
 
 // Go is parsed with go/parser rather than tree-sitter. The standard library parser has no cgo
 // dependency, so a Go-only plan works in both build modes, and build constraints are handled by the
 // caller that selects the files.
 //
-// P0 is deliberately narrow: exported package-level free functions, scalar, supported scalar-slice,
-// bounded string-keyed scalar-map or same-file defined scalar-type parameters, 0 or 1 non-error
-// result with the same shapes, and an optional trailing error. Every other shape is kept in the plan
-// with a reason instead of being silently dropped.
+// P0 is deliberately narrow: exported package-level free functions with scalar, supported
+// scalar-slice, bounded string-keyed scalar-map, same-file defined scalar-type or same-file struct
+// parameters, 0 or 1 non-error result with the same shapes, and an optional trailing error. A struct
+// carries direct exported JSON-safe scalar fields only. Every other shape is kept in the plan with a
+// reason instead of being silently dropped.
 
 // goScalarTypes are the predeclared scalar types a P0 export may carry. Same-file defined scalar
 // types are resolved separately by goNamedScalarTypes; all other named types stay blocked.
@@ -72,6 +75,7 @@ func parseGoSource(src []byte, path string) *File {
 		out.Imports = append(out.Imports, Import{Specifier: spec, Line: fset.Position(imp.Pos()).Line})
 	}
 	named := goNamedScalarTypes(astFile)
+	structs := gotypes.ParseStructs(astFile)
 	for _, decl := range astFile.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Recv != nil {
@@ -80,14 +84,14 @@ func parseGoSource(src []byte, path string) *File {
 		if fn.Name == nil || !ast.IsExported(fn.Name.Name) {
 			continue
 		}
-		out.Fns = append(out.Fns, goFn(fset, fn, named))
+		out.Fns = append(out.Fns, goFn(fset, fn, named, structs))
 	}
 	return out
 }
 
 // goFn turns an exported function declaration into an Fn. The body is not inspected: P0 decides
 // only whether the signature can cross as a scalar bridge call.
-func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
+func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, structs gotypes.Set) Fn {
 	out := Fn{
 		Name:    fn.Name.Name,
 		Line:    fset.Position(fn.Pos()).Line,
@@ -102,7 +106,7 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
 		out.Blocked = "has no body: the implementation is outside the Go source"
 	}
 	for _, field := range fn.Type.Params.List {
-		typ, supported := goParamType(field.Type, named)
+		typ, supported := goParamType(field.Type, named, structs)
 		_, variadic := field.Type.(*ast.Ellipsis)
 		names := field.Names
 		if len(names) == 0 {
@@ -121,7 +125,11 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
 			case variadic:
 				out.Blocked = fmt.Sprintf("has variadic parameter %s: P0 carries fixed scalar parameters only", goParamName(p))
 			case !supported:
-				out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
+				if issue := goStructIssue(typ, structs); issue != "" {
+					out.Blocked = fmt.Sprintf("has parameter %s: %s", goParamName(p), issue)
+				} else {
+					out.Blocked = fmt.Sprintf("has parameter %s of type %s: P0 carries scalar, same-file defined scalar, same-file scalar-field struct, supported scalar slice or string-keyed scalar map parameters only", goParamName(p), typ)
+				}
 			}
 		}
 	}
@@ -137,10 +145,14 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
 			out.Blocked = fmt.Sprintf("returns %d values: P0 carries at most one non-error result, with an optional trailing error", len(results))
 		}
 	case len(nonError) == 1:
-		typ, supported := goResultType(nonError[0], named)
+		typ, supported := goResultType(nonError[0], named, structs)
 		out.Returns = typ
 		if !supported && out.Blocked == "" {
-			out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, supported scalar slice or string-keyed scalar map results only", typ)
+			if issue := goStructIssue(typ, structs); issue != "" {
+				out.Blocked = "returns " + issue
+			} else {
+				out.Blocked = fmt.Sprintf("returns %s: P0 carries scalar, same-file defined scalar, same-file scalar-field struct, supported scalar slice or string-keyed scalar map results only", typ)
+			}
 		}
 	default:
 		// No non-error result: either no results at all, or a single trailing error. Both cross as a
@@ -148,6 +160,18 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string) Fn {
 		out.Returns = ""
 	}
 	return out
+}
+
+// goStructIssue resolves the declaration reason for a struct name or an instantiation such as
+// Box[int], so a generic declaration's own explanation survives the source spelling.
+func goStructIssue(typ string, structs gotypes.Set) string {
+	if issue := structs.Issue(typ); issue != "" {
+		return issue
+	}
+	if i := strings.IndexByte(typ, '['); i > 0 {
+		return structs.Issue(typ[:i])
+	}
+	return ""
 }
 
 // goParamName names a parameter in a blocking sentence, falling back to its type for an unnamed one.
@@ -185,9 +209,10 @@ func goIsErrorType(expr ast.Expr) bool {
 	return ok && id.Name == "error"
 }
 
-// goParamType accepts a predeclared scalar, a same-file defined scalar type, a slice of one of the
-// supported scalar element types, or one of the bounded string-keyed scalar maps.
-func goParamType(expr ast.Expr, named map[string]string) (string, bool) {
+// goParamType accepts a predeclared scalar, a same-file defined scalar type, a same-file bounded
+// struct, a slice of one of the supported scalar element types, or one of the bounded string-keyed
+// scalar maps.
+func goParamType(expr ast.Expr, named map[string]string, structs gotypes.Set) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
@@ -195,12 +220,13 @@ func goParamType(expr ast.Expr, named map[string]string) (string, bool) {
 	if typ, ok := goSliceType(expr); ok {
 		return typ, true
 	}
-	return goScalarType(expr, named)
+	return goScalarType(expr, named, structs)
 }
 
 // goResultType accepts the scalar results P0 always carried, the bounded map results, the same
-// bounded scalar slices that cross as parameters and same-file defined scalar results.
-func goResultType(expr ast.Expr, named map[string]string) (string, bool) {
+// bounded scalar slices that cross as parameters, same-file defined scalar results and same-file
+// bounded struct results.
+func goResultType(expr ast.Expr, named map[string]string, structs gotypes.Set) (string, bool) {
 	expr = goUnparen(expr)
 	if typ, ok := goMapType(expr); ok {
 		return typ, true
@@ -208,7 +234,7 @@ func goResultType(expr ast.Expr, named map[string]string) (string, bool) {
 	if typ, ok := goSliceType(expr); ok {
 		return typ, true
 	}
-	return goScalarType(expr, named)
+	return goScalarType(expr, named, structs)
 }
 
 // goSliceType recognizes exactly the scalar slice spellings goScalarSliceTypes lists. Nested,
@@ -245,8 +271,9 @@ func goMapType(expr ast.Expr) (string, bool) {
 }
 
 // goScalarType answers the source spelling of a scalar type and whether it is one of the
-// predeclared scalar types. Non-scalar expressions keep their source spelling for the reason.
-func goScalarType(expr ast.Expr, named map[string]string) (string, bool) {
+// predeclared scalar types, a same-file defined scalar, or a same-file supported struct.
+// Non-scalar expressions keep their source spelling for the reason.
+func goScalarType(expr ast.Expr, named map[string]string, structs gotypes.Set) (string, bool) {
 	expr = goUnparen(expr)
 	switch t := expr.(type) {
 	case *ast.Ellipsis:
@@ -255,7 +282,7 @@ func goScalarType(expr ast.Expr, named map[string]string) (string, bool) {
 		if goScalarTypes[t.Name] {
 			return t.Name, true
 		}
-		if named[t.Name] != "" {
+		if named[t.Name] != "" || structs.Supports(t.Name) {
 			return t.Name, true
 		}
 		return t.Name, false
