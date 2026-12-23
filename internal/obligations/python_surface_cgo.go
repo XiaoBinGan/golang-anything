@@ -5,6 +5,7 @@ package obligations
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	sitter "github.com/smacker/go-tree-sitter"
 	"github.com/smacker/go-tree-sitter/python"
@@ -35,6 +36,7 @@ func scanPythonSurface(path, source string) (pythonScan, bool) {
 	}
 	ctx := newPythonContext(path, []byte(source), root)
 	ctx.readImports()
+	ctx.readConfigs()
 	ctx.readPythonMounts()
 	ctx.readDjangoRoutes()
 	ctx.walk(ctx.root, ctx.root.ID(), false)
@@ -57,8 +59,13 @@ type pythonContext struct {
 	imports map[string]string
 	// vars holds values the reader follows, keyed by scope id and the plain local name.
 	vars map[uintptr]map[string]pythonVar
-	// scopes records the lexical parent of each scope, for module-level lookup from a function.
+	// parents records the lexical parent of each scope, for module-level lookup from a function.
 	parents map[uintptr]uintptr
+	// scopes is the binding table used to resolve configuration variables and to notice local
+	// names that hide imports. Other readers still use vars/parents for their bounded lookups.
+	scopes *pythonScopes
+	// config holds the tracked Flask/Starlette environment readers and escaped Config variables.
+	config *pythonConfigState
 	// clickDefs remembers locally declared click commands/groups by function name.
 	clickDefs map[string]pythonClickDef
 	// typer holds the bounded Typer application state, resolved at the end of the file.
@@ -107,6 +114,8 @@ func newPythonContext(path string, source []byte, root *sitter.Node) *pythonCont
 		imports:   map[string]string{},
 		vars:      map[uintptr]map[string]pythonVar{},
 		parents:   map[uintptr]uintptr{},
+		scopes:    readPythonScopes(root, source),
+		config:    newPythonConfigState(),
 		clickDefs: map[string]pythonClickDef{},
 		functions: map[string]*sitter.Node{},
 		typer:     newPyTyperState(),
@@ -176,20 +185,23 @@ func (c *pythonContext) readImports() {
 func (c *pythonContext) readPlainImport(n *sitter.Node) {
 	module := pyText(n, c.source)
 	local := module
-	if n.Type() == "aliased_import" {
+	aliased := n.Type() == "aliased_import"
+	if aliased {
 		if name := pyField(n, "name"); name != nil {
 			module = pyText(name, c.source)
 		}
 		if alias := pyField(n, "alias"); alias != nil {
 			local = pyText(alias, c.source)
 		}
+	} else if dot := strings.IndexByte(module, '.'); dot >= 0 {
+		// `import os.path` binds os, while `import os.path as p` binds p to the whole module.
+		local = module[:dot]
 	}
-	// `import os.path` binds os, and the expression os.path is qualified through the long name.
-	c.imports[local] = module
+	c.imports[local] = local
+	if aliased {
+		c.imports[local] = module
+	}
 	c.noteUnsupportedImport(module, pyLine(n))
-	if !containsDot(module) {
-		c.imports[module] = module
-	}
 }
 
 func (c *pythonContext) readFromImport(n *sitter.Node) {
@@ -224,20 +236,14 @@ func (c *pythonContext) readFromImport(n *sitter.Node) {
 	}
 }
 
-func containsDot(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '.' {
-			return true
-		}
-	}
-	return false
-}
-
 // qualify returns the import-qualified name of an expression: an identifier, or an attribute
 // chain rooted at an identifier. Local variables the reader follows are resolved too, so an
 // imported `getenv as ge` and `env = os.environ` both reach the canonical os name.
 func (c *pythonContext) qualify(n *sitter.Node) string {
 	if n == nil {
+		return ""
+	}
+	if base := pyBaseIdentifier(n); base != nil && c.scopes.shadowsImport(base, c.source) {
 		return ""
 	}
 	switch n.Type() {

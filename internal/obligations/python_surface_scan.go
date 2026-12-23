@@ -529,6 +529,7 @@ func (c *pythonContext) argvConsumed(call *sitter.Node, scope uintptr) bool {
 
 func (c *pythonContext) finish() {
 	c.typerFinish()
+	c.configFinish()
 	// Deduplicate identical findings and sites while preserving source order. The registry
 	// deduplicates again when it assembles a ledger; doing it here keeps direct detector tests
 	// deterministic.

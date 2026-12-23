@@ -32,6 +32,7 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 	}
 	// Environment reads can contain nested calls; walking continues below so those are visited too.
 	c.envFromCall(n, scope)
+	c.configCall(n)
 	if q == "os.environ.copy" {
 		c.recognised(FamilyEnv, "os")
 		c.unresolved(FamilyEnv, pyLine(n), "the whole environment is read, not named variables")
