@@ -66,9 +66,9 @@ func (r *missingBaselineReview) failureLine() string {
 
 // lastGatePassedHere mirrors upstream's last_gate_passed_here and passed_before. A saved
 // last-gate result that passed, or failed because this baseline was missing, keeps the check
-// active until the baseline is restored or accepted. The Go gate does not write a last-gate
-// result yet, so the audit log's gate entries are the fallback: a passing gate there proves this
-// crate had a baseline to lose.
+// active until the baseline is restored or accepted. Current gate runs save that result; the
+// audit log's gate entries remain the fallback for crates whose last result predates it, since
+// a passing gate there proves this crate had a baseline to lose.
 func lastGatePassedHere(crateDir string) bool {
 	var saved struct {
 		Passed bool     `json:"passed"`
