@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **obligations: port guarded evidence source reader**：obligations evidence sources：guarded open/list、symlink escape/dangling、UTF-8 检查、JSONL cases 解析、unit references 排序去重与测试。
+- **frontdoor: expose library unit wiring in CLI**：frontdoor CLI library wire：front-door wire/app wire --unit 接入 WireLibrary，--crate/--port/--shadow/--keep，模式互斥、audit 与 CLI 测试。
+- **recording: port stale and tampered-recording verify helpers**：recording verify helpers：Stale/CasesTampered 导出、Verify 共享 stale/cases 校验、digest/追加/缺文件等测试。
+- **app shadow: apply recorded optional/noisy header rules**：app shadow headers：按 method+target 加载 optional/noisy 响应头规则、value-agnostic、缺失/额外语义、TOML 容错与测试。
 - **obligations: port HTTP route evidence rules**：obligations evidence routes：route obligation 解析、严格方法/尾斜杠匹配、ALL/ANY/USE、转换器/通配、unread/broad competitor、links/blocked/ambiguous/discarded 与 explains/note 测试。
 - **frontdoor: wire library API units into state**：frontdoor library wire：WireLibrary 解析/校验 API units、WiredUnit Unit/Shadow/Kept 记录、冲突/提升/类型检查、原子保存与失败不变测试。
 - **fix: use std:: math functions in C++ recorder**：C++ recorder 的 NaN/Inf/-0 判定改用 std::isnan/isinf/signbit，避免 Linux CI 中 cmath 仅暴露 std 命名空间导致测试编译失败。

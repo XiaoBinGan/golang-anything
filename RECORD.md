@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（701 条）
+## 四、让检查本身可信（705 条）
 
+- **obligations: port guarded evidence source reader**
+  - 源码级迁移：obligations evidence sources：guarded open/list、symlink escape/dangling、UTF-8 检查、JSONL cases 解析、unit references 排序去重与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: expose library unit wiring in CLI**
+  - 源码级迁移：frontdoor CLI library wire：front-door wire/app wire --unit 接入 WireLibrary，--crate/--port/--shadow/--keep，模式互斥、audit 与 CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **recording: port stale and tampered-recording verify helpers**
+  - 源码级迁移：recording verify helpers：Stale/CasesTampered 导出、Verify 共享 stale/cases 校验、digest/追加/缺文件等测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app shadow: apply recorded optional/noisy header rules**
+  - 源码级迁移：app shadow headers：按 method+target 加载 optional/noisy 响应头规则、value-agnostic、缺失/额外语义、TOML 容错与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port HTTP route evidence rules**
   - 源码级迁移：obligations evidence routes：route obligation 解析、严格方法/尾斜杠匹配、ALL/ANY/USE、转换器/通配、unread/broad competitor、links/blocked/ambiguous/discarded 与 explains/note 测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
