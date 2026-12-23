@@ -507,8 +507,14 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（713 条）
+## 四、让检查本身可信（715 条）
 
+- **obligations: port CLI evidence verdicts and CLI gains**
+  - 源码级迁移：obligations evidence CLI 判定：command/flag/env verdict、window/歧义/未读说明、flag_hit/作用域/子命令遮蔽、candidate JSON、CLI gains 适配与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: integrate HTTP fresh, journal, replay and lift**
+  - 源码级迁移：frontdoor HTTP 全链路：fresh 快照物化、生成 journal/fallback 证据、replay 比较、HTTP lift 状态/文件/幂等与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **recording: rehash cases after cases --minimize --write**
   - 源码级迁移：recording rehash：RehashCases 更新 recorded-from.json cases/cases_hash 与 minimized 回执、校验 prior/from/dropped 计数、原子写入、cases --minimize --write CLI 接入与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
