@@ -104,6 +104,14 @@ func mark(v any) any {
 			return map[string]any{"$number": "-0"}
 		}
 		return x
+	case []uint8:
+		// encoding/json spells []byte as base64, a string, but a scalar slice crosses as a JSON
+		// array (the recorder's wire does the same), so the port's byte slices keep that shape.
+		out := make([]any, len(x))
+		for i, b := range x {
+			out[i] = b
+		}
+		return out
 	case []uint16:
 		// Code units: the only way a lone surrogate survives the JSON boundary.
 		out := make([]any, len(x))
