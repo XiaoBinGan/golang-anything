@@ -3,7 +3,7 @@
 // (rust/obligations-fallbacks.jsonl). A line it does not understand is a fault, never an
 // ignored line: all faults are listed at once with file:line, and nothing is applied if there
 // is one. The builder of a reading (who records, explains or waives an entry) is not part of
-// this port; it lives with the registry evidence the Go tree does not carry yet.
+// this port; it depends on the registry evidence readers the Go tree does not carry yet.
 
 package obligations
 

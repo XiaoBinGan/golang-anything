@@ -2,8 +2,10 @@
 // src/obligations/standing/decisions.rs. It reads waivers, attestations and size allowances,
 // checks every field and every cited ADR, and only returns a Decisions value when the whole file
 // is sound. Reading a repository file under the same link guard as upstream lives here too.
-// The guarded atomic write path from `act.rs` lives in act.go; choosing waivable ids and
-// snapshots, ledger evidence and the fallback alias table remain outside this bounded port.
+// The guarded atomic write path from `act.rs` lives in act.go. Choosing waivable ids,
+// resolving waiver arguments and fingerprinting families for attestation live in
+// standing_world.go; the bindings reader lives in bindings.go. Ledger-built class alias tables
+// and the automatic evidence scanners remain outside this bounded port.
 
 package obligations
 

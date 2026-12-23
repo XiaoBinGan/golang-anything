@@ -1,9 +1,10 @@
 // This file ports the repository write mechanics of upstream
 // src/obligations/standing/act.rs: one decision at a time under a repository lock, guarded
 // targets, and a fresh temporary file renamed over each target so a reader never sees a
-// half-written decision. The policy that chooses waivable ids, expands patterns, and snapshots
-// families stays with the upstream World; this bounded port carries only the write path those
-// acts commit through.
+// half-written decision. The read-only policy that chooses waivable ids, expands patterns and
+// snapshots families lives in standing_world.go; this file carries the write path those acts
+// commit through. Building the ADR record and serializing the updated decisions remain outside
+// this bounded port.
 
 package obligations
 
