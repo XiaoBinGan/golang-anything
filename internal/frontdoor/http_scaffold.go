@@ -81,6 +81,11 @@ func ScaffoldHTTP(opts HTTPOptions) (Outcome, error) {
 	if out, err = filepath.Abs(out); err != nil {
 		return Outcome{}, err
 	}
+	unlock, err := takeFrontDoorLock(out)
+	if err != nil {
+		return Outcome{}, err
+	}
+	defer unlock()
 	name := opts.Name
 	if name == "" {
 		name = filepath.Base(repo)

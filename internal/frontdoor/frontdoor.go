@@ -83,6 +83,11 @@ func Scaffold(opts Options) (Outcome, error) {
 	if out, err = filepath.Abs(out); err != nil {
 		return Outcome{}, err
 	}
+	unlock, err := takeFrontDoorLock(out)
+	if err != nil {
+		return Outcome{}, err
+	}
+	defer unlock()
 	name := opts.Name
 	if name == "" {
 		name = filepath.Base(repo)
@@ -306,6 +311,11 @@ func Wire(frontDoor, key, handlerName, unit string, portModule, portFunc string)
 	if err != nil {
 		return "", err
 	}
+	unlock, err := takeFrontDoorLock(dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	state, hasState, err := loadOptionalState(dir)
 	if err != nil {
 		return "", err
@@ -469,6 +479,11 @@ func Lift(frontDoor string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	unlock, err := takeFrontDoorLock(dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	state, hasState, err := loadOptionalState(dir)
 	if err != nil {
 		return "", err

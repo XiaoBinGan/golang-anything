@@ -34,6 +34,11 @@ func WireRoutes(frontDoor string, routes []string, handlerName, unit, portModule
 	if err != nil {
 		return "", nil, err
 	}
+	unlock, err := takeFrontDoorLock(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	defer unlock()
 	state, err := loadStateDir(dir)
 	if err != nil {
 		return "", nil, err

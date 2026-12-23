@@ -42,6 +42,11 @@ func WireLibrary(frontDoor string, opts LibraryWireOptions) (WiredUnit, error) {
 	if err != nil {
 		return WiredUnit{}, err
 	}
+	unlock, err := takeFrontDoorLock(dir)
+	if err != nil {
+		return WiredUnit{}, err
+	}
+	defer unlock()
 	state, err := loadStateDir(dir)
 	if err != nil {
 		return WiredUnit{}, err
