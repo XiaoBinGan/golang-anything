@@ -204,8 +204,11 @@ func javaString(s string) string {
 		case '\t':
 			b.WriteString(`\t`)
 		default:
-			if r < 0x20 {
-				fmt.Fprintf(&b, `\u%04x`, r)
+			if r < 0x20 || r == 0x7F {
+				// Java translates \uXXXX before parsing, so a unicode escape for a control character can
+				// become raw source (or a line terminator) and break the string literal. Octal escapes name
+				// the same UTF-16 code unit without going through that preprocessing.
+				fmt.Fprintf(&b, `\%03o`, r)
 				continue
 			}
 			b.WriteRune(r)

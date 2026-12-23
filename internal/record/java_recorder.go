@@ -3,6 +3,7 @@ package record
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -84,18 +85,44 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 		}
 	}
 	// Calls from --inputs: the ones a person supplies when the generator's values cannot reach a branch.
+	// Unlike generated table values, these come straight from JSON: validate each one against the declared
+	// Java type instead of letting JavaLiteral truncate a double to int, turn a string into null, or index
+	// an empty string for char. A bad line is skipped with a note rather than making javac reject the whole
+	// recording.
 	for _, list := range extras {
 		for _, c := range list {
 			entry, ok := plan[c.Fn]
-			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
+			if !ok {
+				if len(only) == 0 || only[c.Fn] {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s is not an export of this unit\n", c.Fn)
+				}
 				continue
 			}
-			call := make([]string, len(c.Args))
-			for i, v := range c.Args {
-				call[i] = JavaLiteral(v, entry.Types[i])
+			if len(only) > 0 && !only[c.Fn] {
+				continue
 			}
-			invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(call, ", "))
-			addCall(c.Fn, invocation, ArgsJSONLiteral(c.Args, entry.Types))
+			if len(c.Args) != len(entry.Types) {
+				fmt.Fprintf(os.Stderr, "golang-anything: note: %s takes %d argument(s), the input has %d\n",
+					c.Fn, len(entry.Types), len(c.Args))
+				continue
+			}
+			wire := make([]any, len(c.Args))
+			call := make([]string, len(c.Args))
+			valid := true
+			for i, v := range c.Args {
+				w, lit, ok := javaInputLiteral(v, entry.Types[i])
+				if !ok {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d is not a %s literal\n",
+						c.Fn, i, entry.Types[i])
+					valid = false
+					break
+				}
+				wire[i], call[i] = w, lit
+			}
+			if valid {
+				invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(call, ", "))
+				addCall(c.Fn, invocation, ArgsJSONLiteral(wire, entry.Types))
+			}
 		}
 	}
 	const perMethod = 300 // 150 calls: two lines each
@@ -119,6 +146,160 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	}
 	b.WriteString("\t}\n}\n")
 	return b.String()
+}
+
+// javaCharLiteral writes one rune as a Java char literal. Java chars are UTF-16 code units, so a rune
+// outside the BMP has no single char to name. Control characters and source line separators are emitted as
+// numeric casts instead of raw text; this also avoids Java's unicode-escape preprocessing.
+func javaCharLiteral(r rune) (string, bool) {
+	if r < 0 || r > 0xFFFF || (r >= 0xD800 && r <= 0xDFFF) {
+		return "", false
+	}
+	switch r {
+	case '\\':
+		return `'\\'`, true
+	case '\'':
+		return `'\''`, true
+	case '\n':
+		return `'\n'`, true
+	case '\r':
+		return `'\r'`, true
+	case '\t':
+		return `'\t'`, true
+	}
+	if r < 0x20 || r == 0x7F || r == 0x85 || r == 0x2028 || r == 0x2029 {
+		return fmt.Sprintf("(char)%d", r), true
+	}
+	return "'" + string(r) + "'", true
+}
+
+// javaInputSigned accepts integral JSON numbers (float64 after decoding) and integers supplied directly by
+// a test. Fractions, non-numbers, NaN and values outside int64 are not integer arguments.
+func javaInputSigned(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x ||
+			x < -9223372036854775808.0 || x >= 9223372036854775808.0 {
+			return 0, false
+		}
+		return int64(x), true
+	}
+	return 0, false
+}
+
+func javaSignedFits(dialect string, n int64) bool {
+	switch dialect {
+	case "int":
+		return n >= math.MinInt32 && n <= math.MaxInt32
+	case "short":
+		return n >= math.MinInt16 && n <= math.MaxInt16
+	case "byte":
+		return n >= math.MinInt8 && n <= math.MaxInt8
+	}
+	return true
+}
+
+// javaInputFloat accepts JSON numbers and numeric values supplied directly by a test.
+func javaInputFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// javaInputLiteral validates one JSON-decoded --inputs argument against the parameter dialect and returns
+// the value that goes on the wire together with the Java expression that passes it. Generated table calls
+// keep using JavaLiteral: those values already have the declared kind. A Java float parameter is a real
+// float32, so the wire value is the rounded value the method actually receives, not the wider JSON number.
+func javaInputLiteral(v any, dialect string) (any, string, bool) {
+	switch dialect {
+	case "int", "long", "short", "byte":
+		n, ok := javaInputSigned(v)
+		if !ok || !javaSignedFits(dialect, n) {
+			return nil, "", false
+		}
+		return n, javaIntLiteral(n, dialect), true
+	case "boolean":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "boolean?":
+		if v == nil {
+			return nil, "null", true
+		}
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		return b, strconv.FormatBool(b), true
+	case "String":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		return s, javaString(s), true
+	case "char":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		runes := []rune(s)
+		if len(runes) != 1 {
+			return nil, "", false
+		}
+		lit, ok := javaCharLiteral(runes[0])
+		if !ok {
+			return nil, "", false
+		}
+		return s, lit, true
+	case "float", "float32":
+		f, ok := javaInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		if dialect == "float32" {
+			// The target parameter is float, not double: convert first so the wire and the call agree.
+			f = float64(float32(f))
+		}
+		return f, JavaLiteral(f, dialect), true
+	case "decimal":
+		f, ok := javaInputFloat(v)
+		if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, "", false
+		}
+		// BigDecimal has no NaN or infinity and no fixed width limit. JavaLiteral builds it from the
+		// exact decimal spelling of the JSON number.
+		return f, JavaLiteral(f, dialect), true
+	case "any":
+		switch x := v.(type) {
+		case nil:
+			return nil, "null", true
+		case bool, string:
+			return x, JavaLiteral(x, "any"), true
+		case int64:
+			return x, strconv.FormatInt(x, 10), true
+		case int:
+			return int64(x), strconv.Itoa(x), true
+		case float64:
+			return x, JavaLiteral(x, "any"), true
+		}
+	}
+	return nil, "", false
 }
 
 // planCalls is the same paired walk and bounded cross product the other recorders do, over dialect names.
