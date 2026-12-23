@@ -13,10 +13,23 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
-// evidenceUnitManifest is the part of a bridge manifest the case aggregation reads.
+// evidenceUnitJSOnly is an export the bridge kept in the original, with its reason.
+type evidenceUnitJSOnly struct {
+	Name   string
+	File   string
+	Reason string
+}
+
+// evidenceUnitManifest is the part of a bridge manifest the unit evidence rules read. Unit is the
+// source file or folder the unit covers; JSOnly is the list of exports deliberately left in the
+// original. Root, when set, lets TypeScript export aliases resolve against original source text.
 type evidenceUnitManifest struct {
-	Exports []ts.ExportedFn
-	Classes []ts.ExportedClass
+	Unit     string
+	Language Language
+	Root     string
+	JSOnly   []evidenceUnitJSOnly
+	Exports  []ts.ExportedFn
+	Classes  []ts.ExportedClass
 }
 
 // evidenceUnitUncased is an export the manifest lists without a recorded case.
