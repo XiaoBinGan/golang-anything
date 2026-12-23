@@ -7,6 +7,10 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: require reviewed known differences over a tenth of cases**：gate 已知差异比例：--accept-known-diffs N、超过 1/10 时的 finding/百分比/清除非命令、gate 失败原因与 audit check 接入。
+- **mcp: negotiate protocol versions and serve stateless requests**：MCP 协议：initialize 版本协商、2026-07-28 stateless discover/list/call、_meta 校验、错误数据与版本拒绝及测试。
+- **obligations: port TOML decisions and waiver resolution**：obligations decisions：严格 TOML TOML reader、Waive/Attest/Size/Decisions 查找、reason/date/ADR/重复项校验、Reopen/alias、路径越界保护与测试。
+- **go: carry bounded scalar slice results end to end**：Go 语言切片返回：标量切片 analyze/record/scaffold/synth/slice nil 与 []byte JSON mark，端到端 gate 测试。
 - **feat(app): group live shadow mismatches by shape**：app shadow groups：按字段/形状对 live shadow mismatch 分组，稳定计数排序、FNV group ID、空组省略与 HTTP e2e 测试。
 - **feat: port bounded whole-app planning into analyze**：analyze whole-app：EntryPoint/Dependency/Piece/Decision、Go/pyproject/composer 入口检测、运行时波形/环组件、`analyze --whole-app` 与 MCP/CLI 测试。
 - **diff: port bounded trust-change guard for cases and exports**：diff trust guard：相对 git base 检查 cases/export 修改、删除、签名变化、unit/manifest 丢失，接受列表、摘要/转义与测试。

@@ -507,8 +507,20 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（624 条）
+## 四、让检查本身可信（628 条）
 
+- **gate: require reviewed known differences over a tenth of cases**
+  - 源码级迁移：gate 已知差异比例：--accept-known-diffs N、超过 1/10 时的 finding/百分比/清除非命令、gate 失败原因与 audit check 接入。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: negotiate protocol versions and serve stateless requests**
+  - 源码级迁移：MCP 协议：initialize 版本协商、2026-07-28 stateless discover/list/call、_meta 校验、错误数据与版本拒绝及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port TOML decisions and waiver resolution**
+  - 源码级迁移：obligations decisions：严格 TOML TOML reader、Waive/Attest/Size/Decisions 查找、reason/date/ADR/重复项校验、Reopen/alias、路径越界保护与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **go: carry bounded scalar slice results end to end**
+  - 源码级迁移：Go 语言切片返回：标量切片 analyze/record/scaffold/synth/slice nil 与 []byte JSON mark，端到端 gate 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat(app): group live shadow mismatches by shape**
   - 源码级迁移：app shadow groups：按字段/形状对 live shadow mismatch 分组，稳定计数排序、FNV group ID、空组省略与 HTTP e2e 测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
