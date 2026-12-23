@@ -83,7 +83,9 @@ type tsContext struct {
 	routes        *tsRouteState
 	utilRuntime   bool
 	commanderLib  bool
+	yargsLib      bool
 	cmds          tsCommanderState
+	yargs         tsYargsState
 }
 
 func tsText(n *sitter.Node, source []byte) string {
@@ -693,12 +695,14 @@ func (c *tsContext) readImportsAndBindings(root *sitter.Node) {
 				if tsCommanderPackage(pkg) {
 					c.tsNoteCommander(pkg)
 				}
+				c.tsNoteYargs(pkg)
 			}
 			if pkg := c.importCallPackage(n); pkg != "" {
 				c.runtimePkgs[pkg] = true
 				if tsCommanderPackage(pkg) {
 					c.tsNoteCommander(pkg)
 				}
+				c.tsNoteYargs(pkg)
 			}
 		case "variable_declarator":
 			name := tsField(n, "name")
@@ -769,6 +773,7 @@ func (c *tsContext) readImportDeclaration(n *sitter.Node) {
 		if tsCommanderPackage(pkg) {
 			c.tsNoteCommander(pkg)
 		}
+		c.tsNoteYargs(pkg)
 		c.noteParserImport(pkg, tsLine(n))
 	}
 	clause := tsField(n, "import_clause")
@@ -1184,6 +1189,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 		return
 	case "variable_declarator":
 		c.tsCommanderDeclarator(n)
+		c.tsYargsDeclarator(n)
 		if c.declarator(n) {
 			return
 		}
@@ -1221,6 +1227,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 		}
 	case "call_expression":
 		c.tsCommanderCall(n)
+		c.tsYargsCall(n)
 		c.tsRouteCall(n)
 		if c.isParseArgsCall(n) {
 			c.parseArgsCall(n)

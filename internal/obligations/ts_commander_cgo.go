@@ -5,7 +5,8 @@ package obligations
 // This file is the bounded commander surface chunk: literal commands, scoped options,
 // positionals, versions, aliases and option environment variables declared through the
 // commander package. Chains that cannot be resolved to a command are reported rather than
-// guessed. yargs and the other parsers in tsUnsupportedParsers stay unresolved.
+// guessed. The other parsers in tsUnsupportedParsers stay unresolved; yargs is read by its
+// own bounded detector in ts_yargs_cgo.go.
 
 import (
 	"fmt"

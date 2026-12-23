@@ -7,8 +7,9 @@ package obligations
 // and argument parsers without a detector as unresolved sites; and it reads a bounded route
 // surface for express, koa-router/@koa/router, fastify and hono, including literal in-file
 // mounts and raw HTTP servers as fail-closed sites. Commander commands, options, positionals
-// and Option environment variables have a bounded detector; yargs remains unresolved, and the
-// reader never reports an empty complete surface for work it did not do.
+// and Option environment variables have a bounded detector, and yargs has a bounded detector
+// for literal commands, inline builders, options and key methods. The reader never reports an
+// empty complete surface for work it did not do.
 
 import "strings"
 
@@ -23,7 +24,6 @@ var tsUnsupportedEnv = []string{
 // upstream never reads. Every runtime import of one of these packages is reported once, at its
 // first import.
 var tsUnsupportedParsers = []string{
-	"yargs",
 	"minimist", "meow", "cac", "arg", "command-line-args", "oclif", "@oclif/core",
 	"clipanion", "citty", "sade", "mri", "caporal", "@caporal/core", "yargs-parser",
 	"optionator", "nopt", "getopts",

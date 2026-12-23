@@ -499,7 +499,7 @@ func TestTSUnsupportedParserImportsAreReportedOnce(t *testing.T) {
 	tsNoCommandOrFlagSites(t, typeOnly, "type-only parser imports")
 
 	for _, pkg := range []string{
-		"yargs", "meow", "cac", "arg",
+		"meow", "cac", "arg",
 		"command-line-args", "oclif", "@oclif/core", "clipanion", "citty", "sade",
 		"mri", "caporal", "@caporal/core", "yargs-parser", "optionator", "nopt", "getopts",
 	} {
