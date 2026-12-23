@@ -1190,6 +1190,25 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
+	// gate-settings.json's `anneal` mode must not disappear silently. The Go gate has no Anneal
+	// runner, so report is a note and require fails until the requested proof can be checked.
+	annealNote, annealReview := checkGateAnneal(crate)
+	if annealReview != nil {
+		auditChecks = append(auditChecks, audit.GateCheck{Name: "anneal", Passed: annealReview.Passed})
+		if !annealReview.Passed {
+			recordGate(false)
+			return fmt.Errorf("gate: anneal: %s", annealReview.failureLine())
+		}
+		if !*asJSON {
+			fmt.Printf("anneal: %s\n", annealReview.Detail)
+		}
+	}
+	if annealNote != "" {
+		auditNotes = append(auditNotes, annealNote)
+		if !*asJSON {
+			fmt.Printf("note: %s\n", annealNote)
+		}
+	}
 	// The mirror of the throw-path rule: a function whose every recorded case raised gives a gate that only proves the port can repeat a message. Not a failure — a real unit can be all errors — but the
 	// reader should know what was proven. Found on a real Pester script, whose one export appends to `$env:GITHUB_STEP_SUMMARY` and therefore raised on all 14 recorded calls.
 	var allError []string
