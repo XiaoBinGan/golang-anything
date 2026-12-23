@@ -3831,7 +3831,7 @@ func runAppReplay(args []string) error {
 	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration; 0 uses config, then 30s)")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	port := fs.Int("port", 0, "HTTP replay: fixed loopback port the build listens on; 0 picks a free port")
-	caseName := fs.String("case", "", "HTTP replay: replay only this captured case (file name without .toml)")
+	caseName := fs.String("case", "", "replay only this recorded case (CLI case name, or capture file name without .toml)")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app replay: %w", err)
@@ -3874,15 +3874,12 @@ func runAppReplay(args []string) error {
 	if *port != 0 {
 		return fmt.Errorf("app replay: --port applies only to recorded HTTP server cases")
 	}
-	if *caseName != "" {
-		return fmt.Errorf("app replay: --case applies only to recorded HTTP server cases")
-	}
 	var argv []string
 	if *prefix != "" {
 		argv = strings.Split(*prefix, ",")
 	}
 	res, err := app.Replay(app.Options{
-		Repo: pos[0], Command: *command, Args: argv, Timeout: timeout,
+		Repo: pos[0], Command: *command, Args: argv, Timeout: timeout, Case: *caseName,
 	})
 	if err != nil {
 		return err

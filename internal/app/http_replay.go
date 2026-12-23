@@ -197,7 +197,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	}
 	if len(fixtures) == 0 {
 		outcome.Seconds = time.Since(started).Seconds()
-		return outcome, nil
+		return writeReplayReportAndReturn(outcome)
 	}
 
 	ctx := opts.Context
@@ -280,7 +280,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		outcome.Passed++
 	}
 	outcome.Seconds = time.Since(started).Seconds()
-	return outcome, nil
+	return writeReplayReportAndReturn(outcome)
 }
 
 // withHTTPReplayJournal replaces any inherited journal path so a shell export

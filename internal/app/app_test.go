@@ -83,3 +83,74 @@ func TestRecordNeedsAProgramAndReplayNeedsARecording(t *testing.T) {
 		t.Error("replay without a recording must be refused")
 	}
 }
+
+func TestReplaySelectsACaseAndWritesADeterministicReport(t *testing.T) {
+	repo := t.TempDir()
+	if _, err := Record(Options{Repo: repo, Command: script(t, "")}); err != nil {
+		t.Fatal(err)
+	}
+	changed := script(t, "prog 2.0")
+	res, err := Replay(Options{Repo: repo, Command: changed, Case: "--version"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Cases != 1 || res.Passed != 0 || len(res.Failed) != 1 ||
+		!strings.Contains(res.Failed[0], "--version") {
+		t.Fatalf("selected replay: %+v", res)
+	}
+	reportPath := filepath.Join(CasesDir(repo), ReportFile)
+	want := "# App replay\n\nPassed: 0/1\n\n## Failing cases\n\n- --version: stdout differs\n"
+	first, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != want {
+		t.Fatalf("report:\n%q\nwant:\n%q", first, want)
+	}
+	if _, err := Replay(Options{Repo: repo, Command: changed, Case: "--version"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(second) != string(first) {
+		t.Fatalf("report changed between identical replays:\n%s\n---\n%s", first, second)
+	}
+
+	res, err = Replay(Options{Repo: repo, Command: script(t, ""), Case: "--help"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Cases != 1 || res.Passed != 1 || len(res.Failed) != 0 {
+		t.Fatalf("passing selected replay: %+v", res)
+	}
+	passing, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(passing) != "# App replay\n\nPassed: 1/1\n\nEvery case matches.\n" {
+		t.Fatalf("passing report:\n%s", passing)
+	}
+
+	_, err = Replay(Options{Repo: repo, Command: changed, Case: "not a case"})
+	if err == nil || !strings.Contains(err.Error(), "no case named not a case") ||
+		!strings.Contains(err.Error(), "--help, --version, no arguments") {
+		t.Fatalf("unknown case error = %v", err)
+	}
+}
+
+func TestReplayPropagatesReportWriteFailure(t *testing.T) {
+	repo := t.TempDir()
+	if _, err := Record(Options{Repo: repo, Command: script(t, "")}); err != nil {
+		t.Fatal(err)
+	}
+	reportPath := filepath.Join(CasesDir(repo), ReportFile)
+	if err := os.Mkdir(reportPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Replay(Options{Repo: repo, Command: script(t, "")}); err == nil ||
+		!strings.Contains(err.Error(), "replay-report.md") {
+		t.Fatalf("report write failure = %v", err)
+	}
+}

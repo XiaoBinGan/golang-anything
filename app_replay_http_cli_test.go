@@ -106,6 +106,13 @@ func TestAppReplayHTTPCaseSelectionAndJSON(t *testing.T) {
 	if outcome.Cases != 1 || outcome.Passed != 1 || len(outcome.Failed) != 0 {
 		t.Fatalf("outcome: %+v", outcome)
 	}
+	report, err := os.ReadFile(filepath.Join(repo, app.Dir, app.ReportFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(report) != "# App replay\n\nPassed: 1/1\n\nEvery case matches.\n" {
+		t.Fatalf("HTTP replay report:\n%q", report)
+	}
 }
 
 func TestAppReplayHTTPFixedPortIsChecked(t *testing.T) {
@@ -134,7 +141,6 @@ func TestAppReplayRejectsFlagsFromTheOtherMode(t *testing.T) {
 	}{
 		{"build on CLI cases", []string{"replay", "--build", "true", empty}, "--build applies to recorded HTTP server cases"},
 		{"port on CLI cases", []string{"replay", "--port", "9", empty}, "--port applies only to recorded HTTP server cases"},
-		{"case on CLI cases", []string{"replay", "--case", "one", empty}, "--case applies only to recorded HTTP server cases"},
 		{"invalid port", []string{"replay", "--port", "70000", empty}, "--port must be between 1 and 65535"},
 	}
 	for _, test := range tests {

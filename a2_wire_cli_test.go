@@ -449,3 +449,35 @@ func TestAppClientCheckLocalTransport(t *testing.T) {
 		t.Fatalf("client-check --local = %q err=%v, want 3 rows", out, err)
 	}
 }
+
+func TestAppReplaySelectsACaseByName(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a Unix true binary")
+	}
+	trueBin, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true binary not found: %v", err)
+	}
+	repo := t.TempDir()
+	if _, err := app.Record(app.Options{Repo: repo, Command: trueBin}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runAppCaptured(t, "replay", "--command", trueBin, "--case=no arguments", "--json", repo)
+	if err != nil {
+		t.Fatalf("app replay --case: %v", err)
+	}
+	var outcome app.Outcome
+	if err := json.Unmarshal([]byte(out), &outcome); err != nil {
+		t.Fatalf("replay --json output %q: %v", out, err)
+	}
+	if outcome.Cases != 1 || outcome.Passed != 1 || len(outcome.Failed) != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+	if _, err := os.Stat(filepath.Join(repo, app.Dir, app.ReportFile)); err != nil {
+		t.Fatalf("replay report was not written: %v", err)
+	}
+	if _, _, err := runAppCaptured(t, "replay", "--command", trueBin, "--case", "missing", repo); err == nil ||
+		!strings.Contains(err.Error(), "no case named missing") {
+		t.Fatalf("unknown CLI case = %v", err)
+	}
+}

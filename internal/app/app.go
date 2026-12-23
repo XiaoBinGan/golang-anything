@@ -23,6 +23,9 @@ import (
 // Dir is where a repository's app cases live.
 const Dir = "golang-anything-cases"
 
+// ReportFile is the replay report written below the resolved cases directory.
+const ReportFile = "replay-report.md"
+
 // Case is one invocation and what it did.
 type Case struct {
 	Name   string            `json:"name"`
@@ -60,6 +63,8 @@ type Options struct {
 	// Aliases are paths that mean "the program" in the recorded output: a front door passes a
 	// fallback through to the original, which prints its own path, and the recording has <prog>.
 	Aliases []string
+	// Case replays only the recorded case with this exact name. Empty replays every case.
+	Case string
 }
 
 // Outcome is what a record or replay produced.
@@ -190,6 +195,20 @@ func Replay(opts Options) (Outcome, error) {
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		return Outcome{}, err
 	}
+	if opts.Case != "" {
+		var selected []Case
+		var names []string
+		for _, c := range cases {
+			names = append(names, c.Name)
+			if c.Name == opts.Case {
+				selected = append(selected, c)
+			}
+		}
+		if len(selected) == 0 {
+			return Outcome{}, fmt.Errorf("no case named %s; the cases are: %s", opts.Case, strings.Join(names, ", "))
+		}
+		cases = selected
+	}
 	bin, err := resolve(command)
 	if err != nil {
 		return Outcome{}, err
@@ -213,7 +232,7 @@ func Replay(opts Options) (Outcome, error) {
 		out.Passed++
 	}
 	out.Seconds = time.Since(started).Seconds()
-	return out, nil
+	return writeReplayReportAndReturn(out)
 }
 
 // run1 runs one case; aliases are extra paths that mean the same program to the output.
@@ -378,6 +397,37 @@ func Recorded(repo string) (Evidence, error) {
 		}
 	}
 	return out, nil
+}
+
+// writeReplayReport publishes a deterministic report beside the recording. Unlike the
+// human summary it omits elapsed time, so replaying the same build twice leaves the file equal.
+func writeReplayReportAndReturn(out Outcome) (Outcome, error) {
+	if err := writeReplayReport(out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func writeReplayReport(out Outcome) error {
+	var b strings.Builder
+	b.WriteString("# App replay\n\n")
+	fmt.Fprintf(&b, "Passed: %d/%d\n\n", out.Passed, out.Cases)
+	if len(out.Failed) == 0 {
+		b.WriteString("Every case matches.\n")
+	} else {
+		b.WriteString("## Failing cases\n")
+		for _, failure := range out.Failed {
+			fmt.Fprintf(&b, "\n- %s\n", failure)
+		}
+	}
+	for _, note := range out.Notes {
+		fmt.Fprintf(&b, "\nnote: %s\n", note)
+	}
+	path := filepath.Join(out.Dir, ReportFile)
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
 }
 
 // Markdown is the table record and replay print.
