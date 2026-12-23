@@ -29,6 +29,10 @@ const (
 	maxPprofNumbers = 8 * 1024 * 1024
 	maxPprofFrames  = 16 * 1024 * 1024
 	shortPprofRunMS = 300.0
+	// Keep the upstream report threshold: a sampled function below 1% of the run is noise.
+	// Caller branches are ranked and capped so one hot leaf cannot flood the report.
+	minPprofHotShare = 0.01
+	maxPprofCallers  = 5
 )
 
 // ImportOptions is an offline profile import. Path may be "-" for standard input. StripPrefix maps
@@ -903,6 +907,10 @@ func importedPprof(root string, p pprofProfile, exts map[string]bool, goLang boo
 	repoSelf := 0.0
 	hot := make([]Hot, 0, len(acc))
 	for id, a := range acc {
+		repoSelf += a.self
+		if a.total/totalMS < minPprofHotShare {
+			continue
+		}
 		frame := frames[id]
 		h := Hot{
 			Function: frame.name,
@@ -913,7 +921,6 @@ func importedPprof(root string, p pprofProfile, exts map[string]bool, goLang boo
 			Share:    a.self / totalMS * 100,
 			TotalPct: a.total / totalMS * 100,
 		}
-		repoSelf += a.self
 		for _, edge := range byFunction[id] {
 			caller := frames[edge.caller]
 			h.Callers = append(h.Callers, Caller{
@@ -935,6 +942,9 @@ func importedPprof(root string, p pprofProfile, exts map[string]bool, goLang boo
 			}
 			return h.Callers[i].Line < h.Callers[j].Line
 		})
+		if len(h.Callers) > maxPprofCallers {
+			h.Callers = h.Callers[:maxPprofCallers]
+		}
 		hot = append(hot, h)
 	}
 	// Rank by inclusive CPU time, as a sampled profile is read: a hot callee is not hidden by

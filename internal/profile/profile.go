@@ -640,7 +640,11 @@ func (r Report) Markdown() string {
 		b.WriteString("\n")
 	}
 	if len(r.Hot) == 0 {
-		b.WriteString("Nothing in the repository ran: the workload never reached its own code.\n")
+		if r.Pprof != nil && r.TotalMS > 0 {
+			b.WriteString("No hot function to port: no sampled function reached 1% of CPU time in the repository's own code.\n")
+		} else {
+			b.WriteString("Nothing in the repository ran: the workload never reached its own code.\n")
+		}
 		for _, n := range r.Notes {
 			fmt.Fprintf(&b, "note: %s\n", n)
 		}

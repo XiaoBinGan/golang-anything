@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -455,5 +456,126 @@ func TestImportPprofReadsPathAndUsesExplicitLanguage(t *testing.T) {
 	if !strings.Contains(text, "step") || !strings.Contains(text, "Profile kept at") ||
 		!strings.Contains(text, "| Function | Where | Total | Self | Unit | Port? |") {
 		t.Errorf("markdown omitted imported profile details:\n%s", text)
+	}
+}
+
+func TestImportPprofFiltersNoiseByInclusiveShareAndKeepsRepoShare(t *testing.T) {
+	root := writePprofRepo(t, map[string]string{
+		"calc.py": "def big(): pass\ndef tiny(): pass\ndef wrapper(): return tiny()\ndef noise(): pass\n",
+	})
+	p := pprofFixture()
+	p.functions, p.locations, p.samples = nil, nil, nil
+	p.strings = append(p.strings, "big", "tiny", "wrapper", "noise") // indexes 8..11
+	add := func(id uint64, name, line int64) {
+		p.functions = append(p.functions, pprofFunction{id: id, name: name, filename: 7, start: line})
+		p.locations = append(p.locations, pprofLocation{
+			id: id, lines: []pprofLine{{function: id, line: line}},
+		})
+	}
+	add(1, 8, 1)   // big: 97.9%, self time only
+	add(2, 9, 10)  // tiny: 2% inclusive and self, including its inlined leaf samples
+	add(4, 10, 20) // wrapper: exactly 1% inclusive, no self time
+	add(3, 11, 14) // noise: 0.1% self, below the report threshold
+	p.samples = []pprofSample{
+		{locations: []uint64{1}, values: []int64{1, 979_000_000}},
+		{locations: []uint64{2}, values: []int64{1, 10_000_000}},
+		{locations: []uint64{2, 4}, values: []int64{1, 10_000_000}},
+		{locations: []uint64{3}, values: []int64{1, 1_000_000}},
+	}
+	rep, err := importedPprof(root, p, pprofExtensionSet([]string{"py"}), false, "/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.TotalMS != 1000 || math.Abs(rep.RepoPct-100) > 1e-9 {
+		t.Fatalf("total/repo share = %v/%v, want 1000/100", rep.TotalMS, rep.RepoPct)
+	}
+	if len(rep.Hot) != 3 {
+		t.Fatalf("hot rows = %+v, want big, tiny, wrapper only", rep.Hot)
+	}
+	byName := make(map[string]Hot)
+	for _, h := range rep.Hot {
+		byName[h.Function] = h
+	}
+	if big := byName["big"]; big.TotalMS != 979 || big.SelfMS != 979 || math.Abs(big.TotalPct-97.9) > 1e-9 {
+		t.Errorf("big row = %+v", big)
+	}
+	if tiny := byName["tiny"]; tiny.TotalMS != 20 || tiny.SelfMS != 20 || math.Abs(tiny.Share-2) > 1e-9 || math.Abs(tiny.TotalPct-2) > 1e-9 {
+		t.Errorf("tiny row = %+v", tiny)
+	}
+	if wrapper := byName["wrapper"]; wrapper.TotalMS != 10 || wrapper.SelfMS != 0 || math.Abs(wrapper.TotalPct-1) > 1e-9 {
+		t.Errorf("wrapper row = %+v", wrapper)
+	}
+	if _, ok := byName["noise"]; ok {
+		t.Fatalf("below-1%% row survived: %+v", rep.Hot)
+	}
+	if callers := byName["tiny"].Callers; len(callers) != 1 || callers[0].Function != "wrapper" || callers[0].TotalMS != 10 {
+		t.Errorf("tiny callers = %+v, want wrapper at 10ms", callers)
+	}
+}
+
+func TestImportPprofCapsCallerBranchesAtFiveHottest(t *testing.T) {
+	root := writePprofRepo(t, map[string]string{
+		"calc.py": "def leaf(): pass\ndef c0(): pass\ndef c1(): pass\ndef c2(): pass\ndef c3(): pass\ndef c4(): pass\ndef c5(): pass\ndef c6(): pass\n",
+	})
+	p := pprofFixture()
+	p.functions, p.locations, p.samples = nil, nil, nil
+	p.strings = append(p.strings, "leaf", "c0", "c1", "c2", "c3", "c4", "c5", "c6") // indexes 8..15
+	p.functions = append(p.functions, pprofFunction{id: 1, name: 8, filename: 7, start: 1})
+	p.locations = append(p.locations, pprofLocation{id: 1, lines: []pprofLine{{function: 1, line: 1}}})
+	for i := 0; i < 7; i++ {
+		id := uint64(i + 2)
+		p.functions = append(p.functions, pprofFunction{id: id, name: int64(9 + i), filename: 7, start: int64(i + 2)})
+		p.locations = append(p.locations, pprofLocation{id: 10 + id, lines: []pprofLine{{function: id, line: int64(i + 2)}}})
+		p.samples = append(p.samples, pprofSample{
+			locations: []uint64{1, 10 + id},
+			values:    []int64{1, int64(20-i) * 1_000_000},
+		})
+	}
+	rep, err := importedPprof(root, p, pprofExtensionSet([]string{"py"}), false, "/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var leaf *Hot
+	for i := range rep.Hot {
+		if rep.Hot[i].Function == "leaf" {
+			leaf = &rep.Hot[i]
+			break
+		}
+	}
+	if leaf == nil {
+		t.Fatalf("leaf row missing: %+v", rep.Hot)
+	}
+	if leaf.TotalMS != 119 || len(leaf.Callers) != 5 {
+		t.Fatalf("leaf = %+v, want 119ms with five callers", *leaf)
+	}
+	wantNames := []string{"c0", "c1", "c2", "c3", "c4"}
+	for i, c := range leaf.Callers {
+		if c.Function != wantNames[i] || c.TotalMS != float64(20-i) {
+			t.Errorf("caller[%d] = %+v, want %s at %dms", i, c, wantNames[i], 20-i)
+		}
+	}
+}
+
+func TestImportPprofMarkdownDistinguishesNoHotRowsFromNoRun(t *testing.T) {
+	root := writePprofRepo(t, map[string]string{"calc.py": "def f0(): pass\n"})
+	p := pprofFixture()
+	p.functions, p.locations, p.samples = nil, nil, nil
+	for i := 0; i < 101; i++ {
+		id := uint64(i + 1)
+		p.strings = append(p.strings, fmt.Sprintf("f%d", i))
+		p.functions = append(p.functions, pprofFunction{id: id, name: int64(len(p.strings) - 1), filename: 7, start: int64(i + 1)})
+		p.locations = append(p.locations, pprofLocation{id: id, lines: []pprofLine{{function: id, line: int64(i + 1)}}})
+		p.samples = append(p.samples, pprofSample{locations: []uint64{id}, values: []int64{1, 1_000_000}})
+	}
+	rep, err := importedPprof(root, p, pprofExtensionSet([]string{"py"}), false, "/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Hot) != 0 || rep.Samples != 101 || rep.Pprof == nil {
+		t.Fatalf("report = %+v, want 101 sub-1%% samples and no hot rows", rep)
+	}
+	text := rep.Markdown()
+	if !strings.Contains(text, "No hot function to port") || strings.Contains(text, "Nothing in the repository ran") {
+		t.Errorf("sub-threshold Markdown = %q", text)
 	}
 }
