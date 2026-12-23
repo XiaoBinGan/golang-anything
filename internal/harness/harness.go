@@ -12,6 +12,8 @@ package harness
 import (
 	"fmt"
 	"path/filepath"
+
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
 // RecordOptions is the part of a recording run that selects inputs and the
@@ -42,7 +44,7 @@ type Manifest struct {
 	Unit string
 	// Language is the original's language as the manifest names it, such as
 	// "typescript", "javascript" or "python".
-	Language string
+	Language recording.Language
 }
 
 // ModulePath returns the module a case of file is imported from: opts.Module

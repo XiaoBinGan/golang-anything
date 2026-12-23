@@ -10,41 +10,6 @@ import (
 	"strings"
 )
 
-// CheckCount refuses `--count 0` with no inputs: the run would record nothing
-// and replace cases.jsonl with an empty file. It is the Go form of upstream's
-// check_count; cases given through --inputs are the one way to run with zero
-// generated cases.
-func CheckCount(opts RecordOptions) error {
-	if opts.Count == 0 && opts.Inputs == "" {
-		return errors.New("`--count 0` records nothing: pass --count 1 or more, or give cases with --inputs")
-	}
-	return nil
-}
-
-// CheckNodeFlags refuses --module, --node-arg and --resolve-from on crates
-// whose language is not TS/JS: another driver would misread them or silently
-// ignore them. It is the Go form of upstream's check_node_flags. The language
-// is read from manifest.Language, accepting both the analyzing names
-// ("typescript", "javascript") and the short forms ("ts", "js").
-func CheckNodeFlags(opts RecordOptions, manifest Manifest) error {
-	if isNodeLanguage(manifest.Language) {
-		return nil
-	}
-	for _, flag := range []struct {
-		present bool
-		name    string
-	}{
-		{opts.Module != "", "--module"},
-		{len(opts.NodeArgs) > 0, "--node-arg"},
-		{opts.ResolveFrom != "", "--resolve-from"},
-	} {
-		if flag.present {
-			return fmt.Errorf("%s is for TS/JS crates, and this crate is %s", flag.name, languageName(manifest.Language))
-		}
-	}
-	return nil
-}
-
 // CheckOriginal refuses a recording with no original to run: the unit is not
 // where the manifest says, and a driver would record its failure to load it.
 // A given opts.Module replaces the source file, so the file need not exist

@@ -3,6 +3,8 @@ package harness
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"strings"
 	"testing"
 )
@@ -28,7 +30,7 @@ func TestCheckNodeFlagsAllowsNodeLanguagesAndNoFlags(t *testing.T) {
 		NodeArgs:    []string{"--import=tsx"},
 	}
 	for _, language := range []string{"ts", "typescript", "js", "javascript", "TypeScript"} {
-		if err := CheckNodeFlags(opts, Manifest{Language: language}); err != nil {
+		if err := CheckNodeFlags(opts, Manifest{Language: recording.Language(language)}); err != nil {
 			t.Fatalf("%s: %v", language, err)
 		}
 	}
@@ -63,9 +65,8 @@ func TestCheckNodeFlagsNamesTheFirstOffendingFlag(t *testing.T) {
 	if err == nil || err.Error() != "--module is for TS/JS crates, and this crate is Swift" {
 		t.Fatalf("swift error = %v", err)
 	}
-	err = CheckNodeFlags(RecordOptions{Module: "built.js"}, Manifest{})
-	if err == nil || err.Error() != "--module is for TS/JS crates, and this crate is unknown" {
-		t.Fatalf("unknown-language error = %v", err)
+	if err := CheckNodeFlags(RecordOptions{Module: "built.js"}, Manifest{}); err != nil {
+		t.Fatalf("zero language should mean TS/JS, got %v", err)
 	}
 }
 
