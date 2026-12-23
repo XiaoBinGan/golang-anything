@@ -148,6 +148,9 @@ func wholeAppEntryPoints(root string, report *Report) []EntryPoint {
 	if wholeAppHasLanguage(report, ts.Ruby) {
 		entries = append(entries, gemspecManifestEntries(root)...)
 	}
+	if wholeAppHasLanguage(report, ts.CSharp) {
+		entries = append(entries, csprojManifestEntries(root)...)
+	}
 	files := wholeAppSourceFiles(root, report)
 	paths := make([]string, 0, len(files))
 	for file := range files {
