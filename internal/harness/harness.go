@@ -1,7 +1,8 @@
 // Package harness ports the pure, reusable half of rust-anything's harness
-// and the batch-sweep run orchestration: the options a recording run carries,
-// module resolution for a case's unit, the environment-secret scan, Python
-// keyword-only argument splitting, and dated library installation.
+// and the batch-sweep run orchestration: the options a recording run carries
+// and the guards that refuse impossible ones, module resolution for a case's
+// unit, the environment-secret scan, Python keyword-only argument splitting,
+// and dated library installation.
 //
 // The Go pipeline records through internal/record, diffs through internal/diff
 // and generates fresh calls through internal/fuzz; this package holds the
@@ -33,10 +34,15 @@ type RecordOptions struct {
 	Sandbox bool
 }
 
-// Manifest is the part of a unit manifest that module resolution needs: the
-// root the unit's files are relative to.
+// Manifest is the part of a unit manifest the harness helpers need: the root
+// the unit's files are relative to, the unit itself, and its language.
 type Manifest struct {
 	Root string
+	// Unit is the ported unit's path relative to Root.
+	Unit string
+	// Language is the original's language as the manifest names it, such as
+	// "typescript", "javascript" or "python".
+	Language string
 }
 
 // ModulePath returns the module a case of file is imported from: opts.Module
