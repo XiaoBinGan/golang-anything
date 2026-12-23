@@ -8,7 +8,9 @@ import (
 
 // javaCoverageAgent is a tiny java.lang.instrument agent: every visitLineNumber inserts hit(className, line),
 // the hits are kept in a concurrent set and dumped by a shutdown hook. jdk.internal ASM keeps the agent free of
-// downloads; javac and java need --add-exports for that package.
+// downloads; javac and java need --add-exports for that package. scala/ classes are skipped: transforming the
+// Scala standard library with COMPUTE_FRAMES loaded classes reentrantly and made the first Predef use fail
+// with "attempted duplicate abstract class definition", while only the unit's own classes are measured.
 const javaCoverageAgent = `import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.security.ProtectionDomain;
@@ -41,7 +43,7 @@ public class GaCoverageAgent {
                                     ProtectionDomain pd, byte[] bytes) {
                 if (className == null) { return null; }
                 if (className.startsWith("java/") || className.startsWith("jdk/") || className.startsWith("sun/")
-                        || className.startsWith("com/sun/") || className.startsWith("GaCoverageAgent")) {
+                        || className.startsWith("com/sun/") || className.startsWith("scala/") || className.startsWith("GaCoverageAgent")) {
                     return null;
                 }
                 try {
