@@ -102,8 +102,8 @@ func Current() Profile { return Profile{} }
 }
 
 // Nested scalar collections in struct fields cross under the struct's source name. Functions with
-// nested collections or fixed arrays of their own stay blocked, so this chunk does not widen the
-// direct-call bridge signature.
+// nested collections of their own stay blocked; a small fixed scalar array is a direct-call shape
+// carried separately, and a struct field holding one keeps its own blocking reason.
 func TestGoSameFileNestedCollectionStructs(t *testing.T) {
 	src := []byte(`package sample
 
@@ -135,16 +135,11 @@ func Fixed(values [2]int) [2]int { return values }
 	if fn, ok := fns["Echo"]; !ok || fn.Blocked != "" || fn.Returns != "Report" {
 		t.Fatalf("Echo lost its nested-field struct signature: %+v", fn)
 	}
-	for _, name := range []string{"Matrix", "Fixed"} {
-		if fn := fns[name]; fn.Blocked == "" {
-			t.Errorf("%s should stay blocked at the direct-call boundary: %+v", name, fn)
-		}
+	if fn := fns["Matrix"]; fn.Blocked == "" || !strings.Contains(fn.Blocked, "[][]int") {
+		t.Errorf("Matrix should stay blocked naming its parameter type: %+v", fn)
 	}
-	if fn := fns["Matrix"]; !strings.Contains(fn.Blocked, "[][]int") {
-		t.Errorf("Matrix reason %q does not name its parameter type", fn.Blocked)
-	}
-	if fn := fns["Fixed"]; !strings.Contains(fn.Blocked, "[2]int") {
-		t.Errorf("Fixed reason %q does not name its parameter type", fn.Blocked)
+	if fn := fns["Fixed"]; fn.Blocked != "" || len(fn.Params) != 1 || fn.Params[0].Type != "[2]int" || fn.Returns != "[2]int" {
+		t.Errorf("Fixed should cross as a small fixed scalar array: %+v", fn)
 	}
 }
 

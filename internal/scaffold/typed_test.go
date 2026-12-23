@@ -222,9 +222,22 @@ func TestGoTypedStubAcceptsScalarMaps(t *testing.T) {
 			t.Errorf("slice spelling %q was rejected as a parameter or result", supported)
 		}
 	}
-	for _, unsupported := range []string{"[][]int", "[]float64", "[]float32", "[2]int", "[]MyInt"} {
+	for _, unsupported := range []string{"[][]int", "[]float64", "[]float32", "[]MyInt"} {
 		if goNativeParam(unsupported) || goNativeResult(unsupported) {
 			t.Errorf("slice spelling %q was accepted", unsupported)
+		}
+	}
+	for _, supported := range []string{"[0]int", "[2]int", "[3]byte", "[4]string", "[5]bool"} {
+		if !goNativeParam(supported) || !goNativeResult(supported) {
+			t.Errorf("fixed array %q was rejected as a parameter or result", supported)
+		}
+		if got := goNativeZero(supported); got != supported+"{}" {
+			t.Errorf("goNativeZero(%q) = %q, want the empty array literal", supported, got)
+		}
+	}
+	for _, unsupported := range []string{"[9]int", "[2]float64", "[N]int", "[0x3]int", "[2][3]int", "[]MyInt"} {
+		if goNativeParam(unsupported) || goNativeResult(unsupported) {
+			t.Errorf("array spelling %q was accepted", unsupported)
 		}
 	}
 }

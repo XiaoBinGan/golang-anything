@@ -526,6 +526,24 @@ func goResultValue(v any, returns string) (string, string) {
 		}
 		return returns + "{" + strings.Join(parts, ", ") + "}", ""
 	}
+	if n, elem, ok := gotypes.SplitFixedArray(returns); ok {
+		items, ok := v.([]any)
+		if !ok {
+			return "", fmt.Sprintf("its answer is not a JSON array for %s", returns)
+		}
+		if len(items) != n {
+			return "", fmt.Sprintf("its answer has %d element(s) for %s, want %d", len(items), returns, n)
+		}
+		parts := make([]string, len(items))
+		for i, item := range items {
+			lit, why := goResultElem(item, elem, returns)
+			if lit == "" {
+				return "", why
+			}
+			parts[i] = lit
+		}
+		return returns + "{" + strings.Join(parts, ", ") + "}", ""
+	}
 	elem, ok := mapResultElems[returns]
 	if !ok {
 		if _, _, nested := gotypes.SplitCollection(returns); nested {
@@ -667,24 +685,31 @@ func goStructDeclSource(st gotypes.Struct) string {
 // range is not silently rounded; an exponent, fraction, negative unsigned value or wrong JSON kind
 // leaves the export to a person.
 func goSliceResultElem(value any, elem string) (string, string) {
+	return goResultElem(value, elem, "[]"+elem)
+}
+
+// goResultElem validates one JSON-decoded scalar element against the concrete Go element type and
+// writes its literal. where names the collection in the failure reason, so a fixed array reports
+// its own type instead of borrowing the slice wording.
+func goResultElem(value any, elem, where string) (string, string) {
 	switch elem {
 	case "bool":
 		v, ok := value.(bool)
 		if !ok {
-			return "", "its answer has a non-bool element for []bool"
+			return "", fmt.Sprintf("its answer has a non-bool element for %s", where)
 		}
 		return strconv.FormatBool(v), ""
 	case "string":
 		v, ok := value.(string)
 		if !ok {
-			return "", "its answer has a non-string element for []string"
+			return "", fmt.Sprintf("its answer has a non-string element for %s", where)
 		}
 		b, _ := json.Marshal(v)
 		return goString(v, string(b)), ""
 	case "int", "int64":
 		n, ok := value.(json.Number)
 		if !ok {
-			return "", fmt.Sprintf("its answer has a non-number element for []%s", elem)
+			return "", fmt.Sprintf("its answer has a non-number element for %s", where)
 		}
 		bitSize := 64
 		if elem == "int" {
@@ -692,21 +717,21 @@ func goSliceResultElem(value any, elem string) (string, string) {
 		}
 		v, err := strconv.ParseInt(string(n), 10, bitSize)
 		if err != nil {
-			return "", fmt.Sprintf("its answer has an element outside []%s: %s", elem, string(n))
+			return "", fmt.Sprintf("its answer has an element outside %s: %s", where, string(n))
 		}
 		return strconv.FormatInt(v, 10), ""
 	case "uint8", "byte":
 		n, ok := value.(json.Number)
 		if !ok {
-			return "", fmt.Sprintf("its answer has a non-number element for []%s", elem)
+			return "", fmt.Sprintf("its answer has a non-number element for %s", where)
 		}
 		v, err := strconv.ParseUint(string(n), 10, 8)
 		if err != nil {
-			return "", fmt.Sprintf("its answer has an element outside []%s: %s", elem, string(n))
+			return "", fmt.Sprintf("its answer has an element outside %s: %s", where, string(n))
 		}
 		return strconv.FormatUint(v, 10), ""
 	}
-	return "", "its answer has a slice element this generator cannot write"
+	return "", "its answer has a collection element this generator cannot write"
 }
 
 // goValue writes a JSON value as a Go expression.

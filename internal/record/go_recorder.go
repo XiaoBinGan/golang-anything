@@ -133,6 +133,9 @@ func goSignatureOf(fn *ast.FuncDecl, named map[string]string, structs gotypes.Se
 	}
 	for _, field := range fn.Type.Params.List {
 		typ := types.ExprString(field.Type)
+		if array, ok := gotypes.FixedArrayType(field.Type); ok {
+			typ = array
+		}
 		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
 			sig.Valid = false
 		}
@@ -166,6 +169,9 @@ func goSignatureOf(fn *ast.FuncDecl, named map[string]string, structs gotypes.Se
 	case 1:
 		sig.HasResult = true
 		sig.Returns = types.ExprString(results[0])
+		if array, ok := gotypes.FixedArrayType(results[0]); ok {
+			sig.Returns = array
+		}
 		sig.ReturnsUnderlying = goSignatureUnderlying(sig.Returns, named)
 	default:
 		sig.Valid = false
@@ -691,6 +697,12 @@ var goRecorderMapTypes = map[string]bool{
 
 func goRecorderMap(t string) bool { return goRecorderMapTypes[t] }
 
+// goRecorderArray reports the bounded fixed-array spellings the recorder can build and record. The
+// length and element set come from gotypes so analyze, record, scaffold and synth share one grammar.
+func goRecorderArray(t string) (int, string, bool) {
+	return gotypes.SplitFixedArray(t)
+}
+
 // goRecorderFieldScalar is the scalar leaf set gotypes permits in struct fields.
 func goRecorderFieldScalar(t string) bool {
 	switch t {
@@ -729,13 +741,16 @@ func goRecorderFieldCollection(t string) bool {
 // goRecorderMapElem returns the scalar value spelling of a supported map type.
 func goRecorderMapElem(t string) string { return strings.TrimPrefix(t, "map[string]") }
 
-// goRecorderResult accepts the scalar, bounded scalar-slice and bounded map result spellings.
+// goRecorderResult accepts the scalar, bounded scalar-slice, fixed scalar array and bounded map
+// result spellings.
 func goRecorderResult(t string) bool {
-	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t)
+	_, _, array := goRecorderArray(t)
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array
 }
 
 func goRecorderParam(t string) bool {
-	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t)
+	_, _, array := goRecorderArray(t)
+	return goRecorderScalar(t) || goRecorderSlice(t) || goRecorderMap(t) || array
 }
 
 // goPlanCalls mirrors the other recorders' paired walk and bounded cross product, but its tables are
@@ -882,6 +897,29 @@ func goValues(typ string) []any {
 		out := make([]any, len(values))
 		for i, v := range values {
 			out[i] = v
+		}
+		return out
+	}
+	if n, elem, ok := goRecorderArray(typ); ok {
+		pool := goValues(elem)
+		if len(pool) == 0 {
+			return nil
+		}
+		var out []any
+		seen := map[string]bool{}
+		// Rotate through the element pool so a fixed array covers zero, mixed and boundary elements
+		// without making the call table grow with the product of the length and the pool.
+		for start := 0; start < len(pool) && len(out) < 5; start++ {
+			value := make([]any, n)
+			for i := range value {
+				value[i] = pool[(start+i)%len(pool)]
+			}
+			key := fmt.Sprintf("%#v", value)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, value)
 		}
 		return out
 	}
@@ -1127,6 +1165,9 @@ func goStructZero(t string) (string, bool) {
 }
 
 func goLiteral(value any, typ string) (string, bool) {
+	if _, _, ok := goRecorderArray(typ); ok {
+		return goArrayLiteral(value, typ, false)
+	}
 	if goRecorderSlice(typ) {
 		return goSliceLiteral(value, typ)
 	}
@@ -1304,6 +1345,78 @@ func goSliceLiteral(value any, typ string) (string, bool) {
 		return "", false
 	}
 	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+// goArrayLiteral writes one fixed-array argument as a typed composite literal. Generated samples
+// arrive as []any from goValues and --inputs values arrive as []any from JSON; the length must
+// match the declared array exactly, because Go pads or rejects any other length. Each element goes
+// through the scalar writer that matches its type, with the input side range-checking every value.
+func goArrayLiteral(value any, typ string, input bool) (string, bool) {
+	n, elem, ok := goRecorderArray(typ)
+	if !ok {
+		return "", false
+	}
+	elems, ok := goSliceElements(value)
+	if !ok || len(elems) != n {
+		return "", false
+	}
+	parts := make([]string, len(elems))
+	for i, element := range elems {
+		lit, ok := goArrayElemLiteral(element, elem, input)
+		if !ok {
+			return "", false
+		}
+		parts[i] = lit
+	}
+	return typ + "{" + strings.Join(parts, ", ") + "}", true
+}
+
+// goArrayElemLiteral renders one element of a fixed-array composite literal. The array type already
+// carries the concrete element type, so scalars are written bare, exactly as the slice literal
+// writer does. The generated samples arrive as the recorder's widened int64/uint64 values; JSON
+// inputs arrive as float64 and are range-checked for the element type before being written.
+func goArrayElemLiteral(value any, elem string, input bool) (string, bool) {
+	switch elem {
+	case "int", "int64":
+		if input {
+			n, ok := goInputSigned(value)
+			if !ok || !goSignedFits(elem, n) {
+				return "", false
+			}
+			return strconv.FormatInt(n, 10), true
+		}
+		n, ok := value.(int64)
+		if !ok || !goSignedFits(elem, n) {
+			return "", false
+		}
+		return strconv.FormatInt(n, 10), true
+	case "uint8", "byte":
+		if input {
+			n, ok := goInputUnsigned(value)
+			if !ok || !goUnsignedFits(elem, n) {
+				return "", false
+			}
+			return strconv.FormatUint(n, 10), true
+		}
+		n, ok := value.(uint64)
+		if !ok || !goUnsignedFits(elem, n) {
+			return "", false
+		}
+		return strconv.FormatUint(n, 10), true
+	case "string":
+		v, ok := value.(string)
+		if !ok {
+			return "", false
+		}
+		return strconv.Quote(v), true
+	case "bool":
+		v, ok := value.(bool)
+		if !ok {
+			return "", false
+		}
+		return strconv.FormatBool(v), true
+	}
+	return "", false
 }
 
 // goNestedFieldLiteral writes a generated sample for a field with two collection layers. The
@@ -1546,6 +1659,9 @@ func goFloatLiteral(v float64, typ string) string {
 }
 
 func goInputLiteral(value any, typ string) (string, bool) {
+	if _, _, ok := goRecorderArray(typ); ok {
+		return goArrayLiteral(value, typ, true)
+	}
 	if goRecorderSlice(typ) {
 		return goInputSliceLiteral(value, typ)
 	}

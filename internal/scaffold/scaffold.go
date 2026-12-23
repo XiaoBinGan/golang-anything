@@ -460,6 +460,9 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string, structs go
 	}
 	for _, field := range fn.Type.Params.List {
 		typ := types.ExprString(field.Type)
+		if array, ok := gotypes.FixedArrayType(field.Type); ok {
+			typ = array
+		}
 		if _, variadic := field.Type.(*ast.Ellipsis); variadic {
 			sig.Valid = false
 		}
@@ -496,6 +499,9 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string, structs go
 	case 1:
 		sig.HasResult = true
 		sig.Returns = types.ExprString(results[0])
+		if array, ok := gotypes.FixedArrayType(results[0]); ok {
+			sig.Returns = array
+		}
 		sig.ReturnsUnderlying = sig.Returns
 		if scalar := named[sig.Returns]; scalar != "" {
 			sig.ReturnsUnderlying = scalar
@@ -794,6 +800,13 @@ func goNativeSlice(t string) bool {
 	return false
 }
 
+// goNativeArray reports the bounded fixed-array spellings the recorder and synth carry, as
+// parameters and as results.
+func goNativeArray(t string) bool {
+	_, _, ok := gotypes.SplitFixedArray(t)
+	return ok
+}
+
 // goNativeMap reports the bounded string-keyed scalar-map spellings the recorder and synth carry.
 func goNativeMap(t string) bool {
 	switch t {
@@ -804,13 +817,13 @@ func goNativeMap(t string) bool {
 	return false
 }
 
-// goNativeResult accepts scalar, bounded scalar-slice and bounded map results.
+// goNativeResult accepts scalar, bounded scalar-slice, fixed scalar array and bounded map results.
 func goNativeResult(t string) bool {
-	return goNativeScalar(t) || goNativeSlice(t) || goNativeMap(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t)
 }
 
 func goNativeParam(t string) bool {
-	return goNativeScalar(t) || goNativeSlice(t) || goNativeMap(t)
+	return goNativeScalar(t) || goNativeSlice(t) || goNativeArray(t) || goNativeMap(t)
 }
 
 // goNativeZero returns a valid zero value for a supported native return type. Maps and slices are
@@ -821,6 +834,9 @@ func goNativeZero(t string) string {
 		return `""`
 	case "bool":
 		return "false"
+	}
+	if goNativeArray(t) {
+		return t + "{}"
 	}
 	if goNativeMap(t) || goNativeSlice(t) {
 		return "nil"

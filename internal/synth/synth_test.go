@@ -274,6 +274,58 @@ func TestGenerateTableEmitsTypedSliceResults(t *testing.T) {
 	}
 }
 
+// A fixed-array answer crosses the table with its concrete Go array type and exactly the declared
+// length. A null, wrong length or wrong-kind element is not padded into an array the original
+// never answered.
+func TestGenerateTableEmitsTypedFixedArrayResults(t *testing.T) {
+	manifest := `{"unit":"src/arrays.go","exports":[{"name":"Echo","params":["[3]int"],"returns":"[3]int","returns_error":true}]}`
+	dir := crate(t, manifest, []string{
+		`{"fn":"Echo","args":[[3,2,1]],"ok":[1,2,3]}`,
+		`{"fn":"Echo","args":[[0,0,0]],"ok":[0,0,0]}`,
+		`{"fn":"Echo","args":[[1,2,3]],"error":"bad array"}`,
+	})
+	res, err := Generate(Options{CrateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Generated) != 1 || res.Generated[0] != "Echo" {
+		t.Fatalf("generated %v, skipped: %+v", res.Generated, res.Skipped)
+	}
+	body, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(body)
+	for _, want := range []string{
+		`return [3]int{1, 2, 3}, nil`,
+		`return [3]int{0, 0, 0}, nil`,
+		`return nil, fmt.Errorf("%s", "bad array")`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated table is missing %q:\n%s", want, src)
+		}
+	}
+	if strings.Contains(src, `return []any{`) || strings.Contains(src, `return [3]any{`) {
+		t.Errorf("a bounded fixed-array answer fell back to an untyped array:\n%s", src)
+	}
+
+	bad := crate(t, `{"unit":"src/arrays.go","exports":[{"name":"Echo","params":["[3]int"],"returns":"[3]int"}]}`, []string{
+		`{"fn":"Echo","args":[[1,2,3]],"ok":[1,2]}`,
+	})
+	if res, err := Generate(Options{CrateDir: bad}); err == nil || len(res.Generated) != 0 {
+		t.Fatalf("wrong-length array answer was generated: %+v", res)
+	} else if len(res.Skipped) != 1 || !strings.Contains(res.Skipped[0].Why, "want 3") {
+		t.Fatalf("wrong-length array reason = %+v, want a want-3 explanation", res.Skipped)
+	}
+
+	nullBad := crate(t, `{"unit":"src/arrays.go","exports":[{"name":"Echo","params":["[3]int"],"returns":"[3]int"}]}`, []string{
+		`{"fn":"Echo","args":[[1,2,3]],"ok":null}`,
+	})
+	if res, err := Generate(Options{CrateDir: nullBad}); err == nil || len(res.Generated) != 0 {
+		t.Fatalf("null fixed-array answer was generated: %+v", res)
+	}
+}
+
 // Same-file defined scalar results keep their concrete named Go type in decision tables. The
 // manifest's bounded go_types table supplies the underlying scalar and the local declaration.
 func TestGenerateTableEmitsTypedNamedScalarResults(t *testing.T) {

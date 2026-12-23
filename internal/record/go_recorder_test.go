@@ -379,6 +379,55 @@ func TestGoRecorderScalarSliceLiteralsAndInputs(t *testing.T) {
 	}
 }
 
+// Fixed arrays are typed composite literals with exactly the declared length. Generated samples
+// and JSON-decoded inputs both go through the scalar element writer, so a wrong length, wrong
+// element kind, out-of-range value or null is refused instead of being padded or truncated.
+func TestGoRecorderFixedArrayLiteralsAndInputs(t *testing.T) {
+	cases := []struct {
+		typ    string
+		values []any
+		want   string
+		bad    any
+	}{
+		{"[3]int", []any{float64(1), float64(-2), float64(3)}, "[3]int{1, -2, 3}", []any{float64(1), float64(2)}},
+		{"[2]int64", []any{float64(1), float64(-2)}, "[2]int64{1, -2}", []any{float64(1), float64(2), float64(3)}},
+		{"[2]uint8", []any{float64(0), float64(255)}, "[2]uint8{0, 255}", []any{float64(256), float64(0)}},
+		{"[2]byte", []any{float64(0), float64(255)}, "[2]byte{0, 255}", []any{float64(1)}},
+		{"[2]string", []any{"a", "a\nb"}, `[2]string{"a", "a\nb"}`, []any{float64(1), "b"}},
+		{"[3]bool", []any{true, false, true}, "[3]bool{true, false, true}", []any{true, false}},
+		{"[0]int", []any{}, "[0]int{}", []any{float64(1)}},
+	}
+	for _, c := range cases {
+		got, ok := goInputLiteral(c.values, c.typ)
+		if !ok || got != c.want {
+			t.Errorf("goInputLiteral(%v, %q) = %q, %v; want %q, true", c.values, c.typ, got, ok, c.want)
+		}
+		if _, ok := goInputLiteral(c.bad, c.typ); ok {
+			t.Errorf("goInputLiteral(%v, %q) accepted a bad array", c.bad, c.typ)
+		}
+		if _, ok := goInputLiteral(nil, c.typ); ok {
+			t.Errorf("goInputLiteral(nil, %q) accepted null", c.typ)
+		}
+		values := goValues(c.typ)
+		if len(values) == 0 {
+			t.Fatalf("goValues(%q) produced no samples", c.typ)
+		}
+		for _, value := range values {
+			if _, ok := goLiteral(value, c.typ); !ok {
+				t.Errorf("goLiteral(%#v, %q) rejected a generated sample", value, c.typ)
+			}
+		}
+	}
+	if !goAllScalarTypes([]string{"[3]int", "[2]string", "[5]byte"}, goSignature{HasResult: true, Returns: "[3]bool"}) {
+		t.Error("supported fixed array parameters and result should be recordable")
+	}
+	for _, typ := range []string{"[9]int", "[2]float64", "[N]int", "[0x3]int", "[2][3]int"} {
+		if goAllScalarTypes([]string{typ}, goSignature{}) {
+			t.Errorf("unsupported fixed array %q was accepted", typ)
+		}
+	}
+}
+
 func copyGoTree(t *testing.T, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
@@ -732,6 +781,163 @@ func ClampSum(xs []int, limit int) (int, error) {
 	}
 }
 
+// Fixed scalar arrays survive scaffold -> record -> synth -> bridge -> build -> gate together,
+// including an array result with a trailing error, byte elements and the zero-length array.
+func TestGoRecordFixedArraysEndToEnd(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/goarrays\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "arrays", "arrays.go"), `package arrays
+
+import "errors"
+
+func SumFixed(xs [3]int) int {
+	return xs[0] + xs[1] + xs[2]
+}
+
+func Labels(xs [2]string) ([2]string, error) {
+	if xs[0] == "" {
+		return xs, errors.New("empty label")
+	}
+	return [2]string{xs[1], xs[0]}, nil
+}
+
+func Flags(seed [3]bool) [3]bool {
+	return [3]bool{seed[0], false, true}
+}
+
+func Reverse(xs [3]byte) [3]byte {
+	return [3]byte{xs[2], xs[1], xs[0]}
+}
+
+func Empty(seed [0]int) [0]int {
+	return seed
+}
+`)
+	unit := findGoUnit(t, root, "arrays")
+	if unit.Bridgeable != 5 {
+		t.Fatalf("array fixture bridgeable = %d, want 5: %+v", unit.Bridgeable, unit.Exports)
+	}
+	for _, e := range unit.Exports {
+		if e.Blocked != "" {
+			t.Fatalf("array function %s is blocked: %s", e.Name, e.Blocked)
+		}
+	}
+
+	crate := filepath.Join(root, "go-ports", "arrays-go")
+	cratePath := "example.com/goarrays/go-ports/arrays-go"
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: cratePath}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	portSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func SumFixed(xs [3]int) int {",
+		"func Labels(xs [2]string) ([2]string, error) {",
+		"func Flags(seed [3]bool) [3]bool {",
+		"func Reverse(xs [3]byte) [3]byte {",
+		"func Empty(seed [0]int) [0]int {",
+	} {
+		if !strings.Contains(string(portSource), want) {
+			t.Errorf("scaffold port.go is missing %q:\n%s", want, portSource)
+		}
+	}
+	goBuildTest(t, crate, "build", ".")
+
+	inputs := filepath.Join(root, "inputs.jsonl")
+	writeGoFile(t, inputs, strings.Join([]string{
+		`{"fn":"SumFixed","args":[[4,5,-2]]}`,
+		`{"fn":"Labels","args":[["a","b"]]}`,
+		`{"fn":"Labels","args":[["","b"]]}`,
+		`{"fn":"Reverse","args":[[1,2,255]]}`,
+	}, "\n")+"\n")
+	summary, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if summary.Functions != 5 || summary.Cases == 0 {
+		t.Fatalf("record summary = %+v", summary)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		args, _ := json.Marshal(c.Args)
+		ok, _ := json.Marshal(c.Ok)
+		switch {
+		case c.Fn == "SumFixed" && string(args) == "[[4,5,-2]]" && c.Err == "" && string(ok) == "7":
+			seen["SumFixed-input"] = true
+		case c.Fn == "Labels" && string(args) == `[["a","b"]]` && c.Err == "" && string(ok) == `["b","a"]`:
+			seen["Labels-input"] = true
+		case c.Fn == "Labels" && string(args) == `[["","b"]]` && c.Err == "empty label":
+			seen["Labels-error"] = true
+		case c.Fn == "Reverse" && string(args) == "[[1,2,255]]" && c.Err == "" && string(ok) == "[255,2,1]":
+			seen["Reverse-input"] = true
+		case c.Fn == "Flags" && c.Err == "" && string(ok) != "":
+			seen["Flags-result"] = true
+		case c.Fn == "Empty" && c.Err == "" && string(ok) == "[]":
+			seen["Empty-result"] = true
+		}
+	}
+	for _, want := range []string{"SumFixed-input", "Labels-input", "Labels-error", "Reverse-input", "Flags-result", "Empty-result"} {
+		if !seen[want] {
+			t.Errorf("recorded cases lack %s; cases=%+v", want, list)
+		}
+	}
+
+	synthResult, err := synth.Generate(synth.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("synth: %v", err)
+	}
+	if len(synthResult.Generated) != 5 {
+		t.Fatalf("synth generated %v, skipped %+v", synthResult.Generated, synthResult.Skipped)
+	}
+	synthSource, err := os.ReadFile(filepath.Join(crate, "port.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`return [3]bool{true, false, true}, nil`,
+		`return [3]byte{255, 2, 1}, nil`,
+		`return [2]string{"b", "a"}, nil`,
+		`return [0]int{}, nil`,
+	} {
+		if !strings.Contains(string(synthSource), want) {
+			t.Errorf("synth port.go is missing %q:\n%s", want, synthSource)
+		}
+	}
+	var exports []string
+	for _, e := range unit.Exports {
+		exports = append(exports, e.Name)
+	}
+	if _, err := bridge.Run(bridge.Options{CrateDir: crate, Crate: cratePath, Unit: unit.ID, Exports: exports}); err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "portctl"), "./cmd/portctl")
+	if err := os.MkdirAll(filepath.Join(crate, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goBuildTest(t, crate, "build", "-o", filepath.Join(crate, "work", "godriver"), "./cmd/godriver")
+
+	out, err := diff.Run(diff.Options{CrateDir: crate})
+	if err != nil {
+		t.Fatalf("gate driver: %v", err)
+	}
+	blocked := map[string]string{}
+	for _, e := range unit.Exports {
+		blocked[e.Name] = ""
+	}
+	checks := diff.Check(out, nil, blocked)
+	if !out.Passed() || !checks.Passed(out.Matched, out.Cases) {
+		t.Fatalf("gate: matched %d/%d, missing=%v mismatches=%+v checks=%+v failed=%v",
+			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
+	}
+}
+
 // Same-file defined scalar types use the underlying scalar for sample values and JSON range
 // checks, then cast generated literals to the package-qualified original type.
 func TestGoRecorderNamedScalarLiteralsAndInputs(t *testing.T) {
@@ -836,7 +1042,7 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 			t.Errorf("supported slice result %q was rejected", returns)
 		}
 	}
-	for _, returns := range []string{"[][]int", "[]float64", "[]float32", "[2]int", "[]MyInt"} {
+	for _, returns := range []string{"[][]int", "[]float64", "[]float32", "[9]int", "[]MyInt"} {
 		if goAllScalarTypes(nil, goSignature{HasResult: true, Returns: returns}) {
 			t.Errorf("unsupported slice result %q was accepted", returns)
 		}
