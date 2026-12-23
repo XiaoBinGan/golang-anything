@@ -549,10 +549,13 @@ const port = process.env.PORT;
 	tsNoCommandOrFlagSites(t, scan, "env next to parseArgs")
 }
 
-func TestTSSurfaceKeepsRouteUnresolvedAndReadsCLISurface(t *testing.T) {
+func TestTSSurfaceLeavesNoRouteSitesWithoutServerAndReadsCLISurface(t *testing.T) {
 	scan := scanTS(t, `const port = process.env.PORT;`)
-	if got := tsFamilyReasons(scan, FamilyRoute); len(got) == 0 {
-		t.Fatal("route has no fail-closed site; empty results would look finished")
+	if got := tsFamilyReasons(scan, FamilyRoute); len(got) != 0 {
+		t.Fatalf("an env-only file left route sites: %v", got)
+	}
+	if scan.HasServer {
+		t.Fatal("an env-only file was marked as a server")
 	}
 	if got := tsFamilyReasons(scan, FamilyCommand); len(got) != 0 {
 		t.Fatalf("an env-only file has command sites: %v", got)
@@ -609,8 +612,8 @@ const { TOKEN, MODE = "safe" } = procEnv;
 			t.Errorf("%s completeness = %s (%v), want none-found: this file has no CLI surface", family, reports[family].Completeness, reports[family].Reason)
 		}
 	}
-	if reports[FamilyRoute].Completeness != Unknown {
-		t.Errorf("route completeness = %s, want unknown while its detector is unported", reports[FamilyRoute].Completeness)
+	if reports[FamilyRoute].Completeness != NoneFound {
+		t.Errorf("route completeness = %s (%v), want none-found: this file imports no server and declares no route", reports[FamilyRoute].Completeness, reports[FamilyRoute].Reason)
 	}
 	foundReader := false
 	for _, d := range reports[FamilyEnv].Detectors {

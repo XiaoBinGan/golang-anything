@@ -2,11 +2,12 @@ package obligations
 
 // This file starts the bounded port of upstream src/obligations/ts.rs. It reads
 // TypeScript/JavaScript environment variables through process.env, Bun.env, import.meta.env,
-// the process module (including aliases and destructuring) and Deno.env.get/has; and it reads
-// the command and flag surface declared through node:util parseArgs, reporting argv read by
-// hand and argument parsers without a detector as unresolved sites. Routes and the commander
-// and yargs detectors are deliberately left as unresolved sites until they are ported; the
-// reader never reports an empty complete surface for work it did not do.
+// the process module (including aliases and destructuring) and Deno.env.get/has; it reads the
+// command and flag surface declared through node:util parseArgs, reporting argv read by hand
+// and argument parsers without a detector as unresolved sites; and it reads a bounded route
+// surface for express, koa-router/@koa/router, fastify and hono, including literal in-file
+// mounts and raw HTTP servers as fail-closed sites. Commander and yargs remain unresolved,
+// and the reader never reports an empty complete surface for work it did not do.
 
 import "strings"
 
@@ -52,15 +53,15 @@ const (
 	tsProcessLeak     = "the process object is passed on, exported or taken apart, so the environment variables and arguments read through it cannot be listed"
 )
 
-// tsScan is the surface one TS/JS file declares. Routes have no detector in this chunk and
-// are represented by unresolved sites instead of an empty answer. HasCLI records that the file
-// reads arguments or imports an argument parser, so an empty command/flag result is not read
-// as an absent CLI.
+// tsScan is the surface one TS/JS file declares. HasCLI records that the file reads arguments
+// or imports an argument parser, and HasServer records that it imports a route framework or
+// serves raw HTTP, so an empty surface is not read as an absent entry point.
 type tsScan struct {
 	Found      []Found
 	Unresolved []pythonUnresolved
 	Recognised []Recognition
 	HasCLI     bool
+	HasServer  bool
 }
 
 func addTSScan(inv *Inventory, file string, scan tsScan) {

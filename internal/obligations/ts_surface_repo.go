@@ -35,6 +35,17 @@ func tsScanHasCLI(scan []scannedTS) bool {
 	return false
 }
 
+// tsScanHasServer reports whether any source file imported a route framework or serves raw
+// HTTP. A server entry point with no recognised route stays unresolved instead of none-found.
+func tsScanHasServer(scan []scannedTS) bool {
+	for _, s := range scan {
+		if s.scan.HasServer {
+			return true
+		}
+	}
+	return false
+}
+
 // scanTSRepository walks a TS/JS project and returns each source file's bounded surface. Test
 // files are included: they can read environment variables and declare surface like any other.
 // A generated dependency or build directory is skipped, as in the Python reader.

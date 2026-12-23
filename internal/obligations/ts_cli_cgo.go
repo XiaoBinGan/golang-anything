@@ -72,6 +72,9 @@ func tsImportRuntime(n *sitter.Node, source []byte) bool {
 }
 
 func (c *tsContext) noteParserImport(pkg string, line uint32) {
+	// Every path reaching here is a runtime import (static, require or dynamic import).
+	// Type-only imports are filtered before this call and must not activate a framework.
+	c.runtimePkgs[pkg] = true
 	if !tsIsUnsupportedParser(pkg) {
 		return
 	}

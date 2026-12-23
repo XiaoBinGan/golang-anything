@@ -39,6 +39,7 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 		envLibUsed:    map[string]bool{},
 		allowedArgv:   map[int]bool{},
 		parserImports: map[string]uint32{},
+		runtimePkgs:   map[string]bool{},
 	}
 	if root.HasError() {
 		line := tsFirstErrorLine(root)
@@ -49,11 +50,10 @@ func scanTSSurface(path, source string) (tsScan, bool) {
 	}
 	ctx.readImportsAndBindings(root)
 	ctx.seedAliases(root)
+	ctx.seedTSRoutes(root)
 	ctx.walk(root)
+	ctx.emitTSRoutes()
 	ctx.reportParserImports()
-	// This bounded chunk does not port the route reader. Mark that family unresolved in every
-	// file instead of letting an empty result look like a finished surface.
-	ctx.unresolved(FamilyRoute, 1, "the TypeScript/JavaScript route detector is not ported in this bounded reader")
 	return ctx.out, true
 }
 
@@ -77,6 +77,8 @@ type tsContext struct {
 	envLibUsed    map[string]bool
 	allowedArgv   map[int]bool
 	parserImports map[string]uint32
+	runtimePkgs   map[string]bool
+	routes        *tsRouteState
 	utilRuntime   bool
 }
 
@@ -679,6 +681,15 @@ func (c *tsContext) readImportsAndBindings(root *sitter.Node) {
 		switch n.Type() {
 		case "import_statement":
 			c.readImportDeclaration(n)
+		case "call_expression":
+			// Runtime packages must be known before routes are seeded, including direct
+			// require("express")() and require("http").createServer(...) outside declarations.
+			if pkg := c.requirePackage(n); pkg != "" {
+				c.runtimePkgs[pkg] = true
+			}
+			if pkg := c.importCallPackage(n); pkg != "" {
+				c.runtimePkgs[pkg] = true
+			}
 		case "variable_declarator":
 			name := tsField(n, "name")
 			value := tsField(n, "value")
@@ -1192,6 +1203,7 @@ func (c *tsContext) walk(n *sitter.Node) {
 			return
 		}
 	case "call_expression":
+		c.tsRouteCall(n)
 		if c.isParseArgsCall(n) {
 			c.parseArgsCall(n)
 		}
