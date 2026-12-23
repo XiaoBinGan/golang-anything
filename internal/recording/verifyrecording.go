@@ -119,13 +119,8 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 			}
 		} else {
 			verifyOriginalSnapshot(&v, saved, manifest, crateDir)
-			lines := uint64(len(rustLines(text)))
-			if lines < casesNumber || casesHashOf(text, int(casesNumber)) != casesHash {
-				v.Problems = append(v.Problems, fmt.Sprintf(
-					"%s changed since `record` wrote it: its %d recorded lines were edited or "+
-						"removed (appending cases is fine); record again instead of editing the recording",
-					CasesFile, casesNumber,
-				))
+			if problem := casesTamperedSince(text, casesNumber, casesHash); problem != "" {
+				v.Problems = append(v.Problems, problem)
 			}
 		}
 		verifyLoosening(&v, saved, manifest)
@@ -157,6 +152,87 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 			"legacy recording: no fingerprint or case hash, so the stale and edited-recording checks did not run")
 	}
 	return v
+}
+
+// Stale returns why the original has changed since the recording was made, or the empty string
+// when recorded-from.json says it is fresh or when that cannot be determined: no recorded-from.json,
+// no saved fingerprint, or a unit that is not there or cannot be read. The check compares the
+// saved fingerprint and file digests with the unit now, and a recording made by an older
+// rust-anything is judged by the legacy fingerprint it actually used.
+func Stale(crateDir string, manifest VerifyManifest) string {
+	saved, ok := readRecordedFrom(crateDir)
+	if !ok {
+		return ""
+	}
+	if _, ok := saved["fingerprint"].(string); !ok {
+		return ""
+	}
+	files, found, err := manifestUnitFiles(manifest)
+	if err != nil || !found {
+		return ""
+	}
+	ran, _ := ranIn(saved, manifest)
+	now, err := snapshotForManifest(manifest, files, ran)
+	if err != nil {
+		return ""
+	}
+	return staleAgainst(saved, now, manifest, crateDir)
+}
+
+// CasesTampered returns why the recorded lines of cases.jsonl are no longer what `record` wrote,
+// or the empty string when they are intact or a recording was made before cases were hashed.
+// Cases appended after the recorded ones are fine.
+func CasesTampered(crateDir string) string {
+	saved, ok := readRecordedFrom(crateDir)
+	if !ok {
+		return ""
+	}
+	n, ok := asUint64(saved["cases"])
+	if !ok {
+		return ""
+	}
+	hash, ok := saved["cases_hash"].(string)
+	if !ok {
+		return ""
+	}
+	text := ""
+	if data, err := os.ReadFile(filepath.Join(crateDir, CasesFile)); err == nil {
+		text = string(data)
+	}
+	return casesTamperedSince(text, n, hash)
+}
+
+// casesTamperedSince compares text with the first n recorded lines' hash. A recording with fewer
+// lines than it recorded lost lines; appended lines do not change the hash of the prefix.
+func casesTamperedSince(text string, n uint64, hash string) string {
+	lines := uint64(len(rustLines(text)))
+	if lines >= n && casesHashOf(text, int(n)) == hash {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%s changed since `record` wrote it: its %d recorded lines were edited or "+
+			"removed (appending cases is fine); record again instead of editing the recording",
+		CasesFile, n,
+	)
+}
+
+// staleAgainst is the stale-recording problem for the original as it is now: the fingerprint
+// differs, or a file's digest does. A recording made by an older rust-anything is judged by its
+// legacy fingerprint, which may still stand.
+func staleAgainst(saved map[string]any, now Snapshot, manifest VerifyManifest, crateDir string) string {
+	changes, haveChanges := FileChangesFrom(saved, now.Digests)
+	savedFingerprint, _ := saved["fingerprint"].(string)
+	if savedFingerprint == now.Hash && (!haveChanges || changes.IsEmpty()) {
+		return ""
+	}
+	if problem, legacy := legacyVerdict(saved, manifest, crateDir); legacy {
+		return problem
+	}
+	var shown *FileChanges
+	if haveChanges {
+		shown = &changes
+	}
+	return staleReason(manifest, crateDir, shown)
 }
 
 // verifyOriginalSnapshot compares the original's files with what recorded-from.json saved:
@@ -199,22 +275,9 @@ func verifyOriginalSnapshot(v *Verification, saved map[string]any, manifest Veri
 		))
 		return
 	}
-	changes, haveChanges := FileChangesFrom(saved, now.Digests)
-	savedFingerprint, _ := saved["fingerprint"].(string)
-	if savedFingerprint == now.Hash && (!haveChanges || changes.IsEmpty()) {
-		return
+	if problem := staleAgainst(saved, now, manifest, crateDir); problem != "" {
+		v.Problems = append(v.Problems, problem)
 	}
-	if problem, legacy := legacyVerdict(saved, manifest, crateDir); legacy {
-		if problem != "" {
-			v.Problems = append(v.Problems, problem)
-		}
-		return
-	}
-	var shown *FileChanges
-	if haveChanges {
-		shown = &changes
-	}
-	v.Problems = append(v.Problems, staleReason(manifest, crateDir, shown))
 }
 
 // staleReason is the stale-recording problem: the unit changed since record, and which of
