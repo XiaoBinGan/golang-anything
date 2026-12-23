@@ -2,8 +2,10 @@
 // src/obligations/evidence/sources.rs: a file is opened only while its resolved path stays under
 // the canonical repository root and names a regular file, and a directory is listed only while
 // that same guard holds for every entry name. It also ports the unit-case JSONL parser and its
-// reference aggregation. Reading recorded CLI/HTTP cases and manifests, the application config,
-// and the full Sources value remain outside this bounded port.
+// reference aggregation, the generic .toml case reader, the application-config read, and the
+// bounded Sources value with its references and skipped sets. The upstream recorded CLI/HTTP
+// case parsers and the bridge manifest reader live in other packages and are injected through
+// evidenceSourceCaseReaders; reading unit crates from manifests remains outside this port.
 
 package obligations
 
@@ -17,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/XiaoBinGan/golang-anything/internal/app"
 )
 
 const (
@@ -203,4 +207,185 @@ func evidenceUnitReferences(crates []evidenceUnitCrate) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// evidenceSources is upstream evidence::Sources: the recorded CLI and HTTP cases, the
+// application config when it can be read, the unit crates's cases, and every file that was not
+// opened as `path: reason`.
+type evidenceSources struct {
+	CLI     []evidenceRecordedCase
+	HTTP    []evidenceRecordedRequest
+	Config  *app.Config
+	Units   []evidenceUnitCrate
+	Refused []string
+}
+
+// references returns every case reference that exists, sorted and deduplicated as upstream's
+// BTreeSet. It is used to validate the bindings.
+func (s evidenceSources) references() []string {
+	seen := make(map[string]bool)
+	for _, c := range s.CLI {
+		seen["cli:"+c.Name] = true
+	}
+	for _, c := range s.HTTP {
+		seen["http:"+c.Name] = true
+	}
+	for _, reference := range evidenceUnitReferences(s.Units) {
+		seen[reference] = true
+	}
+	out := make([]string, 0, len(seen))
+	for reference := range seen {
+		out = append(out, reference)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// skipped returns the cases that exist but exercise nothing: the CLI cases marked skipped.
+func (s evidenceSources) skipped() []string {
+	seen := make(map[string]bool)
+	for _, c := range s.CLI {
+		if c.Status.kind == evidenceStatusSkipped {
+			seen["cli:"+c.Name] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for reference := range seen {
+		out = append(out, reference)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// evidenceSortedUnique returns the refusals in a fixed order, one line per refusal: the same
+// refusal can come from two reads, and directory order depends on the file system.
+func evidenceSortedUnique(refused []string) []string {
+	out := append([]string(nil), refused...)
+	sort.Strings(out)
+	unique := out[:0]
+	for _, reason := range out {
+		if len(unique) == 0 || unique[len(unique)-1] != reason {
+			unique = append(unique, reason)
+		}
+	}
+	return unique
+}
+
+// evidenceSourceCaseReaders holds the format readers that upstream's sources.rs imports from
+// app::recorded_case and http::recorded_request, plus the unit-crate reader that needs the
+// bridge manifest parser. Units may be nil when the caller supplies no unit reader; the CLI and
+// HTTP readers are required, because a source read that silently treated unreadable cases as
+// absent would understate the case set.
+type evidenceSourceCaseReaders struct {
+	CLI   func(name, text string) (evidenceRecordedCase, error)
+	HTTP  func(name, text string) (evidenceRecordedRequest, error)
+	Units func(root string, refused *[]string) []evidenceUnitCrate
+}
+
+// evidenceIsNewApp is upstream spec::is_new_app: the new layout's config is a file and the
+// legacy cases folder the registry reads is not a directory. The Go app package's legacy folder
+// name differs from the upstream evidence layout, so the two paths are named here directly.
+func evidenceIsNewApp(root string) bool {
+	config := filepath.Join(root, filepath.FromSlash(app.NewAppDir), app.ConfigFile)
+	info, err := os.Stat(config)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	legacy := filepath.Join(root, filepath.FromSlash(evidenceRecordedCasesDir))
+	info, err = os.Stat(legacy)
+	return err != nil || !info.IsDir()
+}
+
+// evidenceReadSources is the bounded form of upstream Sources::read. It refuses a repository
+// whose cases live in the new-app layout, reads the `.toml` cases of rust/app-cases and
+// rust/app-cases/http, reads the application config when it parses, and delegates unit crates
+// to the supplied reader. A missing cases folder gives zero cases rather than an error; a case
+// file that cannot be parsed is an error, so it is not read as "no case".
+func evidenceReadSources(root string, readers evidenceSourceCaseReaders) (evidenceSources, error) {
+	if readers.CLI == nil || readers.HTTP == nil {
+		return evidenceSources{}, errors.New("reading recorded cases: the CLI and HTTP case readers are required")
+	}
+	if evidenceIsNewApp(root) {
+		return evidenceSources{}, fmt.Errorf(
+			"the recorded cases of this repository are in %s (an app started with `golang-anything new`), which the obligation registry does not read: it reads %s only",
+			app.NewAppDir, evidenceRecordedCasesDir)
+	}
+	var refused []string
+	cli, err := evidenceTOMLCases(root, evidenceRecordedCasesDir, &refused, readers.CLI)
+	if err != nil {
+		return evidenceSources{}, err
+	}
+	httpDir := evidenceRecordedCasesDir + "/http"
+	httpCases, err := evidenceTOMLCases(root, httpDir, &refused, readers.HTTP)
+	if err != nil {
+		return evidenceSources{}, err
+	}
+	config, configRefusal := evidenceReadConfig(root)
+	if configRefusal != "" {
+		refused = append(refused, configRefusal)
+	}
+	units := []evidenceUnitCrate(nil)
+	if readers.Units != nil {
+		units = readers.Units(root, &refused)
+	}
+	return evidenceSources{
+		CLI:     cli,
+		HTTP:    httpCases,
+		Config:  config,
+		Units:   units,
+		Refused: evidenceSortedUnique(refused),
+	}, nil
+}
+
+// evidenceReadConfig reads rust/app-cases/golang-anything.json under the guarded open. A
+// missing config is no config and no refusal; a refused file is reported as `path: reason`; text
+// that does not parse as the app config is no config, as upstream's `.ok()`.
+func evidenceReadConfig(root string) (*app.Config, string) {
+	rel := evidenceRecordedCasesDir + "/" + app.ConfigFile
+	opened := evidenceOpen(root, rel)
+	switch {
+	case opened.absent:
+		return nil, ""
+	case opened.refusal != "":
+		return nil, rel + ": " + opened.refusal
+	default:
+		var config app.Config
+		if err := json.Unmarshal([]byte(opened.text), &config); err != nil {
+			return nil, ""
+		}
+		return &config, ""
+	}
+}
+
+// evidenceTOMLCases reads the `.toml` files of dir, without descending into subfolders, using
+// parse on the file's stem and text. Listing failures and refused files are recorded in refused
+// and contribute no cases; a parse failure names the file and stops the read, as upstream's
+// `with_context(|| format!("reading {rel}"))?`.
+func evidenceTOMLCases[T any](root, dir string, refused *[]string, parse func(name, text string) (T, error)) ([]T, error) {
+	names, why := evidenceList(root, dir)
+	if why != "" {
+		*refused = append(*refused, dir+": "+why)
+		return []T{}, nil
+	}
+	out := make([]T, 0)
+	for _, file := range names {
+		if !strings.HasSuffix(file, ".toml") {
+			continue
+		}
+		rel := dir + "/" + file
+		opened := evidenceOpen(root, rel)
+		switch {
+		case opened.absent:
+		case opened.refusal != "":
+			*refused = append(*refused, rel+": "+opened.refusal)
+		default:
+			name := strings.TrimSuffix(file, ".toml")
+			caseValue, err := parse(name, opened.text)
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", rel, err)
+			}
+			out = append(out, caseValue)
+		}
+	}
+	return out, nil
 }

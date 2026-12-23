@@ -1,6 +1,7 @@
 package obligations
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -186,5 +187,178 @@ func TestEvidenceUnitReferencesAreSortedDeduplicatedAndAbsoluteByLine(t *testing
 	want := []string{"unit:rust/a:3", "unit:rust/b:1", "unit:rust/b:5"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("references = %v, want %v", got, want)
+	}
+}
+
+func TestEvidenceSourcesReferencesAndSkippedAreSortedUnique(t *testing.T) {
+	sources := evidenceSources{
+		CLI: []evidenceRecordedCase{
+			{Name: "b", Status: evidenceRecordedStatus{kind: evidenceStatusSkipped}},
+			{Name: "a", Status: evidenceRecordedStatus{kind: evidenceStatusCode}},
+			{Name: "a", Status: evidenceRecordedStatus{kind: evidenceStatusFailed}},
+		},
+		HTTP: []evidenceRecordedRequest{{Name: "z"}, {Name: "a"}, {Name: "z"}},
+		Units: []evidenceUnitCrate{
+			{Folder: "rust/u", Cases: []evidenceUnitCase{{Line: 2}, {Line: 2}}},
+			{Folder: "rust/v", Cases: []evidenceUnitCase{{Line: 1}}},
+		},
+	}
+	wantReferences := []string{
+		"cli:a", "cli:b", "http:a", "http:z", "unit:rust/u:2", "unit:rust/v:1",
+	}
+	if got := sources.references(); !reflect.DeepEqual(got, wantReferences) {
+		t.Fatalf("references = %v, want %v", got, wantReferences)
+	}
+	if got := sources.skipped(); !reflect.DeepEqual(got, []string{"cli:b"}) {
+		t.Fatalf("skipped = %v", got)
+	}
+}
+
+func TestEvidenceSortedUniqueOrdersAndDeduplicatesRefusals(t *testing.T) {
+	got := evidenceSortedUnique([]string{
+		"rust/b: x", "rust/a: y", "rust/b: x", "rust/a: x",
+	})
+	want := []string{"rust/a: x", "rust/a: y", "rust/b: x"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sorted unique = %v, want %v", got, want)
+	}
+}
+
+func TestEvidenceTOMLCasesReadsSortedTomlFilesAndRecordsRefusals(t *testing.T) {
+	root := evidenceTestRoot(t)
+	evidenceWriteTestFile(t, filepath.Join(root, "d", "b.toml"), "b-body")
+	evidenceWriteTestFile(t, filepath.Join(root, "d", "a.toml"), "a-body")
+	evidenceWriteTestFile(t, filepath.Join(root, "d", "note.txt"), "ignored")
+	if err := os.MkdirAll(filepath.Join(root, "d", "folder.toml"), 0o755); err != nil {
+		t.Fatalf("mkdir folder.toml: %v", err)
+	}
+
+	var refused []string
+	var seen []string
+	out, err := evidenceTOMLCases(root, "d", &refused, func(name, text string) (string, error) {
+		seen = append(seen, name)
+		return name + "=" + text, nil
+	})
+	if err != nil {
+		t.Fatalf("read cases: %v", err)
+	}
+	if !reflect.DeepEqual(out, []string{"a=a-body", "b=b-body"}) {
+		t.Fatalf("cases = %v", out)
+	}
+	if !reflect.DeepEqual(seen, []string{"a", "b"}) {
+		t.Fatalf("parsed names = %v", seen)
+	}
+	wantRefused := []string{"d/folder.toml: not a regular file"}
+	if !reflect.DeepEqual(refused, wantRefused) {
+		t.Fatalf("refused = %v, want %v", refused, wantRefused)
+	}
+
+	refused = nil
+	if out, err := evidenceTOMLCases(root, "missing", &refused, func(string, string) (string, error) {
+		t.Fatal("missing folder must not call the parser")
+		return "", nil
+	}); err != nil || len(out) != 0 || len(refused) != 0 {
+		t.Fatalf("missing folder = %v, %v, %v", out, err, refused)
+	}
+
+	evidenceWriteTestFile(t, filepath.Join(root, "notdir"), "x")
+	refused = nil
+	if out, err := evidenceTOMLCases(root, "notdir", &refused, func(string, string) (string, error) {
+		t.Fatal("a file as folder must not call the parser")
+		return "", nil
+	}); err != nil || len(out) != 0 || !reflect.DeepEqual(refused, []string{"notdir: not a folder"}) {
+		t.Fatalf("file as folder = %v, %v, %v", out, err, refused)
+	}
+}
+
+func TestEvidenceTOMLCasesParseFailureNamesTheFile(t *testing.T) {
+	root := evidenceTestRoot(t)
+	evidenceWriteTestFile(t, filepath.Join(root, "d", "bad.toml"), "x")
+	refused := []string{}
+	_, err := evidenceTOMLCases(root, "d", &refused, func(name, text string) (string, error) {
+		return "", errors.New("broken case")
+	})
+	if err == nil || err.Error() != "reading d/bad.toml: broken case" {
+		t.Fatalf("parse error = %v", err)
+	}
+	if len(refused) != 0 {
+		t.Fatalf("parse failure also refused: %v", refused)
+	}
+}
+
+func TestEvidenceReadConfigReadsValidConfigAndIgnoresMalformedText(t *testing.T) {
+	root := evidenceTestRoot(t)
+	if config, refusal := evidenceReadConfig(root); config != nil || refusal != "" {
+		t.Fatalf("missing config = %#v, %q", config, refusal)
+	}
+	path := filepath.Join(root, "rust", "app-cases", "golang-anything.json")
+	evidenceWriteTestFile(t, path, `{"schema":"golang-anything/app-cases@1","name":"cli","run":["app"]}`)
+	config, refusal := evidenceReadConfig(root)
+	if refusal != "" || config == nil || config.Name != "cli" || !reflect.DeepEqual(config.Run, []string{"app"}) {
+		t.Fatalf("valid config = %#v, %q", config, refusal)
+	}
+	evidenceWriteTestFile(t, path, `{"schema":`)
+	if config, refusal := evidenceReadConfig(root); config != nil || refusal != "" {
+		t.Fatalf("malformed config = %#v, %q", config, refusal)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove config: %v", err)
+	}
+	evidenceWriteTestFile(t, filepath.Join(root, "rust", "app-cases", "golang-anything.json", "x"), "x")
+	if config, refusal := evidenceReadConfig(root); config != nil || refusal != "rust/app-cases/golang-anything.json: not a regular file" {
+		t.Fatalf("folder config = %#v, %q", config, refusal)
+	}
+}
+
+func TestEvidenceReadSourcesRefusesNewAppLayoutAndReadsLegacyCases(t *testing.T) {
+	root := evidenceTestRoot(t)
+	newConfig := filepath.Join(root, "spec", "cases", "golang-anything.json")
+	evidenceWriteTestFile(t, newConfig, `{"schema":"golang-anything/app-cases@1","name":"cli","run":[]}`)
+	readers := evidenceSourceCaseReaders{
+		CLI: func(name, text string) (evidenceRecordedCase, error) {
+			return evidenceRecordedCase{Name: name, Args: []string{strings.TrimSpace(text)}}, nil
+		},
+		HTTP: func(name, text string) (evidenceRecordedRequest, error) {
+			return evidenceRecordedRequest{Name: name, Method: "GET", Path: "/" + strings.TrimSpace(text), FullPath: "/" + strings.TrimSpace(text), Status: 200}, nil
+		},
+	}
+	if _, err := evidenceReadSources(root, readers); err == nil ||
+		!strings.Contains(err.Error(), "spec/cases") || !strings.Contains(err.Error(), "rust/app-cases") {
+		t.Fatalf("new app error = %v", err)
+	}
+
+	evidenceWriteTestFile(t, filepath.Join(root, "rust", "app-cases", "b.toml"), "two")
+	evidenceWriteTestFile(t, filepath.Join(root, "rust", "app-cases", "a.toml"), "one")
+	evidenceWriteTestFile(t, filepath.Join(root, "rust", "app-cases", "http", "h.toml"), "a")
+	evidenceWriteTestFile(t, filepath.Join(root, "rust", "app-cases", "golang-anything.json"),
+		`{"schema":"golang-anything/app-cases@1","name":"cli","run":[]}`)
+	readers.Units = func(root string, refused *[]string) []evidenceUnitCrate {
+		*refused = append(*refused, "rust/u: bad", "rust/u: bad")
+		return []evidenceUnitCrate{{Folder: "rust/u", Cases: []evidenceUnitCase{{Line: 4}}}}
+	}
+	sources, err := evidenceReadSources(root, readers)
+	if err != nil {
+		t.Fatalf("read sources: %v", err)
+	}
+	if len(sources.CLI) != 2 || sources.CLI[0].Name != "a" || sources.CLI[1].Name != "b" ||
+		!reflect.DeepEqual(sources.CLI[0].Args, []string{"one"}) {
+		t.Fatalf("CLI cases = %#v", sources.CLI)
+	}
+	if len(sources.HTTP) != 1 || sources.HTTP[0].Name != "h" || sources.HTTP[0].Path != "/a" {
+		t.Fatalf("HTTP cases = %#v", sources.HTTP)
+	}
+	if sources.Config == nil || sources.Config.Name != "cli" {
+		t.Fatalf("config = %#v", sources.Config)
+	}
+	if len(sources.Units) != 1 || sources.Units[0].Folder != "rust/u" {
+		t.Fatalf("units = %#v", sources.Units)
+	}
+	if !reflect.DeepEqual(sources.Refused, []string{"rust/u: bad"}) {
+		t.Fatalf("refused = %v", sources.Refused)
+	}
+
+	readers.CLI = nil
+	if _, err := evidenceReadSources(root, readers); err == nil {
+		t.Fatal("missing CLI reader accepted")
 	}
 }
