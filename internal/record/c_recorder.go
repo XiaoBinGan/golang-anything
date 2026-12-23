@@ -2,6 +2,9 @@ package record
 
 import (
 	"fmt"
+	"math"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -86,19 +89,33 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 		}
 	}
 	// Calls from --inputs: written into the generated source like the plan calls, since the harness cannot read
-	// a file at run time.
+	// a file at run time. Unlike the generated table values, these came straight from JSON: validate each
+	// against the declared C/C++ dialect and use the converted value on the wire too. A bad argument skips
+	// its call with a note instead of making clang reject the whole recording.
 	for _, list := range extras {
 		for _, c := range list {
 			entry, ok := plan[c.Fn]
 			if !ok || (len(only) > 0 && !only[c.Fn]) || len(c.Args) != len(entry.Types) {
 				continue
 			}
+			wire := make([]any, len(c.Args))
 			lits := make([]string, len(c.Args))
+			valid := true
 			for i, v := range c.Args {
-				lits[i] = CLiteral(v, entry.Types[i])
+				w, lit, ok := cInputLiteral(v, entry.Types[i])
+				if !ok {
+					fmt.Fprintf(os.Stderr, "golang-anything: note: %s argument %d has no C/C++ literal for declared type %s\n",
+						c.Fn, i, entry.Types[i])
+					valid = false
+					break
+				}
+				wire[i], lits[i] = w, lit
+			}
+			if !valid {
+				continue
 			}
 			call := fmt.Sprintf("%s(%s)", c.Fn, strings.Join(lits, ", "))
-			argsJSON := cArgsLiteral(c.Args, entry.Types)
+			argsJSON := cArgsLiteral(wire, entry.Types)
 			if cpp {
 				b.WriteString("\ttry { emit_" + emitterFor(entry.Returns) + "(" + cString(c.Fn) + ", " + argsJSON + ", " + call + "); }\n")
 				b.WriteString("\tcatch (const std::exception &e) { emit_error(" + cString(c.Fn) + ", " + argsJSON +
@@ -128,6 +145,117 @@ func emitterFor(dialect string) string {
 	// An unknown return type is printed as a number: the recording shows what it was, and a port that
 	// disagrees fails gate.
 	return "int"
+}
+
+// cInputLiteral validates one JSON-decoded --inputs argument against the C/C++ dialect the analyzer
+// recorded and returns both the value for the wire and the expression that passes it. The analyzer
+// collapses C and C++ numeric types to int and float, so this checks kinds and the widest integer range,
+// not the source declaration's exact width; narrowing a float to the source's float type is likewise not
+// possible from the dialect alone. Generated table calls keep using CLiteral.
+func cInputLiteral(v any, dialect string) (any, string, bool) {
+	switch dialect {
+	case "int":
+		n, ok := cInputSigned(v)
+		if !ok {
+			return nil, "", false
+		}
+		return n, cIntLiteral(n), true
+	case "float":
+		f, ok := cInputFloat(v)
+		if !ok {
+			return nil, "", false
+		}
+		return f, cFloatLiteral(f), true
+	case "boolean":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, "", false
+		}
+		if b {
+			return b, "1", true
+		}
+		return b, "0", true
+	case "String":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		return s, cString(s), true
+	case "char":
+		s, ok := v.(string)
+		if !ok {
+			return nil, "", false
+		}
+		runes := []rune(s)
+		// A C char is one byte. cChar used to take the first rune of any string, so "" panicked,
+		// "ab" silently called with 'a', and an emoji was narrowed to an implementation-defined value.
+		if len(runes) != 1 || runes[0] > 0xff {
+			return nil, "", false
+		}
+		return s, cChar(s), true
+	}
+	return nil, "", false
+}
+
+// cInputSigned accepts integral JSON numbers (float64 after decoding) and integers supplied directly by a
+// test. Fractions, non-numbers, NaN, infinities and values outside int64 are not integer arguments.
+func cInputSigned(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x ||
+			x < -9223372036854775808.0 || x >= 9223372036854775808.0 {
+			return 0, false
+		}
+		return int64(x), true
+	}
+	return 0, false
+}
+
+// cInputFloat accepts JSON numbers and numeric values supplied directly by a test. C and C++ both have
+// NaN and infinity initializers, which JSON itself carries through the $number wire markers.
+func cInputFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// cIntLiteral writes a signed 64-bit argument. MinInt64 has no positive signed literal to negate, so it
+// is spelled as an arithmetic constant instead of an out-of-range decimal literal.
+func cIntLiteral(n int64) string {
+	if n == math.MinInt64 {
+		return "(-9223372036854775807L - 1L)"
+	}
+	return strconv.FormatInt(n, 10) + "L"
+}
+
+// cFloatLiteral keeps a floating argument floating in C++ overload resolution, preserves negative zero,
+// and uses the language's NAN/INFINITY macros instead of strconv's spellings.
+func cFloatLiteral(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "NAN"
+	case math.IsInf(f, 1):
+		return "INFINITY"
+	case math.IsInf(f, -1):
+		return "-INFINITY"
+	}
+	lit := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(lit, ".eE") {
+		lit += ".0"
+	}
+	return lit
 }
 
 // CLiteral writes one Go value as a C or C++ expression.
