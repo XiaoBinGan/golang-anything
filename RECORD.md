@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（712 条）
+## 四、让检查本身可信（713 条）
 
+- **recording: rehash cases after cases --minimize --write**
+  - 源码级迁移：recording rehash：RehashCases 更新 recorded-from.json cases/cases_hash 与 minimized 回执、校验 prior/from/dropped 计数、原子写入、cases --minimize --write CLI 接入与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **obligations: port CLI evidence index loader and case admission**
   - 源码级迁移：obligations evidence CLI：alias variants、flag scope/name/tokens、command windows、read_case 校验/拒绝 help/version、declared option/remainder 吞并、closed_reason/explains 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

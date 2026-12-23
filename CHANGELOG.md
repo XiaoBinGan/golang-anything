@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **recording: rehash cases after cases --minimize --write**：recording rehash：RehashCases 更新 recorded-from.json cases/cases_hash 与 minimized 回执、校验 prior/from/dropped 计数、原子写入、cases --minimize --write CLI 接入与测试。
 - **obligations: port CLI evidence index loader and case admission**：obligations evidence CLI：alias variants、flag scope/name/tokens、command windows、read_case 校验/拒绝 help/version、declared option/remainder 吞并、closed_reason/explains 与测试。
 - **gate: persist last-gate evidence and share the reported outcome**：gate last-gate outcome：stamp/passed/failed/behavior/checks/held_out/notes/gate_input_id/replay_id 持久化，audit 与保存共享单一 GateOutcome 与测试。
 - **obligations: aggregate evidence gains for HTTP route probes**：obligations evidence gains：uncovered probe 引用聚合、去重/顺序、CLI/HTTP 同名行为、HTTP 200 route 族 gains 适配与测试。
