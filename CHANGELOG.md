@@ -7,6 +7,9 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **gate: report port size against original source**：gate size：手写 Go port 与多文件 original 行数对比、3x+50 阈值、排除生成/测试/cmd、audit note 与 review-only 报告及测试。
+- **obligations: detect Python argparse and Typer objects that leak**：obligations Python leaks：argparse/Typer 对象逃逸到未知函数/属性/集合、consumed 形式、本地函数 hand-off、递归/节点预算与测试。
+- **feat(profile): port hotpath replay and exclusive allocation attribution**：profile hotpath：HotpathSchema/Row/Replay/Report、hotpath JSON/replay.json、按函数分配 exclusive、ReplayCases 分类、Markdown 与测试。
 - **gate: fail budgets on unreadable saved bench**：gate budgets：last-bench 仅缺失视为未运行；损坏/空/非 UTF-8/不可读文件失败并给修复命令，BOM 支持、audit 与测试。
 - **recording: port local-time reads and one-zone verification note**：recording local time：TS/JS DateParsing 读取、static closure、enable block stripping、OneZoneNote TZ 说明与测试。
 - **obligations: detect Python Flask and Starlette config reads**：obligations Python config：Flask from_envvar/from_prefixed_env、Starlette Config(...) / .get、env prefix、默认值、scope/shadowing 与测试。

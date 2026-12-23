@@ -507,8 +507,17 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（679 条）
+## 四、让检查本身可信（682 条）
 
+- **gate: report port size against original source**
+  - 源码级迁移：gate size：手写 Go port 与多文件 original 行数对比、3x+50 阈值、排除生成/测试/cmd、audit note 与 review-only 报告及测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: detect Python argparse and Typer objects that leak**
+  - 源码级迁移：obligations Python leaks：argparse/Typer 对象逃逸到未知函数/属性/集合、consumed 形式、本地函数 hand-off、递归/节点预算与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): port hotpath replay and exclusive allocation attribution**
+  - 源码级迁移：profile hotpath：HotpathSchema/Row/Replay/Report、hotpath JSON/replay.json、按函数分配 exclusive、ReplayCases 分类、Markdown 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **gate: fail budgets on unreadable saved bench**
   - 源码级迁移：gate budgets：last-bench 仅缺失视为未运行；损坏/空/非 UTF-8/不可读文件失败并给修复命令，BOM 支持、audit 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
