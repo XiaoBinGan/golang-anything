@@ -1161,6 +1161,15 @@ func runDiff(args []string, gate bool) error {
 	if literals.Checked && !*asJSON {
 		fmt.Printf("literals: %s\n", literals.Detail)
 	}
+	// Port size is reported against the original source the recording names. The comparison is a
+	// review note in the Go gate, not a failure: generated bridge helpers and language-semantics
+	// files are part of Go ports and would otherwise make the upstream threshold unusable.
+	if sizeNote := checkGateSize(crate); sizeNote != "" {
+		auditNotes = append(auditNotes, sizeNote)
+		if !*asJSON {
+			fmt.Printf("note: %s\n", sizeNote)
+		}
+	}
 	// Budgets use the last successful bench of this exact port version. An over-budget function
 	// fails gate; no bench, a stale bench, or an untimed function is reported as not checked.
 	budgetReview := checkGateBudgets(crate)
@@ -2627,6 +2636,7 @@ func buildFast(dir, nodeInclude string) error {
 type manifest struct {
 	Crate   string   `json:"crate"`
 	Unit    string   `json:"unit"`
+	Files   []string `json:"files"`
 	Exports []export `json:"exports"`
 }
 
