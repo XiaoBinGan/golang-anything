@@ -377,6 +377,7 @@ func OriginalDigests(crateDir string, manifest VerifyManifest) (FileDigests, boo
 	if saved, ok := readRecordedFrom(crateDir); ok {
 		ran = ranRelative(saved, manifest)
 	}
+	files = ImportedClosure(manifest.Root, files, manifest.Language)
 	snapshot, err := snapshotWithRan(manifest.Root, files, ran)
 	if err != nil {
 		return nil, false

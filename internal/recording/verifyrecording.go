@@ -150,9 +150,8 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 }
 
 // verifyOriginalSnapshot compares the original's files with what recorded-from.json saved:
-// the files the manifest covers and the `ran` files V8 coverage reported, which the import
-// walk may not reach. The static import-closure walk upstream applies before hashing is not
-// part of this port, so imports that neither the manifest lists nor ran are not covered here.
+// the files the manifest covers, the repository files their static imports reach, and the `ran`
+// files V8 coverage reported, which the import walk may not reach.
 func verifyOriginalSnapshot(v *Verification, saved map[string]any, manifest VerifyManifest, crateDir string) {
 	files := manifest.Files
 	if files == nil {
@@ -173,6 +172,7 @@ func verifyOriginalSnapshot(v *Verification, saved map[string]any, manifest Veri
 		}
 		files = discovered
 	}
+	files = ImportedClosure(manifest.Root, files, manifest.Language)
 	ran := ranRelative(saved, manifest)
 	now, err := snapshotWithRan(manifest.Root, files, ran)
 	if err != nil {
