@@ -66,6 +66,9 @@ type httpReplayManifest struct {
 	errorBodies  ErrorText
 	fixtures     []string
 	hasFixtures  bool
+	// recorded is the capture's own case list. It takes precedence over scanning
+	// the directory when no explicit fixtures list was supplied.
+	recorded []string
 }
 
 type httpReplayFixture struct {
@@ -339,6 +342,13 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 	if err := applyHTTPReplaySettings(root, &manifest); err != nil {
 		return manifest, fmt.Errorf("HTTP replay manifest: %w", err)
 	}
+	if raw, ok := root["recorded"]; ok {
+		recorded, err := parseHTTPReplayRecorded(raw)
+		if err != nil {
+			return manifest, fmt.Errorf("HTTP replay manifest: recorded: %w", err)
+		}
+		manifest.recorded = recorded
+	}
 	if nested, ok := root["http"]; ok {
 		nested = bytes.TrimSpace(nested)
 		if len(nested) == 0 {
@@ -371,6 +381,13 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 }
 
 func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
+	if raw, ok := settings["timeout_secs"]; ok {
+		timeout, err := parseHTTPReplayTimeoutSecs(raw)
+		if err != nil {
+			return fmt.Errorf("timeout_secs: %w", err)
+		}
+		manifest.timeout = timeout
+	}
 	for _, key := range []string{"build", "command"} {
 		raw, ok := settings[key]
 		if !ok {
@@ -423,6 +440,49 @@ func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *http
 		break
 	}
 	return nil
+}
+
+// parseHTTPReplayTimeoutSecs reads the app manifest's timeout_secs, which capture writes
+// alongside its recorded fixtures. It is a whole number of seconds, unlike the flexible
+// HTTP-specific timeout field; an explicit timeout still wins when both are present.
+func parseHTTPReplayTimeoutSecs(raw json.RawMessage) (time.Duration, error) {
+	if isJSONNull(raw) {
+		return 0, errors.New("timeout_secs must not be null")
+	}
+	var seconds uint64
+	if err := json.Unmarshal(raw, &seconds); err != nil {
+		return 0, errors.New("timeout_secs must be a non-negative whole number of seconds")
+	}
+	if seconds > uint64(math.MaxInt64)/uint64(time.Second) {
+		return 0, errors.New("timeout_secs is too large")
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
+func parseHTTPReplayRecorded(raw json.RawMessage) ([]string, error) {
+	if isJSONNull(raw) {
+		return nil, errors.New("recorded must not be null")
+	}
+	var items []string
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, errors.New("recorded must be a list of capture names")
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(items))
+	for index, rawName := range items {
+		name := strings.TrimSpace(filepath.ToSlash(rawName))
+		if !strings.HasSuffix(name, ".toml") {
+			name += ".toml"
+		}
+		name, err := normalizeHTTPReplayFixtureName(name)
+		if err != nil {
+			return nil, fmt.Errorf("case %d: %w", index+1, err)
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 func parseHTTPReplayDuration(raw json.RawMessage) (time.Duration, error) {
@@ -532,6 +592,9 @@ func httpReplayFixtureNames(casesDir string, manifest httpReplayManifest) ([]str
 			names = append(names, name)
 		}
 		return names, nil
+	}
+	if len(manifest.recorded) > 0 {
+		return append([]string{}, manifest.recorded...), nil
 	}
 	httpDir := filepath.Join(casesDir, HTTPDir)
 	entries, err := os.ReadDir(httpDir)

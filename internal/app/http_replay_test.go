@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,6 +123,151 @@ func httpReplayTestQuote(value string) string {
 
 func httpReplayTestResponseHeaders(contentType string) map[string]string {
 	return map[string]string{"content-type": contentType}
+}
+
+func writeHTTPReplayCaptureManifest(t *testing.T, repo string, recorded []string, timeoutSecs int) {
+	t.Helper()
+	casesDir := filepath.Join(repo, Dir)
+	if err := os.MkdirAll(casesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.MarshalIndent(map[string]any{
+		"schema":       "golang-anything.config.v1",
+		"name":         "capture",
+		"timeout_secs": timeoutSecs,
+		"http":         map[string]any{},
+		"recorded":     recorded,
+	}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(casesDir, "golang-anything.json"), append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHTTPReplayManifestReadsCaptureMetadata(t *testing.T) {
+	repo := t.TempDir()
+	writeHTTPReplayCaptureManifest(t, repo, []string{
+		"capture-0000000002",
+		"http/capture-0000000001.toml",
+	}, 7)
+	manifest, err := loadHTTPReplayManifest(ConfigPath(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.timeout != 7*time.Second {
+		t.Fatalf("timeout=%v, want 7s", manifest.timeout)
+	}
+	want := []string{"capture-0000000002.toml", "capture-0000000001.toml"}
+	if names, err := httpReplayFixtureNames(CasesDir(repo), manifest); err != nil ||
+		!reflect.DeepEqual(names, want) {
+		t.Fatalf("fixture names=%v err=%v, want %v", names, err, want)
+	}
+
+	// The HTTP-specific timeout field remains the more precise override.
+	casesDir := filepath.Join(repo, Dir)
+	raw, err := json.Marshal(map[string]any{
+		"timeout_secs": 7,
+		"timeout":      "1500ms",
+		"http":         map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(casesDir, "explicit.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err = loadHTTPReplayManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.timeout != 1500*time.Millisecond {
+		t.Fatalf("explicit timeout=%v, want 1500ms", manifest.timeout)
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"null timeout", `{"timeout_secs":null}`},
+		{"negative timeout", `{"timeout_secs":-1}`},
+		{"fractional timeout", `{"timeout_secs":1.5}`},
+		{"overflowing timeout", `{"timeout_secs":18446744073709551615}`},
+		{"null recorded", `{"recorded":null}`},
+		{"recorded is not a list", `{"recorded":"capture-0000000001"}`},
+		{"recorded path escapes", `{"recorded":["../capture-0000000001"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "golang-anything.json")
+			if err := os.WriteFile(path, []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadHTTPReplayManifest(path); err == nil {
+				t.Fatalf("manifest %s loaded", tc.raw)
+			}
+		})
+	}
+}
+
+func TestHTTPReplayUsesCapturedRecordedList(t *testing.T) {
+	repo := t.TempDir()
+	writeHTTPReplayCaptureManifest(t, repo, []string{"capture-0000000002"}, 5)
+	writeHTTPReplayTestFixture(t, repo, "capture-0000000001", httpReplayTestFixture{
+		method: "GET",
+		path:   "/bad-body",
+		status: http.StatusOK,
+		responseHeaders: map[string]string{
+			"content-type": "text/plain; charset=utf-8",
+			"x-stable":     "yes",
+		},
+		responseBody: "expected",
+	})
+	writeHTTPReplayTestFixture(t, repo, "capture-0000000002", httpReplayTestFixture{
+		method: "GET",
+		path:   "/equiv",
+		status: http.StatusOK,
+		responseHeaders: map[string]string{
+			"content-type":  "text/plain; charset=UTF-8",
+			"x-stable":      "yes",
+			"etag":          "[..]",
+			"last-modified": "[..]",
+		},
+		responseBody: "hello",
+	})
+	outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
+		Build:        httpReplayTestBuild(t, ""),
+		ReadyTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ReplayHTTP: %v", err)
+	}
+	if outcome.Cases != 1 || outcome.Passed != 1 || len(outcome.Failed) != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+}
+
+func TestHTTPReplayUsesCapturedTimeoutSecs(t *testing.T) {
+	repo := t.TempDir()
+	writeHTTPReplayCaptureManifest(t, repo, []string{"capture-0000000001"}, 1)
+	writeHTTPReplayTestFixture(t, repo, "capture-0000000001", httpReplayTestFixture{
+		method:       "GET",
+		path:         "/slow",
+		status:       http.StatusOK,
+		responseBody: "late",
+	})
+	outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
+		Build:        httpReplayTestBuild(t, ""),
+		ReadyTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ReplayHTTP: %v", err)
+	}
+	if outcome.Cases != 1 || outcome.Passed != 0 || len(outcome.Failed) != 1 ||
+		!strings.Contains(outcome.Failed[0], "timeout") {
+		t.Fatalf("outcome: %+v", outcome)
+	}
 }
 
 func TestHTTPReplayHTTPSuccessInOrder(t *testing.T) {
