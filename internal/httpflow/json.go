@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 type jsonKind uint8
@@ -43,6 +45,12 @@ type jsonValue struct {
 func parseJSON(data []byte) (*jsonValue, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("invalid UTF-8 in JSON")
+	}
+	// encoding/json replaces an unpaired UTF-16 surrogate escape with U+FFFD;
+	// serde_json, which the upstream flow uses, rejects it. Validate first so a
+	// malformed response can neither seed a binding nor be rewritten as valid.
+	if err := replayjson.Validate(data); err != nil {
+		return nil, fmt.Errorf("invalid JSON: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()

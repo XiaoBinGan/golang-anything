@@ -1,7 +1,6 @@
 package effects
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // HttpResponseRule is one canned HTTP response for the effect sink.
@@ -46,23 +47,17 @@ func (r HttpResponseRule) Equal(other HttpResponseRule) bool {
 }
 
 func (r HttpResponseRule) MarshalJSON() ([]byte, error) {
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(httpResponseRuleWire{
+	return replayjson.Marshal(httpResponseRuleWire{
 		Method: r.Method, Path: r.Path, Status: r.Status,
 		ContentType: r.ContentType, Body: r.Body, BodyBase64: r.BodyBase64,
-	}); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+	})
 }
 
 // UnmarshalJSON requires method, path and status, and defaults the optional
 // body fields like serde does.
 func (r *HttpResponseRule) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := replayjson.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	if raw == nil {

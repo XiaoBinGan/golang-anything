@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/rustutf8"
 )
 
 // httpUnknownRoute is the unknown-route trap path from the upstream HTTP
@@ -127,7 +129,7 @@ func httpPercentDecode(text string) string {
 		bytes = append(bytes, text[i])
 		i++
 	}
-	return strings.ToValidUTF8(string(bytes), "\uFFFD")
+	return rustutf8.Lossy(bytes)
 }
 
 func httpHexValue(b byte) (byte, bool) {

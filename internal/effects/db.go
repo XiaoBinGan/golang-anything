@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/rustutf8"
 )
 
 // Bounds shared with upstream's database effects. A reset and a dump each get the quick command
@@ -26,11 +28,11 @@ const (
 // DumpText converts a dump command's stdout into effects text. Line endings are normalized so a
 // recording made on Windows compares with one made on Unix; a lone carriage return is data.
 func DumpText(stdout []byte) string {
-	return strings.ReplaceAll(strings.ToValidUTF8(string(stdout), "\uFFFD"), "\r\n", "\n")
+	return strings.ReplaceAll(rustutf8.Lossy(stdout), "\r\n", "\n")
 }
 
 func effectsLines(effects []byte) []string {
-	text := strings.ToValidUTF8(string(effects), "\uFFFD")
+	text := rustutf8.Lossy(effects)
 	lines := strings.Split(text, "\n")
 	for i := range lines {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
@@ -79,7 +81,7 @@ func (s *Sinks) Reset(cwd, repo string) error {
 	}
 	if !out.ok {
 		return fmt.Errorf("--db-reset `%s` failed (%s): %s", command, out.status,
-			strings.TrimSpace(strings.ToValidUTF8(string(out.stderr), "\uFFFD")))
+			strings.TrimSpace(rustutf8.Lossy(out.stderr)))
 	}
 	return nil
 }

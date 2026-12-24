@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func startSMTP(t *testing.T, config *EffectsConfig) (*Sinks, uint16) {
@@ -30,6 +32,49 @@ func responseLines(reply string) []string {
 		return nil
 	}
 	return strings.Split(reply, "\r\n")
+}
+
+func TestSMTPReadIdleTimeoutResetsWhileCommandMakesProgress(t *testing.T) {
+	previous := ioTimeout
+	ioTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { ioTimeout = previous })
+	_, port := startSMTP(t, &EffectsConfig{SMTP: true})
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	reader := bufio.NewReader(conn)
+	if greeting, err := reader.ReadString('\n'); err != nil || !strings.HasPrefix(greeting, "220 ") {
+		t.Fatalf("SMTP greeting = %q, %v", greeting, err)
+	}
+	command := "EHLO me\r\n"
+	for start := 0; start < len(command); {
+		end := start + 1
+		if start >= 7 {
+			end = len(command)
+		}
+		if _, err := conn.Write([]byte(command[start:end])); err != nil {
+			t.Fatalf("slow EHLO write = %v", err)
+		}
+		start = end
+		time.Sleep(35 * time.Millisecond)
+	}
+	first, err := reader.ReadString('\n')
+	if err != nil || !strings.HasPrefix(first, "250-rust-anything") {
+		t.Fatalf("SMTP EHLO first line = %q, %v", first, err)
+	}
+	second, err := reader.ReadString('\n')
+	if err != nil || !strings.HasPrefix(second, "250 ") {
+		t.Fatalf("SMTP EHLO second line = %q, %v", second, err)
+	}
+	if _, err := io.WriteString(conn, "QUIT\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if bye, err := reader.ReadString('\n'); err != nil || !strings.HasPrefix(bye, "221 Bye") {
+		t.Fatalf("SMTP QUIT reply = %q, %v", bye, err)
+	}
 }
 
 func TestSMTPSinkRecordsParsedParts(t *testing.T) {

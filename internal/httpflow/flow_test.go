@@ -13,7 +13,6 @@ func TestPathRefsAcceptsOnlyCompletePathSegments(t *testing.T) {
 	}{
 		{path: "/items/{{item}}", want: []string{"item"}},
 		{path: "/users/{{id}}/posts?q=}}", want: []string{"id"}},
-		{path: "/users/{{id}}#section", want: []string{"id"}},
 		{path: "/search?filter={\"a\":{\"b\":1}}"},
 		{path: "/{{first}}/x/{{second}}?q=plain", want: []string{"first", "second"}},
 	}
@@ -37,6 +36,7 @@ func TestPathRefsRejectsAmbiguousOrPartialBindings(t *testing.T) {
 		"/search?q={{x}}",
 		"/users/{{id",
 		"/users/{{id}}x",
+		"/users/{{id}}#section",
 		"/users/x{{id}}",
 		"/users/pre{{id}}/posts",
 		"/users/{{bad-name}}",
@@ -211,6 +211,7 @@ func TestFlowJSONShapeIsStrict(t *testing.T) {
 		`{"expect_status":201,"response_refs":[]}`,
 		`{"expect_status":201,"expect_status":200}`,
 		`{"expect_status":201,"capture":{"item":"/id","\u0069tem":"/other"}}`,
+		`{"expect_status":201,"capture":{"item":"/\ud800"}}`,
 		`{"expect_status":201} {}`,
 	} {
 		var strict Flow

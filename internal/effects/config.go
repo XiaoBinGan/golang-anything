@@ -11,8 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // Ext is the file extension of a recorded effects stream.
@@ -136,7 +139,7 @@ func isJSONNull(raw json.RawMessage) bool {
 // and lists stay empty, and wrong or null types are rejected.
 func (c *EffectsConfig) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := replayjson.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	if raw == nil {
@@ -209,7 +212,7 @@ func (c *EffectsConfig) UnmarshalJSON(data []byte) error {
 // MarshalJSON omits defaults and false values like upstream's serde attributes,
 // and keeps <, > and & unescaped like serde_json.
 func (c EffectsConfig) MarshalJSON() ([]byte, error) {
-	wireValue := effectsWire{
+	return replayjson.Marshal(effectsWire{
 		HTTP:          c.HTTP,
 		SMTP:          c.SMTP,
 		SMTPParts:     c.SMTPParts,
@@ -218,14 +221,7 @@ func (c EffectsConfig) MarshalJSON() ([]byte, error) {
 		DBReset:       c.DBReset,
 		DBDump:        c.DBDump,
 		Dumped:        c.Dumped,
-	}
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(wireValue); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+	})
 }
 
 // FromArgs parses --effects without response specs, matching upstream's
@@ -306,7 +302,11 @@ func FromArgsWithResponses(kinds, env, responses []string, repo string, dbReset,
 func parseDumped(paths []string) ([]string, error) {
 	out := []string{}
 	for _, given := range paths {
-		if strings.HasPrefix(given, "/") {
+		// A backslash or a Windows volume is a separator on another host even
+		// where this host would treat it as an ordinary filename. Refuse it
+		// everywhere so the saved setting means the same path on replay.
+		if strings.HasPrefix(given, "/") || strings.ContainsRune(given, '\\') ||
+			filepath.IsAbs(given) || filepath.VolumeName(given) != "" {
 			return nil, fmt.Errorf("--dumped `%s`: give a relative path inside the folder the case runs in, such as data/app.db", given)
 		}
 		parts := []string{}

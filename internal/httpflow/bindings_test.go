@@ -11,12 +11,16 @@ func TestDuplicateJSONKeysCannotSeedFollowupRequests(t *testing.T) {
 		Capture:      map[string]string{"order": "/id"},
 	}
 	bindings := NewBindings()
-	duplicate := []byte(`{"id":1,"\u0069d":2}`)
-	if _, err := bindings.Response(flow, 200, duplicate); err == nil || !strings.Contains(err.Error(), "duplicate JSON key") {
-		t.Fatalf("duplicate response error=%v", err)
-	}
-	if _, ok := bindings.Lookup("order"); ok {
-		t.Fatal("duplicate response seeded a binding")
+	for _, wrong := range [][]byte{
+		[]byte(`{"id":1,"\u0069d":2}`),
+		[]byte(`{"id":"\ud800"}`),
+	} {
+		if _, err := bindings.Response(flow, 200, wrong); err == nil || !strings.Contains(err.Error(), "flow response must be valid JSON with unique keys") {
+			t.Fatalf("malformed response %q error=%v", wrong, err)
+		}
+		if _, ok := bindings.Lookup("order"); ok {
+			t.Fatalf("malformed response %q seeded a binding", wrong)
+		}
 	}
 	if _, err := bindings.Response(flow, 200, []byte(`{"id":2}`)); err != nil {
 		t.Fatalf("valid response: %v", err)

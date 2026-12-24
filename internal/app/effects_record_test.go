@@ -410,6 +410,62 @@ func TestEffectsCaptureEmptyIsStillRecorded(t *testing.T) {
 	}
 }
 
+func TestRestoreHeldPreservesPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not map Unix permission bits")
+	}
+	cwd := t.TempDir()
+	full := filepath.Join(cwd, "data", "app.db")
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(full, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full+"-wal", []byte("wal-before"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(full+"-wal", 0o640); err != nil {
+		t.Fatal(err)
+	}
+	held := holdOne(cwd, "data/app.db")
+	if !held.HasFile || !held.HasWAL {
+		t.Fatalf("held dump = %#v", held)
+	}
+
+	// Simulate a case that rewrites both files and relaxes their permissions.
+	if err := os.WriteFile(full, []byte("after"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(full, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full+"-wal", []byte("wal-after"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreHeld(cwd, held); err != nil {
+		t.Fatalf("restoreHeld: %v", err)
+	}
+	if got, err := os.ReadFile(full); err != nil || string(got) != "before" {
+		t.Fatalf("restored database = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(full + "-wal"); err != nil || string(got) != "wal-before" {
+		t.Fatalf("restored WAL = %q, %v", got, err)
+	}
+	for path, want := range map[string]os.FileMode{full: 0o600, full + "-wal": 0o640} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Fatalf("%s mode = %o, want %o", filepath.Base(path), got, want)
+		}
+	}
+}
+
 func TestWithProbeIsInvocationOnly(t *testing.T) {
 	config := &effects.EffectsConfig{DBDump: new(string), Dumped: []string{"data/app.db"}}
 	probing := withProbe(config)

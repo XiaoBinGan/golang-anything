@@ -17,11 +17,35 @@ import (
 
 // Bounds shared with the upstream HTTP effect sink.
 const (
-	MaxBody   = 16 * 1024 * 1024
-	MaxHead   = 256 * 1024
+	MaxBody = 16 * 1024 * 1024
+	MaxHead = 256 * 1024
+)
+
+// ioTimeout is a per-read idle bound, not a deadline for the whole connection:
+// an upload that keeps making progress may outlive it, as upstream's socket read
+// timeout does. It is a variable only so in-package tests can exercise expiry
+// without sleeping for five seconds.
+var (
 	ioTimeout = 5 * time.Second
 	settle    = 2 * time.Second
 )
+
+// timedConn refreshes the read deadline before every underlying socket read.
+// bufio may have buffered bytes already; those need no network wait, and the
+// next actual read starts a fresh upstream-style idle interval.
+type timedConn struct {
+	net.Conn
+}
+
+func (c timedConn) Read(p []byte) (int, error) {
+	_ = c.SetReadDeadline(time.Now().Add(ioTimeout))
+	return c.Conn.Read(p)
+}
+
+func (c timedConn) Write(p []byte) (int, error) {
+	_ = c.SetWriteDeadline(time.Now().Add(ioTimeout))
+	return c.Conn.Write(p)
+}
 
 // EnvVar is one environment variable the sinks ask the case to inherit.
 type EnvVar struct {
@@ -116,7 +140,6 @@ func (s *Sinks) acceptHTTP(sink *httpSink) {
 			if tcp, ok := conn.(*net.TCPConn); ok {
 				_ = tcp.SetNoDelay(true)
 			}
-			_ = conn.SetReadDeadline(time.Now().Add(ioTimeout))
 			s.serveHTTP(conn, sink.port)
 		}()
 	}
@@ -248,7 +271,10 @@ func readHeadLine(reader *bufio.Reader, budget *int) ([]byte, headStatus) {
 	for {
 		b, err := reader.ReadByte()
 		if err != nil {
-			if len(buf) == 0 {
+			// Only a genuine EOF may end a final unterminated line. A socket
+			// timeout with buffered bytes must not turn a partial request line
+			// into a request that was never fully sent.
+			if len(buf) == 0 || err != io.EOF {
 				return nil, headEnd
 			}
 			break
@@ -280,6 +306,7 @@ func readHeadText(reader *bufio.Reader, budget *int) (string, headStatus) {
 }
 
 func (s *Sinks) serveHTTP(conn net.Conn, localPort uint16) {
+	conn = timedConn{conn}
 	reader := bufio.NewReader(conn)
 	headBudget := MaxHead
 	line, status := readHeadText(reader, &headBudget)

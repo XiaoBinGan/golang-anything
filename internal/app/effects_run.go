@@ -107,19 +107,29 @@ func runCaseWithEffects(bin string, argv []string, in Case, timeout time.Duratio
 }
 
 // heldDump is the on-disk state of one --dumped file, including SQLite's WAL.
+// The permission bits are kept too: the probe must not leave a restrictive
+// database readable by other users after putting its bytes back.
 type heldDump struct {
 	Path    string
 	HasFile bool
 	File    []byte
+	Mode    os.FileMode
 	HasWAL  bool
 	WAL     []byte
+	WALMode os.FileMode
 }
 
 func holdOne(cwd, path string) heldDump {
 	held := heldDump{Path: path}
 	full := filepath.Join(cwd, filepath.FromSlash(path))
+	if info, err := os.Stat(full); err == nil {
+		held.Mode = info.Mode().Perm()
+	}
 	if raw, err := os.ReadFile(full); err == nil {
 		held.HasFile, held.File = true, raw
+	}
+	if info, err := os.Stat(full + "-wal"); err == nil {
+		held.WALMode = info.Mode().Perm()
 	}
 	if raw, err := os.ReadFile(full + "-wal"); err == nil {
 		held.HasWAL, held.WAL = true, raw
@@ -182,14 +192,22 @@ func restoreHeld(cwd string, held heldDump) error {
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(full, held.File, 0o644); err != nil {
+		if err := os.WriteFile(full, held.File, held.Mode); err != nil {
+			return err
+		}
+		// WriteFile applies its mode only when it creates the file; the case
+		// may have changed an existing file's permissions before the restore.
+		if err := os.Chmod(full, held.Mode); err != nil {
 			return err
 		}
 	} else if err := removeIfPresent(full); err != nil {
 		return err
 	}
 	if held.HasWAL {
-		if err := os.WriteFile(full+"-wal", held.WAL, 0o644); err != nil {
+		if err := os.WriteFile(full+"-wal", held.WAL, held.WALMode); err != nil {
+			return err
+		}
+		if err := os.Chmod(full+"-wal", held.WALMode); err != nil {
 			return err
 		}
 	}

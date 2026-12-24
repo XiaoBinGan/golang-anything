@@ -60,7 +60,6 @@ func (s *Sinks) acceptSMTP(sink *smtpSink) {
 			if tcp, ok := conn.(*net.TCPConn); ok {
 				_ = tcp.SetNoDelay(true)
 			}
-			_ = conn.SetReadDeadline(time.Now().Add(ioTimeout))
 			s.serveSMTP(conn, s.config.SMTPParts)
 		}()
 	}
@@ -150,6 +149,7 @@ func saySMTP(conn net.Conn, line string) bool {
 // view (smtp) instead of raw DATA (smtp-raw). Bounds are enforced before a
 // line or message is retained; a rejected DATA message records no event.
 func (s *Sinks) serveSMTP(conn net.Conn, parsed bool) {
+	conn = timedConn{conn}
 	reader := bufio.NewReader(conn)
 	if !saySMTP(conn, "220 rust-anything ESMTP") {
 		return

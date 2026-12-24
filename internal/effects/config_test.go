@@ -104,6 +104,39 @@ func TestSavedConfigDefaultsAndRejectsNulls(t *testing.T) {
 	}
 }
 
+func TestSavedEffectsJSONRejectsDuplicateMembersAndUnpairedSurrogates(t *testing.T) {
+	// serde rejects a repeated field before the last value can overwrite the
+	// first. The same applies to fields inside a saved HTTP response rule.
+	for _, text := range []string{
+		`{"http":true,"http":false}`,
+		`{"env":{"HOOK":"http-url","HOOK":"smtp-host"}}`,
+		`{"http_responses":[{"method":"GET","method":"POST","path":"/x","status":200}]}`,
+		`{"env":{"HOOK":"http-url","\u0048OOK":"smtp-host"}}`,
+		`{"env":{"HOOK":"\ud800"}}`,
+	} {
+		var config EffectsConfig
+		if err := json.Unmarshal([]byte(text), &config); err == nil {
+			t.Fatalf("accepted non-serde JSON %s", text)
+		}
+	}
+	var rule HttpResponseRule
+	if err := json.Unmarshal([]byte(`{"method":"GET","path":"/x","status":200,"body":"a","body":"b"}`), &rule); err == nil {
+		t.Fatal("response rule accepted duplicate body")
+	}
+
+	// serde_json leaves U+2028/U+2029 as UTF-8; Go's default encoder escapes
+	// them for inline scripts. Saved effects must compare byte for byte.
+	config := EffectsConfig{Env: map[string]string{"TEXT": "a\u2028b\u2029c"}}
+	raw, err := config.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\u2028") || !strings.Contains(string(raw), "\u2029") ||
+		strings.Contains(string(raw), `\u202`) {
+		t.Fatalf("effects JSON escaped line separators: %s", raw)
+	}
+}
+
 func TestEmptyAndSerial(t *testing.T) {
 	if !(EffectsConfig{}).IsEmpty() {
 		t.Fatal("zero config is not empty")
@@ -169,14 +202,14 @@ func TestMergeResponsesReplaceAndOtherFlagsSurvive(t *testing.T) {
 }
 
 func TestWithDumpedValidatesAndDeduplicates(t *testing.T) {
-	config, err := WithDumped(nil, []string{"./data/app.db", "data//app.db", "C:\\tmp\\x"}, true)
+	config, err := WithDumped(nil, []string{"./data/app.db", "data//app.db"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Dumped) != 2 || config.Dumped[0] != "data/app.db" || !config.NamedDumped {
+	if len(config.Dumped) != 1 || config.Dumped[0] != "data/app.db" || !config.NamedDumped {
 		t.Fatalf("dumped paths: %#v", config.Dumped)
 	}
-	for _, bad := range []string{"", ".", "/etc/passwd", "../x", "a/../b"} {
+	for _, bad := range []string{"", ".", "/etc/passwd", "../x", "a/../b", `data\app.db`, `..\app.db`, `C:\tmp\x`} {
 		if _, err := WithDumped(nil, []string{bad}, true); err == nil {
 			t.Fatalf("accepted dumped path %q", bad)
 		}

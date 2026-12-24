@@ -16,6 +16,11 @@ func TestHTTPPercentDecodeOnlyReadsCompleteHexEscapes(t *testing.T) {
 		"%4":        "%4",
 		"caf%C3%A9": "café",
 		"%FF":       "\uFFFD",
+		"%FF%FE":    "\uFFFD\uFFFD",
+		"%E2%82":    "\uFFFD",
+		"%E2%28%A1": "\uFFFD(\uFFFD",
+		"%F0%80":    "\uFFFD\uFFFD",
+		"%ED%A0%80": "\uFFFD\uFFFD\uFFFD",
 	}
 	for input, want := range tests {
 		if got := httpPercentDecode(input); got != want {

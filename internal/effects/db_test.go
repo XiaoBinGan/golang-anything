@@ -35,6 +35,22 @@ func TestDumpTextAndEffectMarkers(t *testing.T) {
 	if got := DumpText([]byte("a\rb\r\n")); got != "a\rb\n" {
 		t.Fatalf("DumpText changed a lone carriage return: %q", got)
 	}
+	// Rust's from_utf8_lossy replaces each invalid sequence separately, but
+	// consumes an incomplete valid sequence at EOF as one replacement.
+	for _, tc := range []struct{ raw, want string }{
+		{string([]byte{0xff, 0xfe}), "\uFFFD\uFFFD"},
+		{string([]byte{0xe2, 0x82}), "\uFFFD"},
+		{string([]byte{0xe2, 0x28, 0xa1}), "\uFFFD(\uFFFD"},
+		{string([]byte{0xf0, 0x80}), "\uFFFD\uFFFD"},
+		{string([]byte{0xf0, 0x80, 0x80, 0x80}), strings.Repeat("\uFFFD", 4)},
+		{string([]byte{0xed, 0xa0, 0x80}), strings.Repeat("\uFFFD", 3)},
+		{string([]byte{0xf1, 0x80, 0x41}), "\uFFFDA"},
+		{string([]byte{0x41, 0xe2, 0x82, 0xac, 0x42}), "A€B"},
+	} {
+		if got := DumpText([]byte(tc.raw)); got != tc.want {
+			t.Fatalf("DumpText(% x) = %q, want %q", []byte(tc.raw), got, tc.want)
+		}
+	}
 	effects := []byte("http GET sink\n\nbody\ndb\n1 dave\n")
 	if !HasDump(effects) {
 		t.Fatal("HasDump missed the db marker")

@@ -20,6 +20,12 @@ func sendRaw(t *testing.T, port uint16, payload string) string {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	_, _ = io.WriteString(conn, payload)
+	// The tests write one request/session and then stop. Closing the write half
+	// lets the sink distinguish a completed short request from a slow client
+	// immediately, as the upstream test helper does.
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.CloseWrite()
+	}
 	raw, _ := io.ReadAll(conn)
 	return string(raw)
 }
@@ -144,6 +150,64 @@ func TestHTTPSinkBinaryBody(t *testing.T) {
 	}
 }
 
+func TestHTTPSinkReadIdleTimeoutResetsWhileBodyMakesProgress(t *testing.T) {
+	previous := ioTimeout
+	ioTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { ioTimeout = previous })
+	sinks, port := startHTTP(t, &EffectsConfig{HTTP: true})
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	body := "abcdefgh"
+	if _, err := fmt.Fprintf(conn, "POST http://sink/slow HTTP/1.1\r\nHost: sink\r\nContent-Length: %d\r\n\r\n", len(body)); err != nil {
+		t.Fatal(err)
+	}
+	// Every write is within the idle bound, but the upload as a whole outlives
+	// it. An absolute connection deadline drops this active request; the
+	// upstream per-read timeout lets it complete.
+	for i := 0; i < len(body); i++ {
+		if _, err := conn.Write([]byte{body[i]}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(35 * time.Millisecond)
+	}
+	reply, _ := io.ReadAll(conn)
+	if !strings.HasPrefix(string(reply), "HTTP/1.1 200") {
+		t.Fatalf("slow but active upload reply = %q", reply)
+	}
+	if got, want := sinks.Drain(), "http POST http://sink/slow\n\n"+body+"\n"; got != want {
+		t.Fatalf("slow upload event = %q, want %q", got, want)
+	}
+}
+
+func TestHTTPSinkTimeoutDiscardsPartialRequestLine(t *testing.T) {
+	previous := ioTimeout
+	ioTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { ioTimeout = previous })
+	sinks, port := startHTTP(t, &EffectsConfig{HTTP: true})
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.WriteString(conn, "GET http://sink/partial"); err != nil {
+		t.Fatal(err)
+	}
+	// The request line never ends. The idle timeout must close the connection
+	// without answering or recording the partial line as a complete request.
+	reply, _ := io.ReadAll(conn)
+	if string(reply) != "" {
+		t.Fatalf("partial request line received a reply: %q", reply)
+	}
+	if got := sinks.Drain(); got != "" {
+		t.Fatalf("partial request line was recorded: %q", got)
+	}
+}
+
 func TestHTTPSinkChunkedAndMalformedFraming(t *testing.T) {
 	config, _ := FromArgs([]string{"http"}, nil, nil, nil)
 	sinks, port := startHTTP(t, config)
@@ -158,9 +222,12 @@ func TestHTTPSinkChunkedAndMalformedFraming(t *testing.T) {
 
 	for _, payload := range []string{
 		head + "Z\r\nhello\r\n0\r\n\r\n",
-		head + "5\r\nhelloX\r\n0\r\n\r\n",
-		head + "5\r\nhel", // truncated before the delimiter and terminator
-		head + "0\r\n",    // no final empty trailer line
+		head + "+0\r\nhello\r\n0\r\n\r\n",         // signed sizes are not hexadecimal
+		head + "4\x0c;ext=1\r\nabcd\r\n0\r\n\r\n", // form feed is not extension whitespace
+		head + "5\r\nhelloX\r\n0\r\n\r\n",         // bytes past the data must be CRLF
+		head + "5\r\nhel",                         // truncated before the delimiter and terminator
+		head + "0\r\n",                            // no final empty trailer line
+		head + "0\r\nX",                           // EOF inside the trailer section
 		"POST http://sink/c HTTP/1.1\r\nHost: sink\r\nContent-Length: x\r\n\r\n",
 	} {
 		reply = sendRaw(t, port, payload)
