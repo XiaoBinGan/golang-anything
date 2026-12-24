@@ -204,6 +204,8 @@ func captureMode(cmd *exec.Cmd, input []byte, feed bool, stdoutKeep, stderrKeep 
 	}
 	drains := []*Drain{outDrain, errDrain}
 	pid := cmd.Process.Pid
+	untrack := trackProcessGroup(pid)
+	defer untrack()
 
 	waitCh := make(chan error, 1)
 	go func() {

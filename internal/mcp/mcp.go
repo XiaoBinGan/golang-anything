@@ -137,6 +137,17 @@ var toolMetas = map[string]toolMeta{
 	"refresh":       {title: "Regenerate bindings", idempotent: true},
 	"profile":       {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
 	"result":        {title: "Read a kept result", readOnly: true, idempotent: true},
+	"cases":         {title: "Summarize the recording", readOnly: true, idempotent: true},
+	"coverage":      {title: "Find recorded input gaps", idempotent: true},
+	"confidence":    {title: "Inspect migration evidence", idempotent: true},
+	"next":          {title: "Diagnose the next migration step", idempotent: true},
+	"rules":         {title: "Port rules", idempotent: true},
+	"log":           {title: "Read the audit log", readOnly: true, idempotent: true},
+	"report":        {title: "Write a report card", idempotent: true, openWorld: true, openWorldNote: "Runs the built port and benchmark"},
+	"package":       {title: "Lay out packages", idempotent: true},
+	"mutate":        {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
+	"new":           {title: "Start a new Go app"},
+	"explore":       {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
 }
 
 // annotateTools adds the title and behavior hints to the tool list in place. A tool missing
@@ -177,13 +188,14 @@ func tools() []tool {
 				"extension this build reads nothing for, and `planned` names the languages on the roadmap " +
 				"whose grammar already ships in the parser; see ROADMAP §6.",
 			InputSchema: obj(map[string]any{
-				"repo":      str("repository root"),
+				"repo":      str("repository root (alias of root)"),
+				"root":      str("repository root"),
 				"whole_app": boolean("also plan entry points, shape, port pieces and decisions for the whole app"),
 				"detail": map[string]any{
 					"type": "string", "enum": []string{"auto", "summary", "complete"},
 					"description": "How much to give: auto returns the complete result when compact JSON fits the delivery budget, otherwise its summary and the id of the retained complete result; summary always summarizes; complete always returns everything",
 				},
-			}, "repo"),
+			}),
 		},
 		{
 			Name: "obligations",
@@ -192,20 +204,22 @@ func tools() []tool {
 				"completeness and unresolved sites. Answers JSON with `detail` selecting the complete " +
 				"ledger, a summary with the id of the retained complete ledger, or auto.",
 			InputSchema: obj(map[string]any{
-				"repo": str("repository root"),
+				"repo": str("repository root (alias of root)"),
+				"root": str("repository root"),
 				"detail": map[string]any{
 					"type": "string", "enum": []string{"auto", "summary", "complete"},
 					"description": "How much to give: auto returns the complete ledger when compact JSON fits the delivery budget, otherwise its summary and the id of the retained complete ledger; summary always summarizes; complete always returns everything",
 				},
-			}, "repo"),
+			}),
 		},
 		{
 			Name: "map",
 			Description: "Write PORT-MAP.md for a repository: every unit, the crate that ports it, its " +
 				"case count, its last diff and whether it is built. Answers the markdown it wrote.",
 			InputSchema: obj(map[string]any{
-				"repo": str("repository root"),
-			}, "repo"),
+				"repo": str("repository root (alias of root)"),
+				"root": str("repository root"),
+			}),
 		},
 		{
 			Name: "diff",
@@ -215,6 +229,7 @@ func tools() []tool {
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
 				"shown": integer("mismatches to return (default 10)"),
+				"show":  integer("upstream alias for shown"),
 			}, "crate"),
 		},
 		{
@@ -312,10 +327,15 @@ func tools() []tool {
 			Description: "Run a workload under node --cpu-prof and answer the hottest functions by self " +
 				"time, each mapped to the unit it belongs to. Says what is worth porting first.",
 			InputSchema: obj(map[string]any{
-				"repo":    str("repository root"),
-				"command": str("the workload, e.g. test/index.mjs or -e <script>"),
-				"top":     integer("rows to return (default 12)"),
-			}, "repo", "command"),
+				"repo": str("repository root (alias of root)"),
+				"root": str("repository root"),
+				"command": map[string]any{
+					"type":        []string{"string", "array"},
+					"items":       str("one workload argument"),
+					"description": "the workload as a command line string, or as an argv array",
+				},
+				"top": integer("rows to return (default 12)"),
+			}),
 		},
 		{
 			Name: "result",
@@ -325,10 +345,120 @@ func tools() []tool {
 			InputSchema: obj(map[string]any{
 				"id":      str("result_id from delivery facts (64 lowercase hexadecimal digits)"),
 				"pointer": str("RFC 6901 JSON pointer into the retained result; empty for the whole result"),
-				"match":   map[string]any{"type": "object", "description": "field values a list item must equal; values are strings, numbers, booleans or null"},
-				"offset":  integer("first matching list item or object outline key to return (default 0)"),
-				"limit":   integer("most list items or outline keys to return (default all that fit)"),
+				"match": map[string]any{
+					"type":                 "object",
+					"additionalProperties": map[string]any{"type": []string{"string", "number", "boolean", "null"}},
+					"description":          "field values a list item must equal; values are strings, numbers, booleans or null",
+				},
+				"offset": integer("first matching list item or object outline key to return (default 0)"),
+				"limit":  map[string]any{"type": "integer", "minimum": 1, "description": "most list items or outline keys to return (default all that fit)"},
 			}, "id"),
+		},
+		{
+			Name: "cases",
+			Description: "Summarize what a recording holds, per function: cases, throws and the errors thrown most. " +
+				"With `stats`, count argument and result kinds; with `minimize`, list the duplicates a smaller " +
+				"recording would drop without changing the file. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"crate":    str("crate folder made by scaffold"),
+				"stats":    boolean("count argument, result and marker kinds"),
+				"minimize": boolean("list duplicate cases that minimization would drop"),
+			}, "crate"),
+		},
+		{
+			Name: "coverage",
+			Description: "Inspect recorded input variety and original line coverage without running the port. " +
+				"Each interval is FUNCTION:INDEX:LOWER:UPPER with a zero-based input index. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold"),
+				"intervals": map[string]any{
+					"type": "array", "items": str("FUNCTION:INDEX:LOWER:UPPER"),
+					"description": "numeric input domains to count against the recording",
+				},
+			}, "crate"),
+		},
+		{
+			Name: "confidence",
+			Description: "Summarize the evidence currently recorded for a crate: exports with cases, error count, " +
+				"line coverage and the limits of that evidence. Read-only; answers JSON.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold"),
+			}, "crate"),
+		},
+		{
+			Name: "next",
+			Description: "Diagnose the next migration step for a crate from its manifest, recording and coverage " +
+				"without running the port. Answers JSON with the suggested command and reasons.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold"),
+			}, "crate"),
+		},
+		{
+			Name: "rules",
+			Description: "Read the repository's port rules or append corrections from the user. An exact duplicate " +
+				"is skipped. Answers JSON with the file, rules, added and skipped entries.",
+			InputSchema: obj(map[string]any{
+				"root": str("repository root; defaults to the current folder"),
+				"add":  map[string]any{"type": "array", "items": str("rule text"), "description": "rules to append"},
+			}),
+		},
+		{
+			Name: "log",
+			Description: "Read the append-only audit log of a repository or crate, oldest first: enables, " +
+				"disables, gate results and other recorded changes. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"repo": str("repository root or crate folder; defaults to the current folder"),
+			}),
+		},
+		{
+			Name: "report",
+			Description: "Write REPORT.md and card.svg for a crate: matched cases, speedup, fallback state and " +
+				"build information. Builds first; answers the report card as JSON.",
+			InputSchema: obj(map[string]any{
+				"crate":  str("crate folder made by scaffold"),
+				"out":    str("output folder; defaults to the crate folder"),
+				"min_ms": integer("minimum measured time per function and side in milliseconds (default 200)"),
+			}, "crate"),
+		},
+		{
+			Name: "package",
+			Description: "Lay out installable packages for a crate and write the package files. Never publishes. " +
+				"Answers JSON describing what was written or, with dry_run, what would be written.",
+			InputSchema: obj(map[string]any{
+				"crate":    str("crate folder made by scaffold"),
+				"name":     str("package name; defaults to the crate folder"),
+				"version":  str("package version; defaults to 0.1.0 with a note"),
+				"out":      str("output folder; defaults to <crate>/package"),
+				"original": str("for a CLI, the original npm package to fall back to, as name@version"),
+				"dry_run":  boolean("list the files without writing them"),
+			}, "crate"),
+		},
+		{
+			Name: "mutate",
+			Description: "Mutate integer literals in a private copy of a crate's port and check whether the " +
+				"recorded cases catch each change. Runs local builds; answers JSON.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold"),
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 64, "default": 8, "description": "maximum mutations"},
+			}, "crate"),
+		},
+		{
+			Name:        "new",
+			Description: "Start a new Go app in an empty or missing folder with a spec, rules, example cases and a main that fails until the app is written. Answers JSON with the created files.",
+			InputSchema: obj(map[string]any{
+				"dir":  str("folder for the app: empty or not there yet"),
+				"name": str("package and binary name; defaults to the folder's name"),
+			}, "dir"),
+		},
+		{
+			Name: "explore",
+			Description: "Explore the distinct states a recorded class reaches from its constructor, or the states " +
+				"already discovered in the crate. Optional `dot` writes the state graph to a new Graphviz file. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"crate":  str("crate folder made by scaffold"),
+				"states": integer("maximum distinct states per class (default 100)"),
+				"dot":    str("write the state graph to this new Graphviz DOT file"),
+			}, "crate"),
 		},
 	})
 }
@@ -357,36 +487,10 @@ func boolean(description string) map[string]any {
 }
 
 // Serve answers JSON-RPC on in and out until in ends. It never writes anything but protocol frames on
-// out: a log line there would break the client.
+// out: a log line there would break the client. Tools run on a worker so ping, progress and
+// notifications/cancelled remain responsive while a call is in flight.
 func Serve(in io.Reader, out io.Writer, log io.Writer) error {
-	// Read lines with a Reader, not a Scanner: a Scanner answers "token too long" by stopping, and a
-	// client that sends one big argument would take the whole server down instead of getting an error
-	// for that one request.
-	reader := bufio.NewReaderSize(in, 1<<20)
-	enc := json.NewEncoder(out)
-	const maxLine = 64 << 20
-	for {
-		line, err := readLine(reader, maxLine)
-		if len(line) > 0 {
-			if reply, ok := answerLine(line, enc, log); !ok {
-				return reply
-			}
-		}
-		if err != nil {
-			if err == io.EOF {
-				return nil
-			}
-			if err == errTooLong {
-				// The line was dropped; the stream continues with the next one.
-				tooLong := response{JSONRPC: "2.0", Error: &rpcError{Code: -32600, Message: "request line longer than 64 MB"}}
-				if encErr := enc.Encode(tooLong); encErr != nil {
-					return encErr
-				}
-				continue
-			}
-			return err
-		}
-	}
+	return serve(in, out, log)
 }
 
 var errTooLong = errors.New("line too long")
@@ -411,28 +515,6 @@ func readLine(r *bufio.Reader, limit int) ([]byte, error) {
 		}
 		return bytes.TrimRight(buf, "\r\n"), err
 	}
-}
-
-// answerLine handles one request. A returned error stops the server; ok=false means that happened.
-func answerLine(line []byte, enc *json.Encoder, log io.Writer) (error, bool) {
-	if len(bytes.TrimSpace(line)) == 0 {
-		return nil, true
-	}
-	var req request
-	if err := json.Unmarshal(line, &req); err != nil {
-		if err := enc.Encode(response{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}}); err != nil {
-			return err, false
-		}
-		return nil, true
-	}
-	reply, ok := handle(req, log)
-	if !ok {
-		return nil, true // a notification: no answer expected
-	}
-	if err := enc.Encode(reply); err != nil {
-		return err, false
-	}
-	return nil, true
 }
 
 // paramsObject is params as an object, or nil when it is missing or not an object.
@@ -738,8 +820,30 @@ func classifyToolFailure(text string) (code string, retryable bool, next string)
 		strings.Contains(text, "no cases to compare") ||
 		strings.Contains(text, "no cases to time"):
 		return "no_recording", false, "golang-anything record {path}"
+	case strings.HasPrefix(text, "no kept result") || strings.HasPrefix(text, "the kept result"):
+		return "result_not_kept", false, "Run the tool that gave the result id again, or call it with `detail: \"complete\"` for everything at once."
+	case strings.Contains(text, "cases.jsonl changed since record") ||
+		strings.Contains(text, "stale recording") ||
+		strings.Contains(text, "stale cases") ||
+		strings.Contains(text, "stale coverage") ||
+		strings.Contains(text, "fingerprint mismatch"):
+		return "stale_recording", false, "golang-anything record {path}"
+	case strings.Contains(text, "has no cmd/portctl yet") ||
+		strings.Contains(text, "has no answer.go yet") ||
+		strings.Contains(text, "has no index.cjs yet") ||
+		strings.Contains(text, "run `golang-anything bridge"):
+		return "not_bridged", false, "golang-anything bridge {path}"
+	case strings.Contains(text, "building the port:") ||
+		(strings.Contains(text, "go build") && strings.Contains(text, "failed")):
+		return "build_failed", false, "fix the compiler errors in the message, then golang-anything build {path}"
+	case strings.Contains(text, "check the workload command ("):
+		return "program_not_found", false, ""
+	case strings.Contains(text, "` not found") && strings.Contains(text, "golang-anything doctor"):
+		return "missing_tool", false, "golang-anything doctor"
 	case strings.Contains(text, "still running after"):
 		return "timed_out", true, "retry; if it times out again, check the workload timeout"
+	case strings.Contains(text, "recorded cases match") && strings.Contains(text, "switch it on once they all do"):
+		return "cases_mismatch", false, "golang-anything diff {path}"
 	case strings.HasPrefix(text, "no folder") || strings.Contains(text, "No such file or directory"):
 		return "not_found", false, ""
 	default:
@@ -756,7 +860,7 @@ func isInvalidArguments(text string) bool {
 			return true
 		}
 	}
-	for _, name := range []string{"analyze", "map", "diff", "gate", "record", "fuzz", "profile"} {
+	for _, name := range []string{"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench", "enable", "disable", "clean", "refresh", "profile", "result"} {
 		if strings.HasPrefix(text, name+" needs `") {
 			return true
 		}
@@ -775,46 +879,309 @@ func toolNamed(name string) (tool, bool) {
 	return tool{}, false
 }
 
-// validateToolArguments enforces the inputSchema the server advertises. Required strings may not
-// be blank, and declared scalar types (including non-negative JSON integers) must match. Extra
-// properties stay allowed, as the schemas do not set additionalProperties: false.
+// validateToolArguments enforces the inputSchema the server advertises. Required strings may
+// not be blank, and declared scalar, array and object shapes (including a schema-valued
+// additionalProperties such as result.match) are checked recursively. Extra top-level fields
+// stay allowed unless the schema says additionalProperties: false.
 func validateToolArguments(name string, args map[string]any, spec tool) error {
-	required, _ := spec.InputSchema["required"].([]string)
-	for _, key := range required {
-		value, ok := args[key].(string)
-		if !ok || strings.TrimSpace(value) == "" {
-			return fmt.Errorf("invalid arguments: %s needs `%s`", name, key)
+	return validateSchemaValue(name, "", args, spec.InputSchema, true)
+}
+
+func validateSchemaValue(name, path string, value any, schema map[string]any, top bool) error {
+	switch {
+	case schema["type"] != nil:
+		if !jsonValueHasType(value, schema["type"]) {
+			return invalidSchemaType(name, path, schema["type"], value)
+		}
+	case len(schema) > 0 && value != nil:
+		// A schema without an explicit type (for example an enum-only or object-only
+		// fragment) still gets the structural checks below.
+	}
+	if enum, ok := schema["enum"]; ok && !jsonValueInEnum(value, enum) {
+		return fmt.Errorf("invalid arguments: %s: `%s` is not one of the allowed values", name, displayPath(path))
+	}
+	if minimum, ok := schemaNumber(schema["minimum"]); ok {
+		if number, numeric := valueNumber(value); numeric && number < minimum {
+			return fmt.Errorf("invalid arguments: %s: `%s` must be at least %v", name, displayPath(path), minimum)
 		}
 	}
-	properties, _ := spec.InputSchema["properties"].(map[string]any)
-	keys := make([]string, 0, len(args))
-	for key := range args {
-		if _, ok := properties[key].(map[string]any); ok {
+	if maximum, ok := schemaNumber(schema["maximum"]); ok {
+		if number, numeric := valueNumber(value); numeric && number > maximum {
+			return fmt.Errorf("invalid arguments: %s: `%s` must be at most %v", name, displayPath(path), maximum)
+		}
+	}
+	object, isObject := value.(map[string]any)
+	if typeName, _ := schema["type"].(string); typeName == "object" || schema["properties"] != nil || schema["additionalProperties"] != nil || isObject {
+		if value == nil {
+			return nil
+		}
+		if !isObject {
+			return invalidSchemaType(name, path, "object", value)
+		}
+		properties, _ := schema["properties"].(map[string]any)
+		for _, key := range schemaRequired(schema) {
+			raw, present := object[key]
+			if !present || raw == nil {
+				if top {
+					return fmt.Errorf("invalid arguments: %s needs `%s`", name, key)
+				}
+				return fmt.Errorf("invalid arguments: %s: `%s` needs `%s`", name, displayPath(path), key)
+			}
+			if text, blank := raw.(string); blank && strings.TrimSpace(text) == "" {
+				return fmt.Errorf("invalid arguments: %s: `%s` needs a nonempty string", name, joinPointer(path, key))
+			}
+			if property, ok := properties[key].(map[string]any); ok {
+				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
+					return err
+				}
+			}
+		}
+		keys := make([]string, 0, len(object))
+		for key := range object {
 			keys = append(keys, key)
 		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			raw := object[key]
+			if property, ok := properties[key].(map[string]any); ok {
+				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
+					return err
+				}
+				continue
+			}
+			switch additional := schema["additionalProperties"].(type) {
+			case bool:
+				if !additional {
+					return fmt.Errorf("invalid arguments: %s: `%s` is not allowed", name, joinPointer(path, key))
+				}
+			case map[string]any:
+				if err := validateSchemaValue(name, joinPointer(path, key), raw, additional, false); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		raw := args[key]
-		schema := properties[key].(map[string]any)
-		want, _ := schema["type"].(string)
-		switch want {
-		case "string":
-			if _, ok := raw.(string); !ok {
-				return fmt.Errorf("invalid arguments: %s: `%s` needs a string", name, key)
+	if items, ok := schema["items"].(map[string]any); ok {
+		if list, isList := value.([]any); isList {
+			if min, ok := schemaInt(schema["minItems"]); ok && len(list) < min {
+				return fmt.Errorf("invalid arguments: %s: `%s` needs at least %d item(s)", name, displayPath(path), min)
 			}
-		case "boolean":
-			if _, ok := raw.(bool); !ok {
-				return fmt.Errorf("invalid arguments: %s: `%s` needs a boolean", name, key)
-			}
-		case "integer":
-			number, ok := raw.(float64)
-			if !ok || math.Trunc(number) != number || number < 0 {
-				return fmt.Errorf("invalid arguments: %s: `%s` needs a non-negative integer", name, key)
+			for i, item := range list {
+				if err := validateSchemaValue(name, joinPointer(path, fmt.Sprintf("%d", i)), item, items, false); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
+}
+
+func invalidSchemaType(name, path string, want any, got any) error {
+	label := jsonTypeName(got)
+	if top := path == ""; top {
+		return fmt.Errorf("invalid arguments: %s needs %s", name, schemaTypeDescription(want))
+	}
+	return fmt.Errorf("invalid arguments: %s: `%s` needs %s, not %s", name, displayPath(path), schemaTypeDescription(want), label)
+}
+
+func schemaTypeDescription(want any) string {
+	switch value := want.(type) {
+	case string:
+		switch value {
+		case "string":
+			return "a string"
+		case "boolean":
+			return "a boolean"
+		case "integer":
+			return "a non-negative integer"
+		case "number":
+			return "a number"
+		case "array":
+			return "an array"
+		case "object":
+			return "an object"
+		default:
+			return value
+		}
+	case []string:
+		return strings.Join(value, " or ")
+	case []any:
+		parts := make([]string, 0, len(value))
+		for _, item := range value {
+			parts = append(parts, fmt.Sprint(item))
+		}
+		return strings.Join(parts, " or ")
+	default:
+		return fmt.Sprint(value)
+	}
+}
+
+func jsonTypeName(value any) string {
+	switch value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64, float32, int, int64, uint, uint64, json.Number:
+		return "number"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	default:
+		return fmt.Sprintf("%T", value)
+	}
+}
+
+func jsonValueHasType(value any, want any) bool {
+	types := schemaTypeList(want)
+	if len(types) == 0 {
+		return true
+	}
+	for _, typ := range types {
+		switch typ {
+		case "null":
+			if value == nil {
+				return true
+			}
+		case "string":
+			if _, ok := value.(string); ok {
+				return true
+			}
+		case "boolean":
+			if _, ok := value.(bool); ok {
+				return true
+			}
+		case "integer":
+			if number, ok := valueNumber(value); ok && math.Trunc(number) == number {
+				return true
+			}
+		case "number":
+			if _, ok := valueNumber(value); ok {
+				return true
+			}
+		case "array":
+			if _, ok := value.([]any); ok {
+				return true
+			}
+		case "object":
+			if _, ok := value.(map[string]any); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func schemaTypeList(want any) []string {
+	switch value := want.(type) {
+	case string:
+		return []string{value}
+	case []string:
+		return value
+	case []any:
+		out := make([]string, 0, len(value))
+		for _, item := range value {
+			if text, ok := item.(string); ok {
+				out = append(out, text)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func schemaRequired(schema map[string]any) []string {
+	switch value := schema["required"].(type) {
+	case []string:
+		return value
+	case []any:
+		out := make([]string, 0, len(value))
+		for _, item := range value {
+			if text, ok := item.(string); ok {
+				out = append(out, text)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func schemaNumber(value any) (float64, bool) {
+	switch number := value.(type) {
+	case float64:
+		return number, !math.IsNaN(number)
+	case float32:
+		return float64(number), true
+	case int:
+		return float64(number), true
+	case int64:
+		return float64(number), true
+	case json.Number:
+		parsed, err := number.Float64()
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func schemaInt(value any) (int, bool) {
+	number, ok := schemaNumber(value)
+	if !ok || math.Trunc(number) != number {
+		return 0, false
+	}
+	return int(number), true
+}
+
+func valueNumber(value any) (float64, bool) {
+	switch number := value.(type) {
+	case float64:
+		return number, !math.IsNaN(number)
+	case float32:
+		return float64(number), true
+	case int:
+		return float64(number), true
+	case int64:
+		return float64(number), true
+	case json.Number:
+		parsed, err := number.Float64()
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func jsonValueInEnum(value any, enum any) bool {
+	switch allowed := enum.(type) {
+	case []string:
+		text, ok := value.(string)
+		return ok && hasString(allowed, text)
+	case []any:
+		for _, candidate := range allowed {
+			if fmt.Sprint(candidate) == fmt.Sprint(value) && jsonTypeName(candidate) == jsonTypeName(value) {
+				return true
+			}
+		}
+	}
+	return true
+}
+
+func joinPointer(path, key string) string {
+	if path == "" {
+		return "/" + key
+	}
+	return path + "/" + key
+}
+
+func displayPath(path string) string {
+	if path == "" {
+		return "arguments"
+	}
+	return strings.TrimPrefix(path, "/")
 }
 
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
@@ -855,11 +1222,17 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		v, _ := args[key].(bool)
 		return v
 	}
+	repoArg := func() string {
+		if value := get("repo"); value != "" {
+			return value
+		}
+		return get("root")
+	}
 	switch name {
 	case "analyze":
-		repo := get("repo")
+		repo := repoArg()
 		if repo == "" {
-			return "", fmt.Errorf("analyze needs `repo`")
+			return "", fmt.Errorf("analyze needs `repo` or `root`")
 		}
 		detail := delivery.DetailAuto
 		if rawDetail, present := args["detail"]; present {
@@ -883,9 +1256,9 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		}
 		return jsonText(delivered)
 	case "obligations":
-		repo := get("repo")
+		repo := repoArg()
 		if repo == "" {
-			return "", fmt.Errorf("obligations needs `repo`")
+			return "", fmt.Errorf("obligations needs `repo` or `root`")
 		}
 		detail := delivery.DetailAuto
 		if rawDetail, present := args["detail"]; present {
@@ -906,9 +1279,9 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		}
 		return jsonText(delivered)
 	case "map":
-		repo := get("repo")
+		repo := repoArg()
 		if repo == "" {
-			return "", fmt.Errorf("map needs `repo`")
+			return "", fmt.Errorf("map needs `repo` or `root`")
 		}
 		text, err := mapdoc.Run(repo)
 		if err != nil {
@@ -920,7 +1293,13 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		if crate == "" {
 			return "", fmt.Errorf("diff needs `crate`")
 		}
-		out, err := diff.Run(diff.Options{CrateDir: crate, Shown: getNum("shown", 10)})
+		shown := getNum("shown", 10)
+		if value, present := args["show"]; present {
+			if number, ok := value.(float64); ok {
+				shown = int(number)
+			}
+		}
+		out, err := diff.Run(diff.Options{CrateDir: crate, Shown: shown})
 		if err != nil {
 			return "", err
 		}
@@ -979,12 +1358,28 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			"mismatches": res.Mismatch, "kept": res.Kept,
 		})
 	case "profile":
-		repo, command := get("repo"), get("command")
-		if repo == "" || command == "" {
-			return "", fmt.Errorf("profile needs `repo` and `command`")
+		repo := repoArg()
+		if repo == "" {
+			return "", fmt.Errorf("profile needs `repo` or `root` and `command`")
+		}
+		var command []string
+		switch value := args["command"].(type) {
+		case string:
+			command = strings.Fields(value)
+		case []any:
+			for _, item := range value {
+				text, ok := item.(string)
+				if !ok {
+					return "", fmt.Errorf("profile command arguments must be strings")
+				}
+				command = append(command, text)
+			}
+		}
+		if len(command) == 0 {
+			return "", fmt.Errorf("profile needs `repo` or `root` and `command`")
 		}
 		rep, err := profile.Run(profile.Options{
-			Repo: repo, Command: strings.Fields(command), Top: getNum("top", 12),
+			Repo: repo, Command: command, Top: getNum("top", 12),
 		})
 		if err != nil {
 			return "", err

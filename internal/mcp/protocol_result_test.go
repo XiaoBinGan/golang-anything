@@ -209,6 +209,13 @@ func TestToolFailuresCarryStructuredClassification(t *testing.T) {
 	}{
 		{"no cases to compare: missing", map[string]any{"crate": "/work/crate"}, "no_recording", false, "golang-anything record /work/crate"},
 		{"workload still running after 5s", map[string]any{"repo": "/repo"}, "timed_out", true, "retry; if it times out again, check the workload timeout"},
+		{"no kept result `abc`: results are kept for 7 days", map[string]any{"crate": "/work/crate"}, "result_not_kept", false, "Run the tool that gave the result id again, or call it with `detail: \"complete\"` for everything at once."},
+		{"gate: stale recording: src/x.ts changed since record (fingerprint mismatch) — re-record", map[string]any{"crate": "/work/crate"}, "stale_recording", false, "golang-anything record /work/crate"},
+		{"build: /work/crate has no cmd/portctl yet: run `golang-anything bridge /work/crate` once before build", map[string]any{"crate": "/work/crate"}, "not_bridged", false, "golang-anything bridge /work/crate"},
+		{"building the port: exit status 1", map[string]any{"crate": "/work/crate"}, "build_failed", false, "fix the compiler errors in the message, then golang-anything build /work/crate"},
+		{"check the workload command (`node missing.mjs`): not found", map[string]any{"repo": "/repo"}, "program_not_found", false, ""},
+		{"`clang` not found; run `golang-anything doctor`", map[string]any{"repo": "/repo"}, "missing_tool", false, "golang-anything doctor"},
+		{"recorded cases match; switch it on once they all do", map[string]any{"crate": "/work/crate"}, "cases_mismatch", false, "golang-anything diff /work/crate"},
 		{"open x: No such file or directory", nil, "not_found", false, ""},
 		{"something unexpected", nil, "failed", false, ""},
 	}

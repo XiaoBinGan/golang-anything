@@ -179,6 +179,7 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 	wantNames := []string{
 		"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
 		"shadow-report", "enable", "disable", "clean", "refresh", "profile", "result",
+		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
 	}
 	type behavior struct {
 		readOnly, destructive, idempotent, openWorld bool
@@ -201,6 +202,17 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"refresh":       {false, false, true, false},
 		"profile":       {false, false, true, true},
 		"result":        {true, false, true, false},
+		"cases":         {true, false, true, false},
+		"coverage":      {false, false, true, false},
+		"confidence":    {false, false, true, false},
+		"next":          {false, false, true, false},
+		"rules":         {false, false, true, false},
+		"log":           {true, false, true, false},
+		"report":        {false, false, true, true},
+		"package":       {false, false, true, false},
+		"mutate":        {false, false, false, true},
+		"new":           {false, false, false, false},
+		"explore":       {false, false, true, true},
 	}
 	notes := map[string]string{
 		"diff":    "Runs the built port against recorded cases",
@@ -211,6 +223,9 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"check":   "Runs the built port through its wrapper",
 		"bench":   "Times the original and the built port",
 		"profile": "Runs the workload command",
+		"report":  "Runs the built port and benchmark",
+		"mutate":  "Builds and runs the port against private mutations",
+		"explore": "Runs the original's code or commands",
 	}
 	if len(toolMetas) != len(wantNames) {
 		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas), len(wantNames))
@@ -245,8 +260,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
 	replies := run(t, frame(t, 1, "tools/list", map[string]any{}))
 	list := resultAt(t, replies, 0)["tools"].([]any)
-	if len(list) != 17 {
-		t.Fatalf("tools/list returned %d tools, want the 16 existing tools plus obligations", len(list))
+	if len(list) != 28 {
+		t.Fatalf("tools/list returned %d tools, want the original 17 plus 11 diagnostic tools", len(list))
 	}
 	byName := map[string]map[string]any{}
 	for _, entry := range list {
@@ -324,7 +339,10 @@ func TestTheDelegatedToolsAreTheCommands(t *testing.T) {
 	for _, tool := range tools() {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"check", "doctor", "bench", "shadow-report", "enable", "disable", "clean", "refresh"} {
+	for _, want := range []string{
+		"check", "doctor", "bench", "shadow-report", "enable", "disable", "clean", "refresh",
+		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
+	} {
 		if !names[want] {
 			t.Errorf("%s is a command but not a tool", want)
 		}

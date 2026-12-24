@@ -5195,9 +5195,131 @@ func exportNames(u analyze.Unit) []string {
 
 // runMCP serves the protocol; nothing but frames may be written to stdout.
 func runMCP() error {
-	// The tools that already exist as commands are wired to those commands: the same code answers both
-	// front ends, so a fix cannot land in one and miss the other.
-	mcp.SetCommands(map[string]func(map[string]any) (string, error){
+	mcp.SetCommands(mcpCommands())
+	return mcp.Serve(os.Stdin, os.Stdout, os.Stderr)
+}
+
+// mcpCommands wires the tools that already exist as commands to those commands: the same code
+// answers both front ends, so a fix cannot land in one and miss the other.
+func mcpCommands() map[string]func(map[string]any) (string, error) {
+	stringList := func(a map[string]any, key string) []string {
+		raw, _ := a[key].([]any)
+		out := make([]string, 0, len(raw))
+		for _, item := range raw {
+			if text, ok := item.(string); ok {
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	number := func(a map[string]any, key string, fallback int) int {
+		if value, ok := a[key].(float64); ok {
+			return int(value)
+		}
+		return fallback
+	}
+	return map[string]func(map[string]any) (string, error){
+		"cases": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if value, _ := a["stats"].(bool); value {
+				args = append(args, "--stats")
+			}
+			if value, _ := a["minimize"].(bool); value {
+				args = append(args, "--minimize")
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runCases(args) })
+		},
+		"coverage": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			for _, interval := range stringList(a, "intervals") {
+				args = append(args, "--interval", interval)
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runCoverage(args) })
+		},
+		"confidence": func(a map[string]any) (string, error) {
+			return captured(func() error { return runConfidence([]string{"--json", str(a, "crate")}) })
+		},
+		"next": func(a map[string]any) (string, error) {
+			return captured(func() error { return runNext([]string{"--json", str(a, "crate")}) })
+		},
+		"rules": func(a map[string]any) (string, error) {
+			args := []string{}
+			for _, rule := range stringList(a, "add") {
+				args = append(args, "--add", rule)
+			}
+			args = append(args, "--json")
+			if root := str(a, "root"); root != "" {
+				args = append(args, root)
+			}
+			return captured(func() error { return runRules(args) })
+		},
+		"log": func(a map[string]any) (string, error) {
+			repo := str(a, "repo")
+			if repo == "" {
+				repo = "."
+			}
+			return captured(func() error { return runLog([]string{"--json", repo}) })
+		},
+		"report": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if out := str(a, "out"); out != "" {
+				args = append(args, "--out", out)
+			}
+			if _, present := a["min_ms"]; present {
+				args = append(args, "--min-ms", fmt.Sprint(number(a, "min_ms", 200)))
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runReport(args) })
+		},
+		"package": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if name := str(a, "name"); name != "" {
+				args = append(args, "--name", name)
+			}
+			if version := str(a, "version"); version != "" {
+				args = append(args, "--version", version)
+			}
+			if out := str(a, "out"); out != "" {
+				args = append(args, "--out", out)
+			}
+			if original := str(a, "original"); original != "" {
+				args = append(args, "--original", original)
+			}
+			if value, _ := a["dry_run"].(bool); value {
+				args = append(args, "--dry-run")
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runPackage(args) })
+		},
+		"mutate": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if _, present := a["limit"]; present {
+				args = append(args, "--limit", fmt.Sprint(number(a, "limit", 8)))
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runMutate(args) })
+		},
+		"new": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if name := str(a, "name"); name != "" {
+				args = append(args, "--name", name)
+			}
+			args = append(args, str(a, "dir"))
+			return captured(func() error { return runNew(args) })
+		},
+		"explore": func(a map[string]any) (string, error) {
+			args := []string{"--json"}
+			if _, present := a["states"]; present {
+				args = append(args, "--states", fmt.Sprint(number(a, "states", 100)))
+			}
+			if dot := str(a, "dot"); dot != "" {
+				args = append(args, "--dot", dot)
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runExplore(args) })
+		},
 		"check": func(a map[string]any) (string, error) {
 			return captured(func() error { return runCheck([]string{str(a, "crate")}) })
 		},
@@ -5222,8 +5344,7 @@ func runMCP() error {
 		"refresh": func(a map[string]any) (string, error) {
 			return captured(func() error { return runRefresh([]string{str(a, "crate")}) })
 		},
-	})
-	return mcp.Serve(os.Stdin, os.Stdout, os.Stderr)
+	}
 }
 
 // captured runs a command with stdout redirected, so a tool answers with the command's own output. The
