@@ -1793,6 +1793,7 @@ func runMap(args []string) error {
 	fs := flag.NewFlagSet("map", flag.ExitOnError)
 	dry := fs.Bool("dry-run", false, "print the document and write nothing")
 	check := fs.Bool("check", false, "fail if PORT-MAP.md differs from the generated document")
+	plan := fs.Bool("plan", false, "render lifecycle stages, next steps and progress from saved receipts")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("map takes one repository root")
@@ -1800,7 +1801,13 @@ func runMap(args []string) error {
 	if *dry && *check {
 		return fmt.Errorf("map: --dry-run and --check cannot be combined")
 	}
-	text, err := mapdoc.Render(fs.Arg(0))
+	var text string
+	var err error
+	if *plan {
+		text, err = mapdoc.RenderPlan(fs.Arg(0))
+	} else {
+		text, err = mapdoc.Render(fs.Arg(0))
+	}
 	if err != nil {
 		return err
 	}
