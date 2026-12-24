@@ -1,0 +1,389 @@
+package record
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
+)
+
+const (
+	// TestInputsFile is the captured calls file `record --from-tests` publishes. Its lines are the
+	// same fn/args JSONL format as --inputs, with a `from` naming the test and source line.
+	TestInputsFile = "test-inputs.jsonl"
+	// CaptureMaxBytesEnv bounds the raw calls a test run may append. A positive Options.MaxBytes
+	// wins over it.
+	CaptureMaxBytesEnv = "GOLANG_ANYTHING_CAPTURE_MAX_BYTES"
+
+	defaultCaptureMaxBytes    int64 = 1 << 30
+	capturePerFunction              = 1000
+	captureMaxSeenPerFunction       = 100000
+	captureMaxSeenBytes             = 64 << 20
+)
+
+var captureRunSeq atomic.Uint64
+
+func nextCaptureRunID() string {
+	return fmt.Sprintf("%d-%d", os.Getpid(), captureRunSeq.Add(1))
+}
+
+// CaptureOptions is one `record --from-tests` capture. Only Go package units are covered in this
+// bounded port; the parser, overlay and sampling are shared by every caller.
+type CaptureOptions struct {
+	CrateDir string
+	Unit     analyze.Unit
+	// Command is the original test command, e.g. go test ./....
+	Command []string
+	// Output receives the test command's stdout and stderr. Nil uses the process stderr, keeping
+	// the caller's stdout for the recording summary.
+	Output io.Writer
+	// MaxBytes bounds the raw call file. Zero reads CaptureMaxBytesEnv or uses 1 GiB.
+	MaxBytes int64
+	// Timeout bounds the test command; zero leaves it unbounded.
+	Timeout time.Duration
+}
+
+// Capture is what a test suite made available to `record`. PerFunction counts de-duplicated calls
+// after sampling; Skipped explains exports the Go overlay could not instrument. TestsPassed is
+// false when the test command exited unsuccessfully, but calls made before that are still kept.
+type Capture struct {
+	Inputs         string
+	PerFunction    map[string]int
+	Skipped        []string
+	TestsPassed    bool
+	StoppedAtBytes int64
+}
+
+// CappedNotice says where sampling stopped when the raw capture reached its byte cap.
+func (c Capture) CappedNotice() string {
+	if c.StoppedAtBytes <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("capture stopped at %s: later calls were not sampled", formatCaptureBytes(c.StoppedAtBytes))
+}
+
+func formatCaptureBytes(n int64) string {
+	const (
+		kib = 1024
+		mib = kib * 1024
+		gib = mib * 1024
+	)
+	switch {
+	case n >= gib && n%gib == 0:
+		return fmt.Sprintf("%d GiB", n/gib)
+	case n >= mib && n%mib == 0:
+		return fmt.Sprintf("%d MiB", n/mib)
+	case n >= kib && n%kib == 0:
+		return fmt.Sprintf("%d KiB", n/kib)
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+func captureMaxBytes(opts CaptureOptions) int64 {
+	if opts.MaxBytes > 0 {
+		return opts.MaxBytes
+	}
+	if raw := strings.TrimSpace(os.Getenv(CaptureMaxBytesEnv)); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultCaptureMaxBytes
+}
+
+// CaptureFromTests runs the original's Go test command under a build overlay that calls the unit's
+// exported package functions. It writes the sampled calls to a per-run file and returns that path;
+// source files are never edited. A failing test command is a successful capture with TestsPassed
+// false, because the calls made before the failure are still evidence.
+func CaptureFromTests(opts CaptureOptions) (Capture, error) {
+	var out Capture
+	if len(opts.Command) == 0 {
+		return out, fmt.Errorf("--from-tests needs the test command after `--`, e.g. `-- go test ./...`")
+	}
+	if len(opts.Unit.Files) == 0 || !strings.EqualFold(filepath.Ext(opts.Unit.Files[0]), ".go") {
+		return out, fmt.Errorf("--from-tests captures Go package test suites in this build; unit %q is not a Go package", opts.Unit.ID)
+	}
+	crateDir, err := filepath.Abs(opts.CrateDir)
+	if err != nil {
+		return out, err
+	}
+	root := planRoot(crateDir, opts.Unit.Files[0])
+	runID := nextCaptureRunID()
+	runDir := filepath.Join(crateDir, "work", "from-tests")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return out, err
+	}
+	hookDir := filepath.Join(runDir, "_hook-"+runID)
+	rawPath := filepath.Join(runDir, "test-calls."+runID+".raw.jsonl")
+	inputsPath := filepath.Join(runDir, "test-inputs."+runID+".jsonl")
+	_ = os.Remove(rawPath)
+	defer os.Remove(rawPath)
+	defer os.RemoveAll(hookDir)
+
+	plan, err := prepareGoCapture(opts.Unit, root, hookDir)
+	if err != nil {
+		return out, err
+	}
+	maxBytes := captureMaxBytes(opts)
+	output := opts.Output
+	if output == nil {
+		output = os.Stderr
+	}
+
+	ctx := context.Background()
+	cancel := func() {}
+	if opts.Timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+	}
+	defer cancel()
+	cmd := exec.CommandContext(ctx, opts.Command[0], opts.Command[1:]...)
+	cmd.Dir = root
+	cmd.Stdout = output
+	cmd.Stderr = output
+	env := append(os.Environ(),
+		"GOLANG_ANYTHING_CAPTURE="+rawPath,
+		"GOLANG_ANYTHING_CAPTURE_MAX_BYTES="+strconv.FormatInt(maxBytes, 10),
+		"CI=1",
+		"PWD="+root,
+	)
+	if plan.overlay != "" {
+		if strings.ContainsAny(plan.overlay, " \t\r\n") {
+			return out, fmt.Errorf("Go capture passes its overlay in GOFLAGS, which cannot hold a path with a space: %s", plan.overlay)
+		}
+		flags := "-overlay=" + plan.overlay + " -count=1"
+		if rest := strings.TrimSpace(os.Getenv("GOFLAGS")); rest != "" {
+			flags = rest + " " + flags
+		}
+		env = append(env, "GOFLAGS="+flags)
+	}
+	cmd.Env = env
+	runErr := cmd.Run()
+	testsPassed := true
+	if runErr != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return out, fmt.Errorf("the test command did not finish in %s: %w", opts.Timeout, runErr)
+		}
+		if _, exited := runErr.(*exec.ExitError); exited {
+			testsPassed = false
+		} else {
+			return out, fmt.Errorf("running `%s`: %w", strings.Join(opts.Command, " "), runErr)
+		}
+	}
+
+	text, perFunction, capped, err := sampleCapturedCalls(rawPath, plan.names, maxBytes)
+	if err != nil {
+		return out, err
+	}
+	if err := os.WriteFile(inputsPath, text, 0o644); err != nil {
+		return out, err
+	}
+	return Capture{
+		Inputs:         inputsPath,
+		PerFunction:    perFunction,
+		Skipped:        plan.skipped,
+		TestsPassed:    testsPassed,
+		StoppedAtBytes: capped,
+	}, nil
+}
+
+type captureReservoir struct {
+	seed  uint64
+	seen  uint64
+	slots []string
+}
+
+func captureHash(text string) uint64 {
+	const (
+		offset = 0xcbf29ce484222325
+		prime  = 0x100000001b3
+	)
+	h := uint64(offset)
+	for i := 0; i < len(text); i++ {
+		h ^= uint64(text[i])
+		h *= prime
+	}
+	return h
+}
+
+func captureSplitMix64(x uint64) uint64 {
+	z := x + 0x9e3779b97f4a7c15
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+func newCaptureReservoir(name string) *captureReservoir {
+	return &captureReservoir{seed: captureHash(name)}
+}
+
+// offer is a deterministic reservoir over the whole run, not the first N calls. A workload that
+// walks one data source in order therefore still contributes calls from across the run.
+func (r *captureReservoir) offer(line string) {
+	r.seen++
+	if len(r.slots) < capturePerFunction {
+		r.slots = append(r.slots, line)
+		return
+	}
+	pick := captureSplitMix64(r.seed^r.seen) % r.seen
+	if pick < uint64(capturePerFunction) {
+		r.slots[pick] = line
+	}
+}
+
+// sampleCapturedCalls reads the raw append-only JSONL, keeps only exported functions with an args
+// array, removes calls that differ only by their source metadata, and samples per function.
+func sampleCapturedCalls(rawPath string, exported map[string]bool, maxBytes int64) ([]byte, map[string]int, int64, error) {
+	perFunction := map[string]int{}
+	file, err := os.Open(rawPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, perFunction, 0, nil
+		}
+		return nil, nil, 0, err
+	}
+	defer file.Close()
+	reader := bufio.NewReaderSize(file, 1<<20)
+	seen := map[uint64]bool{}
+	reservoirs := map[string]*captureReservoir{}
+	capped := false
+	for {
+		lineBytes, readErr := reader.ReadBytes('\n')
+		line := strings.TrimSpace(string(lineBytes))
+		if line != "" {
+			var object map[string]json.RawMessage
+			if json.Unmarshal([]byte(line), &object) == nil {
+				var marker bool
+				if raw, ok := object["__ga_capped"]; ok && json.Unmarshal(raw, &marker) == nil && marker {
+					capped = true
+				} else {
+					var fn string
+					var args json.RawMessage
+					if raw, ok := object["fn"]; ok {
+						_ = json.Unmarshal(raw, &fn)
+					}
+					args = object["args"]
+					trimmedArgs := bytes.TrimSpace(args)
+					if fn != "" && exported[fn] && len(trimmedArgs) > 0 && trimmedArgs[0] == '[' {
+						delete(object, "from")
+						canonical, marshalErr := json.Marshal(object)
+						if marshalErr == nil {
+							key := captureHash(fn + "\x00" + string(canonical))
+							if !seen[key] {
+								seen[key] = true
+								r := reservoirs[fn]
+								if r == nil {
+									r = newCaptureReservoir(fn)
+									reservoirs[fn] = r
+								}
+								r.offer(line)
+							}
+						}
+					}
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, nil, 0, fmt.Errorf("reading raw capture %s: %w", rawPath, readErr)
+		}
+	}
+	if info, statErr := os.Stat(rawPath); statErr == nil && info.Size() >= maxBytes {
+		capped = true
+	}
+	names := make([]string, 0, len(reservoirs))
+	for name := range reservoirs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out bytes.Buffer
+	for _, name := range names {
+		r := reservoirs[name]
+		perFunction[name] = len(r.slots)
+		for _, line := range r.slots {
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	stopped := int64(0)
+	if capped {
+		stopped = maxBytes
+	}
+	return out.Bytes(), perFunction, stopped, nil
+}
+
+// PublishTestInputs atomically replaces <crate>/test-inputs.jsonl with the captured calls, so a
+// reader sees the previous capture or the new one, never a partial file.
+func PublishTestInputs(crateDir, from string) error {
+	raw, err := os.ReadFile(from)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", from, err)
+	}
+	dest := filepath.Join(crateDir, TestInputsFile)
+	tmp := filepath.Join(crateDir, fmt.Sprintf(".%s.%s.tmp", TestInputsFile, nextCaptureRunID()))
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", tmp, err)
+	}
+	defer os.Remove(tmp)
+	if err := os.Rename(tmp, dest); err != nil {
+		return fmt.Errorf("replacing %s with %s: %w", dest, tmp, err)
+	}
+	return nil
+}
+
+// WithOwnInputs puts the caller's --inputs before the captured calls, stamping each own line with
+// its file and line. Captured calls already carry their test source and stay unchanged.
+func WithOwnInputs(crateDir, own, captured string) (string, error) {
+	if own == "" {
+		return captured, nil
+	}
+	raw, err := os.ReadFile(own)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", own, err)
+	}
+	text := strings.TrimPrefix(string(raw), "\ufeff")
+	lines := strings.Split(text, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	var out strings.Builder
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			out.WriteString(line)
+			out.WriteByte('\n')
+			continue
+		}
+		from := map[string]any{"source": "inputs", "file": own, "line": i + 1}
+		out.WriteString(recording.WithFrom(line, from))
+		out.WriteByte('\n')
+	}
+	body, err := os.ReadFile(captured)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", captured, err)
+	}
+	out.Write(body)
+	runDir := filepath.Join(crateDir, "work", "from-tests")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		return "", err
+	}
+	combined := filepath.Join(runDir, "record-inputs."+nextCaptureRunID()+".jsonl")
+	if err := os.WriteFile(combined, []byte(out.String()), 0o644); err != nil {
+		return "", err
+	}
+	return combined, nil
+}

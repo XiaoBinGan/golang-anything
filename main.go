@@ -581,10 +581,26 @@ func runRecord(args []string) error {
 	unit := fs.String("unit", "", "unit id from analyze")
 	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
+	fromTests := fs.Bool("from-tests", false, "capture calls from the original's own tests: record --from-tests -- go test ./... (Go packages)")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")
-	parseInterspersedFlags(fs, args)
+	rawArgs := args
+	var testCommand []string
+	for i, arg := range args {
+		if arg == "--" {
+			rawArgs = args[:i]
+			testCommand = append(testCommand, args[i+1:]...)
+			break
+		}
+	}
+	parseInterspersedFlags(fs, rawArgs)
+	if len(testCommand) > 0 && !*fromTests {
+		return fmt.Errorf("a command after `--` is the test suite for `--from-tests`; add the flag")
+	}
+	if *fromTests && len(testCommand) == 0 {
+		return fmt.Errorf("--from-tests needs the test command after `--`, e.g. `-- go test ./...`")
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("record takes at most one crate folder")
 	}
@@ -621,6 +637,54 @@ func runRecord(args []string) error {
 			fnsBefore[c.Fn] = true
 		}
 	}
+	inputsPath := *inputs
+	if *fromTests {
+		cap, err := record.CaptureFromTests(record.CaptureOptions{
+			CrateDir: crate, Unit: u, Command: testCommand, Output: os.Stderr,
+		})
+		if err != nil {
+			return err
+		}
+		defer os.Remove(cap.Inputs)
+		total := 0
+		names := make([]string, 0, len(cap.PerFunction))
+		for name := range cap.PerFunction {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			total += cap.PerFunction[name]
+		}
+		noun := "calls"
+		if total == 1 {
+			noun = "call"
+		}
+		suffix := ""
+		if !cap.TestsPassed {
+			suffix = " (the test command failed; calls made before that are kept)"
+		}
+		fmt.Printf("Captured %d %s from the tests%s:\n", total, noun, suffix)
+		for _, name := range names {
+			fmt.Printf("  %s: %d\n", name, cap.PerFunction[name])
+		}
+		for _, skipped := range cap.Skipped {
+			fmt.Printf("  not captured: %s\n", skipped)
+		}
+		if notice := cap.CappedNotice(); notice != "" {
+			fmt.Printf("  %s\n", notice)
+		}
+		if err := record.PublishTestInputs(crate, cap.Inputs); err != nil {
+			return err
+		}
+		combined, err := record.WithOwnInputs(crate, *inputs, cap.Inputs)
+		if err != nil {
+			return err
+		}
+		if combined != cap.Inputs {
+			defer os.Remove(combined)
+		}
+		inputsPath = combined
+	}
 	// Recording may change golang-anything.json, pinned.json and the pinned helper before it
 	// fails. Keep the old copies so a failed record leaves the previous recording's settings
 	// intact instead of blessing a half-applied configuration.
@@ -629,7 +693,7 @@ func runRecord(args []string) error {
 		return fmt.Errorf("record: %w", err)
 	}
 	sum, err := record.Run(record.Options{
-		CrateDir: crate, Unit: u, Only: names, Inputs: *inputs, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
+		CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
 	})
 	if err != nil {
 		return settings.PutBackAfter(err)

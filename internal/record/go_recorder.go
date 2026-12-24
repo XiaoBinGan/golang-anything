@@ -3,6 +3,7 @@ package record
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -433,6 +434,7 @@ type recordCase struct {
 	Args  []any  ` + "`json:\"args\"`" + `
 	Ok    any    ` + "`json:\"ok,omitempty\"`" + `
 	Error string ` + "`json:\"error,omitempty\"`" + `
+	From  map[string]any ` + "`json:\"from,omitempty\"`" + `
 }
 
 func nan64() float64        { return math.NaN() }
@@ -507,30 +509,45 @@ func writeCase(c recordCase) {
 	os.Stdout.Write(append(raw, '\n'))
 }
 
-func emit(fn string, args []any, value any, err error) {
+func emit(fn string, args []any, value any, err error, from map[string]any) {
 	if err != nil {
 		msg := err.Error()
 		if msg == "" {
 			msg = "error"
 		}
-		writeCase(recordCase{Fn: fn, Args: wireArgs(args), Error: msg})
+		writeCase(recordCase{Fn: fn, Args: wireArgs(args), Error: msg, From: from})
 		return
 	}
-	writeCase(recordCase{Fn: fn, Args: wireArgs(args), Ok: wire(value)})
+	writeCase(recordCase{Fn: fn, Args: wireArgs(args), Ok: wire(value), From: from})
 }
 
-func run(fn string, args []any, call func() (any, error)) {
+func runFrom(fn string, args []any, from map[string]any, call func() (any, error)) {
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprint(r)
 			if msg == "" {
 				msg = "panic"
 			}
-			emit(fn, args, nil, fmt.Errorf("%s", msg))
+			emit(fn, args, nil, fmt.Errorf("%s", msg), from)
 		}
 	}()
 	value, err := call()
-	emit(fn, args, value, err)
+	emit(fn, args, value, err, from)
+}
+
+func run(fn string, args []any, call func() (any, error)) {
+	runFrom(fn, args, nil, call)
+}
+
+func fromJSON(raw string) map[string]any {
+	if raw == "" {
+		return nil
+	}
+	var from map[string]any
+	if json.Unmarshal([]byte(raw), &from) != nil {
+		return nil
+	}
+	return from
 }
 
 func main() {
@@ -599,7 +616,7 @@ func main() {
 			lits[i] = lit
 		}
 		if valid {
-			goWriteCall(&b, input.Fn, sig, lits)
+			goWriteCallFrom(&b, input.Fn, sig, lits, input.From)
 			wroteCall = true
 		}
 	}
@@ -611,8 +628,23 @@ func main() {
 }
 
 func goWriteCall(b *strings.Builder, name string, sig goSignature, lits []string) {
-	fmt.Fprintf(b, "\trun(%q, []any{%s}, func() (any, error) {\n", name, strings.Join(lits, ", "))
+	goWriteCallFrom(b, name, sig, lits, nil)
+}
+
+// goWriteCallFrom carries where an explicit input came from into its recorded case. Generated
+// calls pass no source and keep the shorter run call.
+func goWriteCallFrom(b *strings.Builder, name string, sig goSignature, lits []string, from map[string]any) {
 	argText := strings.Join(lits, ", ")
+	if len(from) > 0 {
+		raw, err := json.Marshal(from)
+		if err == nil {
+			fmt.Fprintf(b, "\trunFrom(%q, []any{%s}, fromJSON(%s), func() (any, error) {\n", name, argText, strconv.Quote(string(raw)))
+		} else {
+			fmt.Fprintf(b, "\trun(%q, []any{%s}, func() (any, error) {\n", name, argText)
+		}
+	} else {
+		fmt.Fprintf(b, "\trun(%q, []any{%s}, func() (any, error) {\n", name, argText)
+	}
 	switch {
 	case sig.HasResult && sig.ReturnsError:
 		fmt.Fprintf(b, "\t\tv, err := unit.%s(%s)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\treturn v, nil\n", name, argText)
@@ -1829,6 +1861,21 @@ func goInputFloat(value any) (float64, bool) {
 		return float64(x), true
 	case uint64:
 		return float64(x), true
+	case map[string]any:
+		// A call captured from tests carries NaN, infinities and negative zero in the same
+		// $number form the recorder writes for answers. --inputs has already decoded JSON into
+		// maps, so recognizing it here is what lets those captured calls replay.
+		marker, _ := x["$number"].(string)
+		switch marker {
+		case "NaN":
+			return math.NaN(), true
+		case "Infinity":
+			return math.Inf(1), true
+		case "-Infinity":
+			return math.Inf(-1), true
+		case "-0":
+			return math.Copysign(0, -1), true
+		}
 	}
 	return 0, false
 }

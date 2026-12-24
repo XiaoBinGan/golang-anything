@@ -88,8 +88,9 @@ func rustRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]i
 // inputCall is one hand-written call from --inputs. Inputs are JSON; numbers decode as float64, which rustInt
 // and rustFloat already accept.
 type inputCall struct {
-	Fn   string `json:"fn"`
-	Args []any  `json:"args"`
+	Fn   string         `json:"fn"`
+	Args []any          `json:"args"`
+	From map[string]any `json:"from,omitempty"`
 }
 
 // readInputCalls parses an inputs file: one {fn, args} per line, blank lines ignored.

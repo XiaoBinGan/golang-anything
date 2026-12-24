@@ -25,6 +25,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -1046,6 +1047,30 @@ func Run(opts Options) (Summary, error) {
 	return summarise(list, unitPath, opts, work, throws)
 }
 
+// allInputsHaveSource reports whether every non-blank input line carries a source. It lets a gate
+// tell a generated case (no from) apart from a call whose source metadata was lost.
+func allInputsHaveSource(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	seen := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		seen = true
+		var input map[string]any
+		if json.Unmarshal([]byte(line), &input) != nil {
+			return false
+		}
+		if _, ok := input[recording.CaseSourceField]; !ok {
+			return false
+		}
+	}
+	return seen
+}
+
 // refuseRecordedSecrets keeps environment secrets out of the committable recording.
 // A leak restores a clean previous recording or removes/empties the new one.
 func refuseRecordedSecrets(casesPath string, previous []byte) error {
@@ -1087,6 +1112,9 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	}
 	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
 		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
+	if isGoUnit(opts.Unit) && opts.Inputs != "" && allInputsHaveSource(opts.Inputs) {
+		meta[recording.SourcesKeptField] = true
+	}
 	if isGoUnit(opts.Unit) {
 		meta["source_files"] = sourceFiles
 	}
