@@ -348,6 +348,9 @@ func runAnalyze(args []string) error {
 	if err != nil {
 		return err
 	}
+	for _, warning := range analyzeNodeWarnings(rep.Root) {
+		fmt.Fprintln(os.Stderr, "warning: "+warning)
+	}
 	if *wholeApp {
 		rep.WholeApp = analyze.PlanWholeApp(fs.Arg(0), rep)
 	}
@@ -2829,15 +2832,9 @@ func runDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	parseInterspersedFlags(fs, args)
-	type check struct {
-		Name    string `json:"name"`
-		OK      bool   `json:"ok"`
-		Version string `json:"version,omitempty"`
-		Note    string `json:"note,omitempty"`
-		Fix     string `json:"fix,omitempty"`
-	}
+	type check = doctorCheck
 	var checks []check
-	probe := func(name, binary string, required bool, fix string) {
+	probe := func(name, binary string, required bool, fix string) string {
 		c := check{Name: name, OK: true}
 		path, err := exec.LookPath(binary)
 		if err != nil {
@@ -2848,14 +2845,15 @@ func runDoctor(args []string) error {
 				c.Note += " (optional)"
 			}
 			checks = append(checks, c)
-			return
+			return ""
 		}
 		out, _ := exec.Command(path, "--version").Output()
 		c.Version = strings.TrimSpace(firstLine(string(out)))
 		checks = append(checks, c)
+		return c.Version
 	}
 	probe("go", "go", true, "install Go 1.24+: https://go.dev/dl/")
-	probe("node", "node", true, "install Node 22.18+ (types strip without a flag)")
+	nodeVersion := probe("node", "node", true, "install Node 22.18+ (types strip without a flag)")
 	probe("python3", "python3", false, "only needed for the Python wrapper")
 	// bench times a C or C++ unit by compiling it, so the compiler belongs in the list: without it the run
 	// ends at `compiling the unit and the timing harness: exec: "clang": executable file not found in $PATH`,
@@ -2938,6 +2936,13 @@ func runDoctor(args []string) error {
 			Name: "cgo", OK: on, Note: strings.TrimSpace(string(out)),
 			Fix: "CGO_ENABLED=1 go build: the TypeScript parser is C",
 		})
+	}
+	// The Node on PATH is the one recordings and diffs will start, so compare it
+	// with the nearest pins the project declares.
+	if dir, err := os.Getwd(); err == nil {
+		if projectNode, ok := nodeProjectCheck(dir, nodeVersion); ok {
+			checks = append(checks, projectNode)
+		}
 	}
 	failed := 0
 	for _, c := range checks {

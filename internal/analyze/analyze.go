@@ -214,7 +214,13 @@ func Run(root string) (*Report, error) {
 		if len(parsed.Fns) == 0 {
 			return nil
 		}
-		units = append(units, unitOf(rel, parsed))
+		unit := unitOf(rel, parsed)
+		if lang == ts.Python {
+			if raw, readErr := os.ReadFile(path); readErr == nil {
+				addAlreadyCompiledRisks(&unit, rel, string(raw))
+			}
+		}
+		units = append(units, unit)
 		byPath[rel] = len(units) - 1
 		rep.Files++
 		rep.Lines += parsed.Loc

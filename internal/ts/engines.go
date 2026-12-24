@@ -56,6 +56,46 @@ func (r Requirement) MetBy(version string) (bool, bool) {
 	return Satisfies(v, r.Spec)
 }
 
+// RequirementStatus is how one declared Node requirement compares with a running version.
+type RequirementStatus string
+
+const (
+	RequirementMet        RequirementStatus = "met"
+	RequirementMissed     RequirementStatus = "missed"
+	RequirementUnreadable RequirementStatus = "unreadable"
+)
+
+// RequirementResult pairs one Requirement with its verdict for a running Node version.
+// It is the structured form of doctor's project check and analyze's warning.
+type RequirementResult struct {
+	Requirement
+	Status RequirementStatus
+}
+
+// CheckRequirements compares version with every nearest Node requirement under dir.
+// It returns nil when the project declares no Node requirement. A version or range
+// that cannot be read is reported as RequirementUnreadable, not as a mismatch.
+func CheckRequirements(dir, version string) []RequirementResult {
+	requirements := Requirements(dir)
+	if len(requirements) == 0 {
+		return nil
+	}
+	results := make([]RequirementResult, 0, len(requirements))
+	for _, requirement := range requirements {
+		met, readable := requirement.MetBy(version)
+		status := RequirementUnreadable
+		if readable {
+			if met {
+				status = RequirementMet
+			} else {
+				status = RequirementMissed
+			}
+		}
+		results = append(results, RequirementResult{Requirement: requirement, Status: status})
+	}
+	return results
+}
+
 // Requirements reads the nearest pin of each kind from dir and its ancestors.
 // A file that exists without a Node version is skipped, so an outer pin still
 // applies; once a kind is found, an outer file of the same kind is ignored.
