@@ -507,8 +507,47 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（758 条）
+## 四、让检查本身可信（771 条）
 
+- **process: wire bounded capture into record and frontdoor runners**
+  - 源码级迁移：process wiring：record 命令/覆盖/from-tests 使用有界流式捕获与超时/进程组清理，frontdoor CargoBuildLib 接入 bounded capture。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: add bounded library crate, wire, build and replay flow**
+  - 源码级迁移：frontdoor library flow：ScaffoldLibrary/WireLibraryCrate/BuildLibrary/ReplayLibrary、CLI new/wire --check/build/replay 与端到端测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **android: wire bounded record, build and diff paths**
+  - 源码级迁移：android CLI：record/build/diff --profile android、--device/--allow-dropped、Recorder/预编译 driver、NDK C 共享库与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: wire project Node requirements and compiled-code risks**
+  - 源码级迁移：Node/risks：Requirements 检查接入 doctor/analyze 警告，Python compiled-code risk 检测与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: complete bounded Anneal claims and scan parity**
+  - 源码级迁移：anneal claims：Claim/Outcome/Reason/Proof 传播、unsafe walk 范围、gate review 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: port bounded HTTP flow fixtures, traps and route evidence**
+  - 源码级迁移：httpflow fixtures/traps：path # 绑定、fixture 格式化/RecordedHTTPRoutes、路径/查询/body traps 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **report: port bounded evidence, notes, groups and end state**
+  - 源码级迁移：report evidence：schema/functions/language/accepted/comparison/notes/end state/intended/kept、report.json、diff groups 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **setup: port remaining launcher and config parity**
+  - 源码级迁移：setup：npx launcher/PATH/Scoop、Windows HOME、JSON5 单引号、嵌入式 skill catalog 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: expose budgeted obligations ledger tool**
+  - 源码级迁移：MCP obligations：新增 obligations 工具（detail auto/summary/complete），delivery 预算摘要 + result 检索与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **errorpaths: port bounded throw/raise scanner**
+  - 源码级迁移：errorpaths raises：多语言 throw/raise/Go error 扫描、body/comment/string 边界、RaiseSite 输出与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: wire bounded effects recording and dumped probes**
+  - 源码级迁移：app effects：record effects 配置/SMTP/DB/dumped probes 接线、证据记录与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: capture Python test calls with provenance**
+  - 源码级迁移：from_tests Python：sitecustomize hook、JSON-native 参数捕获、provenance/dedup/byte cap 与 CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: wire bounded custom batch index checks into gate**
+  - 源码级迁移：batchcheck gate：自定义 `<Fn>Index` 发现/生成测试/执行、gate audit 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: update negative doccheck count control**
   - 修复：negative.sh 的 PARITY MCP 工具计数控制同步为 16，继续故意改成 7 验证 doccheck 会失败。
   - 文档：CHANGELOG 新增 +1；站点重建。

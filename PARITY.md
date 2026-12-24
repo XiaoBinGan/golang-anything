@@ -29,7 +29,7 @@
 | 17 | `package` | `package` | 🟡 | 三种形态（library / cli / service）的 npm 主包 + 平台子包 + Go module + Dockerfile + CI；6.3.0 的完整平台打包语义未完全等价 |
 | 18 | `app` | `app` | 🟡 | 见上：上游 11 个子命令；Go 有 7 个真实子命令：CLI `record`/`replay`、HTTP capture 代理、CLI/capture `inspect`、依赖 trace `shadow-replay`、离线 7-suite `client-check`（含 `--local`）、实时 HTTP `shadow`（脱敏差异，`--keep` 去凭据头）；仍缺 app 形态的 `front-door`/`wire`/`lift`/`drift`（由顶层 front-door 部分承接）与 capture fixture 的 CLI 回放接线 |
 | 19 | `setup` | `setup` | 🟡 | 把 MCP 服务器注册进已装 agent；6.3.0 的 agent/skill 完整注册、移除等流程尚未移植 |
-| 20 | `mcp` | `mcp` | 🟡 | JSON-RPC over stdio：**16 个工具**——`analyze` `map` `diff` `gate` `record` `fuzz` `doctor` `check` `bench` `shadow-report` `enable` `disable` `clean` `refresh` `profile` `result`；其中部分通过捕获对应 CLI 的输出来回答。6.3.0 的完整工具集与输入 schema 尚未对齐 |
+| 20 | `mcp` | `mcp` | 🟡 | JSON-RPC over stdio：**17 个工具**——`analyze` `map` `diff` `gate` `record` `fuzz` `doctor` `check` `bench` `shadow-report` `enable` `disable` `clean` `refresh` `profile` `result` `obligations`；其中部分通过捕获对应 CLI 的输出来回答。6.3.0 的完整工具集与输入 schema 尚未对齐 |
 | 21 | `map` | `map` | 🟡 | 写 `PORT-MAP.md`：每个单元、crate、用例数、上次 diff 与构建状态；6.3.0 的 MCP/义务/地图诊断字段与完整选项尚未移植 |
 | 22 | `doctor` | `doctor` | 🟡 | 九项：go、node、python3、`clang`、Node 类型剥离、Node 类型转换、能否编译程序、解析器位置、cgo；6.3.0 的 agent/MCP 与更多运行时诊断尚未对齐 |
 | 23 | — | `check` | 🟡 | Go 额外入口。用真正被调用的那条桥（addon 或 stdio）回放全部用例，每个用例跑两遍：一遍传录制里的标记、一遍传解码后的值——只有第二遍会走到包装器的 `encode`；上游没有顶层同名命令 |
