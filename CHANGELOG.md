@@ -7,6 +7,28 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **emailfmt: port bounded SMTP sink and DATA reader**：emailfmt SMTP：loopback sink、EHLO/MAIL/RCPT/DATA 协议、点去填充、16MiB 限制、Env/Drain/Close 与测试。
+- **report: port card verdict and SVG parity**：report card：failing bench 行与 MatchedByFn/fallback、几何均值/速度 verdict、单位格式、SVG 双面板/比例/无障碍与测试。
+- **frontdoor: generate library crate manifest and re-exports**：frontdoor library crate：Cargo.toml、lib.rs 重导出/pending/lifted、WriteLibraryCrate、PyO3 配置与 Cargo 构建辅助。
+- **process: port bounded drain and output capture core**：process：1MiB tail drain、超时/限制、stdout/stderr 独立捕获、进程组清理、Windows/Unix 平台与测试。
+- **feat: port bounded agent setup skill and config parity**：setup：Claude/Codex/Cursor/Gemini/OpenCode 配置合并/移除、技能安装、备份/原子写/JSONC/TOML 与 CLI 测试。
+- **effects: port bounded SMTP sink and DATA recording**：effects SMTP：loopback server、命令响应、解析/raw DATA、Env、Drain/Close 与限制测试。
+- **bridge: add bounded batch codegen core**：bridge batch：function:param 解析/校验、Batch 类模板、numeric/string 批量调用与 fake port 测试。
+- **map: port receipt-aware plan core**：map plan：阶段优先级/freshness、NextStep/NextActions、progress、stale cells、BuildPlan/RenderPlan 与 CLI 测试。
+- **replayjson: reject duplicate evidence members and match serde encoding**：replayjson：拒绝重复 JSON 成员/尾随值/非法 UTF-8/lone surrogate，serde 风格编码接入 cases/recording/diff 与测试。
+- **frontdoor: port library API re-exports and shadow reuse**：frontdoor library：PublicAPI/PendingLibraryExports/LibRS、LibraryShadowFor 一次创建与并发测试。
+- **docs: port offline Rust migration guide core**：rust guide：11 路由/7 domain、解释器、Cargo tail/build hint、docs 命令/MCP prompt 参数与测试。
+- **app: port bounded HTTP response flow core**：httpflow：Flow/JSON 严格校验、Bindings/capture、BuildGraph、app HTTP replay flow 前缀/失败回滚与测试。
+- **gate: port bounded Anneal unsafe proof verdict report core**：anneal：模式解析/程序执行、proof/verdict 分类、unsafe use 扫描、gate 集成与测试。
+- **emailfmt: add bounded MIME message parser**：emailfmt：结构化 Header/Message/Part 解析、多部分/CTE/charset/RFC2231、边界限制与测试。
+- **android: port adb device recording and diff core**：androiddevice：adb 选择/连接/推送/拉取/ABI/SDK/打包、harness 安装记录与测试。
+- **feat(ts): port Node engine requirement and range core**：ts node engines：engines/.nvmrc/.node-version/mise/.tool-versions、祖先最近 pin、semver/回退与测试。
+- **feat(analyze): port risk catalog and report guide core**：analyze risks：36 条风险目录/别名/语言指导、RiskGuide 输出与测试。
+- **errorpaths: port recorded-error reach, verdict and static panics**：errorpaths：recorded errors/panic、FirstSites/Unreached、Verdict、PortPanics、Go throw 解析与 gate 检查。
+- **effects: port HTTP sink, drain and saved config**：effects：HTTP response rules/sink 16MiB 预算、Env、Drain/Close、Config 合并与 app Config 集成测试。
+- **delivery: budget agent results and retain retrievable output**：delivery：结果预算/压缩/分页/pointer/outline、私有缓存保留、analyze/obligations --detail、MCP result 工具与测试。
+- **batchcheck: port batch index report validation and collection**：batchcheck：BatchDiff/LeftOutGroups/TestPlan 校验、部分结果收集、报告失败/known-diff 汇总与测试。
+- **effects: port bounded database reset, dump and drain suffix**：effects DB：db reset/dump 命令、64MiB dump、失败标记/TakeParts、进程组清理与测试。
 - **wholeapp: scan non-TS source imports for dependencies**：analyze wholeapp：Go/Python/Ruby/PHP/Java 导入扫描、stdlib/workspace 过滤、声明拼写合并、usage/fit/decision 集成与测试。
 - **obligations: port unit evidence verdicts and error reach**：obligations unit evidence：thrown 模板/结果形状、manifest 覆盖、export/class/method 判定、歧义与 error reach 测试。
 - **gate: report check details, fixes and outcomes**：gate 报告：GateCheck detail/fix/owner_options、last-gate outcome 序列化、对齐文本报告、错误修复提示与测试。

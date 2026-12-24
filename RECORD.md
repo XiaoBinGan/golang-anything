@@ -507,8 +507,74 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（734 条）
+## 四、让检查本身可信（756 条）
 
+- **emailfmt: port bounded SMTP sink and DATA reader**
+  - 源码级迁移：emailfmt SMTP：loopback sink、EHLO/MAIL/RCPT/DATA 协议、点去填充、16MiB 限制、Env/Drain/Close 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **report: port card verdict and SVG parity**
+  - 源码级迁移：report card：failing bench 行与 MatchedByFn/fallback、几何均值/速度 verdict、单位格式、SVG 双面板/比例/无障碍与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: generate library crate manifest and re-exports**
+  - 源码级迁移：frontdoor library crate：Cargo.toml、lib.rs 重导出/pending/lifted、WriteLibraryCrate、PyO3 配置与 Cargo 构建辅助。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **process: port bounded drain and output capture core**
+  - 源码级迁移：process：1MiB tail drain、超时/限制、stdout/stderr 独立捕获、进程组清理、Windows/Unix 平台与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat: port bounded agent setup skill and config parity**
+  - 源码级迁移：setup：Claude/Codex/Cursor/Gemini/OpenCode 配置合并/移除、技能安装、备份/原子写/JSONC/TOML 与 CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **effects: port bounded SMTP sink and DATA recording**
+  - 源码级迁移：effects SMTP：loopback server、命令响应、解析/raw DATA、Env、Drain/Close 与限制测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **bridge: add bounded batch codegen core**
+  - 源码级迁移：bridge batch：function:param 解析/校验、Batch 类模板、numeric/string 批量调用与 fake port 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **map: port receipt-aware plan core**
+  - 源码级迁移：map plan：阶段优先级/freshness、NextStep/NextActions、progress、stale cells、BuildPlan/RenderPlan 与 CLI 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **replayjson: reject duplicate evidence members and match serde encoding**
+  - 源码级迁移：replayjson：拒绝重复 JSON 成员/尾随值/非法 UTF-8/lone surrogate，serde 风格编码接入 cases/recording/diff 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: port library API re-exports and shadow reuse**
+  - 源码级迁移：frontdoor library：PublicAPI/PendingLibraryExports/LibRS、LibraryShadowFor 一次创建与并发测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **docs: port offline Rust migration guide core**
+  - 源码级迁移：rust guide：11 路由/7 domain、解释器、Cargo tail/build hint、docs 命令/MCP prompt 参数与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: port bounded HTTP response flow core**
+  - 源码级迁移：httpflow：Flow/JSON 严格校验、Bindings/capture、BuildGraph、app HTTP replay flow 前缀/失败回滚与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: port bounded Anneal unsafe proof verdict report core**
+  - 源码级迁移：anneal：模式解析/程序执行、proof/verdict 分类、unsafe use 扫描、gate 集成与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **emailfmt: add bounded MIME message parser**
+  - 源码级迁移：emailfmt：结构化 Header/Message/Part 解析、多部分/CTE/charset/RFC2231、边界限制与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **android: port adb device recording and diff core**
+  - 源码级迁移：androiddevice：adb 选择/连接/推送/拉取/ABI/SDK/打包、harness 安装记录与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(ts): port Node engine requirement and range core**
+  - 源码级迁移：ts node engines：engines/.nvmrc/.node-version/mise/.tool-versions、祖先最近 pin、semver/回退与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(analyze): port risk catalog and report guide core**
+  - 源码级迁移：analyze risks：36 条风险目录/别名/语言指导、RiskGuide 输出与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **errorpaths: port recorded-error reach, verdict and static panics**
+  - 源码级迁移：errorpaths：recorded errors/panic、FirstSites/Unreached、Verdict、PortPanics、Go throw 解析与 gate 检查。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **effects: port HTTP sink, drain and saved config**
+  - 源码级迁移：effects：HTTP response rules/sink 16MiB 预算、Env、Drain/Close、Config 合并与 app Config 集成测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **delivery: budget agent results and retain retrievable output**
+  - 源码级迁移：delivery：结果预算/压缩/分页/pointer/outline、私有缓存保留、analyze/obligations --detail、MCP result 工具与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **batchcheck: port batch index report validation and collection**
+  - 源码级迁移：batchcheck：BatchDiff/LeftOutGroups/TestPlan 校验、部分结果收集、报告失败/known-diff 汇总与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **effects: port bounded database reset, dump and drain suffix**
+  - 源码级迁移：effects DB：db reset/dump 命令、64MiB dump、失败标记/TakeParts、进程组清理与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **wholeapp: scan non-TS source imports for dependencies**
   - 源码级迁移：analyze wholeapp：Go/Python/Ruby/PHP/Java 导入扫描、stdlib/workspace 过滤、声明拼写合并、usage/fit/decision 集成与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
