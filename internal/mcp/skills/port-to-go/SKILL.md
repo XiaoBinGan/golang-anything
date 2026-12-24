@@ -60,4 +60,7 @@ original byte for byte. Keep the rollback path until the user accepts the change
 Most of these steps have MCP tools with the same names. `scaffold`, `bridge`, `build`, `synth`
 and `shadow` currently require the CLI; if an MCP tool is absent, use the CLI. Read
 [whole-app.md](whole-app.md) when the request covers a whole application rather than one unit.
-Before writing language-specific Go, read the matching guide under `languages/`.
+Before writing language-specific Go, read the matching guide under `languages/`: typescript,
+python, ruby, java, kotlin, csharp, php, powershell, c, cpp, rust, swift, lua, bash, scala,
+elixir and go. Read [new-app.md](new-app.md) when there is no original and the user is writing a
+new Go app against approved spec cases.

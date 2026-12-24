@@ -26,7 +26,8 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything log <repo> [--json]                  show audit entries from enable/disable/gate
   golang-anything rules <root> [--add TEXT] [--json]  list or append port rules
   golang-anything contract [--check SHA] [--json] [crate]  verify recording integrity and print its digest
-  golang-anything docs brief <crate>|explain [topic]       one-screen crate brief or docs topic
+  golang-anything docs brief <crate>                    one-screen brief: exports, recording, last diff
+  golang-anything docs explain [topic] [language]      docs topic; types/status take a language
   golang-anything docs explain rust [code-or-topic] [--domain D]  offline Rust migration and caller checks
   golang-anything next [--json] [crate]                 suggest the next migration step
   golang-anything confidence [--json] [crate]           summarize recorded evidence coverage
@@ -83,7 +84,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything profile  <repo> --pprof FILE [--lang L] [--strip-prefix DIR]  import an offline Go pprof CPU profile
   golang-anything go       <repo> --command CMD       profile, pick the hottest unit, and hand it over
   golang-anything mcp                                serve the Model Context Protocol on stdin/stdout
-  golang-anything setup    [--agent A] [--print] [--remove] [--dry-run] [--json]  register this tool with coding agents
+  golang-anything setup    [--agent A]... [--print] [--remove] [--dry-run] [--no-backup] [--json]  register this tool with coding agents
 
 A crate is a folder this tool made. It holds golang-anything.json, cases.jsonl, port.go and cmd/godriver.
 `

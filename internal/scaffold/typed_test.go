@@ -339,3 +339,20 @@ func TestGoTypedStubAcceptsBoundedStructs(t *testing.T) {
 		}
 	}
 }
+
+func TestJavaLikeDialectKeepsDoubleWidth(t *testing.T) {
+	for _, tc := range []struct{ recorded, want string }{
+		{"int", "int32"},
+		{"long", "int64"},
+		{"float", "float64"},   // the Java/Kotlin/C# analyzer spelling for a double
+		{"float32", "float32"}, // the spelling for a 32-bit float
+		{"double", "float64"},
+	} {
+		if got := goType(tc.recorded, true); got != tc.want {
+			t.Errorf("goType(%q, javaLike=true) = %q, want %q", tc.recorded, got, tc.want)
+		}
+	}
+	if got := goType("float", false); got != "float64" {
+		t.Errorf("goType(\"float\", false) = %q, want float64", got)
+	}
+}

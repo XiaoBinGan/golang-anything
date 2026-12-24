@@ -2777,12 +2777,22 @@ func runNext(args []string) error {
 
 func runDocs(args []string) error {
 	if len(args) == 0 {
-		text, _ := explain.Explain("")
+		text, err := explain.Answer("", "", "")
+		if err != nil {
+			return err
+		}
 		fmt.Println(text)
 		return nil
 	}
 	switch args[0] {
+	case "-h", "--help", "-help", "help":
+		fmt.Fprint(os.Stdout, docsUsage)
+		return nil
 	case "brief":
+		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+			fmt.Fprint(os.Stdout, docsUsage)
+			return nil
+		}
 		if len(args) != 2 {
 			return fmt.Errorf("docs brief takes one crate folder")
 		}
@@ -2793,24 +2803,150 @@ func runDocs(args []string) error {
 		fmt.Print(text)
 		return nil
 	case "explain":
-		if len(args) > 1 && strings.EqualFold(args[1], "rust") {
-			return runRustDocs(args[2:])
-		}
-		topic := ""
-		if len(args) > 1 {
-			topic = args[1]
-		}
-		text, err := explain.Explain(topic)
-		if err != nil {
-			return err
-		}
-		fmt.Println(text)
-		return nil
+		return runDocsExplain(args[1:])
 	case "rust":
 		return runRustDocs(args[1:])
 	default:
-		return fmt.Errorf("docs takes brief <crate>, explain [topic], or explain rust [code-or-topic] [--domain <domain>]")
+		return fmt.Errorf("docs takes brief <crate>, explain [topic] [language], or explain rust [code-or-topic] [--domain <domain>]")
 	}
+}
+
+const docsUsage = `usage:
+  golang-anything docs brief <crate>                                  one-screen crate brief
+  golang-anything docs explain [topic] [language] [--domain D]        answer from the docs; types/status take a language
+  golang-anything docs explain rust [code-or-topic] [--domain D]      offline Rust migration and caller checks
+  golang-anything docs rust [code-or-topic] [--domain D]              same as docs explain rust
+
+Topics: inputs, messages, values, types, status, dev, rust. With no topic, every topic and the
+languages types/status accept are listed. --domain applies only to rust.
+`
+
+// runDocsExplain routes rust to its own guide (which owns subject and --domain) and answers the
+// other topics with at most one subject. Flags may come before or after the positionals, as in
+// clap, and --domain on a non-rust topic is refused rather than ignored.
+func runDocsExplain(args []string) error {
+	if docsHelpRequested(args) {
+		fmt.Fprint(os.Stdout, docsUsage)
+		return nil
+	}
+	positionals := docsExplainPositionals(args)
+	if len(positionals) > 0 && strings.EqualFold(positionals[0], "rust") {
+		// The rust guide parses its own subject and --domain; the topic word itself is not one.
+		return runRustDocs(docsDropFirstPositional(args))
+	}
+	fs := flag.NewFlagSet("docs explain", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var domain string
+	fs.StringVar(&domain, "domain", "", "add one caller-domain check; applies only to rust")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return fmt.Errorf("docs explain: %w", err)
+	}
+	domainSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "domain" {
+			domainSet = true
+		}
+	})
+	if domainSet {
+		return fmt.Errorf("--domain applies only to `docs explain rust`")
+	}
+	if fs.NArg() > 2 {
+		return fmt.Errorf("docs explain takes a topic and at most one language, not %d arguments", fs.NArg())
+	}
+	topic, subject := "", ""
+	if fs.NArg() > 0 {
+		topic = fs.Arg(0)
+	}
+	if fs.NArg() > 1 {
+		subject = fs.Arg(1)
+	}
+	text, err := explain.Answer(topic, subject, "")
+	if err != nil {
+		return err
+	}
+	fmt.Println(text)
+	return nil
+}
+
+// docsDropFirstPositional removes the first positional word (the `rust` topic) and keeps every
+// flag, its value and the remaining positionals in their original order.
+func docsDropFirstPositional(args []string) []string {
+	out := make([]string, 0, len(args))
+	dropped := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			rest := args[i+1:]
+			if !dropped && len(rest) > 0 {
+				rest = rest[1:]
+			}
+			return append(out, append([]string{"--"}, rest...)...)
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			if !dropped {
+				dropped = true
+				continue
+			}
+			out = append(out, arg)
+			continue
+		}
+		out = append(out, arg)
+		name := strings.TrimLeft(arg, "-")
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		if name == "domain" || name == "d" {
+			if i+1 < len(args) {
+				i++
+				out = append(out, args[i])
+			}
+		}
+	}
+	return out
+}
+
+// docsHelpRequested reports whether docs explain was asked for help without mistaking the value of
+// --domain for the flag itself.
+func docsHelpRequested(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			return true
+		}
+		if arg == "--domain" || arg == "-domain" || arg == "-d" {
+			i++
+		}
+	}
+	return false
+}
+
+// docsExplainPositionals finds the positional words without mistaking a flag's value (for example
+// `--domain --help`) for the topic. It is only used to spot a leading `rust` before the real
+// parser runs.
+func docsExplainPositionals(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			out = append(out, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" || arg == "--" {
+			out = append(out, arg)
+			continue
+		}
+		name := strings.TrimLeft(arg, "-")
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		if name == "domain" || name == "d" {
+			i++
+		}
+	}
+	return out
 }
 
 // runRustDocs answers the offline Rust migration checks shared by the CLI and MCP prompts.
@@ -5380,6 +5516,38 @@ func str(args map[string]any, key string) string {
 	return v
 }
 
+const setupUsage = `usage: golang-anything setup [--agent AGENT]... [--remove] [--dry-run] [--no-backup] [--json] [--print]
+
+Register golang-anything with the coding agents on this machine: the MCP server in each agent's
+own settings file and, where the agent reads skills, the workflow skill. Other settings are kept
+and a file that does not parse is left alone with an error.
+
+  --agent AGENT   claude, codex, cursor, gemini, opencode or all; repeatable. Default: every agent found.
+  --remove        take the golang-anything entries and skill files out again.
+  --dry-run       show what would change, write nothing.
+  --no-backup     change settings files in place without saving a .golang-anything.bak copy first.
+  --json          print the machine-readable report as JSON.
+  --print         print the MCP server configuration block and change nothing.
+`
+
+// setupHelpRequested reports whether setup was asked for help without mistaking the value of
+// --agent for a flag.
+func setupHelpRequested(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return false
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
+			return true
+		}
+		if arg == "--agent" || arg == "-agent" {
+			i++
+		}
+	}
+	return false
+}
+
 // setupAgentList collects the repeatable --agent flag. "all" is accepted for compatibility with
 // the old single-value flag and means the usual detection pass.
 type setupAgentList []string
@@ -5414,6 +5582,10 @@ func setupLegacyConfig(exe string) (map[string]any, []byte, error) {
 // --dry-run and --json fields stay available; --remove and --no-backup add the upstream removal
 // and backup controls.
 func runSetup(args []string) error {
+	if setupHelpRequested(args) {
+		fmt.Fprint(os.Stdout, setupUsage)
+		return nil
+	}
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	var requested setupAgentList
 	fs.Var(&requested, "agent", "claude, codex, cursor, gemini, opencode, or all; repeatable")
@@ -5423,6 +5595,9 @@ func runSetup(args []string) error {
 	remove := fs.Bool("remove", false, "remove the golang-anything entries and skill again")
 	noBackup := fs.Bool("no-backup", false, "change settings in place without a .golang-anything.bak copy")
 	parseInterspersedFlags(fs, args)
+	if fs.NArg() > 0 {
+		return fmt.Errorf("setup takes no positional arguments, got %q", fs.Arg(0))
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err

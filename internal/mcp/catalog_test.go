@@ -171,7 +171,7 @@ func TestPromptErrorsAreInvalidParams(t *testing.T) {
 		t.Errorf("unknown prompt message: %s", unknown)
 	}
 	language := replies[2]["error"].(map[string]any)["message"].(string)
-	if !strings.Contains(language, "`language` is one of ts, python, not `cobol`") {
+	if !strings.HasPrefix(language, "`language` is one of ts, python,") || !strings.HasSuffix(language, ", not `cobol`") {
 		t.Errorf("language error: %s", language)
 	}
 }

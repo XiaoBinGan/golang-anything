@@ -23,8 +23,24 @@ const instructions = "Port existing code to Go one verified unit at a time: anal
 var skillNames = []string{
 	"SKILL.md",
 	"whole-app.md",
+	"new-app.md",
 	"languages/typescript.md",
 	"languages/python.md",
+	"languages/ruby.md",
+	"languages/java.md",
+	"languages/kotlin.md",
+	"languages/csharp.md",
+	"languages/php.md",
+	"languages/powershell.md",
+	"languages/c.md",
+	"languages/cpp.md",
+	"languages/rust.md",
+	"languages/swift.md",
+	"languages/lua.md",
+	"languages/bash.md",
+	"languages/scala.md",
+	"languages/elixir.md",
+	"languages/go.md",
 }
 
 //go:embed skills/port-to-go

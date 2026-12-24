@@ -371,9 +371,10 @@ func goType(t string, javaLike bool) string {
 			return "int32"
 		case "long":
 			return "int64"
-		case "float":
-			return "float32"
-		case "double":
+		// The Java/Kotlin/C# analyzers record a 32-bit float as "float32" and a 64-bit double as
+		// "float"; "double" is the Scala spelling. A dialect "float" must therefore stay float64:
+		// mapping it to float32 made a typed stub reject the recorder's own double answers.
+		case "float", "double":
 			return "float64"
 		}
 	}

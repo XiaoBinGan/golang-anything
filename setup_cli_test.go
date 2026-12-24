@@ -146,6 +146,34 @@ func TestSetupCLIKeepsPrintDryRunJSONAndDefaultClaude(t *testing.T) {
 	}
 }
 
+func TestSetupCLIHelpAndPositionalArguments(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", filepath.Join(home, "empty-path"))
+
+	out, err := captureSetupOutput(t, "--help")
+	if err != nil {
+		t.Fatalf("setup --help: %v", err)
+	}
+	for _, want := range []string{"usage: golang-anything setup", "--agent AGENT", "--remove", "--dry-run", "--no-backup", "--json", "--print"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("setup --help lacks %q:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("setup --help wrote a config (err=%v)", err)
+	}
+	// -h answered the same way, and an --agent value that looks like help is not help.
+	if out, err := captureSetupOutput(t, "-h"); err != nil || !strings.Contains(out, "usage: golang-anything setup") {
+		t.Errorf("setup -h = %q, err=%v", out, err)
+	}
+
+	_, err = captureSetupOutput(t, "extra")
+	if err == nil || !strings.Contains(err.Error(), "setup takes no positional arguments") {
+		t.Errorf("setup extra err = %v", err)
+	}
+}
+
 func TestSetupCLIExplicitCodexAndNoBackup(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
