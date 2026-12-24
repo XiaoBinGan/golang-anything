@@ -507,8 +507,62 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（772 条）
+## 四、让检查本身可信（790 条）
 
+- **cases: close raw summary, stats, and minimize parity**
+  - 源码级迁移：cases raw：保留原行字节、summaries/sources/stats/warnings、minimize shape/known 过滤、JSON/text CLI 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: wire evidence, standing and source actions**
+  - 源码级迁移：obligations closure：source TOML、evidence 聚合、standings/waive/attest/fallbacks 写入与 CLI 接线测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: run batch sweeps and protect fresh driver results**
+  - 源码级迁移：harness sweep：嵌入的 batch sweep JS driver/codec/resolver、FreshResult、dropped 消息与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **process: finish bounded capture variants and wire mutation batch replay**
+  - 源码级迁移：process/batchcheck：whole_output/watchdog/CargoStderr/status-with-input，mutation 自定义 batch replay 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: complete library lift and public API exports**
+  - 源码级迁移：frontdoor library：lift/API exports/Python exports/manifest keeps/features/PyO3 配置与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: close HTTP flow and effect sink parity gaps**
+  - 源码级迁移：app effects/httpflow：idle timeout、严格 JSON/UTF-8、dumped 权限、flow 绑定校验与 framing 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **android: verify build provenance and installed library freshness**
+  - 源码级迁移：android freshness：lib_name、16KB ELF 对齐、构建 provenance/篡改/陈旧检测与唯一结果文件测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **analyze: close TS workspace, risk scoring and declaration gaps**
+  - 源码级迁移：analyze/TS：loops/risk priority、status 规则、workspace 发现、JS workspace deps、.d.ts ApplyDeclarations 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **record: capture JS/TS and Ruby tests and keep provenance**
+  - 源码级迁移：from_tests JS/TS/Ruby：Node loader/Ruby TracePoint hook、去重/来源、recorder replay 与 End-to-end 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **report/fuzz: verify recording evidence and port held-out perturbations**
+  - 源码级迁移：report/fuzz：恢复/锁/Verify notes、held-out 类型保持扰动与会话记录读取测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: close machine outcome and settings parity gaps**
+  - 源码级迁移：gate JSON：完整 verdict/events/held-out aliases/accept-dropped/JUnit/progress history/strict settings/budget 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: close TOML, replay effects and capture CLI parity gaps**
+  - 源码级迁移：app closure：full TOML fixture reader/body base64/file/effects、binary/literal、shadow 全 TOML/upstream、capture 零 flag 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): run hotpath replays in an instrumented crate copy**
+  - 源码级迁移：profile hotpath：RunHotpath shadow crate/源码注入/replay/编译修复、CLI 与真实 cargo 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: close progress, cancellation and diagnostic tool gaps**
+  - 源码级迁移：MCP closure：并发 worker/progress/cancel、schema 递归校验、28 工具与 process group 取消测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **fix: close whole-app entry, import and panic reach gaps**
+  - 源码级迁移：wholeapp/errorpaths：Python main-guard、Kotlin/C# import+PackageReference、panic callback/alias 传播与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **setup/docs: close explain topics, skills and help parity**
+  - 源码级迁移：setup/docs：explain types/status/brief、20 个技能文件、17 语言、setup help/参数校验与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **test: harden vacuous assertions and add go test/gofmt controls**
+  - 源码级迁移：negative controls：非空 anchors、panic fail、sizeText/gofmt 控制与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: ignore routine names in strings and comments**
+  - 源码级迁移：gate stdlib copy：注释/字符串 blanking、语言/组件/alias 解析、真实调用保留与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **docs: reconcile front-door and command-count claims**
   - 文档：README 中英、manual、PARITY 把 app 11 子命令与 front-door 的 CLI/HTTP/library 能力对齐到代码，并把 48 个顶层入口写成 37 同名 + docs 合并 brief/explain + 10 个 Go 独有；docs/enable 补齐 Rust tab 协议与 14 种 takeover 名单；manual/ROADMAP 修正重命名语言数和 Go takeover 边界。
   - 校验：doccheck rule 17 的中文数字解析器此前到十二为止，遇到十四直接 KeyError、规则静默失效；改为通用解析并让读取失败成为 FAIL，`scripts/negative.sh` 新增把十四改成十三的控制。站点重建。
