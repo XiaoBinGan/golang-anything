@@ -504,7 +504,7 @@ python3 - PARITY.md <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-s = s.replace('**15 个工具**', '**7 个工具**')
+s = s.replace('**16 个工具**', '**7 个工具**')
 open(p, 'w').write(s)
 PY
 ./scripts/doccheck.sh >/dev/null 2>&1

@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（757 条）
+## 四、让检查本身可信（758 条）
 
+- **fix: update negative doccheck count control**
+  - 修复：negative.sh 的 PARITY MCP 工具计数控制同步为 16，继续故意改成 7 验证 doccheck 会失败。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **record: capture Go test calls with --from-tests**
   - 源码级迁移：record --from-tests：Go AST 捕获点/overlay 注入/runner、确定性 reservoir 去重、来源保留/原子发布、provenance 与端到端测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

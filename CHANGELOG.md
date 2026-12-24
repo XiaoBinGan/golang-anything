@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **fix: update negative doccheck count control**：negative.sh 的 PARITY MCP 工具计数控制同步为 16，继续故意改成 7 验证 doccheck 会失败。
 - **record: capture Go test calls with --from-tests**：record --from-tests：Go AST 捕获点/overlay 注入/runner、确定性 reservoir 去重、来源保留/原子发布、provenance 与端到端测试。
 - **emailfmt: port bounded SMTP sink and DATA reader**：emailfmt SMTP：loopback sink、EHLO/MAIL/RCPT/DATA 协议、点去填充、16MiB 限制、Env/Drain/Close 与测试。
 - **report: port card verdict and SVG parity**：report card：failing bench 行与 MatchedByFn/fallback、几何均值/速度 verdict、单位格式、SVG 双面板/比例/无障碍与测试。
