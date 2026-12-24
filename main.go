@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/androiddevice"
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
@@ -589,6 +590,9 @@ func runRecord(args []string) error {
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")
+	profile := fs.String("profile", "host", "record profile: host or android")
+	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
+	allowDropped := fs.Int("allow-dropped", 0, "Android only: accept this many generated inputs without a recorded outcome")
 	rawArgs := args
 	var testCommand []string
 	for i, arg := range args {
@@ -607,6 +611,15 @@ func runRecord(args []string) error {
 	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("record takes at most one crate folder")
+	}
+	if *profile != "host" && *profile != "android" {
+		return fmt.Errorf("record: unknown --profile %q (host or android)", *profile)
+	}
+	if *profile == "host" && (*device != "" || *allowDropped != 0) {
+		return fmt.Errorf("record: --device and --allow-dropped need --profile android")
+	}
+	if *profile == "android" && *tests != "" {
+		return fmt.Errorf("record: --test-coverage is not wired for --profile android; record on the device and use the host suite separately")
 	}
 	crate := "."
 	if fs.NArg() == 1 {
@@ -696,9 +709,18 @@ func runRecord(args []string) error {
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}
-	sum, err := record.Run(record.Options{
-		CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
-	})
+	var sum record.Summary
+	if *profile == "android" {
+		sum, err = record.RunAndroid(record.AndroidOptions{
+			Options: record.Options{CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, Timeout: *timeout, PinClock: *pinClock},
+			Device:  *device,
+			Allowed: *allowDropped,
+		})
+	} else {
+		sum, err = record.Run(record.Options{
+			CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
+		})
+	}
 	if err != nil {
 		return settings.PutBackAfter(err)
 	}
@@ -856,6 +878,10 @@ func runDiff(args []string, gate bool) error {
 	writeKnown := fs.Bool("write-known-failures", false, "replace known-failures.txt with every case that fails now")
 	pruneKnown := fs.Bool("prune-known-failures", false, "delete known-failure entries that no longer fail")
 	historyOut := fs.Bool("history", false, "print gate run history")
+	profile := fs.String("profile", "host", "diff profile: host or android")
+	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
+	androidDriver := fs.String("android-driver", "", "prebuilt Android JVM diff driver JAR (default work/android-device/diff/driver.jar)")
+	androidTargets := fs.String("android-targets", "", "targets JSON for the Android diff driver (default work/android-device/diff/targets.json or {})")
 	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
 	// accepting them there made a misspelled or copied command look successful while doing nothing.
 	if !gate {
@@ -897,6 +923,15 @@ func runDiff(args []string, gate bool) error {
 		acceptMissingBaseline = fs.String("accept-missing-baseline", "", "reason the tests baseline is gone although the last gate here passed")
 	}
 	parseInterspersedFlags(fs, args)
+	if *profile != "host" && *profile != "android" {
+		return fmt.Errorf("%s: unknown --profile %q (host or android)", name, *profile)
+	}
+	if gate && (*profile == "android" || *device != "" || *androidDriver != "" || *androidTargets != "") {
+		return fmt.Errorf("gate: Android diff flags belong to diff; gate runs the host driver")
+	}
+	if *profile == "host" && (*device != "" || *androidDriver != "" || *androidTargets != "") {
+		return fmt.Errorf("%s: --device, --android-driver and --android-targets need --profile android", name)
+	}
 	if *floatTolerance > 0 {
 		*tolerance = *floatTolerance
 	}
@@ -974,9 +1009,11 @@ func runDiff(args []string, gate bool) error {
 	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs, or to save a complete JUnit source
 	}
-	if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
-		if _, metaErr := os.Stat(filepath.Join(crate, "recorded-from.json")); metaErr != nil {
-			return fmt.Errorf("gate: missing recorded-from.json — run record before gate")
+	if *profile == "host" {
+		if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
+			if _, metaErr := os.Stat(filepath.Join(crate, "recorded-from.json")); metaErr != nil {
+				return fmt.Errorf("gate: missing recorded-from.json — run record before gate")
+			}
 		}
 	}
 	if err := checkRecordingFresh(crate); err != nil {
@@ -1073,7 +1110,15 @@ func runDiff(args []string, gate bool) error {
 			return fmt.Errorf("gate: recording: %s", modernVerification.Refusal())
 		}
 	}
-	out, err := diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
+	var out diff.Outcome
+	if *profile == "android" {
+		out, err = androiddevice.Diff(context.Background(), androiddevice.DiffOptions{
+			CrateDir: crate, Serial: *device, DriverJar: *androidDriver, TargetsPath: *androidTargets,
+			Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown,
+		})
+	} else {
+		out, err = diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
+	}
 	if err != nil {
 		return err
 	}
@@ -1706,8 +1751,30 @@ func runBuild(args []string) error {
 	if *profile != "host" && *profile != "android" {
 		return fmt.Errorf("build: unknown --profile %q (host or android)", *profile)
 	}
-	if *profile == "android" || len(abis) > 0 || *api != 0 || *ndk != "" || *jniLibs != "" {
-		return fmt.Errorf("build: --profile android and Android flags are not implemented yet; host build is available")
+	if *profile == "android" {
+		if *fast {
+			return fmt.Errorf("build: --fast is the host bridge; Android builds cmd/portlib as a c-shared library without the Node addon")
+		}
+		report, err := androiddevice.BuildAndroid(context.Background(), androiddevice.BuildOptions{
+			CrateDir: dir, ABIs: []string(abis), API: *api, NDK: *ndk, Out: *jniLibs,
+		})
+		if err != nil {
+			return fmt.Errorf("build: %w", err)
+		}
+		fmt.Printf("Built %d Android libraries for API %d with NDK %s.\n", len(report.Libraries), report.API, report.NDK)
+		for _, library := range report.Libraries {
+			info, _ := os.Stat(library.Path)
+			size := int64(0)
+			if info != nil {
+				size = info.Size()
+			}
+			fmt.Printf("  %s: %s (%s)\n", library.ABI, library.Path, sizeText(size))
+		}
+		_ = audit.Append(dir, "build", "ok", "android")
+		return nil
+	}
+	if len(abis) > 0 || *api != 0 || *ndk != "" || *jniLibs != "" {
+		return fmt.Errorf("build: --abi, --api, --ndk and --jni-libs need --profile android; host build is available")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "cmd", "portctl")); err != nil {
 		// bridge writes cmd/portctl and answer.go; before that `go build ./cmd/portctl` answered

@@ -90,6 +90,15 @@ func Run(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	return CompareOutcome(opts.CrateDir, recorded, answers, opts)
+}
+
+// CompareOutcome compares the recorded cases with answers produced by any driver:
+// the host driver, an Android JVM driver over adb, or another bounded transport.
+// opts.CrateDir supplies known-failures.txt, so every transport keeps the same
+// matching, error-path, missing-port and known-difference rules.
+func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Options) (Outcome, error) {
+	opts.CrateDir = crateDir
 	tolerance := opts.Tolerance
 	if tolerance <= 0 {
 		tolerance = 1e-9

@@ -1,8 +1,9 @@
-// Package androiddevice ports the adb side of upstream src/android_device.rs:
-// selecting a connected device, moving a driver and its inputs to a unique
-// scratch directory, running the driver under ART, and bringing its output and
-// progress back. Building Android classes and the generated JVM driver remain
-// outside this package.
+// Package androiddevice ports the transport and bounded build side of upstream
+// src/android_device.rs: selecting a connected device, moving a driver and its
+// inputs to a unique scratch directory, running it under ART, bringing output
+// and progress back, and building the Go c-shared port for Android ABIs.
+// Generating the Java/Kotlin JNI wrapper used by a diff driver remains outside
+// this package.
 package androiddevice
 
 import (
@@ -186,6 +187,40 @@ func (d *Device) Driver(ctx context.Context, jar string, properties []Property, 
 		return fmt.Errorf("the Android driver failed (exit %s):\n%s", code, strings.TrimSpace(out))
 	}
 	return nil
+}
+
+// Main runs a generated Java/Kotlin recorder class under ART and returns the
+// lines it printed. Unlike Driver, the class is not the fixed JVM driver: the
+// host recorder prints one JSONL outcome per call itself. A trailing RA_EXIT
+// marker distinguishes a class failure from an adb transport failure.
+func (d *Device) Main(ctx context.Context, jar, class string, args []string) (string, error) {
+	parts := []string{"CLASSPATH=" + shellQuote(jar), "app_process", "-Dfile.encoding=UTF-8",
+		shellQuote("/system/bin"), shellQuote(class)}
+	for _, arg := range args {
+		parts = append(parts, shellQuote(arg))
+	}
+	script := strings.Join(parts, " ") + " 2>&1; echo RA_EXIT=$?"
+	out, err := runADB(ctx, d.Serial, []string{"shell", script}, "driver ("+class+")", buildTimeout)
+	if err != nil {
+		return "", err
+	}
+	code := "missing"
+	output := make([]string, 0, strings.Count(out, "\n")+1)
+	for _, line := range strings.Split(out, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "RA_EXIT="); ok {
+			code = value
+			continue
+		}
+		output = append(output, line)
+	}
+	if code != "0" {
+		return "", fmt.Errorf("the Android driver failed (exit %s):\n%s", code, strings.TrimSpace(out))
+	}
+	text := strings.TrimRight(strings.Join(output, "\n"), "\r\n")
+	if strings.TrimSpace(text) == "" {
+		return "", nil
+	}
+	return text + "\n", nil
 }
 
 // Close removes the device's scratch directory. It is safe to call more than
