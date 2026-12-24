@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/delivery"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
@@ -133,6 +134,7 @@ var toolMetas = map[string]toolMeta{
 	"clean":         {title: "Clean generated build output", destructive: true, idempotent: true},
 	"refresh":       {title: "Regenerate bindings", idempotent: true},
 	"profile":       {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
+	"result":        {title: "Read a kept result", readOnly: true, idempotent: true},
 }
 
 // annotateTools adds the title and behavior hints to the tool list in place. A tool missing
@@ -175,6 +177,10 @@ func tools() []tool {
 			InputSchema: obj(map[string]any{
 				"repo":      str("repository root"),
 				"whole_app": boolean("also plan entry points, shape, port pieces and decisions for the whole app"),
+				"detail": map[string]any{
+					"type": "string", "enum": []string{"auto", "summary", "complete"},
+					"description": "How much to give: auto returns the complete result when compact JSON fits the delivery budget, otherwise its summary and the id of the retained complete result; summary always summarizes; complete always returns everything",
+				},
 			}, "repo"),
 		},
 		{
@@ -294,6 +300,19 @@ func tools() []tool {
 				"command": str("the workload, e.g. test/index.mjs or -e <script>"),
 				"top":     integer("rows to return (default 12)"),
 			}, "repo", "command"),
+		},
+		{
+			Name: "result",
+			Description: "Read a part of a complete result retained by a budgeted answer. Select it with a " +
+				"JSON pointer, filter a list by field values, and page with offset/limit. Answers JSON; " +
+				"large objects and oversized list items come back as an outline with pointers to their parts.",
+			InputSchema: obj(map[string]any{
+				"id":      str("result_id from delivery facts (64 lowercase hexadecimal digits)"),
+				"pointer": str("RFC 6901 JSON pointer into the retained result; empty for the whole result"),
+				"match":   map[string]any{"type": "object", "description": "field values a list item must equal; values are strings, numbers, booleans or null"},
+				"offset":  integer("first matching list item or object outline key to return (default 0)"),
+				"limit":   integer("most list items or outline keys to return (default all that fit)"),
+			}, "id"),
 		},
 	})
 }
@@ -617,6 +636,14 @@ func toolResult(name, text string) map[string]any {
 			result["isError"] = failed
 		}
 	}
+	// A tool held to the delivery budget sends the compact JSON the budget measured, so pretty
+	// printing cannot push an accepted result over the model's context limit.
+	if delivery.HasSummary(name) || name == "result" {
+		if raw, err := json.Marshal(value); err == nil {
+			text = string(raw)
+			result["content"] = []map[string]any{{"type": "text", "text": text}}
+		}
+	}
 	result["structuredContent"] = value
 	return result
 }
@@ -707,6 +734,11 @@ func classifyToolFailure(text string) (code string, retryable bool, next string)
 func isInvalidArguments(text string) bool {
 	if strings.HasPrefix(text, "invalid arguments:") || strings.HasPrefix(text, "arguments must be an object") {
 		return true
+	}
+	for _, prefix := range []string{"`detail` must be", "`match`", "`pointer` must be", "`offset` must", "`limit` must", "`id` must be"} {
+		if strings.HasPrefix(text, prefix) {
+			return true
+		}
 	}
 	for _, name := range []string{"analyze", "map", "diff", "gate", "record", "fuzz", "profile"} {
 		if strings.HasPrefix(text, name+" needs `") {
@@ -813,6 +845,15 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		if repo == "" {
 			return "", fmt.Errorf("analyze needs `repo`")
 		}
+		detail := delivery.DetailAuto
+		if rawDetail, present := args["detail"]; present {
+			text, _ := rawDetail.(string)
+			parsed, err := delivery.ParseDetail(text)
+			if err != nil {
+				return "", err
+			}
+			detail = parsed
+		}
 		rep, err := analyze.Run(repo)
 		if err != nil {
 			return "", err
@@ -820,7 +861,11 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		if getBool("whole_app") {
 			rep.WholeApp = analyze.PlanWholeApp(repo, rep)
 		}
-		return jsonText(rep)
+		delivered, err := delivery.Deliver("analyze", rep, detail, delivery.BudgetFromEnv())
+		if err != nil {
+			return "", err
+		}
+		return jsonText(delivered)
 	case "map":
 		repo := get("repo")
 		if repo == "" {
@@ -906,6 +951,41 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			return "", err
 		}
 		return jsonText(rep)
+	case "result":
+		var matches []delivery.Match
+		if rawMatch, present := args["match"]; present {
+			fields, ok := rawMatch.(map[string]any)
+			if !ok {
+				return "", fmt.Errorf("`match` must be an object of field values, not %T", rawMatch)
+			}
+			keys := make([]string, 0, len(fields))
+			for key := range fields {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				value, err := delivery.MatchValue(fields[key])
+				if err != nil {
+					return "", fmt.Errorf("`match` value for `%s`: %w", key, err)
+				}
+				matches = append(matches, delivery.Match{Field: key, Value: value})
+			}
+		}
+		var limit *int
+		if _, present := args["limit"]; present {
+			value := getNum("limit", 0)
+			if value < 1 {
+				return "", fmt.Errorf("`limit` must be at least 1, not %d", value)
+			}
+			limit = &value
+		}
+		selected, err := delivery.SelectCached(delivery.Select{
+			ID: get("id"), Pointer: get("pointer"), Matches: matches, Offset: getNum("offset", 0), Limit: limit,
+		}, delivery.BudgetFromEnv())
+		if err != nil {
+			return "", err
+		}
+		return jsonText(selected)
 	}
 	// A tool the CLI already implements runs through it: the two front ends share one implementation, so a
 	// fix in `check` cannot land in the command and miss the tool.

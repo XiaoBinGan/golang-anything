@@ -35,6 +35,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/confidence"
 	"github.com/XiaoBinGan/golang-anything/internal/contract"
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
+	"github.com/XiaoBinGan/golang-anything/internal/delivery"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/equiv"
 	"github.com/XiaoBinGan/golang-anything/internal/explain"
@@ -331,9 +332,14 @@ func runAnalyze(args []string) error {
 	out := fs.String("out", "", "write the report to this file")
 	short := fs.String("o", "", "alias for --out")
 	wholeApp := fs.Bool("whole-app", false, "also plan entry points, port pieces and decisions for the whole app")
+	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("analyze takes one repository root")
+	}
+	detail, err := delivery.ParseDetail(*detailText)
+	if err != nil {
+		return err
 	}
 	rep, err := analyze.Run(fs.Arg(0))
 	if err != nil {
@@ -344,7 +350,14 @@ func runAnalyze(args []string) error {
 	}
 	var buf bytes.Buffer
 	if *asJSON {
-		b, err := json.MarshalIndent(rep, "", "  ")
+		var payload any = rep
+		if detail != delivery.DetailComplete {
+			payload, err = delivery.Deliver("analyze", rep, detail, delivery.BudgetFromEnv())
+			if err != nil {
+				return err
+			}
+		}
+		b, err := json.MarshalIndent(payload, "", "  ")
 		if err != nil {
 			return err
 		}
@@ -1905,13 +1918,63 @@ func runResult(args []string) error {
 	fs := flag.NewFlagSet("result", flag.ExitOnError)
 	ptr := fs.String("pointer", "", "RFC 6901 JSON pointer")
 	offset := fs.Int("offset", 0, "array offset")
-	limit := fs.Int("limit", 0, "array limit (0 means all)")
-	dir := fs.String("dir", "work/results", "result directory")
+	limit := fs.Int("limit", 0, "array limit (0 means all for a local file)")
+	dir := fs.String("dir", "work/results", "legacy result directory; retained results use the user cache")
+	var matchFlags multiValue
+	fs.Var(&matchFlags, "match", "field=value filter for a retained result list (repeatable)")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("result takes one result id")
 	}
-	v, err := result.LoadFrom(*dir, fs.Arg(0))
+	dirSet, limitSet := false, false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "dir":
+			dirSet = true
+		case "limit":
+			limitSet = true
+		}
+	})
+	id := fs.Arg(0)
+	// Preserve the original `work/results/<id>.json` behavior, including when --dir was named
+	// explicitly. Otherwise a 64-hex id (or --match) addresses the retained result cache.
+	localPath := filepath.Join(*dir, id+".json")
+	_, localErr := os.Stat(localPath)
+	cacheMode := !dirSet && os.IsNotExist(localErr) && (isRetainedID(id) || len(matchFlags) > 0)
+	if cacheMode {
+		matches := make([]delivery.Match, 0, len(matchFlags))
+		for _, text := range matchFlags {
+			match, err := delivery.ParseMatch(text)
+			if err != nil {
+				return err
+			}
+			matches = append(matches, match)
+		}
+		var limitPtr *int
+		if limitSet {
+			if *limit < 1 {
+				return fmt.Errorf("`limit` must be at least 1, not %d", *limit)
+			}
+			value := *limit
+			limitPtr = &value
+		}
+		v, err := delivery.SelectCached(delivery.Select{
+			ID: id, Pointer: *ptr, Matches: matches, Offset: *offset, Limit: limitPtr,
+		}, delivery.BudgetFromEnv())
+		if err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	if len(matchFlags) > 0 {
+		return fmt.Errorf("--match reads a retained result; omit --dir and use the id from delivery.result_id")
+	}
+	v, err := result.LoadFrom(*dir, id)
 	if err != nil {
 		return err
 	}
@@ -1931,6 +1994,18 @@ func runResult(args []string) error {
 	}
 	fmt.Println(string(raw))
 	return nil
+}
+
+func isRetainedID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for _, r := range id {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func runSelftest(args []string) error {
@@ -2051,6 +2126,7 @@ func runObligations(args []string) error {
 	fs := flag.NewFlagSet("obligations", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the inventory as JSON")
 	write := fs.String("write", "", "write the JSON inventory to this file")
+	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
 	parseInterspersedFlags(fs, args)
 	repo := "."
 	if fs.NArg() > 0 {
@@ -2058,6 +2134,10 @@ func runObligations(args []string) error {
 			return fmt.Errorf("obligations takes at most one repository root")
 		}
 		repo = fs.Arg(0)
+	}
+	detail, err := delivery.ParseDetail(*detailText)
+	if err != nil {
+		return err
 	}
 	r, err := obligations.List(repo)
 	if err != nil {
@@ -2069,7 +2149,19 @@ func runObligations(args []string) error {
 		}
 	}
 	if *jsonOut {
-		raw, err := r.JSON()
+		if detail == delivery.DetailComplete {
+			raw, err := r.JSON()
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		payload, err := delivery.Deliver("obligations", r, detail, delivery.BudgetFromEnv())
+		if err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(payload, "", "  ")
 		if err != nil {
 			return err
 		}
