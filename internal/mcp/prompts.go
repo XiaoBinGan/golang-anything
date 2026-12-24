@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
+	"github.com/XiaoBinGan/golang-anything/internal/rustguide"
 )
 
 const (
@@ -74,6 +75,16 @@ func languageText(name string) (string, bool) {
 // promptList is the prompts/list result. The playbooks are the same workflow the skill
 // resources carry, offered to clients that load prompts rather than skills.
 func promptList() map[string]any {
+	rustIssue := map[string]any{
+		"name":        "rust_issue",
+		"description": fmt.Sprintf("Add a behavior check for a Rust error code (e.g. E0382) or topic (%s).", rustguide.Topics()),
+		"required":    false,
+	}
+	rustDomain := map[string]any{
+		"name":        "domain",
+		"description": fmt.Sprintf("With rust_issue, also check the caller in one domain (%s).", rustguide.Domains()),
+		"required":    false,
+	}
 	return map[string]any{
 		"prompts": []map[string]any{
 			{
@@ -84,6 +95,8 @@ func promptList() map[string]any {
 					{"name": "path", "description": "Repository root.", "required": true},
 					{"name": "unit", "description": "Unit id from analyze; the best first port from `start_here` when omitted.", "required": false},
 					{"name": "language", "description": fmt.Sprintf("The unit's language (%s): adds how its constructs map to Go and the traps that make cases differ.", languageChoices()), "required": false},
+					rustIssue,
+					rustDomain,
 				},
 			},
 			{
@@ -92,6 +105,8 @@ func promptList() map[string]any {
 				"description": "Rewrite a whole CLI, server or library as a pure Go app: map the surface, record it, build a front door, port every unit and lift.",
 				"arguments": []map[string]any{
 					{"name": "path", "description": "Repository root.", "required": true},
+					rustIssue,
+					rustDomain,
 				},
 			},
 		},
@@ -148,6 +163,28 @@ func promptGet(name string, arguments map[string]any) (map[string]any, error) {
 				"Waiving an obligation or editing evidence is the user's decision, never yours.\n\nFollow this guide:\n\n%s\n\nEach unit goes through the per-unit loop:\n\n%s",
 			path, path, wholeApp, skill,
 		)
+	}
+	rustIssue, hasIssue, err := promptOptionalString(name, arguments, "rust_issue")
+	if err != nil {
+		return nil, err
+	}
+	rustDomain, hasDomain, err := promptOptionalString(name, arguments, "domain")
+	if err != nil {
+		return nil, err
+	}
+	if hasIssue || hasDomain {
+		var issue, domain *string
+		if hasIssue {
+			issue = &rustIssue
+		}
+		if hasDomain {
+			domain = &rustDomain
+		}
+		guide, err := rustguide.Explain(issue, domain)
+		if err != nil {
+			return nil, err
+		}
+		text += "\n\n" + guide
 	}
 	text = appendProjectRules(text, path)
 	return map[string]any{

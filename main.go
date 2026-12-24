@@ -63,6 +63,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/report"
 	"github.com/XiaoBinGan/golang-anything/internal/result"
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
+	"github.com/XiaoBinGan/golang-anything/internal/rustguide"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/selftest"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
@@ -2330,6 +2331,9 @@ func runDocs(args []string) error {
 		fmt.Print(text)
 		return nil
 	case "explain":
+		if len(args) > 1 && strings.EqualFold(args[1], "rust") {
+			return runRustDocs(args[2:])
+		}
 		topic := ""
 		if len(args) > 1 {
 			topic = args[1]
@@ -2340,9 +2344,43 @@ func runDocs(args []string) error {
 		}
 		fmt.Println(text)
 		return nil
+	case "rust":
+		return runRustDocs(args[1:])
 	default:
-		return fmt.Errorf("docs takes brief <crate> or explain [topic]")
+		return fmt.Errorf("docs takes brief <crate>, explain [topic], or explain rust [code-or-topic] [--domain <domain>]")
 	}
+}
+
+// runRustDocs answers the offline Rust migration checks shared by the CLI and MCP prompts.
+func runRustDocs(args []string) error {
+	fs := flag.NewFlagSet("docs explain rust", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var domain string
+	fs.StringVar(&domain, "domain", "", "add one caller-domain check")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return fmt.Errorf("docs explain rust: %w", err)
+	}
+	if fs.NArg() > 1 {
+		return fmt.Errorf("docs explain rust takes at most one Rust code or topic")
+	}
+	var issue *string
+	if fs.NArg() == 1 {
+		value := fs.Arg(0)
+		issue = &value
+	}
+	var domainPtr *string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "domain" {
+			value := domain
+			domainPtr = &value
+		}
+	})
+	text, err := rustguide.Explain(issue, domainPtr)
+	if err != nil {
+		return err
+	}
+	fmt.Println(text)
+	return nil
 }
 
 func runContract(args []string) error {

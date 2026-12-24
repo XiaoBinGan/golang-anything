@@ -18,7 +18,7 @@ var topics = map[string]string{
 	"types":    "a language's source types map to Go port types through the scaffold entry point; blocked exports state the reason.",
 	"status":   "language status is recorded in README.md and docs/manual.md; 16 languages are wired for analyze/record/fuzz/bench/profile/coverage.",
 	"dev":      "the fast loop is analyze -> scaffold -> record -> edit port.go -> diff -> gate.",
-	"rust":     "this Go port targets Go; Rust is supported as a source language for unit recording.",
+	"rust":     "this Go port targets Go; Rust is supported as a source language for unit recording. For Rust migration checks, run `golang-anything docs explain rust`.",
 }
 
 // Topics lists the docs explain topics.

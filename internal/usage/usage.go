@@ -27,6 +27,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything rules <root> [--add TEXT] [--json]  list or append port rules
   golang-anything contract [--check SHA] [--json] [crate]  verify recording integrity and print its digest
   golang-anything docs brief <crate>|explain [topic]       one-screen crate brief or docs topic
+  golang-anything docs explain rust [code-or-topic] [--domain D]  offline Rust migration and caller checks
   golang-anything next [--json] [crate]                 suggest the next migration step
   golang-anything confidence [--json] [crate]           summarize recorded evidence coverage
   golang-anything new <dir> [--name NAME] [--json]      create a Go app skeleton with spec/
