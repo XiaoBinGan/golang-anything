@@ -86,22 +86,26 @@ func findHeader(hs []header, name string) (string, bool) {
 	return "", false
 }
 
-// splitHeadersBody splits an already LF-normalized message or MIME part into
-// unfolded, lowercased headers and the untouched body slice.
-func splitHeadersBody(input string) ([]header, string) {
-	var block, body string
+// splitHeaderBody splits an already LF-normalized message or MIME part into
+// the header block and the untouched body slice.
+func splitHeaderBody(input string) (string, string) {
 	switch {
 	case strings.HasPrefix(input, "\n"):
-		block, body = "", input[1:]
+		return "", input[1:]
 	default:
 		if i := strings.Index(input, "\n\n"); i >= 0 {
-			block, body = input[:i], input[i+2:]
-		} else if strings.Contains(firstLine(input), ":") {
-			block, body = input, ""
-		} else {
-			block, body = "", input
+			return input[:i], input[i+2:]
 		}
+		if strings.Contains(firstLine(input), ":") {
+			return input, ""
+		}
+		return "", input
 	}
+}
+
+// splitHeaderBlock unfolds and lowercases header names. Continuation lines
+// with no preceding field are ignored, as are lines without a colon.
+func splitHeaderBlock(block string) []header {
 	var hs []header
 	for _, line := range strings.Split(block, "\n") {
 		if line == "" {
@@ -123,7 +127,14 @@ func splitHeadersBody(input string) ([]header, string) {
 			})
 		}
 	}
-	return hs, body
+	return hs
+}
+
+// splitHeadersBody splits an already LF-normalized message or MIME part into
+// unfolded, lowercased headers and the untouched body slice.
+func splitHeadersBody(input string) ([]header, string) {
+	block, body := splitHeaderBody(input)
+	return splitHeaderBlock(block), body
 }
 
 func firstLine(s string) string {
