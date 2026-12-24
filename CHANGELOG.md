@@ -7,7 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
-- **fix: update negative doccheck count control for 28 MCP tools**：negative.sh 的 PARITY MCP 工具计数控制同步为 28。
+- **fix: update negative doccheck count control for 28 tools**：negative.sh 的 PARITY MCP 工具计数控制同步为 28。
 - **fix: keep Makefile control out of Go-source grep scan**：gofmt negative control 改用 grep -qE，避免 doccheck 把 Makefile 输出/文件名当成 Go 源消息检查。
 - **cases: close raw summary, stats, and minimize parity**：cases raw：保留原行字节、summaries/sources/stats/warnings、minimize shape/known 过滤、JSON/text CLI 与测试。
 - **obligations: wire evidence, standing and source actions**：obligations closure：source TOML、evidence 聚合、standings/waive/attest/fallbacks 写入与 CLI 接线测试。

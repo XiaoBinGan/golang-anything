@@ -509,7 +509,7 @@
 
 ## 四、让检查本身可信（792 条）
 
-- **fix: update negative doccheck count control for 28 MCP tools**
+- **fix: update negative doccheck count control for 28 tools**
   - 修复：negative.sh 的 PARITY MCP 工具计数控制同步为 28。
   - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: keep Makefile control out of Go-source grep scan**
