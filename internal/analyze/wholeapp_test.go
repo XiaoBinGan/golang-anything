@@ -271,3 +271,30 @@ func TestPlanWholeAppPrefersServerEntriesButKeepsCLICandidates(t *testing.T) {
 		t.Fatalf("entries = %v, want %v", got, want)
 	}
 }
+
+func TestPlanWholeAppLibraryEntriesFollowWorkspacePackages(t *testing.T) {
+	root := t.TempDir()
+	writeWholeAppFile(t, root, "package.json", `{"name":"@acme/app"}`)
+	writeWholeAppFile(t, root, "src/index.ts", "export const app = (n: number): number => n\n")
+	writeWholeAppFile(t, root, "packages/lib/package.json", `{"name":"@acme/lib"}`)
+	writeWholeAppFile(t, root, "packages/lib/index.ts", "export const lib = (n: number): number => n + 1\n")
+	report := &Report{
+		Root: root, Language: "typescript",
+		Units: []Unit{
+			{ID: "src/index.ts", Files: []string{"src/index.ts"}, Loc: 1, Status: "ready"},
+			{ID: "packages/lib/index.ts", Files: []string{"packages/lib/index.ts"}, Loc: 1, Status: "ready"},
+		},
+	}
+	plan := PlanWholeApp(root, report)
+	if plan.Shape != WholeAppLibrary {
+		t.Fatalf("shape = %q, want library", plan.Shape)
+	}
+	got := wholeAppEntryKinds(plan.EntryPoints)
+	want := []string{"library:.", "library:packages/lib"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("library entries = %v, want %v", got, want)
+	}
+	if plan.EntryPoints[0].Name != "@acme/app" || plan.EntryPoints[1].Name != "@acme/lib" {
+		t.Fatalf("library names = %q, %q", plan.EntryPoints[0].Name, plan.EntryPoints[1].Name)
+	}
+}

@@ -133,27 +133,31 @@ func wholeAppDependencies(root string, report *Report) []Dependency {
 	return out
 }
 
-// wholeAppDeclaredPackages reads the runtime dependency fields of the root package.json.
-// Upstream reads every package of the workspace and drops package-to-package dependencies;
-// this bounded port reads the root manifest and keeps devDependencies out, as upstream does.
+// wholeAppDeclaredPackages reads runtime dependencies from every package in the
+// TypeScript/JavaScript workspace, not just the root manifest. Dependencies on
+// another workspace package are internal edges, so they are left out; devDependencies
+// stay out because they do not ship with the app. Parsing and directory skipping use
+// ts.Discover, the same discovery the plan and the other runtime-dependency readers use.
 func wholeAppDeclaredPackages(root string) map[string]bool {
 	out := map[string]bool{}
-	raw, err := os.ReadFile(filepath.Join(root, "package.json"))
+	ws, err := ts.Discover(root)
 	if err != nil {
 		return out
 	}
-	var pkg struct {
-		Dependencies         map[string]any `json:"dependencies"`
-		PeerDependencies     map[string]any `json:"peerDependencies"`
-		OptionalDependencies map[string]any `json:"optionalDependencies"`
-	}
-	if json.Unmarshal([]byte(strings.TrimPrefix(string(raw), "\ufeff")), &pkg) != nil {
-		return out
-	}
-	for _, field := range []map[string]any{pkg.Dependencies, pkg.PeerDependencies, pkg.OptionalDependencies} {
-		for name := range field {
-			if name != "" {
-				out[name] = true
+	for _, pkg := range ws.Packages {
+		for _, dep := range pkg.Deps {
+			if dep == "" {
+				continue
+			}
+			internal := false
+			for _, other := range ws.Packages {
+				if other.Dir != pkg.Dir && other.Name == dep {
+					internal = true
+					break
+				}
+			}
+			if !internal {
+				out[dep] = true
 			}
 		}
 	}

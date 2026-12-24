@@ -61,7 +61,10 @@ type Unit struct {
 	Wave         int             `json:"wave"`
 	InternalDeps []string        `json:"internal_deps"`
 	ParseErrors  bool            `json:"parse_errors,omitempty"`
-	Status       string          `json:"status"` // ready, caution, blocked, keep
+	// loops is the parsed loop count. It stays unexported: density and priority
+	// expose its effect, while the report's JSON shape stays compatible.
+	loops  int
+	Status string `json:"status"` // ready, caution, blocked, keep
 	// Seam counts the distinct bridgeable definitions behind this unit's public exports.
 	Seam  int      `json:"seam,omitempty"`
 	Notes []string `json:"notes,omitempty"`
@@ -400,7 +403,8 @@ func exportsOf(rel string, f *ts.File) []Export {
 // unitOf turns a parsed file into a unit: exports with their bridge blocks, risks with file:line.
 func unitOf(rel string, f *ts.File) Unit {
 	u := Unit{ID: rel, Files: []string{rel}, Loc: f.Loc, ParseErrors: !f.ParseOK, InstanceOnly: f.InstanceMethods,
-		InstanceFree: f.InstanceFree, InstancePromotable: f.InstancePromotable, Promotable: f.Promotable}
+		InstanceFree: f.InstanceFree, InstancePromotable: f.InstancePromotable, Promotable: f.Promotable,
+		loops: f.Loops}
 	u.Exports = exportsOf(rel, f)
 	for _, e := range u.Exports {
 		if e.Blocked == "" {
@@ -529,17 +533,24 @@ func score(u Unit) (readiness, priority int, density float64) {
 		}
 	}
 
-	ops := 0.0
+	// scan facts use the catalog's kebab-case ids; old reports may still carry
+	// the sentence-shaped aliases. Resolve both, and count only the two terms
+	// upstream uses: loops add to density, string offsets add to density but
+	// must not buy priority (they are already a readiness penalty).
+	stringOps := 0
 	for _, r := range u.Risks {
-		switch r.Kind {
-		case "String offsets and slicing", "Number semantics":
-			ops += float64(len(r.Lines))
+		if spec, ok := LookupRisk(r.Kind); ok && spec.ID == "string-offsets" {
+			stringOps += len(r.Lines)
 		}
 	}
-	if u.Loc > 0 {
-		density = math.Round(ops*100/float64(u.Loc)*10) / 10
+	per100 := func(n int) float64 {
+		if u.Loc <= 0 {
+			return 0
+		}
+		return math.Round(float64(n)*100/float64(u.Loc)*10) / 10
 	}
-	compute := math.Min(density*4, 50)
+	density = per100(u.loops + stringOps)
+	compute := math.Min(per100(u.loops)*4, 50)
 	size := float64(u.Loc) / 4
 	switch {
 	case u.Loc >= 600:
@@ -553,19 +564,56 @@ func score(u Unit) (readiness, priority int, density float64) {
 	return int(math.Round(readinessF)), int(math.Round(priorityF)), density
 }
 
-// status is what `map` prints: ready, caution, blocked or keep.
-func status(u Unit) string {
-	switch {
-	case u.Bridgeable == 0 && len(u.Exports) > 0:
-		return "blocked"
-	case u.Bridgeable == 0:
-		return "keep"
-	case u.ParseErrors:
-		return "caution"
-	case u.Readiness >= 60:
-		return "ready"
+// unitRisk reports whether a unit carries a catalog risk by canonical id.
+func unitRisk(u Unit, id string) bool {
+	for _, r := range u.Risks {
+		if spec, ok := LookupRisk(r.Kind); ok && spec.ID == id {
+			return true
+		}
 	}
-	return "caution"
+	return false
+}
+
+// highRiskHits counts every reported line of a high-severity risk, matching
+// upstream's MAX_READY_HIGH_HITS guard.
+func highRiskHits(u Unit) int {
+	hits := 0
+	for _, r := range u.Risks {
+		if spec, ok := LookupRisk(r.Kind); ok && spec.Severity == SeverityHigh {
+			hits += len(r.Lines)
+		}
+	}
+	return hits
+}
+
+func uiUnit(u Unit) bool {
+	for _, file := range u.Files {
+		switch strings.ToLower(filepath.Ext(file)) {
+		case ".tsx", ".jsx", ".vue", ".svelte", ".astro":
+			return true
+		}
+	}
+	return false
+}
+
+// status is what `map` prints: ready, caution, blocked or keep. The precedence
+// follows upstream: UI and target-specific units stay in the original; dynamic
+// code or an entirely unbridgeable surface blocks; parse errors, low readiness
+// and more than 25 high-risk hits make a unit caution; everything else is ready.
+func status(u Unit) string {
+	if uiUnit(u) || unitRisk(u, "platform-specific") {
+		return "keep"
+	}
+	if unitRisk(u, "dynamic-code") || (u.Bridgeable == 0 && len(u.Exports) > 0) {
+		return "blocked"
+	}
+	if u.Bridgeable == 0 {
+		return "keep"
+	}
+	if u.ParseErrors || u.Readiness < 50 || highRiskHits(u) > 25 {
+		return "caution"
+	}
+	return "ready"
 }
 
 // notes says what a reader needs to know about this unit, in the words a plan uses.
@@ -582,6 +630,9 @@ func notes(u Unit) []string {
 	}
 	if blocked > 0 {
 		out = append(out, fmt.Sprintf("%d of %d exports stay in the original", blocked, len(u.Exports)))
+	}
+	if unitRisk(u, "dynamic-code") {
+		out = append(out, "Uses dynamic code (eval, code built at runtime or computed imports).")
 	}
 	if u.InstanceOnly > 0 {
 		out = append(out, fmt.Sprintf("%d instance method(s) need an object: a bridge carries functions, so "+

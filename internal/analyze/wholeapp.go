@@ -99,16 +99,7 @@ func PlanWholeApp(root string, report *Report) *WholeApp {
 	out.EntryPoints = wholeAppEntryPoints(root, report)
 	out.Shape = wholeAppShape(out.EntryPoints)
 	if out.Shape == WholeAppLibrary && len(report.Units) > 0 {
-		name := filepath.Base(filepath.Clean(root))
-		if name == "." || name == string(filepath.Separator) || name == "" {
-			name = ""
-		}
-		out.EntryPoints = append(out.EntryPoints, EntryPoint{
-			Kind:     WholeAppLibrary,
-			Path:     ".",
-			Name:     name,
-			Evidence: "no main and no server: the package's public API",
-		})
+		out.EntryPoints = append(out.EntryPoints, wholeAppLibraryEntries(root, report)...)
 	}
 	out.Dependencies = wholeAppDependencies(root, report)
 	out.Pieces = wholeAppPieces(report)
@@ -127,6 +118,42 @@ func wholeAppShape(entries []EntryPoint) string {
 		}
 	}
 	return shape
+}
+
+// wholeAppLibraryEntries names each package of a library workspace, using the
+// same workspace discovery upstream uses. TypeScript/JavaScript packages carry
+// their package.json name and folder; other languages do not expose a workspace
+// through Report yet, so they keep the repository-root entry.
+func wholeAppLibraryEntries(root string, report *Report) []EntryPoint {
+	if wholeAppHasLanguage(report, ts.TypeScript, ts.TSX, ts.JavaScript) {
+		if ws, err := ts.Discover(root); err == nil && len(ws.Packages) > 0 {
+			out := make([]EntryPoint, 0, len(ws.Packages))
+			for _, pkg := range ws.Packages {
+				path := pkg.Dir
+				if path == "" {
+					path = "."
+				}
+				name := pkg.Name
+				out = append(out, EntryPoint{
+					Kind:     WholeAppLibrary,
+					Path:     path,
+					Name:     name,
+					Evidence: "no main and no server: the package's public API",
+				})
+			}
+			return out
+		}
+	}
+	name := filepath.Base(filepath.Clean(root))
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		name = ""
+	}
+	return []EntryPoint{{
+		Kind:     WholeAppLibrary,
+		Path:     ".",
+		Name:     name,
+		Evidence: "no main and no server: the package's public API",
+	}}
 }
 
 // wholeAppEntryPoints finds manifest-named entry points first, then code entry points. A code

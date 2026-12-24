@@ -207,6 +207,8 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 		}
 		return out, nil
 	}
+	out.Loops = countTSLoops(root)
+
 	var walk func(n *sitter.Node, inClass string)
 	walk = func(n *sitter.Node, inClass string) {
 		switch n.Type() {
@@ -2084,4 +2086,22 @@ func elixirExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {
 		}
 	}
 	return out
+}
+
+// countTSLoops counts the loop forms scan.rs reports for TS/JS. It walks the
+// parse tree that ParseSource already built, so analyze's density term costs no
+// second parse.
+func countTSLoops(node *sitter.Node) int {
+	if node == nil {
+		return 0
+	}
+	count := 0
+	switch node.Type() {
+	case "for_statement", "for_in_statement", "while_statement", "do_statement":
+		count++
+	}
+	for i := 0; i < int(node.NamedChildCount()); i++ {
+		count += countTSLoops(node.NamedChild(i))
+	}
+	return count
 }

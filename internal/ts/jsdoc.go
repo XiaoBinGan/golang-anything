@@ -310,3 +310,52 @@ func DeclarationFile(root, file string) string {
 	}
 	return ""
 }
+
+// ApplyDeclarations fills untyped JavaScript signatures from a sibling .d.ts,
+// .d.mts or .d.cts file. Only an unambiguous declaration with the same name is
+// used; a differing rest marker stops that parameter list, and an unknown
+// declared type never overwrites metadata already read from JSDoc.
+func ApplyDeclarations(root, file string, fns []ExportedFn) {
+	declFile := DeclarationFile(root, file)
+	if declFile == "" {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(declFile)))
+	if err != nil {
+		return
+	}
+	declared := DeclaredFunctions(declFile, string(raw))
+	for i := range fns {
+		f := &fns[i]
+		var match *ExportedFn
+		for j := range declared {
+			if declared[j].Name != f.Name {
+				continue
+			}
+			if match != nil {
+				match = nil
+				break
+			}
+			match = &declared[j]
+		}
+		if match == nil {
+			continue
+		}
+		for p := range f.Params {
+			if p >= len(match.Params) {
+				break
+			}
+			dp := match.Params[p]
+			if dp.Rest != f.Params[p].Rest {
+				break
+			}
+			if dp.Type != "" && dp.Type != "unknown" {
+				f.Params[p].Type = dp.Type
+			}
+			f.Params[p].Optional = f.Params[p].Optional || dp.Optional
+		}
+		if match.Returns != "" && match.Returns != "unknown" {
+			f.Returns = match.Returns
+		}
+	}
+}

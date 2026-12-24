@@ -189,3 +189,36 @@ func TestWholeAppTSCrateTableCoversUpstreamRows(t *testing.T) {
 		t.Error("an unknown package matched a crate row")
 	}
 }
+
+func TestPlanWholeAppDeclaresDependenciesFromEveryWorkspacePackage(t *testing.T) {
+	root := t.TempDir()
+	writeWholeAppFile(t, root, "package.json", `{
+		"name": "app",
+		"dependencies": {"@acme/lib": "workspace:*", "commander": "^12", "zod": "^3"},
+		"devDependencies": {"vitest": "^2"}
+	}`)
+	writeWholeAppFile(t, root, "packages/lib/package.json", `{
+		"name": "@acme/lib",
+		"dependencies": {"lodash": "^4", "zod": "^3"},
+		"devDependencies": {"typescript": "^5"}
+	}`)
+	report := &Report{Root: root, Language: "typescript"}
+	plan := PlanWholeApp(root, report)
+
+	declared := map[string]bool{}
+	for _, dep := range plan.Dependencies {
+		if dep.Declared {
+			declared[dep.Name] = true
+		}
+	}
+	for _, want := range []string{"commander", "lodash", "zod"} {
+		if !declared[want] {
+			t.Errorf("workspace runtime dependency %q is missing: %+v", want, plan.Dependencies)
+		}
+	}
+	for _, absent := range []string{"@acme/lib", "typescript", "vitest"} {
+		if declared[absent] {
+			t.Errorf("%q must not be declared as an external dependency: %+v", absent, plan.Dependencies)
+		}
+	}
+}

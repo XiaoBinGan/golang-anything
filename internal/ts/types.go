@@ -82,7 +82,10 @@ type File struct {
 	Fns        []Fn         `json:"fns"`
 	Imports    []Import     `json:"imports"`
 	Risks      []Risk       `json:"risks"`
-	ParseOK    bool         `json:"parse_ok"`
+	// Loops counts every loop form in a parsed TS/JS file. analyze uses it for
+	// the density and priority terms without parsing the same source twice.
+	Loops   int  `json:"loops,omitempty"`
+	ParseOK bool `json:"parse_ok"`
 }
 
 // Promotable is one state-free instance method in a class: `Owner.name` is how a shim would call it.

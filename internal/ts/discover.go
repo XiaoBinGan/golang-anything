@@ -128,9 +128,20 @@ func readPackage(root, rel string) (*Package, error) {
 		sort.Strings(out)
 		return out
 	}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		// A manifest without a usable name still belongs to the workspace. Upstream
+		// calls the repository root "root" and a nested package by its folder, so
+		// workspace dependency filtering and reports keep a stable identity.
+		if dir == "" {
+			name = "root"
+		} else {
+			name = dir
+		}
+	}
 	deps := append(append(keys(p.Dependencies), keys(p.PeerDependencies)...), keys(p.OptionalDependencies)...)
 	deps = uniqueSorted(deps)
-	return &Package{Name: p.Name, Dir: dir, SrcRoot: srcRoot, Deps: deps, DevDeps: keys(p.DevDependencies)}, nil
+	return &Package{Name: name, Dir: dir, SrcRoot: srcRoot, Deps: deps, DevDeps: keys(p.DevDependencies)}, nil
 }
 func uniqueSorted(in []string) []string {
 	m := map[string]bool{}
@@ -149,10 +160,21 @@ func uniqueSorted(in []string) []string {
 func Discover(root string) (Workspace, error) {
 	var manifests, candidates []string
 	kinds := map[string]FileKind{}
-	top, _ := filepath.Abs(root)
-	err := filepath.WalkDir(top, func(path string, d os.DirEntry, err error) error {
+	top, err := filepath.Abs(root)
+	if err != nil {
+		return Workspace{}, err
+	}
+	err = filepath.WalkDir(top, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return err
+			// A missing permission on one nested folder must not hide the rest of
+			// the workspace. The root itself still reports its error.
+			if path == top {
+				return err
+			}
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if path != top && strings.HasPrefix(d.Name(), ".") {
 			if d.IsDir() {
