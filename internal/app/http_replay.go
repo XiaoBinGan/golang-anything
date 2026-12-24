@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/httpflow"
 )
 
 const (
@@ -82,6 +84,8 @@ type httpReplayFixture struct {
 	status          int
 	responseHeaders map[string]string
 	optionalHeaders map[string]bool
+	flow            *httpflow.Flow
+	recordedPath    string
 }
 
 type httpReplayProcess struct {
@@ -180,9 +184,22 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	if len(names) == 0 {
 		return outcome, fmt.Errorf("no HTTP capture fixtures in %s", filepath.Join(casesDir, HTTPDir))
 	}
-	names, err = selectHTTPReplayCase(names, opts.Case)
-	if err != nil {
-		return outcome, err
+	if opts.Case != "" {
+		selected, selectErr := selectHTTPReplayCase(names, opts.Case)
+		if selectErr != nil {
+			return outcome, selectErr
+		}
+		// A flow case depends on earlier captures. Selecting it replays the
+		// prefix through that case, never the flow step in isolation.
+		if target, loadErr := loadHTTPReplayFixture(casesDir, selected[0]); loadErr == nil && target.flow != nil {
+			for i, name := range names {
+				if name == selected[0] {
+					selected = names[:i+1]
+					break
+				}
+			}
+		}
+		names = selected
 	}
 	outcome.Cases = len(names)
 
@@ -198,6 +215,18 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	if len(fixtures) == 0 {
 		outcome.Seconds = time.Since(started).Seconds()
 		return writeReplayReportAndReturn(outcome)
+	}
+	steps := make([]httpflow.Step, 0, len(fixtures))
+	for _, fixture := range fixtures {
+		steps = append(steps, httpflow.Step{
+			Name: strings.TrimSuffix(fixture.name, ".toml"),
+			Path: fixture.path,
+			Flow: fixture.flow,
+		})
+	}
+	if _, err := httpflow.BuildGraph(steps); err != nil {
+		outcome.Seconds = time.Since(started).Seconds()
+		return outcome, fmt.Errorf("invalid HTTP flow: %w", err)
 	}
 
 	ctx := opts.Context
@@ -253,13 +282,20 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	}
 	defer transport.CloseIdleConnections()
 	baseURL := "http://127.0.0.1:" + strconv.Itoa(port)
+	bindings := httpflow.NewBindings()
 	for _, fixture := range fixtures {
 		if err := ctx.Err(); err != nil {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
 		}
 		before, beforeKnown := httpFallbackLines(journalPath)
-		why := replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
+		var why string
+		var flowErr error
+		if fixture.flow != nil {
+			why, flowErr = replayHTTPFlowFixture(ctx, client, baseURL, fixture, bindings, timeout, manifest.errorBodies)
+		} else {
+			why = replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
+		}
 		after, afterKnown := httpFallbackLines(journalPath)
 		switch {
 		case beforeKnown && afterKnown && after > before:
@@ -272,6 +308,10 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		if err := ctx.Err(); err != nil {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, err
+		}
+		if flowErr != nil {
+			outcome.Seconds = time.Since(started).Seconds()
+			return outcome, fmt.Errorf("flow case %s: %w", strings.TrimSuffix(fixture.name, ".toml"), flowErr)
 		}
 		if why != "" {
 			outcome.Failed = append(outcome.Failed, fixtureFailureName(fixture.name)+": "+why)
@@ -672,6 +712,7 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 	section := ""
 	seen := map[string]bool{}
 	seenMethod, seenPath, seenStatus := false, false, false
+	seenFlowStatus, seenRecordedPath := false, false
 	for lineIndex, raw := range strings.Split(doc, "\n") {
 		lineNo := lineIndex + 1
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
@@ -684,9 +725,16 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 			}
 			section = strings.TrimSpace(line[1 : len(line)-1])
 			switch section {
-			case "request", "request.headers", "response", "response.headers":
+			case "request", "request.headers", "response", "response.headers",
+				"flow", "flow.capture", "flow.response_refs":
 			default:
 				return nil, fmt.Errorf("line %d: unknown section %q", lineNo, section)
+			}
+			if strings.HasPrefix(section, "flow") && fixture.flow == nil {
+				fixture.flow = &httpflow.Flow{
+					Capture:      map[string]string{},
+					ResponseRefs: map[string]string{},
+				}
 			}
 			continue
 		}
@@ -707,7 +755,10 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 			}
 			key = decoded
 		}
-		identity := strings.ToLower(section + "\x00" + key)
+		identity := section + "\x00" + key
+		if section == "request.headers" || section == "response.headers" {
+			identity = strings.ToLower(identity)
+		}
 		if seen[identity] {
 			return nil, fmt.Errorf("line %d: duplicate field %q", lineNo, key)
 		}
@@ -774,8 +825,48 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 			if err := addHTTPReplayHeader(fixture.responseHeaders, key, valueRaw); err != nil {
 				return nil, fmt.Errorf("line %d: %w", lineNo, err)
 			}
+		case "":
+			if key != "recorded_path" {
+				return nil, fmt.Errorf("line %d: field outside a section", lineNo)
+			}
+			value, err := parseHTTPReplayTOMLString(valueRaw)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: recorded_path must be a string", lineNo)
+			}
+			fixture.recordedPath = value
+			seenRecordedPath = true
+		case "flow":
+			if key != "expect_status" {
+				return nil, fmt.Errorf("line %d: unknown flow field %q", lineNo, key)
+			}
+			value, err := strconv.Atoi(strings.ReplaceAll(valueRaw, "_", ""))
+			if err != nil || value < 0 || value > 65535 {
+				return nil, fmt.Errorf("line %d: flow.expect_status must be an integer", lineNo)
+			}
+			fixture.flow.ExpectStatus = uint16(value)
+			seenFlowStatus = true
+		case "flow.capture":
+			value, err := parseTOMLString(valueRaw)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: flow.capture values must be strings", lineNo)
+			}
+			fixture.flow.Capture[key] = value
+		case "flow.response_refs":
+			value, err := parseTOMLString(valueRaw)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: flow.response_refs values must be strings", lineNo)
+			}
+			fixture.flow.ResponseRefs[key] = value
 		default:
 			return nil, fmt.Errorf("line %d: field outside a section", lineNo)
+		}
+	}
+	if fixture.flow != nil {
+		if !seenFlowStatus {
+			return nil, errors.New("missing flow.expect_status")
+		}
+		if !seenRecordedPath {
+			return nil, errors.New("a flow case must include its recorded_path")
 		}
 	}
 	if !seenMethod || fixture.method == "" {
@@ -1009,16 +1100,25 @@ func waitForHTTPReplayReady(ctx context.Context, proc *httpReplayProcess, port i
 	}
 }
 
-func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration, modes ...ErrorText) string {
+type httpReplayResponse struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+// performHTTPReplayRequest sends one fixture request with an already-resolved
+// path. The returned string is a transport-level failure, not a comparison
+// difference, so flow replay can abort before recording another mutation.
+func performHTTPReplayRequest(ctx context.Context, client *http.Client, baseURL, path string, fixture *httpReplayFixture, timeout time.Duration) (*httpReplayResponse, string) {
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var body io.Reader
 	if fixture.hasBody {
 		body = bytes.NewReader(fixture.requestBody)
 	}
-	req, err := http.NewRequestWithContext(requestCtx, fixture.method, baseURL+fixture.path, body)
+	req, err := http.NewRequestWithContext(requestCtx, fixture.method, baseURL+path, body)
 	if err != nil {
-		return "invalid request: " + err.Error()
+		return nil, "invalid request: " + err.Error()
 	}
 	for name, value := range fixture.requestHeaders {
 		switch name {
@@ -1034,22 +1134,50 @@ func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string,
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
-			return "timeout"
+			return nil, "timeout"
 		}
-		return "request failed: " + err.Error()
+		return nil, "request failed: " + err.Error()
 	}
 	defer resp.Body.Close()
 	gotBody, err := io.ReadAll(io.LimitReader(resp.Body, httpCaptureLimit+1))
 	if err != nil {
 		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
-			return "timeout"
+			return nil, "timeout"
 		}
-		return "read body failed: " + err.Error()
+		return nil, "read body failed: " + err.Error()
 	}
 	if len(gotBody) > httpCaptureLimit {
-		return "body exceeds capture limit"
+		return nil, "body exceeds capture limit"
 	}
-	return compareHTTPReplayResponse(fixture, resp.StatusCode, resp.Header, gotBody, modes...)
+	return &httpReplayResponse{status: resp.StatusCode, header: resp.Header, body: gotBody}, ""
+}
+
+func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration, modes ...ErrorText) string {
+	response, why := performHTTPReplayRequest(ctx, client, baseURL, fixture.path, fixture, timeout)
+	if why != "" {
+		return why
+	}
+	return compareHTTPReplayResponse(fixture, response.status, response.header, response.body, modes...)
+}
+
+// replayHTTPFlowFixture resolves path bindings before the request and captures
+// or checks response bindings after it. Any binding failure is fatal to the
+// whole replay; only ordinary response comparison differences are deferred to
+// the failure list, so later writes still see a valid dependency chain.
+func replayHTTPFlowFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, bindings *httpflow.Bindings, timeout time.Duration, modes ...ErrorText) (string, error) {
+	path, err := bindings.RequestPath(fixture.path)
+	if err != nil {
+		return "", err
+	}
+	response, why := performHTTPReplayRequest(ctx, client, baseURL, path, fixture, timeout)
+	if why != "" {
+		return "", errors.New(why)
+	}
+	rewritten, err := bindings.Response(*fixture.flow, response.status, response.body)
+	if err != nil {
+		return "", err
+	}
+	return compareHTTPReplayResponse(fixture, response.status, response.header, rewritten, modes...), nil
 }
 
 var httpReplayVolatileHeaders = map[string]bool{

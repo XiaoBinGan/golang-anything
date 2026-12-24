@@ -507,9 +507,16 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 	if os.Getenv("GA_HTTP_REPLAY_HELPER") != "1" {
 		return
 	}
-	if os.Getenv("GA_HTTP_REPLAY_HELPER_MODE") == "exit" {
+	mode := os.Getenv("GA_HTTP_REPLAY_HELPER_MODE")
+	if mode == "exit" {
 		fmt.Fprintln(os.Stderr, "build boom")
 		os.Exit(7)
+	}
+	if strings.HasPrefix(mode, "flow") {
+		if err := os.WriteFile("flow-started", []byte("started\n"), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -606,6 +613,55 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			w.WriteHeader(http.StatusOK)
 			_, _ = io.WriteString(w, "late")
+		}
+	})
+	writeFlowJSON := func(w http.ResponseWriter, status int, body string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}
+	mux.HandleFunc("/flow/items", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeFlowJSON(w, http.StatusMethodNotAllowed, `{}`)
+			return
+		}
+		writeFlowJSON(w, http.StatusCreated, `{"id":"item-1","state":"open"}`)
+	})
+	mux.HandleFunc("/flow/items/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/flow/items/")
+		switch rest {
+		case "item-1":
+			if r.Method != http.MethodGet {
+				writeFlowJSON(w, http.StatusMethodNotAllowed, `{}`)
+				return
+			}
+			id := "item-1"
+			status := http.StatusOK
+			if mode == "flow-wrong-ref" {
+				id = "another-item"
+			}
+			if mode == "flow-wrong-status" {
+				status = http.StatusInternalServerError
+			}
+			writeFlowJSON(w, status, fmt.Sprintf(`{"id":%q,"state":"open"}`, id))
+		case "item-1/close":
+			if r.Method != http.MethodPost {
+				writeFlowJSON(w, http.StatusMethodNotAllowed, `{}`)
+				return
+			}
+			writeFlowJSON(w, http.StatusOK, `{"accepted":true}`)
+		case "item-1/delete":
+			if r.Method != http.MethodPost {
+				writeFlowJSON(w, http.StatusMethodNotAllowed, `{}`)
+				return
+			}
+			if err := os.WriteFile("flow-deleted", []byte("deleted\n"), 0o600); err != nil {
+				writeFlowJSON(w, http.StatusInternalServerError, `{}`)
+				return
+			}
+			writeFlowJSON(w, http.StatusOK, `{"deleted":true}`)
+		default:
+			writeFlowJSON(w, http.StatusNotFound, `{}`)
 		}
 	})
 	server := &http.Server{
