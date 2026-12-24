@@ -400,7 +400,7 @@ python3 - docs/enable.md docs/enable.html <<'PYV'
 import sys
 for p in sys.argv[1:]:
     s = open(p).read()
-    s = s.replace('Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走', 'Java / Kotlin / PowerShell / Bash / Lua / Scala 走', 1)
+    s = s.replace('Java / Kotlin / PowerShell / Swift / Rust / Bash / Lua / Scala 走', 'Java / Kotlin / PowerShell / Rust / Bash / Lua / Scala 走', 1)
     open(p, 'w').write(s)
 PYV
 ./scripts/doccheck.sh >${NEG}/negative-tab.txt 2>&1
