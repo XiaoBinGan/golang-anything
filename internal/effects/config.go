@@ -1,7 +1,8 @@
 // Package effects ports the app effect sinks and their saved configuration from
 // the upstream src/effects.rs. This bounded port covers effect configuration,
-// HTTP response rules, the HTTP and SMTP sinks, environment setup and draining
-// recorded events. Database reset and database dump execution are left out.
+// HTTP response rules, the HTTP and SMTP sinks, environment setup, draining
+// recorded events, and bounded database reset/dump commands with their effects
+// text. The app-level --dumped file comparison is left out.
 package effects
 
 import (
@@ -32,7 +33,8 @@ type EffectsConfig struct {
 
 	// NamedDumped reports that --dumped was given, even when its list is empty.
 	NamedDumped bool
-	// ProbeDump is kept for API parity with upstream.
+	// ProbeDump marks the first recording pass that snapshots --dumped files before and after the
+	// case so their dumps can be compared. It describes this run only and is not serialized.
 	ProbeDump bool
 	// NamedKinds reports that --effects named the kinds rather than inferring
 	// them from --effect-env. It controls merging and is not serialized.
