@@ -47,6 +47,9 @@ func Read(path string) ([]Case, error) {
 	for n := 1; ; n++ {
 		line, err := readLine(reader, maxLine)
 		if len(line) > 0 {
+			if err := validateRecordedCase(line); err != nil {
+				return nil, fmt.Errorf("%s:%d: %w", path, n, err)
+			}
 			var c Case
 			if jsonErr := replayjson.Unmarshal(line, &c); jsonErr != nil {
 				return nil, fmt.Errorf("%s:%d: %w", path, n, jsonErr)

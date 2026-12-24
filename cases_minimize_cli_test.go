@@ -52,10 +52,10 @@ func TestCasesMinimizeWriteRehashesRecordedFrom(t *testing.T) {
 	}
 
 	out, errOut := runWith(t, "cases", "--minimize", "--write", dir)
-	if !strings.Contains(out, "3 cases, 2 kept, 1 dropped") {
+	if !strings.Contains(out, "1 of 3 cases add nothing new") || !strings.Contains(out, "Wrote cases.jsonl: 2 cases left") {
 		t.Errorf("stdout = %q", out)
 	}
-	if !strings.Contains(errOut, "wrote 2 cases") {
+	if strings.TrimSpace(errOut) != "" {
 		t.Errorf("stderr = %q", errOut)
 	}
 	if got := recording.CasesTampered(dir); got != "" {

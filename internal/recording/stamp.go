@@ -171,6 +171,12 @@ func encodeJSONTuple(value []any) string {
 	return string(encoded)
 }
 
+// NormalizeForLanguage canonicalizes object keys and applies JavaScript number semantics only to
+// TypeScript/JavaScript units. Other languages retain their integer and float distinctions.
+func NormalizeForLanguage(value any, language Language) any {
+	return normalizeForLanguage(value, language)
+}
+
 // normalizeForLanguage canonicalizes object keys and applies JavaScript number semantics only to
 // TypeScript/JavaScript units. Other languages retain their integer and float distinctions.
 func normalizeForLanguage(value any, language Language) any {

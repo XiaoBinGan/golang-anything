@@ -2746,66 +2746,70 @@ func runCases(args []string) error {
 	if *stats && *minimize {
 		return fmt.Errorf("--stats and --minimize cannot be combined")
 	}
-	if fs.NArg() != 1 {
-		return fmt.Errorf("cases takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("cases takes at most one crate folder")
 	}
-	path := filepath.Join(fs.Arg(0), "cases.jsonl")
-	list, err := cases.Read(path)
-	if err != nil {
-		return err
+	crateDir := "."
+	if fs.NArg() == 1 {
+		crateDir = fs.Arg(0)
 	}
 	if *minimize {
-		kept, dropped := cases.Minimize(list)
-		if *jsonOut {
-			raw, _ := json.MarshalIndent(map[string]any{"kept": len(kept), "dropped": len(dropped), "cases": dropped}, "", "  ")
-			fmt.Println(string(raw))
-		} else {
-			fmt.Printf("%d cases, %d kept, %d dropped as duplicates/shape repeats\n", len(list), len(kept), len(dropped))
-			for _, c := range dropped {
-				fmt.Printf("  drop %s %s\n", c.Fn, argsText(c.Args))
-			}
+		report, err := cases.MinimizeCrate(crateDir, *write)
+		if err != nil {
+			return err
 		}
-		if *write {
-			prior, err := os.ReadFile(path)
+		if *jsonOut {
+			raw, err := json.MarshalIndent(report, "", "  ")
 			if err != nil {
 				return err
 			}
-			if err := cases.Write(path, kept); err != nil {
-				return err
-			}
-			note := map[string]any{"from": len(list), "dropped": len(dropped)}
-			if err := recording.RehashCases(fs.Arg(0), string(prior), note); err != nil {
-				return err
-			}
-			fmt.Fprintf(os.Stderr, "wrote %d cases to %s\n", len(kept), path)
+			fmt.Println(string(raw))
+		} else {
+			fmt.Print(cases.MinimizeText(report))
 		}
 		return nil
 	}
-	summary := cases.Summarize(list, *stats)
+	list, err := cases.ReadRecorded(crateDir)
+	if err != nil {
+		return err
+	}
+	summaries := cases.Summaries(list)
+	cases.CountSources(summaries, list, recording.SourcesKept(crateDir))
+	warnings := cases.ThrowWarnings(summaries)
+	var statsReport []cases.Stats
+	if *stats {
+		statsReport = cases.BuildStats(list, summaries)
+	}
 	if *jsonOut {
-		raw, err := cases.ReportJSON(summary)
+		report := struct {
+			Cases     int                     `json:"cases"`
+			Functions []cases.FunctionSummary `json:"functions"`
+			Warnings  []string                `json:"warnings"`
+			Stats     []cases.Stats           `json:"stats,omitempty"`
+		}{len(list), summaries, warnings, statsReport}
+		raw, err := json.MarshalIndent(report, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Println(string(raw))
 		return nil
 	}
-	for _, s := range summary {
-		fmt.Printf("%s: %d cases, %d errors (%.1f%%)\n", s.Fn, s.Cases, s.Errors, s.ErrorRate)
-		for _, e := range s.TopErrors {
-			fmt.Printf("  error %s x%d\n", e.Message, e.Count)
+	noun := "cases"
+	if len(list) == 1 {
+		noun = "case"
+	}
+	fmt.Printf("%d %s in %s\n", len(list), noun, filepath.Join(crateDir, cases.RecordedCasesFile))
+	if *stats {
+		for _, line := range cases.StatsLines(statsReport) {
+			fmt.Println(line)
 		}
-		if *stats {
-			for i, kinds := range s.Args {
-				fmt.Printf("  arg%d: %s\n", i, kindsText(kinds))
-			}
-			if len(s.Results) > 0 {
-				fmt.Printf("  results: %s\n", kindsText(s.Results))
-			}
-			if len(s.Markers) > 0 {
-				fmt.Printf("  markers: %s\n", kindsText(s.Markers))
-			}
+	} else {
+		for _, line := range cases.SummaryLines(summaries) {
+			fmt.Println(line)
 		}
+	}
+	for _, warning := range warnings {
+		fmt.Printf("Warning: %s.\n", warning)
 	}
 	return nil
 }
