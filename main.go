@@ -37,6 +37,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/coverage"
 	"github.com/XiaoBinGan/golang-anything/internal/delivery"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/effects"
 	"github.com/XiaoBinGan/golang-anything/internal/equiv"
 	"github.com/XiaoBinGan/golang-anything/internal/explain"
 	"github.com/XiaoBinGan/golang-anything/internal/explore"
@@ -4007,6 +4008,14 @@ func runAppRecord(args []string) error {
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
 	timeout := time.Duration(0)
 	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration; 0 uses config, then 30s)")
+	var effectKinds, effectEnv, effectResponses, dumped multiValue
+	fs.Var(&effectKinds, "effects", "record outbound effects: http, smtp or smtp-raw (comma-separated or repeated)")
+	fs.Var(&effectEnv, "effect-env", "point an app setting at a sink: VAR=http-url, VAR=smtp-host, VAR=smtp-port or VAR=smtp-url")
+	fs.Var(&effectResponses, "effect-response", "canned HTTP sink response: METHOD /path=STATUS [BODY|@FILE]")
+	dbReset := fs.String("db-reset", "", "shell command run before each case to reset the database")
+	dbDump := fs.String("db-dump", "", "shell command whose output records the database state after each case")
+	fs.Var(&dumped, "dumped", "SQLite file compared by its --db-dump content instead of its bytes; repeatable")
+	noDumped := fs.Bool("no-dumped", false, "clear the saved --dumped files")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
@@ -4014,13 +4023,31 @@ func runAppRecord(args []string) error {
 	if len(pos) != 1 {
 		return fmt.Errorf("app record takes one repository root")
 	}
+	if *noDumped && len(dumped) > 0 {
+		return fmt.Errorf("app record: --dumped and --no-dumped cannot be used together")
+	}
+	var resetArg, dumpArg *string
+	if appFlagWasSet(fs, "db-reset") {
+		resetArg = dbReset
+	}
+	if appFlagWasSet(fs, "db-dump") {
+		dumpArg = dbDump
+	}
+	effectConfig, err := effects.FromArgsWithResponses([]string(effectKinds), []string(effectEnv), []string(effectResponses), pos[0], resetArg, dumpArg)
+	if err != nil {
+		return fmt.Errorf("app record: %w", err)
+	}
+	effectConfig, err = effects.WithDumped(effectConfig, []string(dumped), *noDumped || len(dumped) > 0)
+	if err != nil {
+		return fmt.Errorf("app record: %w", err)
+	}
 	var argv []string
 	if *prefix != "" {
 		argv = strings.Split(*prefix, ",")
 	}
 	res, err := app.Record(app.Options{
 		Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
-		Runs: *runs, Timeout: timeout,
+		Runs: *runs, Timeout: timeout, Effects: effectConfig,
 	})
 	if err != nil {
 		return err

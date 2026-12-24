@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/effects"
 )
 
 // Dir is where a repository's app cases live.
@@ -65,6 +67,9 @@ type Options struct {
 	Aliases []string
 	// Case replays only the recorded case with this exact name. Empty replays every case.
 	Case string
+	// Effects is the invocation's effect configuration. Record merges it with
+	// the saved effects object and saves the result when it is non-nil.
+	Effects *effects.EffectsConfig
 }
 
 // Outcome is what a record or replay produced.
@@ -85,6 +90,14 @@ func Record(opts Options) (Outcome, error) {
 	}
 	config, err := LoadConfig(repo)
 	if err != nil {
+		return Outcome{}, err
+	}
+	savedEffects, err := config.EffectSettings()
+	if err != nil {
+		return Outcome{}, err
+	}
+	effectConfig := effects.Merge(savedEffects, opts.Effects)
+	if err := checkDumped(effectConfig); err != nil {
 		return Outcome{}, err
 	}
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
@@ -124,21 +137,48 @@ func Record(opts Options) (Outcome, error) {
 	}
 	out := Outcome{Dir: dir}
 	var cases []Case
+	effectTexts := map[string][]byte{}
+	var probes []dumpProbe
 	for i, argv := range argvs {
 		full := append(append([]string{}, runArgs...), argv...)
 		var first Case
+		var firstEffects []byte
 		stable := true
 		for run := 0; run < runs; run++ {
-			c, err := run1(bin, full, Case{Name: names[i]}, timeout)
+			runEffects := effectConfig
+			if run == 0 {
+				runEffects = withProbe(effectConfig)
+			}
+			c, captured, err := runCaseWithEffects(bin, full, Case{Name: names[i]}, timeout, runEffects, repo, normalizer)
 			if err != nil {
 				return Outcome{}, err
 			}
+			if captured != nil {
+				if failure, failed := effects.DumpFailure(captured.text); failed {
+					return Outcome{}, fmt.Errorf("case %s: --db-dump failed while recording (%s): fix the command, since a failed dump would be recorded as the database state to match",
+						names[i], strings.TrimSuffix(strings.TrimPrefix(failure, "(db dump failed: "), ")"))
+				}
+			}
 			if run == 0 {
 				first = c
+				if captured != nil {
+					firstEffects = captured.text
+					probes = append(probes, captured.probes...)
+				}
 				continue
 			}
 			if normalizer.Apply(c.Stdout) != normalizer.Apply(first.Stdout) ||
 				normalizer.Apply(c.Stderr) != normalizer.Apply(first.Stderr) || c.Exit != first.Exit {
+				stable = false
+			}
+			gotEffects, wantEffects := "", ""
+			if captured != nil {
+				gotEffects = string(captured.text)
+			}
+			if firstEffects != nil {
+				wantEffects = string(firstEffects)
+			}
+			if normalizer.Apply(gotEffects) != normalizer.Apply(wantEffects) {
 				stable = false
 			}
 		}
@@ -146,7 +186,17 @@ func Record(opts Options) (Outcome, error) {
 		if !stable {
 			out.Notes = append(out.Notes, fmt.Sprintf("%s: output differs between two runs, so replay checks only the exit code", first.Name))
 		}
+		if firstEffects != nil {
+			effectTexts[first.Name] = firstEffects
+		}
 		cases = append(cases, first)
+	}
+	if hasDumped(effectConfig) {
+		dumped, err := judgeDumped(effectConfig, probes)
+		if err != nil {
+			return Outcome{}, err
+		}
+		out.Notes = append(out.Notes, dumpedLines(dumped)...)
 	}
 	raw, err := json.MarshalIndent(cases, "", "  ")
 	if err != nil {
@@ -155,10 +205,36 @@ func Record(opts Options) (Outcome, error) {
 	if err := os.WriteFile(filepath.Join(dir, "cases.json"), append(raw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
 	}
+	for _, c := range cases {
+		path := effectFilePath(dir, c.Name)
+		if text, ok := effectTexts[c.Name]; ok {
+			if err := os.WriteFile(path, text, 0o644); err != nil {
+				return Outcome{}, err
+			}
+			continue
+		}
+		if err := removeIfPresent(path); err != nil {
+			return Outcome{}, err
+		}
+	}
 	meta := map[string]any{"command": command, "args": runArgs, "runs": runs, "recorded": time.Now().Format(time.RFC3339)}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
+	}
+	if effectConfig != nil && opts.Effects != nil {
+		toSave := config
+		if toSave == nil {
+			fresh := NewConfig(filepath.Base(repo))
+			fresh.Run = append([]string{command}, runArgs...)
+			toSave = &fresh
+		}
+		if err := toSave.SetEffectSettings(effectConfig); err != nil {
+			return Outcome{}, err
+		}
+		if err := toSave.Save(dir); err != nil {
+			return Outcome{}, err
+		}
 	}
 	out.Cases = len(cases)
 	out.Passed = len(cases)
@@ -174,6 +250,13 @@ func Replay(opts Options) (Outcome, error) {
 	}
 	config, err := LoadConfig(repo)
 	if err != nil {
+		return Outcome{}, err
+	}
+	effectConfig, err := config.EffectSettings()
+	if err != nil {
+		return Outcome{}, err
+	}
+	if err := checkDumped(effectConfig); err != nil {
 		return Outcome{}, err
 	}
 	normalizer, err := NewOutputNormalizer(config)
@@ -216,7 +299,7 @@ func Replay(opts Options) (Outcome, error) {
 	started := time.Now()
 	out := Outcome{Cases: len(cases), Dir: dir}
 	for _, want := range cases {
-		got, err := run1(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, aliases...)
+		got, captured, err := runCaseWithEffects(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, effectConfig, repo, normalizer, aliases...)
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -229,20 +312,43 @@ func Replay(opts Options) (Outcome, error) {
 			out.Failed = append(out.Failed, fmt.Sprintf("%s: %s", want.Name, why))
 			continue
 		}
+		if !want.Noisy {
+			effectsPath := effectFilePath(dir, want.Name)
+			expectedEffects, err := os.ReadFile(effectsPath)
+			if err != nil && !os.IsNotExist(err) {
+				return Outcome{}, err
+			}
+			if err == nil {
+				actualEffects := ""
+				if captured != nil {
+					actualEffects = string(captured.text)
+				}
+				if normalizer.Apply(string(expectedEffects)) != normalizer.Apply(actualEffects) {
+					out.Failed = append(out.Failed, fmt.Sprintf("%s: effects differs", want.Name))
+					continue
+				}
+			}
+		}
 		out.Passed++
 	}
 	out.Seconds = time.Since(started).Seconds()
 	return writeReplayReportAndReturn(out)
 }
 
-// run1 runs one case; aliases are extra paths that mean the same program to the output.
+// run1 runs one case without effect sinks; aliases are extra paths that mean the same program to the output.
 func run1(bin string, argv []string, in Case, timeout time.Duration, aliases ...string) (Case, error) {
+	return runWithEnv(bin, argv, in, timeout, nil, aliases...)
+}
+
+// runWithEnv runs one case and appends envAdditions before the case's own environment.
+func runWithEnv(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, aliases ...string) (Case, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 	cmd := exec.Command(bin, argv...)
 	cmd.Stdin = strings.NewReader(in.Stdin)
 	cmd.Env = os.Environ()
+	cmd.Env = append(cmd.Env, envAdditions...)
 	for k, v := range in.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

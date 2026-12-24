@@ -2,7 +2,8 @@
 // the upstream src/effects.rs. This bounded port covers effect configuration,
 // HTTP response rules, the HTTP and SMTP sinks, environment setup, draining
 // recorded events, and bounded database reset/dump commands with their effects
-// text. The app-level --dumped file comparison is left out.
+// text. App recording wires these sinks and uses --db-dump to compare the content of --dumped
+// SQLite files.
 package effects
 
 import (
