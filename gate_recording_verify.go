@@ -218,6 +218,14 @@ func normalizeRecordingLanguage(value string) recording.Language {
 func verifyModernRecording(crateDir string, perExport bool) (
 	verification *recording.Verification, present bool, err error,
 ) {
+	return verifyModernRecordingWith(crateDir, perExport, nil)
+}
+
+// verifyModernRecordingWith is the same verification with the owner's accepted dropped-input
+// count. The older entry point above keeps the prior no-acceptance behavior for its callers.
+func verifyModernRecordingWith(crateDir string, perExport bool, acceptDropped *uint64) (
+	verification *recording.Verification, present bool, err error,
+) {
 	if !modernRecordedFrom(crateDir) {
 		return nil, false, nil
 	}
@@ -226,8 +234,9 @@ func verifyModernRecording(crateDir string, perExport bool) (
 		return nil, true, err
 	}
 	verified := recording.Verify(crateDir, manifest, recording.VerifyOptions{
-		PerExport: perExport,
-		Runtime:   true,
+		PerExport:     perExport,
+		AcceptDropped: acceptDropped,
+		Runtime:       true,
 	})
 	return &verified, true, nil
 }

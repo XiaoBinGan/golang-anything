@@ -311,3 +311,46 @@ func TestGateUsesModernRecordingVerification(t *testing.T) {
 		t.Fatalf("gate after changing the original = %v, want modern recording refusal", err)
 	}
 }
+
+func TestModernRecordingAcceptedDroppedInputsNeedTheOwnerCount(t *testing.T) {
+	_, crate, _ := writeModernVerifyFixture(t,
+		`{"fn":"f","args":[1],"ok":2}`,
+		`{"fn":"f","args":[2],"ok":3}`,
+	)
+	path := filepath.Join(crate, recording.RecordedFromFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved["generated"] = 5
+	saved["dropped"] = 2
+	raw, err = json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	refused, present, err := verifyModernRecordingWith(crate, true, nil)
+	if err != nil || !present || refused.OK() {
+		t.Fatalf("dropped inputs without acceptance = %#v, present %v, err %v", refused, present, err)
+	}
+	if !strings.Contains(refused.Refusal(), "could not record 2 of the 5") {
+		t.Fatalf("dropped refusal = %q", refused.Refusal())
+	}
+	tooFew := uint64(1)
+	refused, _, err = verifyModernRecordingWith(crate, true, &tooFew)
+	if err != nil || refused.OK() {
+		t.Fatalf("one accepted input cleared two dropped = %#v, err %v", refused, err)
+	}
+	accepted := uint64(2)
+	verified, _, err := verifyModernRecordingWith(crate, true, &accepted)
+	if err != nil || !verified.OK() || verified.Dropped == nil || *verified.Dropped != 2 {
+		t.Fatalf("two accepted dropped inputs = %#v, err %v", verified, err)
+	}
+}

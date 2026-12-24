@@ -73,6 +73,12 @@ func TestLoadGateSettingsAcceptsBOMAndRejectsUnknownOrInvalidValues(t *testing.T
 		{"bad anneal mode", `{"anneal":"sometimes"}`, "anneal must be off, report or require"},
 		{"null document", `null`, "expected a JSON object"},
 		{"trailing document", `{"budgets":{}} {}`, "unexpected data"},
+		{"case-misspelled top field", `{"Budgets":{}}`, "unknown field"},
+		{"case-misspelled budget field", `{"budgets":{"slow":{"Max_MS":1}}}`, "unknown field"},
+		{"null budgets", `{"budgets":null}`, "must be a JSON object"},
+		{"null budget", `{"budgets":{"slow":null}}`, "must be a JSON object"},
+		{"null anneal", `{"anneal":null}`, "must be a string"},
+		{"null block flag", `{"block_stdlib_copies":null}`, "must be true or false"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeGateSettings(t, dir, tc.body)
@@ -420,5 +426,37 @@ func TestGateFailsAndAuditsUnreadableBudgetBench(t *testing.T) {
 	entry := gateAuditEntryForTest(t, crate)
 	if entry.Gate == nil || entry.Gate.Passed || !containsAuditName(entry.Gate.Failed, "budgets") {
 		t.Fatalf("failed gate audit = %+v, want budgets in failed checks", entry.Gate)
+	}
+}
+
+func TestGateBudgetsDoNotTimeFailingRowsAndCallClassTargetsExports(t *testing.T) {
+	dir := writeGateBudgetFixture(t, map[string]string{
+		"golang-anything.json": `{"exports":[{"name":"slow"}],"classes":[{"name":"Counter"}]}`,
+		"port.go":              "package port\n",
+	})
+	writeGateSettings(t, dir, `{"budgets":{"*":{"max_times_original":1.0}}}`)
+	stamp := newBenchStamp(dir)
+	if err := saveBenchResults(dir, stamp, []bench.Row{
+		{Name: "slow", OriginalNS: 1000, PortNS: 90_000, Failing: true},
+		{Name: "class Counter", OriginalNS: 1000, PortNS: 2500},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := checkGateBudgets(dir)
+	if got == nil || got.Passed {
+		t.Fatalf("over-budget class passed: %+v", got)
+	}
+	for _, want := range []string{
+		"1 export over budget (bench at " + stamp.At + ")",
+		"`Counter`: 2.50x the original's time, over 1x",
+		"`slow` (its cases do not match, so its time is not the port's)",
+		"make those exports faster",
+	} {
+		if !strings.Contains(got.Detail+" "+got.Fix, want) {
+			t.Fatalf("budget review = %+v, want %q", got, want)
+		}
+	}
+	if strings.Contains(got.Detail, "`slow`:") {
+		t.Fatalf("a failing benchmark row contributed a budget verdict: %q", got.Detail)
 	}
 }

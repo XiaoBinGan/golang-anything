@@ -123,3 +123,30 @@ func writeManifestSettings(t *testing.T, dir string, fields map[string]any) {
 	}
 	writeTestFile(t, filepath.Join(dir, ManifestFile), string(data))
 }
+
+func TestLooseningSerializesWithUpstreamFieldNames(t *testing.T) {
+	tolerance := 0.25
+	raw, err := json.Marshal(Loosening{
+		FloatTolerance: &tolerance, IgnoreKeyOrder: true, Messages: true,
+		UncheckedMessages: 2, ErrorsByOutcome: true, TextCompared: 3,
+		KnownDiffs: 4, KnownFailures: 5, Dropped: 6,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"float_tolerance", "ignore_key_order", "messages", "unchecked_messages",
+		"errors_by_outcome", "text_compared", "known_diffs", "known_failures", "dropped",
+	} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("Loosening JSON has no %q: %s", key, raw)
+		}
+	}
+	if _, ok := got["Language"]; ok {
+		t.Errorf("Loosening JSON leaked the internal language field: %s", raw)
+	}
+}

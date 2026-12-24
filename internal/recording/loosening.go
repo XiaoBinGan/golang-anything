@@ -15,17 +15,17 @@ import (
 // every verdict. Counting the recorded errors and the known-difference entries only reads
 // the crate's files, so a caller can print the policy before replaying anything.
 type Loosening struct {
-	FloatTolerance    *float64
-	IgnoreKeyOrder    bool
-	Messages          bool
-	UncheckedMessages int
-	ErrorsByOutcome   bool
-	TextCompared      int
-	Language          Language
+	FloatTolerance    *float64 `json:"float_tolerance"`
+	IgnoreKeyOrder    bool     `json:"ignore_key_order"`
+	Messages          bool     `json:"messages"`
+	UncheckedMessages int      `json:"unchecked_messages"`
+	ErrorsByOutcome   bool     `json:"errors_by_outcome,omitempty"`
+	TextCompared      int      `json:"text_compared,omitempty"`
+	Language          Language `json:"-"`
 	hasLanguage       bool
-	KnownDiffs        int
-	KnownFailures     int
-	Dropped           uint64
+	KnownDiffs        int    `json:"known_diffs"`
+	KnownFailures     int    `json:"known_failures,omitempty"`
+	Dropped           uint64 `json:"dropped"`
 }
 
 // manifestSettings is the part of rust-anything.json that changes how a recording is

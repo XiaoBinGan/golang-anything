@@ -84,6 +84,9 @@ func loadGateSettings(crateDir string) (*gateSettings, error) {
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, fmt.Errorf("reading %s: expected a JSON object", gateSettingsFile)
 	}
+	if err := validateGateSettingsJSON(trimmed); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", gateSettingsFile, err)
+	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.DisallowUnknownFields()
 	var settings gateSettings
@@ -129,6 +132,61 @@ func loadGateSettings(crateDir string) (*gateSettings, error) {
 	return &settings, nil
 }
 
+// validateGateSettingsJSON keeps Go's case-insensitive struct decoding from accepting a
+// misspelled field (`Budgets`, `Max_MS`) that upstream's serde rejects as unknown. It also
+// refuses explicit nulls where upstream expects an object, string or bool instead of silently
+// treating valid JSON null as the zero value.
+func validateGateSettingsJSON(raw []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&top); err != nil {
+		return err
+	}
+	allowed := map[string]bool{"budgets": true, "block_stdlib_copies": true, "anneal": true}
+	for name := range top {
+		if !allowed[name] {
+			return fmt.Errorf("json: unknown field %q", name)
+		}
+	}
+	if value, ok := top["budgets"]; ok {
+		trimmed := bytes.TrimSpace(value)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return fmt.Errorf("`budgets` must be a JSON object")
+		}
+		var budgets map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &budgets); err != nil {
+			return fmt.Errorf("`budgets` must be a JSON object: %w", err)
+		}
+		for name, rawBudget := range budgets {
+			trimmedBudget := bytes.TrimSpace(rawBudget)
+			if len(trimmedBudget) == 0 || trimmedBudget[0] != '{' {
+				return fmt.Errorf("the budget of `%s` must be a JSON object", name)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(trimmedBudget, &fields); err != nil {
+				return fmt.Errorf("the budget of `%s` must be a JSON object: %w", name, err)
+			}
+			for field := range fields {
+				if field != "max_times_original" && field != "max_ms" {
+					return fmt.Errorf("json: unknown field %q", field)
+				}
+			}
+		}
+	}
+	if value, ok := top["anneal"]; ok {
+		trimmed := bytes.TrimSpace(value)
+		if len(trimmed) == 0 || trimmed[0] != '"' {
+			return fmt.Errorf("`anneal` must be a string")
+		}
+	}
+	if value, ok := top["block_stdlib_copies"]; ok {
+		trimmed := string(bytes.TrimSpace(value))
+		if trimmed != "true" && trimmed != "false" {
+			return fmt.Errorf("`block_stdlib_copies` must be true or false")
+		}
+	}
+	return nil
+}
+
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 type budgetTarget struct {
@@ -136,13 +194,13 @@ type budgetTarget struct {
 	benchName string
 }
 
-// budgetTargets reads the function names a budget may name. Go manifests currently export
-// functions rather than classes, but an optional classes list is understood for the same
-// `class Name` benchmark rows upstream records.
-func budgetTargets(crateDir string) ([]budgetTarget, error) {
+// budgetTargets reads the function and class names a budget may name, plus upstream's report
+// noun: `function` for a function-only unit and `export` once classes are present. An optional
+// classes list is understood for the same `class Name` benchmark rows upstream records.
+func budgetTargets(crateDir string) ([]budgetTarget, string, error) {
 	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
 	if err != nil {
-		return nil, fmt.Errorf("reading golang-anything.json: %w", err)
+		return nil, "", fmt.Errorf("reading golang-anything.json: %w", err)
 	}
 	var manifest struct {
 		Exports []struct {
@@ -153,7 +211,7 @@ func budgetTargets(crateDir string) ([]budgetTarget, error) {
 		} `json:"classes"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, fmt.Errorf("reading golang-anything.json: %w", err)
+		return nil, "", fmt.Errorf("reading golang-anything.json: %w", err)
 	}
 	targets := make([]budgetTarget, 0, len(manifest.Exports)+len(manifest.Classes))
 	for _, export := range manifest.Exports {
@@ -162,7 +220,11 @@ func budgetTargets(crateDir string) ([]budgetTarget, error) {
 	for _, class := range manifest.Classes {
 		targets = append(targets, budgetTarget{name: class.Name, benchName: "class " + class.Name})
 	}
-	return targets, nil
+	kind := "function"
+	if len(manifest.Classes) > 0 {
+		kind = "export"
+	}
+	return targets, kind, nil
 }
 
 // savedGateBench is the benchmark rows and the port version they timed. The fields are flattened
@@ -286,7 +348,7 @@ func checkGateBudgets(crateDir string) *gateBudgetReview {
 	if settings == nil || len(settings.Budgets) == 0 {
 		return nil
 	}
-	targets, err := budgetTargets(crateDir)
+	targets, kind, err := budgetTargets(crateDir)
 	if err != nil {
 		return &gateBudgetReview{
 			Detail: err.Error(),
@@ -323,7 +385,7 @@ func checkGateBudgets(crateDir string) *gateBudgetReview {
 			),
 		}
 	}
-	return evaluateGateBudgets(settings, targets, *saved, benchPath)
+	return evaluateGateBudgets(settings, targets, *saved, benchPath, kind)
 }
 
 func unknownBudgetReview(settings *gateSettings, targets []budgetTarget) *gateBudgetReview {
@@ -356,7 +418,7 @@ func unknownBudgetReview(settings *gateSettings, targets []budgetTarget) *gateBu
 	}
 }
 
-func evaluateGateBudgets(settings *gateSettings, targets []budgetTarget, saved savedGateBench, benchPath string) *gateBudgetReview {
+func evaluateGateBudgets(settings *gateSettings, targets []budgetTarget, saved savedGateBench, benchPath, kind string) *gateBudgetReview {
 	var over, untimed []string
 	within := 0
 	for _, target := range targets {
@@ -372,6 +434,10 @@ func evaluateGateBudgets(settings *gateSettings, targets []budgetTarget, saved s
 			untimed = append(untimed, fmt.Sprintf("`%s` (bench has no time for it)", target.name))
 			continue
 		}
+		if row.Failing {
+			untimed = append(untimed, fmt.Sprintf("`%s` (its cases do not match, so its time is not the port's)", target.name))
+			continue
+		}
 		if !validBenchRow(row) {
 			untimed = append(untimed, fmt.Sprintf("`%s` (bench has no valid time for it)", target.name))
 			continue
@@ -385,10 +451,10 @@ func evaluateGateBudgets(settings *gateSettings, targets []budgetTarget, saved s
 	}
 	var detail string
 	if len(over) == 0 {
-		detail = fmt.Sprintf("%s within budget (bench at %s)", countBudgetTargets(within, "function"), saved.At)
+		detail = fmt.Sprintf("%s within budget (bench at %s)", countBudgetTargets(within, kind), saved.At)
 	} else {
 		detail = fmt.Sprintf("%s over budget (bench at %s):\n%s",
-			countBudgetTargets(len(over), "function"), saved.At, strings.Join(over, "\n"))
+			countBudgetTargets(len(over), kind), saved.At, strings.Join(over, "\n"))
 	}
 	if len(untimed) > 0 {
 		detail += "\nnot checked: " + strings.Join(untimed, ", ")
@@ -396,8 +462,8 @@ func evaluateGateBudgets(settings *gateSettings, targets []budgetTarget, saved s
 	review := &gateBudgetReview{Passed: len(over) == 0, Detail: detail}
 	if !review.Passed {
 		review.Fix = fmt.Sprintf(
-			"make those functions faster (`golang-anything profile` shows where the time goes), or raise their budgets in %s, then `golang-anything bench %s` and gate again",
-			gateSettingsFile, benchPath,
+			"make those %ss faster (`golang-anything profile` shows where the time goes), or raise their budgets in %s, then `golang-anything bench %s` and gate again",
+			kind, gateSettingsFile, benchPath,
 		)
 	}
 	return review

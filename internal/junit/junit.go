@@ -19,8 +19,18 @@ type testsuite struct {
 	Cases    []testcase `xml:"testcase"`
 }
 type testcase struct {
-	Name    string `xml:"name,attr"`
-	Failure string `xml:"failure,omitempty"`
+	Classname string `xml:"classname,attr,omitempty"`
+	Name      string `xml:"name,attr"`
+	Failure   string `xml:"failure,omitempty"`
+}
+
+// GateCheck is one already-decided gate check. The JUnit report copies the verdict; it never
+// reruns the gate or re-derives which cases failed.
+type GateCheck struct {
+	Name   string
+	Passed bool
+	Detail string
+	Fix    string
 }
 
 // FromDiff builds a suite with one testcase per function and failure messages for mismatches.
@@ -55,4 +65,27 @@ func FromDiff(out diff.Outcome) []byte {
 // Write writes a JUnit report for out to path.
 func Write(path string, out diff.Outcome) error {
 	return os.WriteFile(path, FromDiff(out), 0o644)
+}
+
+// FromGateChecks builds one testcase per gate check. A failed check's detail and fix are the
+// failure message, so CI shows the same advice the gate printed without rerunning it.
+func FromGateChecks(checks []GateCheck) []byte {
+	suite := testsuite{Name: "golang-anything gate", Tests: len(checks)}
+	for _, check := range checks {
+		tc := testcase{Classname: "golang-anything.gate", Name: check.Name}
+		if !check.Passed {
+			message := check.Detail
+			if check.Fix != "" {
+				if message != "" {
+					message += "\n"
+				}
+				message += "fix: " + check.Fix
+			}
+			tc.Failure = message
+			suite.Failures++
+		}
+		suite.Cases = append(suite.Cases, tc)
+	}
+	raw, _ := xml.MarshalIndent(suite, "", "  ")
+	return append([]byte(xml.Header), append(raw, '\n')...)
 }

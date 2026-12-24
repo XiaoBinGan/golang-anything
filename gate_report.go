@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -61,4 +62,49 @@ func gateChecksText(checks []audit.GateCheck, passed bool) string {
 		out.WriteString("Gate failed.\n")
 	}
 	return out.String()
+}
+
+// gateCheckEvent is one `gate --json-events` check line. The upstream stream carries only the
+// check's name, pass state and detail; the final result line carries the complete outcome.
+type gateCheckEvent struct {
+	Event  string `json:"event"`
+	Name   string `json:"name"`
+	Passed bool   `json:"passed"`
+	Detail string `json:"detail"`
+}
+
+// gateEventResult is the whole saved gate result with the `result` event discriminator. It is
+// flattened so its fields are the same as `gate --json`, not nested under a result key.
+type gateEventResult struct {
+	lastGateResult
+	Event string `json:"event"`
+}
+
+func printGateCheckEvent(check audit.GateCheck) error {
+	raw, err := json.Marshal(gateCheckEvent{
+		Event: "check", Name: check.Name, Passed: check.Passed, Detail: check.Detail,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	return nil
+}
+
+func printGateResultJSON(result lastGateResult) error {
+	raw, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	return nil
+}
+
+func printGateEventResult(result lastGateResult) error {
+	raw, err := json.Marshal(gateEventResult{lastGateResult: result, Event: "result"})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	return nil
 }

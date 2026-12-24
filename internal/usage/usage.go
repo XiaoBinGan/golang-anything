@@ -12,7 +12,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything scaffold --unit <id> <crate>       write port.go stubs, the driver and the manifest
   golang-anything synth    <crate>                   write port.go from the recorded cases: a decision table
   golang-anything diff     [--json] <crate>           compare the port against the recorded cases
-  golang-anything gate     [--json] [--junit-out FILE] [--accept-known-diffs N] [--accept-known-failures N] [--accept-smaller-recording] <crate>
+  golang-anything gate     [--json] [--junit-out FILE] [--json-events] [--accept-known-diffs N] [--accept-known-failures N] [--accept-dropped N] [--held-out-cases N] [--accept-smaller-recording] <crate>
                                                      diff, plus the checks that stop a half-done port
   golang-anything gate     --junit-from FILE         convert saved diff/gate JSON to JUnit XML on stdout
   golang-anything build    <crate>                   build the port and the stdio bridge into one binary

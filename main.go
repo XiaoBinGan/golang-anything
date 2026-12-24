@@ -242,7 +242,7 @@ func realMain() {
 // flagValueFlags are the flags in this file that take a value, so misplacedFlag can tell a flag's argument
 // from a path. Without this table `--unit src/a.ts --only f` looked misordered: src/a.ts is not a path.
 var flagValueFlags = map[string]bool{
-	"tolerance": true, "count": true, "heldout": true, "heldout-seed": true, "min-ms": true, "repeat": true,
+	"tolerance": true, "count": true, "heldout": true, "heldout-seed": true, "held-out-cases": true, "held-out-seed": true, "accept-dropped": true, "min-ms": true, "repeat": true,
 	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
 	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
 	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
@@ -897,7 +897,7 @@ func runDiff(args []string, gate bool) error {
 				flagName = flagName[:i]
 			}
 			switch flagName {
-			case "heldout", "heldout-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures", "accept-smaller-recording", "accept-missing-baseline":
+			case "heldout", "heldout-seed", "held-out-cases", "held-out-seed", "junit-from", "junit-out", "accept-known-diffs", "accept-known-failures", "accept-dropped", "accept-smaller-recording", "accept-missing-baseline", "json-events":
 				return fmt.Errorf("diff does not support --%s; held-out checks, known-difference and known-failure review, recording-shrink and missing-baseline acceptance and JUnit reports belong to gate", flagName)
 			}
 		}
@@ -905,24 +905,46 @@ func runDiff(args []string, gate bool) error {
 	var (
 		heldout                *int
 		heldoutSeed            *int64
+		heldoutCasesAlias      *int
+		heldoutSeedAlias       *int64
 		junitFrom              *string
 		junitOut               *string
 		acceptKnownDiffs       *int
 		acceptKnownFailures    *int
+		acceptDropped          *int64
 		acceptSmallerRecording *bool
 		acceptMissingBaseline  *string
+		jsonEvents             *bool
 	)
 	if gate {
 		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
 		heldoutSeed = fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
+		heldoutCasesAlias = fs.Int("held-out-cases", -1, "upstream spelling of --heldout; 0 turns the held-out check off")
+		heldoutSeedAlias = fs.Int64("held-out-seed", -1, "upstream spelling of --heldout-seed")
+		jsonEvents = fs.Bool("json-events", false, "print each check as one JSON line as soon as it is known, then a result line")
 		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
 		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
 		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
 		acceptKnownFailures = fs.Int("accept-known-failures", 0, "number of entries added to known-failures.txt since the last passing gate; every added case needs this")
+		acceptDropped = fs.Int64("accept-dropped", 0, "number of generated inputs `record` left out that the owner has reviewed")
 		acceptSmallerRecording = fs.Bool("accept-smaller-recording", false, "accept a recording with fewer cases than at the last passing gate")
 		acceptMissingBaseline = fs.String("accept-missing-baseline", "", "reason the tests baseline is gone although the last gate here passed")
 	}
 	parseInterspersedFlags(fs, args)
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if gate && visited["heldout"] && visited["held-out-cases"] {
+		return fmt.Errorf("gate: --heldout and --held-out-cases name the same option; use one")
+	}
+	if gate && visited["heldout-seed"] && visited["held-out-seed"] {
+		return fmt.Errorf("gate: --heldout-seed and --held-out-seed name the same option; use one")
+	}
+	if gate && visited["held-out-cases"] {
+		*heldout = *heldoutCasesAlias
+	}
+	if gate && visited["held-out-seed"] {
+		*heldoutSeed = *heldoutSeedAlias
+	}
 	if *profile != "host" && *profile != "android" {
 		return fmt.Errorf("%s: unknown --profile %q (host or android)", name, *profile)
 	}
@@ -950,6 +972,21 @@ func runDiff(args []string, gate bool) error {
 	if gate && *acceptKnownFailures < 0 {
 		return fmt.Errorf("gate: --accept-known-failures needs a count of 0 or more")
 	}
+	if gate && *acceptDropped < 0 {
+		return fmt.Errorf("gate: --accept-dropped needs a count of 0 or more")
+	}
+	if gate && *heldout < 0 {
+		return fmt.Errorf("gate: --heldout needs a count of 0 or more")
+	}
+	if gate && *heldoutSeed < 0 {
+		return fmt.Errorf("gate: --heldout-seed needs a seed of 0 or more")
+	}
+	if gate && *jsonEvents && *asJSON {
+		return fmt.Errorf("gate: --json and --json-events cannot be combined")
+	}
+	if gate && *heldout == 0 && (visited["heldout-seed"] || visited["held-out-seed"]) {
+		return fmt.Errorf("gate: --heldout-seed replays held-out inputs, and a zero held-out count turns them off: drop one")
+	}
 	missingBaselineSet := false
 	if gate {
 		fs.Visit(func(f *flag.Flag) {
@@ -968,21 +1005,29 @@ func runDiff(args []string, gate bool) error {
 		if *junitOut != "" {
 			return fmt.Errorf("gate: --junit-from and --junit-out cannot be combined")
 		}
+		for _, name := range []string{"json", "json-events", "history", "heldout", "heldout-seed", "held-out-cases", "held-out-seed", "accept-known-diffs", "accept-known-failures", "accept-dropped", "accept-smaller-recording", "accept-missing-baseline"} {
+			if visited[name] {
+				return fmt.Errorf("gate: --junit-from reads a saved result and cannot be combined with --%s", name)
+			}
+		}
 		raw, err := os.ReadFile(*junitFrom)
 		if err != nil {
 			return fmt.Errorf("gate: read --junit-from: %w", err)
 		}
-		var saved diff.Outcome
-		if err := json.Unmarshal(raw, &saved); err != nil {
-			return fmt.Errorf("gate: --junit-from %s is not diff/gate JSON: %w", *junitFrom, err)
+		xmlReport, _, err := gateJUnitFromJSON(raw)
+		if err != nil {
+			return fmt.Errorf("gate: --junit-from %s: %w", *junitFrom, err)
 		}
-		_, err = os.Stdout.Write(junit.FromDiff(saved))
+		_, err = os.Stdout.Write(xmlReport)
 		return err
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() > 1 || (fs.NArg() == 0 && !gate) {
 		return fmt.Errorf("%s takes one crate folder", name)
 	}
-	crate := fs.Arg(0)
+	crate := "."
+	if fs.NArg() == 1 {
+		crate = fs.Arg(0)
+	}
 	if *historyOut {
 		rep := knownfailures.GetHistoryReport(crate)
 		if *asJSON {
@@ -995,6 +1040,12 @@ func runDiff(args []string, gate bool) error {
 		}
 		fmt.Print(knownfailures.HistoryText(rep))
 		return nil
+	}
+	jsonEventsMode := gate && *jsonEvents
+	if jsonEventsMode {
+		// JSON events are a machine stream too: silence every human progress line, then emit
+		// each check and the complete result as JSON lines.
+		*asJSON = true
 	}
 	var known map[string]string
 	var knownIDs []string
@@ -1100,9 +1151,14 @@ func runDiff(args []string, gate bool) error {
 	// unchanged. Diff itself keeps its previous behavior; gate owns the recording policy.
 	var modernVerification *recording.Verification
 	hasModernRecording := false
+	var acceptDroppedCount *uint64
+	if gate && *acceptDropped > 0 {
+		value := uint64(*acceptDropped)
+		acceptDroppedCount = &value
+	}
 	if gate {
 		var modernErr error
-		modernVerification, hasModernRecording, modernErr = verifyModernRecording(crate, true)
+		modernVerification, hasModernRecording, modernErr = verifyModernRecordingWith(crate, true, acceptDroppedCount)
 		if modernErr != nil {
 			return fmt.Errorf("gate: recording: %w", modernErr)
 		}
@@ -1202,16 +1258,46 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	var auditHeldOut *audit.HeldOutCounts
+	sentEvents := 0
+	emitChecks := func() {
+		if !jsonEventsMode {
+			return
+		}
+		for ; sentEvents < len(auditChecks); sentEvents++ {
+			_ = printGateCheckEvent(auditChecks[sentEvents])
+		}
+	}
 	recordGate := func(passed bool) {
 		if !gate {
 			return
 		}
+		emitChecks()
 		outcome := gateAuditOutcome(out, auditChecks, auditHeldOut, auditNotes, passed)
-		if !*asJSON {
+		progress := gateProgressFor(crate, out)
+		result := saveLastGateOutcome(crate, outcome, progress)
+		if err := knownfailures.Append(crate, knownfailures.Run{
+			At:      time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+			Passing: progress.Passing, KnownFailing: progress.KnownFailing,
+			Failing: progress.Failing, Total: progress.Total, Passed: passed,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %s was not written: %v\n", knownfailures.History, err)
+		}
+		switch {
+		case jsonEventsMode:
+			_ = printGateEventResult(result)
+		case *asJSON:
+			_ = printGateResultJSON(result)
+		default:
+			fmt.Println(result.Comparison.Line())
+			if messages, ok := result.Comparison.MessagesLine(); ok {
+				fmt.Println(messages)
+			}
+			if result.Progress != nil {
+				fmt.Printf("progress: %s\n", result.Progress.Line())
+			}
 			fmt.Print(gateChecksText(auditChecks, passed))
 		}
 		audit.Gate(crate, outcome)
-		saveLastGateOutcome(crate, outcome)
 	}
 	if len(staleKnown) > 0 {
 		recordGate(false)
@@ -1231,11 +1317,6 @@ func runDiff(args []string, gate bool) error {
 	}
 	if *junitOut != "" {
 		if err := junit.Write(*junitOut, out); err != nil {
-			return err
-		}
-	}
-	if *asJSON {
-		if err := printDiffJSON(out); err != nil {
 			return err
 		}
 	}
@@ -1327,6 +1408,7 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
+	emitChecks()
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
 	if !*asJSON {
@@ -1461,6 +1543,7 @@ func runDiff(args []string, gate bool) error {
 		sort.Strings(allError)
 		fmt.Printf("note: every recorded case for %s raised, so the port only has to repeat that answer — see `cases.jsonl`\n", strings.Join(allError, ", "))
 	}
+	emitChecks()
 	// Held-out check: recorded cases prove what was recorded; this asks the original and the port fresh calls
 	// from a new seed. A port that memorised the table fails here — and a language with no fresh-input runner
 	// says it was skipped rather than claiming it ran.
@@ -1547,6 +1630,14 @@ func runDiff(args []string, gate bool) error {
 		if !*asJSON {
 			fmt.Printf("recording: %s\n", verdict)
 		}
+		if modernVerification.Dropped != nil && *modernVerification.Dropped > 0 &&
+			acceptDroppedCount != nil && *acceptDroppedCount >= *modernVerification.Dropped {
+			note := fmt.Sprintf("record could not record %d generated cases: accepted with --accept-dropped", *modernVerification.Dropped)
+			auditNotes = append(auditNotes, note)
+			if !*asJSON {
+				fmt.Printf("note: %s\n", note)
+			}
+		}
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: true})
 	}
 	if err := checkCoverageFresh(crate); err != nil {
@@ -1629,6 +1720,7 @@ func runDiff(args []string, gate bool) error {
 		recordGate(false)
 		return fmt.Errorf("gate: tests: %s", testsReview.Detail)
 	}
+	emitChecks()
 	// Counting tests catches a deleted test; it says nothing about the tests that remain. Run
 	// them so a port with a failing assertion cannot pass gate with an unchanged test count.
 	goTestReview := checkGateGoTest(crate)
@@ -1654,13 +1746,6 @@ func runDiff(args []string, gate bool) error {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
 	}
 	recordGate(true)
-	if err := knownfailures.Append(crate, knownfailures.Run{
-		At:      time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		Passing: out.Matched + out.KnownFailing, KnownFailing: out.KnownFailing,
-		Failing: out.Cases - out.Matched - out.KnownFailing, Total: out.Cases, Passed: true,
-	}); err != nil {
-		return fmt.Errorf("gate: recording history: %w", err)
-	}
 	return nil
 }
 
