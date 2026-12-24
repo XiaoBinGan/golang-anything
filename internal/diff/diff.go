@@ -107,7 +107,7 @@ func Run(opts Options) (Outcome, error) {
 	}
 	usedKnown := make([]bool, len(knownEntries))
 	for _, want := range recorded {
-		if want.Err != "" {
+		if Raised(want) {
 			out.ErrorCases[want.Fn]++
 		}
 		out.PerFn[want.Fn]++
@@ -152,6 +152,11 @@ func Run(opts Options) (Outcome, error) {
 	}
 	return out, nil
 }
+
+// Raised reports whether a recorded case's answer is a failure: an error or a panic. Upstream's
+// error_paths::recorded_errors counts both keys, so a recorded panic proves its error path was
+// reached just as a recorded error does.
+func Raised(c cases.Case) bool { return c.Err != "" || c.Panic != "" }
 
 // CallKey identifies one call: the function and its arguments, as JSON.
 //

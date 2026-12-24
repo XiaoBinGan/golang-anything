@@ -1146,7 +1146,8 @@ func runDiff(args []string, gate bool) error {
 		panicCheck.Detail = fmt.Sprintf("%d recorded case(s) made the port panic", checks.Panicked)
 		panicCheck.Fix = "fix the panicking code paths, then gate again"
 	}
-	auditChecks = append(auditChecks, apiCheck, coverageCheck, errorCheck, panicCheck)
+	staticPanics := staticPanicCheck(crate, throws, out)
+	auditChecks = append(auditChecks, apiCheck, coverageCheck, errorCheck, panicCheck, staticPanics)
 	// More than a tenth of the cases accepted as known differences is a different port, not an
 	// intended change. Entries added since the last passing gate need review even when their
 	// share stays small: replacing an accepted call must not inherit the earlier decision.
@@ -1213,6 +1214,9 @@ func runDiff(args []string, gate bool) error {
 	}
 	if knownFailuresReview != nil && !knownFailuresReview.Passed {
 		reasons = append(reasons, "known failures: "+knownFailuresReview.failureLine())
+	}
+	if !staticPanics.Passed {
+		reasons = append(reasons, "static panics: "+staticPanics.Detail)
 	}
 	if len(reasons) > 0 {
 		recordGate(false)

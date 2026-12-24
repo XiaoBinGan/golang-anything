@@ -51,3 +51,19 @@ func TestSameTreatsNaNAsAgreement(t *testing.T) {
 	}
 	_ = math.NaN()
 }
+
+func TestRaisedCountsErrorsAndPanics(t *testing.T) {
+	for _, c := range []cases.Case{
+		{Fn: "f", Err: "RangeError: zero"},
+		{Fn: "f", Panic: "panic: nil map"},
+	} {
+		if !Raised(c) {
+			t.Errorf("failure not counted: %+v", c)
+		}
+	}
+	for _, c := range []cases.Case{{Fn: "f", Ok: 1}, {Fn: "f", Skip: "too large"}} {
+		if Raised(c) {
+			t.Errorf("answer counted as a failure: %+v", c)
+		}
+	}
+}

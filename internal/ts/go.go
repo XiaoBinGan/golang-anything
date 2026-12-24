@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -163,6 +164,61 @@ func goFn(fset *token.FileSet, fn *ast.FuncDecl, named map[string]string, struct
 		// call with no answer value.
 		out.Returns = ""
 	}
+	if out.Blocked == "" {
+		out.ThrowLines = goThrowLines(fset, fn)
+	}
+	return out
+}
+
+// goThrowLines follows upstream error_paths::raise_lines for Go: a function whose trailing result is
+// the predeclared error has an error path. Its explicit sites are errors.New, fmt.Errorf and a
+// return that carries the identifier `err`; a function that returns an error without naming a site
+// still has the signature as its path, the way upstream falls back to the start of the body.
+func goThrowLines(fset *token.FileSet, fn *ast.FuncDecl) []int {
+	if fn.Body == nil {
+		return nil
+	}
+	results := goResultTypes(fn.Type.Results)
+	if len(results) == 0 || !goIsErrorType(results[len(results)-1]) {
+		return nil
+	}
+	lines := map[int]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel == nil {
+				return true
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if (pkg.Name == "errors" && sel.Sel.Name == "New") || (pkg.Name == "fmt" && sel.Sel.Name == "Errorf") {
+				lines[fset.Position(x.Pos()).Line] = true
+			}
+		case *ast.ReturnStmt:
+			// Upstream matches `return [^\n]*\berr\b`; any `err` identifier in the result list is
+			// that site, including one passed to a wrapper.
+			for _, r := range x.Results {
+				ast.Inspect(r, func(inner ast.Node) bool {
+					if id, ok := inner.(*ast.Ident); ok && id.Name == "err" {
+						lines[fset.Position(x.Pos()).Line] = true
+					}
+					return true
+				})
+			}
+		}
+		return true
+	})
+	if len(lines) == 0 {
+		lines[fset.Position(fn.Pos()).Line] = true
+	}
+	out := make([]int, 0, len(lines))
+	for line := range lines {
+		out = append(out, line)
+	}
+	sort.Ints(out)
 	return out
 }
 
