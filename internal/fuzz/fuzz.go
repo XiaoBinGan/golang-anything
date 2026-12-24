@@ -6,6 +6,7 @@
 package fuzz
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -939,7 +940,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 		if err := os.WriteFile(origOut, raw, 0o644); err != nil {
 			return nil, err
 		}
-		return cases.Read(origOut)
+		return readObservedCases(origOut)
 	}
 	first, err := observe()
 	if err != nil {
@@ -1409,6 +1410,35 @@ func parseGenerator(raw []byte) ([]cases.Case, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("fuzz --generator produced no calls")
+	}
+	return out, nil
+}
+
+// readObservedCases reads an original runner's JSONL output. Unlike recorded cases,
+// an observed line may carry skip when the original ran out of time; skip is not a
+// field in the strict recording allow-list.
+func readObservedCases(path string) ([]cases.Case, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	var out []cases.Case
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var c cases.Case
+		if err := json.Unmarshal(line, &c); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		out = append(out, c)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return out, nil
 }

@@ -1609,7 +1609,7 @@ printf '{not json\n' > "$NEG/qa-docs-badcases/cases.jsonl"
 "$GO" docs brief "$NEG/qa-docs-badcases" >"$NEG/qa-docs-badcases.out" 2>&1
 docs_rc=$?
 if [ "$docs_rc" -eq 0 ]; then
-  expect_text "content: docs brief treats malformed cases as no cases (BLIND: exits 0)" "$NEG/qa-docs-badcases.out" "Cases: 0 (0 errors)"
+  expect_text "content: docs brief reports malformed cases" "$NEG/qa-docs-badcases.out" "recording: cases.jsonl could not be read:"
 else
   printf 'FAIL  docs brief failed on malformed cases (the BLIND control expected the current exit-0 behavior): %s\n' "$(head -1 "$NEG/qa-docs-badcases.out")"
   failures=$((failures + 1))
