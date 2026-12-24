@@ -40,8 +40,9 @@ func nextCaptureRunID() string {
 	return fmt.Sprintf("%d-%d", os.Getpid(), captureRunSeq.Add(1))
 }
 
-// CaptureOptions is one `record --from-tests` capture. Only Go package units are covered in this
-// bounded port; the parser, overlay and sampling are shared by every caller.
+// CaptureOptions is one `record --from-tests` capture. Go package units run under a build overlay;
+// Python module units run under a sitecustomize hook. The per-run file and sampling are shared by
+// both.
 type CaptureOptions struct {
 	CrateDir string
 	Unit     analyze.Unit
@@ -105,17 +106,23 @@ func captureMaxBytes(opts CaptureOptions) int64 {
 	return defaultCaptureMaxBytes
 }
 
-// CaptureFromTests runs the original's Go test command under a build overlay that calls the unit's
-// exported package functions. It writes the sampled calls to a per-run file and returns that path;
-// source files are never edited. A failing test command is a successful capture with TestsPassed
-// false, because the calls made before the failure are still evidence.
+// CaptureFromTests runs the original's test command under an instrumentation that calls the unit's
+// exported functions: a Go build overlay for Go packages and an import hook for Python modules. It
+// writes the sampled calls to a per-run file and returns that path; source files are never edited.
+// A failing test command is a successful capture with TestsPassed false, because the calls made
+// before the failure are still evidence.
 func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 	var out Capture
 	if len(opts.Command) == 0 {
 		return out, fmt.Errorf("--from-tests needs the test command after `--`, e.g. `-- go test ./...`")
 	}
-	if len(opts.Unit.Files) == 0 || !strings.EqualFold(filepath.Ext(opts.Unit.Files[0]), ".go") {
-		return out, fmt.Errorf("--from-tests captures Go package test suites in this build; unit %q is not a Go package", opts.Unit.ID)
+	if len(opts.Unit.Files) == 0 {
+		return out, fmt.Errorf("--from-tests captures Go package and Python module test suites in this build; unit %q is not a Go package or Python module", opts.Unit.ID)
+	}
+	ext := strings.ToLower(filepath.Ext(opts.Unit.Files[0]))
+	isGo, isPython := ext == ".go", ext == ".py"
+	if !isGo && !isPython {
+		return out, fmt.Errorf("--from-tests captures Go package and Python module test suites in this build; unit %q is not a Go package or Python module", opts.Unit.ID)
 	}
 	crateDir, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
@@ -134,9 +141,22 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 	defer os.Remove(rawPath)
 	defer os.RemoveAll(hookDir)
 
-	plan, err := prepareGoCapture(opts.Unit, root, hookDir)
-	if err != nil {
-		return out, err
+	var names map[string]bool
+	var skipped []string
+	var overlay string
+	var pyPlan *pythonCapturePlan
+	if isGo {
+		plan, err := prepareGoCapture(opts.Unit, root, hookDir)
+		if err != nil {
+			return out, err
+		}
+		names, skipped, overlay = plan.names, plan.skipped, plan.overlay
+	} else {
+		pyPlan, err = preparePythonCapture(opts.Unit, root, hookDir)
+		if err != nil {
+			return out, err
+		}
+		names = pyPlan.names
 	}
 	maxBytes := captureMaxBytes(opts)
 	output := opts.Output
@@ -160,15 +180,30 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		"CI=1",
 		"PWD="+root,
 	)
-	if plan.overlay != "" {
-		if strings.ContainsAny(plan.overlay, " \t\r\n") {
-			return out, fmt.Errorf("Go capture passes its overlay in GOFLAGS, which cannot hold a path with a space: %s", plan.overlay)
+	if overlay != "" {
+		if strings.ContainsAny(overlay, " \t\r\n") {
+			return out, fmt.Errorf("Go capture passes its overlay in GOFLAGS, which cannot hold a path with a space: %s", overlay)
 		}
-		flags := "-overlay=" + plan.overlay + " -count=1"
+		flags := "-overlay=" + overlay + " -count=1"
 		if rest := strings.TrimSpace(os.Getenv("GOFLAGS")); rest != "" {
 			flags = rest + " " + flags
 		}
 		env = append(env, "GOFLAGS="+flags)
+	}
+	if isPython && len(pyPlan.names) > 0 {
+		hookPath, err := filepath.Abs(filepath.Dir(pyPlan.hook))
+		if err != nil {
+			return out, err
+		}
+		pythonPath := hookPath
+		if rest := os.Getenv("PYTHONPATH"); rest != "" {
+			pythonPath += string(os.PathListSeparator) + rest
+		}
+		env = append(env,
+			"PYTHONPATH="+pythonPath,
+			"PYTHONDONTWRITEBYTECODE=1",
+			"GOLANG_ANYTHING_CAPTURE_FUNCS="+pyPlan.want,
+		)
 	}
 	cmd.Env = env
 	runErr := cmd.Run()
@@ -184,7 +219,7 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		}
 	}
 
-	text, perFunction, capped, err := sampleCapturedCalls(rawPath, plan.names, maxBytes)
+	text, perFunction, capped, err := sampleCapturedCalls(rawPath, names, maxBytes)
 	if err != nil {
 		return out, err
 	}
@@ -194,7 +229,7 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 	return Capture{
 		Inputs:         inputsPath,
 		PerFunction:    perFunction,
-		Skipped:        plan.skipped,
+		Skipped:        skipped,
 		TestsPassed:    testsPassed,
 		StoppedAtBytes: capped,
 	}, nil

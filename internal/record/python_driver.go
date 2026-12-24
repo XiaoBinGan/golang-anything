@@ -61,12 +61,12 @@ def plan_calls(plan, only):
         path = entry.get('path', name) if isinstance(entry, dict) else name
         positions = [values_for(t) for t in types]
         if not types:
-            calls.append((name, path, []))
+            calls.append((name, path, [], {}, None))
             continue
         # paired walk: every value at every position, tables stepping together
         longest = max(len(p) for p in positions)
         for i in range(longest):
-            calls.append((name, path, [positions[j][i % len(positions[j])] for j in range(len(positions))]))
+            calls.append((name, path, [positions[j][i % len(positions[j])] for j in range(len(positions))], {}, None))
         # bounded cross product over the first few values of each position
         # Every position, not only the first few: with four or more parameters a bug that needs the last
         # one would never be reached, and ` + "`" + `divide(a, b)` + "`" + ` with b == 0 is exactly that case.
@@ -76,7 +76,7 @@ def plan_calls(plan, only):
             for column in head:
                 stack = [prefix + [v] for prefix in stack for v in column]
             for args in stack:
-                calls.append((name, path, args))
+                calls.append((name, path, args, {}, None))
         elif head:
             # More positions than the bounded product covers: pair the cheap value at one position with
             # every value at the others, so each position is exercised against a plain argument.
@@ -84,7 +84,7 @@ def plan_calls(plan, only):
                 for value in positions[j]:
                     args = [p[0] for p in positions]
                     args[j] = value
-                    calls.append((name, path, args))
+                    calls.append((name, path, args, {}, None))
     return calls
 
 
@@ -152,11 +152,11 @@ def main():
                 if not line:
                     continue
                 case = json.loads(line)
-                calls.append((case.get('fn', ''), case.get('fn', ''), case.get('args', [])))
+                calls.append((case.get('fn', ''), case.get('fn', ''), case.get('args', []), case.get('kwargs') or {}, case.get('from')))
 
     written = 0
     with open(out_path, 'w') as out:
-        for index, (name, path, args) in enumerate(calls):
+        for index, (name, path, args, kwargs, origin) in enumerate(calls):
             fn = module
             for part in path.split('.'):
                 fn = getattr(fn, part, None)
@@ -167,8 +167,10 @@ def main():
             if PIN_CASE:
                 PIN_CASE(index)
             case = {'fn': name, 'args': [mark(a) for a in args]}
+            if origin is not None:
+                case['from'] = origin
             try:
-                answer = fn(*args)
+                answer = fn(*args, **kwargs)
                 marked = mark(answer)
                 size = len(json.dumps(marked))
                 if size > MAX_BYTES:
