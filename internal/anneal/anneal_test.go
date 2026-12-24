@@ -442,3 +442,126 @@ func TestLimitsAreBounded(t *testing.T) {
 		t.Fatalf("bounded stderr = %q (len %d)", got.Detail, len([]rune(got.Detail)))
 	}
 }
+
+func TestReportAttachesProvenClaimFromProof(t *testing.T) {
+	check := Report(
+		Outcome{Status: Verified, Detail: "verified (crate_verified); receipt in " + Receipt},
+		ModeReport, t.TempDir(), true, UpstreamEnv,
+	)
+	if check.Outcome != ClaimPassed || check.Reason != "" || len(check.Claims) != 1 {
+		t.Fatalf("verified check = %+v", check)
+	}
+	claim := check.Claims[0]
+	if claim.ID() != Name || claim.Against() != AgainstSpec || claim.Outcome() != ClaimPassed ||
+		claim.Level() != LevelProven || claim.Tool() != "cargo-anneal" || claim.Reason() != "" {
+		t.Fatalf("proven claim = %+v", claim)
+	}
+	if claim.Scope() != "the whole crate, against its own spec" {
+		t.Fatalf("proven scope = %q", claim.Scope())
+	}
+	if want := []string{"spec:" + Request, "program-named-by:" + UpstreamEnv}; !reflect.DeepEqual(claim.Assumptions(), want) {
+		t.Fatalf("proven assumptions = %q, want %q", claim.Assumptions(), want)
+	}
+	assumptions := claim.Assumptions()
+	assumptions[0] = "changed"
+	if claim.Assumptions()[0] != "spec:"+Request {
+		t.Fatal("claim assumptions expose the stored slice")
+	}
+}
+
+func TestReportClaimsStayUnknownUnlessProven(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name       string
+		outcome    Outcome
+		reason     string
+		report     ClaimOutcome
+		required   ClaimOutcome
+		wantReason string
+	}{
+		{"unsupported", Outcome{Status: Unsupported, Detail: "f: type"}, "Anneal does not support this code", ClaimUnsupported, ClaimFailed, "refuses this code"},
+		{"failed", Outcome{Status: Failed, Detail: "proof_failed in phase `audit`: x"}, "Anneal did not accept it", ClaimWarning, ClaimFailed, "fix the code"},
+		{"not run", Outcome{Status: NotRun, Detail: "exit 2"}, "Anneal could not run", ClaimNotRun, ClaimFailed, "cargo anneal setup"},
+		{"unknown", Outcome{Status: Status("other"), Detail: "x"}, "Anneal could not run", ClaimNotRun, ClaimFailed, "cargo anneal setup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := Report(tc.outcome, ModeReport, dir, false)
+			claim := check.Claims[0]
+			if check.Outcome != tc.report || check.Reason != tc.reason || claim.Outcome() != tc.report ||
+				claim.Level() != LevelUnknown || claim.Against() != AgainstSpec || claim.Reason() != tc.reason ||
+				claim.Scope() != "what Anneal checks of the `unsafe` code" || claim.Tool() != "" {
+				t.Fatalf("warning claim = %+v", claim)
+			}
+			check = Report(tc.outcome, ModeRequire, dir, false)
+			claim = check.Claims[0]
+			if check.Outcome != tc.required || claim.Outcome() != tc.report || claim.Level() != LevelUnknown ||
+				!strings.Contains(check.Fix, tc.wantReason) {
+				t.Fatalf("required claim = %+v, fix=%q", claim, check.Fix)
+			}
+		})
+	}
+}
+
+func TestClaimConstructorsAndNilProofAreBounded(t *testing.T) {
+	claim := ProvenClaim("x", nil)
+	if claim.Level() != LevelProven || claim.Scope() != "" || claim.Tool() != "" || len(claim.Assumptions()) != 0 {
+		t.Fatalf("nil proof claim = %+v", claim)
+	}
+	for _, claim := range []Claim{
+		UnsupportedClaim("x", AgainstSpec, "scope", "why"),
+		WarningClaim("x", AgainstSpec, "scope", "why"),
+		NotRunClaim("x", AgainstSpec, "scope", "why"),
+	} {
+		if claim.Level() != LevelUnknown || claim.Reason() != "why" || claim.Scope() != "scope" || claim.Outcome() == ClaimPassed {
+			t.Fatalf("unknown claim = %+v", claim)
+		}
+	}
+}
+
+func TestReadReceiptIsBoundedValidUTF8JSON(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "receipt.json")
+	base := `{"status":"selected_unit_verified"}`
+	write := func(raw []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	atLimit := base + strings.Repeat(" ", maxReceipt-len(base))
+	write([]byte(atLimit))
+	if got := readReceipt(path); got["status"] != "selected_unit_verified" {
+		t.Fatalf("receipt at the limit = %#v", got)
+	}
+	overLimit := base + strings.Repeat(" ", maxReceipt+1-len(base))
+	write([]byte(overLimit))
+	if got := readReceipt(path); got != nil {
+		t.Fatalf("receipt over the limit = %#v, want nil", got)
+	}
+	write([]byte("{\"status\":\"\xff\"}"))
+	if got := readReceipt(path); got != nil {
+		t.Fatalf("receipt with invalid UTF-8 = %#v, want nil", got)
+	}
+}
+
+func TestReceiptKeepsEmptyPhaseAndEmptyHintDistinctFromMissing(t *testing.T) {
+	receipt := map[string]any{
+		"status": "proof_failed",
+		"phase":  "",
+		"detail": "type mismatch",
+		"hint":   "",
+	}
+	got := Classify(1, receipt, "")
+	want := Outcome{Status: Failed, Detail: "proof_failed in phase ``: type mismatch\nhint: "}
+	if got != want {
+		t.Fatalf("empty phase/hint = %+v, want %+v", got, want)
+	}
+	got = Classify(1, map[string]any{"status": "proof_failed", "detail": "type mismatch"}, "")
+	want = Outcome{Status: Failed, Detail: "proof_failed in phase `?`: type mismatch"}
+	if got != want {
+		t.Fatalf("missing phase/hint = %+v, want %+v", got, want)
+	}
+	if got := Errors(map[string]any{"detail": "x", "hint": 3}); got != "x" {
+		t.Fatalf("non-string hint = %q", got)
+	}
+}

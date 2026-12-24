@@ -12,10 +12,13 @@ import (
 	"strings"
 )
 
-// CountUnsafe counts the port's kept uses of package unsafe in non-test, non-generated Go
-// files. A use counts as kept when the contiguous // comment block immediately above its line
-// contains SAFETY:, the same rule upstream applies to Rust unsafe. It returns that count and
-// the positions of unexplained uses, both sorted for a reproducible gate note.
+// CountUnsafe counts the port's kept uses of package unsafe in non-generated Go files,
+// including tests, vendor and ignored or hidden folders. Upstream walks every crate file and
+// leaves only build output, VCS and dependency caches out, so those directories must not hide
+// an unsafe use from the guard. A use counts as kept when the contiguous // comment block
+// immediately above its line contains SAFETY:, the same rule upstream applies to Rust unsafe.
+// It returns that count and the positions of unexplained uses, both sorted for a reproducible
+// gate note.
 func CountUnsafe(crateDir string) (int, []string) {
 	var files []string
 	_ = filepath.WalkDir(crateDir, func(path string, entry fs.DirEntry, err error) error {
@@ -25,14 +28,15 @@ func CountUnsafe(crateDir string) (int, []string) {
 		if entry.IsDir() {
 			if path != crateDir {
 				name := entry.Name()
-				if name == ".git" || name == ".hg" || name == ".svn" || name == "node_modules" || name == "vendor" || name == "_testdata" || strings.HasPrefix(name, ".") {
+				// Upstream's walk_rs skips only build output, VCS and dependency caches;
+				// .gitignore and hidden folders must not hide an unsafe use from the guard.
+				if name == ".git" || name == ".hg" || name == ".svn" || name == "node_modules" || name == "target" {
 					return filepath.SkipDir
 				}
 			}
 			return nil
 		}
-		name := entry.Name()
-		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(entry.Name(), ".go") {
 			files = append(files, path)
 		}
 		return nil

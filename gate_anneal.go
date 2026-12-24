@@ -16,6 +16,10 @@ type gateAnnealReview struct {
 	Detail       string
 	Fix          string
 	OwnerOptions string
+	Reason       string
+	Outcome      anneal.ClaimOutcome
+	Proof        *anneal.Proof
+	Claims       []anneal.Claim
 }
 
 func (r *gateAnnealReview) failureLine() string {
@@ -67,6 +71,10 @@ func checkGateAnneal(crateDir string) (note string, review *gateAnnealReview) {
 			Detail:       check.Detail,
 			Fix:          check.Fix,
 			OwnerOptions: check.OwnerOptions,
+			Reason:       check.Reason,
+			Outcome:      check.Outcome,
+			Proof:        check.Proof,
+			Claims:       append([]anneal.Claim(nil), check.Claims...),
 		}
 	}
 	return note, review

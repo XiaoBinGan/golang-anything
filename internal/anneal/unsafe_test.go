@@ -59,6 +59,18 @@ var _ = unsafe.Pointer(nil)
 import "unsafe"
 var _ = unsafe.Pointer(nil)
 `)
+	writeTestFile(t, dir, ".git/hooks.go", `package hooks
+import "unsafe"
+var _ = unsafe.Pointer(nil)
+`)
+	writeTestFile(t, dir, "node_modules/dep/dep.go", `package dep
+import "unsafe"
+var _ = unsafe.Pointer(nil)
+`)
+	writeTestFile(t, dir, "target/build.go", `package build
+import "unsafe"
+var _ = unsafe.Pointer(nil)
+`)
 	writeTestFile(t, dir, "_testdata/fixture.go", `package fixture
 import "unsafe"
 var _ = unsafe.Pointer(nil)
@@ -75,7 +87,13 @@ var _ = Pointer(nil)
 	if explained != 3 {
 		t.Fatalf("explained = %d, want 3 (unexplained=%q)", explained, unexplained)
 	}
-	want := []string{"port.go:8"}
+	want := []string{
+		".cache/cached.go:3",
+		"_testdata/fixture.go:3",
+		"port.go:8",
+		"port_test.go:3",
+		"vendor/dep/dep.go:3",
+	}
 	if !reflect.DeepEqual(unexplained, want) {
 		t.Fatalf("unexplained = %q, want %q", unexplained, want)
 	}

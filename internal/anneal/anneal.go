@@ -173,6 +173,12 @@ type GateCheck struct {
 	Fix          string
 	OwnerOptions string
 	Proof        *Proof
+	// Reason names why a check did not settle its claim, as upstream's Check::reason does.
+	Reason string
+	// Outcome is the reporting outcome: passed, failed, unsupported, warning or not_run.
+	Outcome ClaimOutcome
+	// Claims carries the evidence behind the check. Anneal attaches exactly one claim.
+	Claims []Claim
 }
 
 // Check resolves the program from the environment and installed PATH, then checks the crate.
@@ -193,9 +199,10 @@ func CheckWith(crateDir string, allowedUnsafe int, mode Mode, program *Program, 
 	skipped := func(why, next string) *GateCheck {
 		if mode == ModeRequire {
 			return &GateCheck{
-				Passed: false,
-				Detail: fmt.Sprintf("%s requires Anneal, and %s", Settings, why),
-				Fix:    next,
+				Passed:  false,
+				Detail:  fmt.Sprintf("%s requires Anneal, and %s", Settings, why),
+				Fix:     next,
+				Outcome: ClaimFailed,
 			}
 		}
 		*notes = append(*notes, fmt.Sprintf(
@@ -310,8 +317,8 @@ func Classify(code int, receipt map[string]any, stderr string) Outcome {
 	case status == "unsupported":
 		return Outcome{Status: Unsupported, Detail: Errors(receipt)}
 	case status == "proof_failed" || status == "compiler_failed":
-		phase, _ := receipt["phase"].(string)
-		if phase == "" {
+		phase, ok := receipt["phase"].(string)
+		if !ok {
 			phase = "?"
 		}
 		return Outcome{Status: Failed, Detail: fmt.Sprintf("%s in phase `%s`: %s", status, phase, Errors(receipt))}
@@ -381,7 +388,7 @@ func Errors(receipt map[string]any) string {
 		lines = lines[:3]
 		lines = append(lines, fmt.Sprintf("%s, listed in %s", Count(total-3, "more error"), Receipt))
 	}
-	if hint, _ := receipt["hint"].(string); hint != "" {
+	if hint, ok := receipt["hint"].(string); ok {
 		lines = append(lines, "hint: "+firstLine(hint))
 	}
 	if len(lines) == 0 {
@@ -402,39 +409,60 @@ func firstLine(text string) string {
 // Report renders the outcome as a gate check and the fix or owner choice that clears it.
 // namedBy is optional; an empty value names the Go override variable in the proof assumptions.
 func Report(outcome Outcome, mode Mode, crateDir string, replaced bool, namedBy ...string) *GateCheck {
+	const scope = "what Anneal checks of the `unsafe` code"
 	rerun := fmt.Sprintf("run `cargo anneal verify --request %s` in %s to see the whole result", Request, app.CLIPath(crateDir))
 	env := ProgramEnv
 	if len(namedBy) > 0 && namedBy[0] != "" {
 		env = namedBy[0]
 	}
 	var check *GateCheck
-	var fix, owner string
+	var fix, owner, reason string
+	var claim Claim
 	switch outcome.Status {
 	case Verified:
 		proof := NewProof(strings.Contains(outcome.Detail, "(crate_verified)"), replaced, env)
-		return &GateCheck{Passed: true, Detail: outcome.Detail, Proof: proof}
+		claim = ProvenClaim(Name, proof)
+		return &GateCheck{
+			Passed:  true,
+			Detail:  outcome.Detail,
+			Proof:   proof,
+			Outcome: ClaimPassed,
+			Claims:  []Claim{claim},
+		}
 	case Unsupported:
+		reason = "Anneal does not support this code"
 		check = &GateCheck{Passed: true, Detail: "warning: not supported for this code: " + outcome.Detail}
+		claim = UnsupportedClaim(Name, AgainstSpec, scope, reason)
 		fix = fmt.Sprintf("Anneal refuses this code today: verify only the functions it supports in %s", Request)
 		owner = fmt.Sprintf("drop `\"anneal\": \"require\"` from %s", Settings)
 	case Failed:
+		reason = "Anneal did not accept it"
 		check = &GateCheck{Passed: true, Detail: "warning: failed: " + outcome.Detail}
+		claim = WarningClaim(Name, AgainstSpec, scope, reason)
 		fix = rerun + "; fix the code, the spec or the proof"
 	case NotRun:
+		reason = "Anneal could not run"
 		check = &GateCheck{Passed: true, Skipped: true, Detail: "warning: could not run: " + outcome.Detail}
+		claim = NotRunClaim(Name, AgainstSpec, scope, reason)
 		fix = "run `cargo anneal setup`, then " + rerun
 	default:
+		reason = "Anneal could not run"
 		check = &GateCheck{Passed: true, Skipped: true, Detail: "warning: could not run: unknown anneal outcome"}
+		claim = NotRunClaim(Name, AgainstSpec, scope, reason)
 		fix = "run `cargo anneal setup`, then " + rerun
 	}
+	check.Reason = reason
+	check.Claims = []Claim{claim}
 	if mode == ModeRequire {
 		check.Passed = false
 		check.Skipped = false
 		check.Detail = strings.TrimPrefix(check.Detail, "warning: ")
 		check.Fix = fix
 		check.OwnerOptions = owner
+		check.Outcome = ClaimFailed
 	} else {
 		check.Fix = ""
+		check.Outcome = claim.Outcome()
 	}
 	return check
 }

@@ -130,6 +130,10 @@ func TestCheckGateAnnealRunsExplicitProgramAndMapsResult(t *testing.T) {
 	if review.Detail != "verified (selected_unit_verified); receipt in "+anneal.Receipt {
 		t.Fatalf("verified detail = %q", review.Detail)
 	}
+	if review.Proof == nil || len(review.Claims) != 1 || review.Claims[0].Level() != anneal.LevelProven ||
+		review.Claims[0].Outcome() != anneal.ClaimPassed || review.Reason != "" || review.Outcome != anneal.ClaimPassed {
+		t.Fatalf("verified proof/claim = proof %+v claims %+v reason %q", review.Proof, review.Claims, review.Reason)
+	}
 
 	writeGateSettings(t, dir, `{"anneal":"require"}`)
 	if _, review = checkGateAnneal(dir); review == nil || !review.Passed {
@@ -145,10 +149,18 @@ func TestCheckGateAnnealRunsExplicitProgramAndMapsResult(t *testing.T) {
 	if review == nil || !review.Passed || review.Detail != "warning: failed: proof_failed in phase `audit`: type mismatch\nat Proof.lean:3" {
 		t.Fatalf("failed report review = %+v", review)
 	}
+	if review.Reason != "Anneal did not accept it" || review.Outcome != anneal.ClaimWarning || len(review.Claims) != 1 ||
+		review.Claims[0].Level() != anneal.LevelUnknown || review.Claims[0].Outcome() != anneal.ClaimWarning {
+		t.Fatalf("failed report claim = %+v, reason %q", review.Claims, review.Reason)
+	}
 	writeGateSettings(t, dir, `{"anneal":"require"}`)
 	_, review = checkGateAnneal(dir)
 	if review == nil || review.Passed || !strings.Contains(review.Fix, "cargo anneal verify --request "+anneal.Request) {
 		t.Fatalf("failed require review = %+v", review)
+	}
+	if len(review.Claims) != 1 || review.Claims[0].Outcome() != anneal.ClaimWarning ||
+		review.Outcome != anneal.ClaimFailed || review.Reason != "Anneal did not accept it" {
+		t.Fatalf("required failure lost its warning claim: %+v, outcome %q, reason %q", review.Claims, review.Outcome, review.Reason)
 	}
 }
 
