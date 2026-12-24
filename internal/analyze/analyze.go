@@ -90,20 +90,19 @@ type Report struct {
 }
 
 // riskWeights follows rust-anything's severity table, so the two tools agree on what is dangerous.
-var riskWeights = map[string]float64{
-	"String offsets and slicing":                         6,
-	"Regex features the `regexp` package lacks":          6,
-	"Regexes built at runtime":                           6,
-	"Dynamic code (eval, new Function, computed import)": 6,
-	"Insertion-ordered maps and object keys":             3,
-	"Number semantics":                                   1,
-	"Async and promises":                                 3,
-	"Exceptions":                                         1,
-	"Class inheritance":                                  3,
-	"Reflection and prototypes":                          3,
-	"JSON round-trips":                                   1,
-	"Clock and random numbers":                           1,
-}
+// Every catalog id, title and legacy alias is present, so a new detector gets its weight without a
+// second hand-maintained table.
+var riskWeights = func() map[string]float64 {
+	weights := make(map[string]float64, len(riskCatalog)*3)
+	for _, entry := range riskCatalog {
+		weights[entry.spec.ID] = entry.spec.Weight
+		weights[entry.spec.Title] = entry.spec.Weight
+		for _, alias := range entry.aliases {
+			weights[alias] = entry.spec.Weight
+		}
+	}
+	return weights
+}()
 
 // skipDir is everything that is not source a person wrote.
 var skipDir = map[string]bool{

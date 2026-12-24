@@ -510,6 +510,9 @@ func runAnalyze(args []string) error {
 			fmt.Fprintf(&buf, "- %s (weight %g): %s\n", r.Kind, r.Weight, strings.Join(r.Lines, ", "))
 		}
 	}
+	if guide := analyze.RenderRiskGuide(rep); guide != "" {
+		fmt.Fprintf(&buf, "\n%s", guide)
+	}
 	fmt.Fprintf(&buf, "\nExports, types and risks come from a tree-sitter parse; a blocked export says why in its details.\n")
 	writeWholeApp(&buf, rep.WholeApp)
 	outPath := *out
