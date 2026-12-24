@@ -31,8 +31,8 @@ const (
 )
 
 // gateSettings is the gate-settings.json surface this chunk enforces: budgets,
-// block_stdlib_copies and the anneal mode. Anneal's setting is enforced by checkGateAnneal even
-// though this Go gate has no Anneal runner to invoke.
+// block_stdlib_copies and the anneal mode. Anneal's setting is enforced by checkGateAnneal,
+// which runs the external cargo-anneal protocol when the port keeps unsafe uses.
 type gateSettings struct {
 	Budgets           map[string]gateBudget `json:"budgets"`
 	BlockStdlibCopies bool                  `json:"block_stdlib_copies"`

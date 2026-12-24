@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/XiaoBinGan/golang-anything/internal/anneal"
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
 )
@@ -74,6 +75,10 @@ func TestGateFailurePrintsChecksAndSavesTheirAdvice(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeGateSettings(t, crate, `{"anneal":"require"}`)
+	// Name a program and leave the request absent: require mode must fail for the missing
+	// proof on every host, installed cargo-anneal or not.
+	t.Setenv(anneal.ProgramEnv, filepath.Join(repo, "no-such-anneal"))
+	t.Setenv(anneal.UpstreamEnv, "")
 
 	oldOut := os.Stdout
 	outR, outW, err := os.Pipe()
@@ -96,8 +101,8 @@ func TestGateFailurePrintsChecksAndSavesTheirAdvice(t *testing.T) {
 	}
 	for _, want := range []string{
 		"FAIL  anneal",
-		"requires Anneal, and golang-anything gate does not run Anneal",
-		"fix: run Anneal outside golang-anything gate",
+		"requires Anneal, and the crate has no anneal/request.json",
+		"fix: add it with the functions to verify",
 		"Gate failed.",
 	} {
 		if !strings.Contains(out, want) {
@@ -116,7 +121,7 @@ func TestGateFailurePrintsChecksAndSavesTheirAdvice(t *testing.T) {
 		}
 		found = true
 		if check.Passed || check.Outcome != "failed" || !strings.Contains(check.Detail, "requires Anneal") ||
-			!strings.Contains(check.Fix, "remove `\"anneal\": \"require\"`") {
+			!strings.Contains(check.Fix, "add it with the functions to verify") {
 			t.Fatalf("saved anneal check = %+v, want its failed detail and fix", check)
 		}
 	}

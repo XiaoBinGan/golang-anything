@@ -1300,12 +1300,14 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
-	// gate-settings.json's `anneal` mode must not disappear silently. The Go gate has no Anneal
-	// runner, so report is a note and require fails until the requested proof can be checked.
+	// gate-settings.json's `anneal` mode must not disappear silently. Upstream's default is
+	// report; a skipped proof is a note, while require mode turns any unverified result into a
+	// failed check.
 	annealNote, annealReview := checkGateAnneal(crate)
 	if annealReview != nil {
 		annealCheck := audit.GateCheck{
-			Name: "anneal", Passed: annealReview.Passed, Detail: annealReview.Detail, Fix: annealReview.Fix,
+			Name: "anneal", Passed: annealReview.Passed, Skipped: annealReview.Skipped,
+			Detail: annealReview.Detail, Fix: annealReview.Fix, OwnerOptions: annealReview.OwnerOptions,
 		}
 		auditChecks = append(auditChecks, annealCheck)
 		if !annealReview.Passed {
