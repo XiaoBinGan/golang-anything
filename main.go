@@ -4862,7 +4862,7 @@ func runSetup(args []string) error {
 		fmt.Println(string(raw))
 		return nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := setup.Home()
 	if err != nil {
 		return err
 	}

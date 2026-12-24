@@ -10,6 +10,17 @@ import (
 	"runtime/debug"
 )
 
+// Package is the version used when launching through npx. A module build carries its version in
+// build info; a development build falls back to the latest published package.
+func Package() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if v := info.Main.Version; v != "" && v != "(devel)" {
+			return v
+		}
+	}
+	return "latest"
+}
+
 // String is what `--version` prints.
 func String() string {
 	info, ok := debug.ReadBuildInfo()

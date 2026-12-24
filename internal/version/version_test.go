@@ -20,3 +20,10 @@ func TestStringNamesTheBuildAndTheToolchain(t *testing.T) {
 		t.Errorf("String() = %q has an empty field", got)
 	}
 }
+
+func TestPackageVersionIsUsableInAPackageSpec(t *testing.T) {
+	got := Package()
+	if got == "" || strings.ContainsAny(got, " \t\r\n") {
+		t.Fatalf("Package() = %q, want a version usable as name@version", got)
+	}
+}

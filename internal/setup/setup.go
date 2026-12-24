@@ -194,7 +194,7 @@ func Run(opts Options) (Report, error) {
 	home := opts.Home
 	if home == "" {
 		var err error
-		home, err = os.UserHomeDir()
+		home, err = Home()
 		if err != nil {
 			return Report{}, err
 		}
@@ -214,7 +214,9 @@ func Run(opts Options) (Report, error) {
 			return Report{}, err
 		}
 	}
-	run := launcher{command: command, args: []string{"mcp"}}
+	// Keep an upgrade-stable link on PATH when it runs this executable, and turn an npx cache
+	// path into an npx launch.
+	run := launcherFor(commandPath(command))
 	report := Report{
 		Command: run.command,
 		Args:    append([]string(nil), run.args...),

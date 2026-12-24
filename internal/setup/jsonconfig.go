@@ -84,11 +84,16 @@ func cloneJSON(value any) any {
 	}
 }
 
-// parseJSONC accepts ordinary JSON plus the // and /* */ comments and trailing commas accepted by
-// Gemini CLI and OpenCode. Comments are reported separately: rewriting a commented file as JSON
-// would drop them, so setup leaves such a file alone when it would have to change it.
+// parseJSONC accepts ordinary JSON plus the // and /* */ comments, trailing commas and
+// single-quoted strings accepted by Gemini CLI and OpenCode. Comments are reported separately:
+// rewriting a commented file as JSON would drop them, so setup leaves such a file alone when it
+// would have to change it.
 func parseJSONC(text string) (any, bool, error) {
-	clean, comments, err := stripJSONC(text)
+	normalized, err := normalizeSingleQuotedStrings(text)
+	if err != nil {
+		return nil, false, err
+	}
+	clean, comments, err := stripJSONC(normalized)
 	if err != nil {
 		return nil, comments, err
 	}
@@ -97,6 +102,131 @@ func parseJSONC(text string) (any, bool, error) {
 		return nil, comments, err
 	}
 	return value, comments, nil
+}
+
+// normalizeSingleQuotedStrings rewrites JSON5 single-quoted strings as double-quoted JSON
+// strings. Comments and double-quoted strings are copied as they are, so a comment containing an
+// apostrophe or a string containing // stays intact for stripJSONC.
+func normalizeSingleQuotedStrings(text string) (string, error) {
+	var out strings.Builder
+	out.Grow(len(text))
+	for i := 0; i < len(text); {
+		switch {
+		case text[i] == '"':
+			start := i
+			i++
+			for i < len(text) {
+				if text[i] == '\\' && i+1 < len(text) {
+					i += 2
+					continue
+				}
+				if text[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			out.WriteString(text[start:i])
+		case text[i] == '\'':
+			i++
+			out.WriteByte('"')
+			closed := false
+			for i < len(text) {
+				c := text[i]
+				switch c {
+				case '\'':
+					i++
+					closed = true
+				case '"':
+					out.WriteString(`\"`)
+					i++
+				case '\n', '\r':
+					return "", fmt.Errorf("unterminated single-quoted string")
+				case '\\':
+					i++
+					if i >= len(text) {
+						return "", fmt.Errorf("unterminated single-quoted string")
+					}
+					e := text[i]
+					i++
+					switch e {
+					case '\'':
+						out.WriteByte('\'')
+					case '"':
+						out.WriteString(`\"`)
+					case '\\':
+						out.WriteString(`\\`)
+					case '/':
+						out.WriteString(`\/`)
+					case 'b', 'f', 'n', 'r', 't':
+						out.WriteByte('\\')
+						out.WriteByte(e)
+					case 'u':
+						out.WriteString(`\u`)
+						for n := 0; n < 4 && i < len(text); n++ {
+							out.WriteByte(text[i])
+							i++
+						}
+					case 'x':
+						out.WriteString(`\u00`)
+						for n := 0; n < 2 && i < len(text); n++ {
+							out.WriteByte(text[i])
+							i++
+						}
+					case 'v':
+						out.WriteString(`\u000b`)
+					case '0':
+						out.WriteString(`\u0000`)
+					case '\n':
+						// A backslash-newline is a line continuation in JSON5.
+					case '\r':
+						if i < len(text) && text[i] == '\n' {
+							i++
+						}
+					default:
+						// JSON5 lets an escape stand for the character itself. JSON has no such
+						// escape, so write the character directly.
+						out.WriteByte(e)
+					}
+				default:
+					if c < 0x20 {
+						fmt.Fprintf(&out, `\u%04x`, c)
+					} else {
+						out.WriteByte(c)
+					}
+					i++
+				}
+				if closed {
+					break
+				}
+			}
+			if !closed {
+				return "", fmt.Errorf("unterminated single-quoted string")
+			}
+			out.WriteByte('"')
+		case text[i] == '/' && i+1 < len(text) && text[i+1] == '/':
+			start := i
+			for i < len(text) && text[i] != '\n' && text[i] != '\r' {
+				i++
+			}
+			out.WriteString(text[start:i])
+		case text[i] == '/' && i+1 < len(text) && text[i+1] == '*':
+			start := i
+			i += 2
+			for i < len(text) {
+				if text[i] == '*' && i+1 < len(text) && text[i+1] == '/' {
+					i += 2
+					break
+				}
+				i++
+			}
+			out.WriteString(text[start:i])
+		default:
+			out.WriteByte(text[i])
+			i++
+		}
+	}
+	return out.String(), nil
 }
 
 func stripJSONC(text string) (string, bool, error) {
