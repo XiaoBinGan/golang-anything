@@ -35,6 +35,22 @@ type skillFile struct {
 	Text string
 }
 
+// SkillFile is one file of the workflow skill embedded in this binary. Setup installs these same
+// bytes into an agent's skills directory, so the installed skill and MCP resource cannot drift.
+type SkillFile struct {
+	Name string
+	Text string
+}
+
+// SkillFiles returns a copy of the embedded workflow skill files in catalog order.
+func SkillFiles() []SkillFile {
+	files := make([]SkillFile, 0, len(skillCatalog))
+	for _, file := range skillCatalog {
+		files = append(files, SkillFile{Name: file.Name, Text: file.Text})
+	}
+	return files
+}
+
 // skillCatalog is read from the embedded workflow skill once, in the order resources are listed.
 var skillCatalog = mustSkillCatalog()
 

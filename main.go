@@ -66,6 +66,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/rustguide"
 	"github.com/XiaoBinGan/golang-anything/internal/scaffold"
 	"github.com/XiaoBinGan/golang-anything/internal/selftest"
+	"github.com/XiaoBinGan/golang-anything/internal/setup"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
 	"github.com/XiaoBinGan/golang-anything/internal/spec"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
@@ -4705,24 +4706,54 @@ func str(args map[string]any, key string) string {
 	return v
 }
 
-// runSetup registers the MCP server with the coding agents found on this machine.
-func runSetup(args []string) error {
-	fs := flag.NewFlagSet("setup", flag.ExitOnError)
-	agent := fs.String("agent", "all", "claude, cursor, or all; codex prints TOML to paste, any other name prints the block")
-	print := fs.Bool("print", false, "only print the configuration")
-	dryRun := fs.Bool("dry-run", false, "show what would be written without changing files")
-	jsonOut := fs.Bool("json", false, "print the setup result as JSON")
-	parseInterspersedFlags(fs, args)
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+// setupAgentList collects the repeatable --agent flag. "all" is accepted for compatibility with
+// the old single-value flag and means the usual detection pass.
+type setupAgentList []string
+
+func (a *setupAgentList) String() string {
+	if len(*a) == 0 {
+		return "all"
 	}
+	return strings.Join(*a, ",")
+}
+
+func (a *setupAgentList) Set(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*a = append(*a, part)
+		}
+	}
+	return nil
+}
+
+func setupLegacyConfig(exe string) (map[string]any, []byte, error) {
 	cfg := map[string]any{
 		"mcpServers": map[string]any{
 			"golang-anything": map[string]any{"command": exe, "args": []string{"mcp"}},
 		},
 	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
+	return cfg, raw, err
+}
+
+// runSetup registers the MCP server (and workflow skill) with coding agents. The old --print,
+// --dry-run and --json fields stay available; --remove and --no-backup add the upstream removal
+// and backup controls.
+func runSetup(args []string) error {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	var requested setupAgentList
+	fs.Var(&requested, "agent", "claude, codex, cursor, gemini, opencode, or all; repeatable")
+	print := fs.Bool("print", false, "only print the configuration")
+	dryRun := fs.Bool("dry-run", false, "show what would be written without changing files")
+	jsonOut := fs.Bool("json", false, "print the setup result as JSON")
+	remove := fs.Bool("remove", false, "remove the golang-anything entries and skill again")
+	noBackup := fs.Bool("no-backup", false, "change settings in place without a .golang-anything.bak copy")
+	parseInterspersedFlags(fs, args)
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cfg, raw, err := setupLegacyConfig(exe)
 	if err != nil {
 		return err
 	}
@@ -4734,52 +4765,111 @@ func runSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	type target struct{ name, path string }
-	targets := []target{
-		{"claude", filepath.Join(home, ".claude.json")},
-		{"cursor", filepath.Join(home, ".cursor", "mcp.json")},
-	}
-	var wrote []string
-	var planned []string
-	for _, t := range targets {
-		if *agent != "all" && *agent != t.name {
+	all := len(requested) == 0
+	var agents []setup.Agent
+	var unknown []string
+	for _, name := range requested {
+		if strings.EqualFold(name, "all") {
+			all = true
 			continue
 		}
-		if *agent == "all" {
-			// Only touch an agent that is already installed: writing a config for a tool that is not
-			// here is clutter, not setup.
-			dir := filepath.Dir(t.path)
-			if _, err := os.Stat(dir); err != nil {
-				continue
+		agent, ok := setup.ParseAgent(name)
+		if !ok {
+			unknown = append(unknown, name)
+			continue
+		}
+		agents = append(agents, agent)
+	}
+	// Keep the old fallback for an unrecognised agent name: print the block for the reader to
+	// paste instead of touching a file. A mix of known and unknown names is a usage error.
+	if len(unknown) > 0 {
+		if len(agents) > 0 || all || *remove {
+			return fmt.Errorf("unknown agent %q; use claude, codex, cursor, gemini, opencode, or all", unknown[0])
+		}
+		if *jsonOut {
+			out, err := json.MarshalIndent(map[string]any{
+				"agent": strings.Join(requested, ","), "dry_run": *dryRun, "planned": []string{},
+				"wrote": []string{}, "config": cfg,
+			}, "", "  ")
+			if err != nil {
+				return err
 			}
+			fmt.Println(string(out))
+			return nil
 		}
-		planned = append(planned, t.name+" ("+t.path+")")
 		if *dryRun {
-			continue
+			// The old dry-run path printed nothing when no target matched.
+			return nil
 		}
-		if err := mergeServers(t.path, cfg); err != nil {
-			return fmt.Errorf("%s: %w", t.name, err)
-		}
-		wrote = append(wrote, t.name+" ("+t.path+")")
-	}
-	if *agent == "codex" {
-		return fmt.Errorf("codex reads TOML at ~/.codex/config.toml: add this by hand:\n%s", raw)
-	}
-	if *jsonOut {
-		rawResult, err := json.MarshalIndent(map[string]any{"agent": *agent, "dry_run": *dryRun, "planned": planned, "wrote": wrote, "config": cfg}, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(rawResult))
-		return nil
-	}
-	if len(wrote) == 0 && !*dryRun {
 		fmt.Println("No agent configuration found. Print the block and paste it where your agent keeps MCP servers:")
 		fmt.Println(string(raw))
 		return nil
 	}
-	for _, w := range wrote {
-		fmt.Printf("Registered golang-anything with %s\n", w)
+	if all {
+		detected := setup.DetectAgents(home)
+		// Existing behavior has always written ~/.claude.json when no agent folder was found;
+		// keep Claude in the default pass so an existing setup script remains idempotent.
+		found := false
+		for _, agent := range detected {
+			if agent == setup.Claude {
+				found = true
+				break
+			}
+		}
+		if !found {
+			detected = append([]setup.Agent{setup.Claude}, detected...)
+		}
+		agents = detected
+	}
+	report, err := setup.Run(setup.Options{
+		Home: home, Agents: agents, Command: exe, Remove: *remove, DryRun: *dryRun, Backup: !*noBackup,
+	})
+	if err != nil {
+		return err
+	}
+	isConfigChange := func(change setup.Change) bool {
+		return change.File == change.Agent.ConfigPath(home)
+	}
+	planned := []string{}
+	wrote := []string{}
+	for _, change := range report.Changes {
+		if !isConfigChange(change) || change.Action == "absent" {
+			continue
+		}
+		label := string(change.Agent) + " (" + change.File + ")"
+		planned = append(planned, label)
+		if change.Action == "added" || change.Action == "updated" || change.Action == "removed" {
+			wrote = append(wrote, label)
+		}
+	}
+	if *jsonOut {
+		agentName := "all"
+		if !all && len(requested) > 0 {
+			agentName = strings.Join(requested, ",")
+		}
+		out, err := json.MarshalIndent(map[string]any{
+			"agent": agentName, "dry_run": *dryRun, "planned": planned, "wrote": wrote, "config": cfg,
+			"command": report.Command, "args": report.Args, "agents": report.Agents, "changes": report.Changes,
+			"failed": report.Failed, "remove": report.Remove,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+	} else {
+		fmt.Print(setup.Text(report))
+		// Keep the old success line for scripts that looked for it. The report above carries the
+		// action and path for people; this line names the same changed configurations.
+		if !*remove && !*dryRun {
+			for _, change := range report.Changes {
+				if isConfigChange(change) && change.Action != "absent" {
+					fmt.Printf("Registered golang-anything with %s (%s)\n", change.Agent, change.File)
+				}
+			}
+		}
+	}
+	if len(report.Failed) > 0 {
+		return fmt.Errorf("setup failed for %d file(s)", len(report.Failed))
 	}
 	return nil
 }

@@ -81,7 +81,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything profile  <repo> --pprof FILE [--lang L] [--strip-prefix DIR]  import an offline Go pprof CPU profile
   golang-anything go       <repo> --command CMD       profile, pick the hottest unit, and hand it over
   golang-anything mcp                                serve the Model Context Protocol on stdin/stdout
-  golang-anything setup    [--agent A] [--print]      register this tool with coding agents
+  golang-anything setup    [--agent A] [--print] [--remove] [--dry-run] [--json]  register this tool with coding agents
 
 A crate is a folder this tool made. It holds golang-anything.json, cases.jsonl, port.go and cmd/godriver.
 `
