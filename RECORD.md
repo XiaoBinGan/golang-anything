@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（771 条）
+## 四、让检查本身可信（772 条）
 
+- **docs: reconcile front-door and command-count claims**
+  - 文档：README 中英、manual、PARITY 把 app 11 子命令与 front-door 的 CLI/HTTP/library 能力对齐到代码，并把 48 个顶层入口写成 37 同名 + docs 合并 brief/explain + 10 个 Go 独有；docs/enable 补齐 Rust tab 协议与 14 种 takeover 名单；manual/ROADMAP 修正重命名语言数和 Go takeover 边界。
+  - 校验：doccheck rule 17 的中文数字解析器此前到十二为止，遇到十四直接 KeyError、规则静默失效；改为通用解析并让读取失败成为 FAIL，`scripts/negative.sh` 新增把十四改成十三的控制。站点重建。
 - **process: wire bounded capture into record and frontdoor runners**
   - 源码级迁移：process wiring：record 命令/覆盖/from-tests 使用有界流式捕获与超时/进程组清理，frontdoor CargoBuildLib 接入 bounded capture。
   - 文档：CHANGELOG 新增 +1；站点重建。

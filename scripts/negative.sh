@@ -1964,6 +1964,24 @@ expect_fail "app client-check rejects --original with --local" $?
 grep -q 'cannot be used with --local' "$NEG/qa-client-local.err" ||
   { printf 'FAIL  app client-check failed for some other reason: %s\n' "$(head -1 "$NEG/qa-client-local.err")"; failures=$((failures + 1)); }
 
+# 106. Rule 17's numeral reader used to stop at 十二: with fourteen languages in the docs, doccheck crashed with
+#      KeyError and the rule never compared the claim. This control mutates a live 十四 claim to 十三 and requires
+#      the check to name the disagreeing file, not to traceback.
+cp ROADMAP.md ${NEG}/negative-roadmap-lang.md
+python3 - ROADMAP.md <<'PYLANG'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '十四种语言都有块'
+assert old in s
+open(p, 'w').write(s.replace(old, '十三种语言都有块', 1))
+PYLANG
+./scripts/doccheck.sh >${NEG}/negative-lang.txt 2>&1
+expect_fail "doccheck notices a fourteen-language claim changed to thirteen" $?
+grep -q 'ROADMAP.md: 十三种 language(s) with a block, the code has 14' ${NEG}/negative-lang.txt ||
+  { printf 'FAIL  doccheck did not report the changed takeover count: %s\n' "$(grep -m1 FAIL ${NEG}/negative-lang.txt)"; failures=$((failures + 1)); }
+cp ${NEG}/negative-roadmap-lang.md ROADMAP.md
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

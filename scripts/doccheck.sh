@@ -342,13 +342,27 @@ src = open('internal/switched/switched.go', encoding='utf-8').read()
 body = src[src.index('func takeover('):]
 body = body[:body.index('\n}')]
 kinds = len(re.findall(r'return "([a-z]+)", true', body))
-zh = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '十一': 11, '十二': 12}
+digits = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+def zh_number(s):
+    # 十四, 二十, 二十三 … The switch grew past twelve, and a dict that stopped there crashed
+    # the rule instead of reporting the claim it exists to check.
+    if s == '十':
+        return 10
+    if '十' in s:
+        left, _, right = s.partition('十')
+        if (left and left not in digits) or (right and right not in digits):
+            return None
+        return (digits[left] if left else 1) * 10 + (digits[right] if right else 0)
+    return digits.get(s)
 bad = []
 for path in ['README.md', 'ROADMAP.md', 'CHANGELOG.md'] + glob.glob('docs/*.md'):
     text = open(path, encoding='utf-8').read()
     # Only "N 种语言都有块" / "N 种语言有块" — a wider window matched "九种语言的端到端支持 … 其中七种有块" and a historical table row.
     for m in re.finditer(r'(?<![每某这那下])([一二三四五六七八九十]+)种语言(都)?有(块|\\s*`enable`\\s*块)', text):
-        if zh[m.group(1)] != kinds:
+        stated = zh_number(m.group(1))
+        if stated is None:
+            bad.append('%s: cannot read the numeral in %s种语言有块' % (path, m.group(1)))
+        elif stated != kinds:
             bad.append('%s: %s种 language(s) with a block, the code has %d' % (path, m.group(1), kinds))
     for m in re.finditer(r'(\d+) language(s)? (have|has) a (takeover|block)', text):
         if int(m.group(1)) != kinds:

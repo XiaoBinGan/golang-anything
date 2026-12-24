@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **docs: reconcile front-door and command-count claims**：文档/校验：README 中英、manual、PARITY 同步 app 11 子命令、front-door 的 CLI/HTTP/library 能力与 48 个顶层入口分类（37 同名 + docs 合并 brief/explain + 10 个 Go 独有）；docs/enable 补齐 Rust tab 协议与 14 种 takeover 名单，manual/ROADMAP 修正重命名语言数和 Go takeover 边界；doccheck rule 17 用通用中文数字解析器替代到十二为止的字典，并新增 negative 控制；站点重建。
 - **process: wire bounded capture into record and frontdoor runners**：process wiring：record 命令/覆盖/from-tests 使用有界流式捕获与超时/进程组清理，frontdoor CargoBuildLib 接入 bounded capture。
 - **frontdoor: add bounded library crate, wire, build and replay flow**：frontdoor library flow：ScaffoldLibrary/WireLibraryCrate/BuildLibrary/ReplayLibrary、CLI new/wire --check/build/replay 与端到端测试。
 - **android: wire bounded record, build and diff paths**：android CLI：record/build/diff --profile android、--device/--allow-dropped、Recorder/预编译 driver、NDK C 共享库与测试。

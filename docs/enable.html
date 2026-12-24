@@ -78,7 +78,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 </p>
 <table><thead><tr><th>语言</th><th>动作</th><th>谁在帮忙</th></tr></thead><tbody><tr><td>TypeScript / JavaScript</td><td>重绑定导出（<code>export const</code> 先放开成 <code>let</code>）</td><td><code>index.cjs</code> + 进程内 addon</td></tr><tr><td>Python</td><td>重绑模块属性，原名存进 <code>_go_anything_original_*</code></td><td><code>port.py</code> + <code>portctl</code>（JSON）</td></tr><tr><td>Ruby</td><td>重开类，<code>class &lt;&lt; self</code> 覆盖</td><td><code>port.rb</code> + <code>portctl</code>（JSON）</td></tr><tr><td>PHP</td><td><strong>重命名原声明</strong>再定义同名包装</td><td><code>port.php</code> + <code>portctl</code>（JSON）</td></tr><tr><td>C#</td><td>同上，块必须写在<strong>类里面</strong></td><td><code>Port.cs</code> + <code>portctl</code>（JSON）</td></tr><tr><td>Java</td><td>同上，包装<strong>保持原返回类型</strong>（由 manifest 的 <code>returns</code> 生成）</td><td><code>Port.java</code> + <code>portctl</code>（tab）</td></tr><tr><td>Kotlin</td><td>顶层函数与 <code>object</code> 成员都覆盖；对象里要把块插在<strong>对象的括号内</strong></td><td><code>Port.kt</code> + <code>portctl</code>（tab）</td></tr><tr><td>PowerShell</td><td><strong>重新定义同名函数</strong>（后定义的生效，所以不需要改名）</td><td><code>port.ps1</code> + <code>portctl</code>（tab）</td></tr><tr><td>Swift</td><td><strong>重命名原声明</strong>再定义同名包装（顶层函数与单个类型内的 static/class func；默认参数拒绝）</td><td><code>Port.swift</code> + <code>portctl</code>（tab）</td></tr><tr><td>Rust</td><td><strong>重命名原声明</strong>再定义同名顶层函数（块内自带 <code>std</code> 版 tab 协议模块）</td><td><code>portctl</code>（tab）</td></tr><tr><td>Bash</td><td><strong>重新定义同名函数</strong>（后者生效，所以不需要改名）</td><td><code>port.sh</code> + <code>portctl</code>（tab）</td></tr><tr><td>Lua</td><td>在 chunk 末尾重新赋值（local/global 都替换）</td><td><code>port.lua</code> + <code>portctl</code>（tab）</td></tr><tr><td>Elixir</td><td>在 <code>defmodule</code> 末尾插 <code>defoverridable</code> + 同名包装</td><td><code>port.exs</code> + <code>portctl</code>（JSON）</td></tr><tr><td>Scala</td><td>重命名 <code>def</code> 后在 object/顶层同名包装</td><td><code>Port.scala</code> + <code>portctl</code>（tab）</td></tr></tbody></table>
 <p>
-Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 <strong>tab 协议</strong>（<code>name\targ</code> 进、<code>ok\tvalue</code> 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
+Java / Kotlin / PowerShell / Swift / Rust / Bash / Lua / Scala 走 <strong>tab 协议</strong>（<code>name\targ</code> 进、<code>ok\tvalue</code> 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
 是为了让包装共用一套实现（PowerShell 本有 <code>ConvertFrom-Json</code>，多写一份解析器只会多一处漂移）。其余六种（TS/JS、Python、Ruby、PHP、C#、Elixir）走 JSON。
 </p>
 <h2>为什么「重命名」这条对七种语言都成立</h2>
@@ -94,7 +94,7 @@ Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 <strong>tab 协议</
 </p>
 <pre><code>./scripts/smoke.sh | grep -E &#x27;^ok +enable|^ok +disable \(byte for byte\)&#x27;</code></pre>
 <p>
-合起来覆盖全部十二种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash、Lua）。
+合起来覆盖全部十四种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash、Lua、Elixir、Scala）。
 </p>
 <p>
 每条链都证明<strong>可区分的答案</strong>，而不是「两边都等于 6」：
@@ -105,6 +105,9 @@ Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 <strong>tab 协议</
 C 里一个函数名在链接时就被绑死了：既不能重定义（同一翻译单元里两个 <code>twice</code> 是编译错误），也没有「模块属性」可以重绑。
 能被改的只有<strong>调用方</strong>（把 <code>twice(...)</code> 改成 <code>port_twice(...)</code>），而那不是「在单元里写一块」，是逐个改调用点——
 <code>enable</code> 的模型（只动单元、<code>disable</code> 逐字节回滚）在这里不成立。所以 C/C++ 只做移植与 <code>gate</code>，不做接管。
+</p>
+<p>
+Go 单独说明：当前只有 analyze 与 P1 的 record/scaffold 基础，gate/check 完整闭环和 takeover 都还没接上，所以也不在这十四种里。
 </p>
 <h2>限制（写出来，不藏）</h2>
 <ul><li>Kotlin 的块覆盖顶层函数、<code>object</code>/<code>class</code> 的成员，<strong>以及嵌套对象</strong>：块插在函数所在的那个括号里，<code>receiver</code> 现在带外层名字 （<code>Outer.Inner</code>）。早期版本用文件最后一个括号、且 receiver 只有 <code>Inner</code>，会把包装写在错的层级——编译通过却什么也不做，比拒绝更糟。</li><li>Java/Kotlin 的包装对<strong>无法命名</strong>的返回类型（例如 <code>tuple</code>）不会生成，该导出保持原样，不会被半吊子包装污染。</li><li>C#/Java 的类型若把<strong>右花括号写在有代码的那一行末尾</strong>（<code>public class A { … }</code> 一行写完），<code>enable</code> <strong>直接拒绝</strong>并说明原因： 块的起始标记会落在行中间，而 <code>disable</code> 只在行首找它——写进去就再也拿不出来。</li><li><code>enable</code> 只改单元所在的文件，不改调用方；调用方通过同名入口自然走到 Go。</li><li>动态语言的端口<strong>一半是模拟 CPython 的报错</strong>：<code>record</code> 会造字符串、<code>None</code>、布尔，Python 用 <code>TypeError</code> 拒绝它们，端口必须答同一句话。真实数字与三个决定性细节见 <a href="python.html">python.md</a>。</li></ul>

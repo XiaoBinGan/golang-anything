@@ -121,7 +121,7 @@ golang-anything disable testdata/sample/port-rs       # 切回来：字节一致
 <pre><code>golang-anything promote --unit f go-ports/x-go        # 写入口
 golang-anything promote --unit f --revert go-ports/x-go</code></pre>
 <p>
-各语言的块长什么样、为什么四种语言要先重命名、各自的限制：<a href="enable.html">enable.md</a>。
+各语言的块长什么样、为什么七种语言要先重命名、各自的限制：<a href="enable.html">enable.md</a>。
 </p>
 <h2>整程序</h2>
 <p>
@@ -149,8 +149,10 @@ golang-anything app inspect /tmp/appcli --name login --exit 0 --json</code></pre
 </p>
 <table><thead><tr><th>子命令</th><th>做什么</th></tr></thead><tbody><tr><td><code>app shadow-replay --build CMD [--inputs FILE] [--expected N] [--timeout D]</code></td><td>从 JSONL trace（默认 stdin）回放依赖调用/检查点，交给 <code>--build</code> 启动的适配器，逐例比对并报告结构化 failure</td></tr><tr><td><code>app client-check &lt;suite&gt; [--original FILE --candidate FILE]</code></td><td>7 个离线 suite：<code>sse</code> <code>retry</code> <code>cancel</code> <code>schema</code> <code>credentials</code> <code>memory</code> <code>transport</code>；或比对两份 evidence JSON</td></tr><tr><td><code>app client-check --local</code></td><td>跑本地 HTTP 传输检查</td></tr><tr><td><code>app shadow --build CMD [--upstream ADDR] [--listen PORT] [--path-prefix P] [--sample-every N] [--requests N] [--timeout D] [--keep] [--json]</code></td><td>实时 HTTP shadow：构建和原式两路跑同一请求；差异只记脱敏字段，<code>--keep</code> 保存可回放请求（去掉凭据头）；<code>--path-prefix</code> 或 <code>--sample-every</code> 一给就启用只读采样（GET/HEAD/OPTIONS）</td></tr></tbody></table>
 <p>
-<code>app capture</code> 录下的 HTTP fixture 目前已有回放后端（<code>internal/app/http_replay.go</code>），但 <code>app replay</code> CLI 还没接上它；
-<code>front-door</code> 的接管仍只覆盖已录 argv，不是 HTTP server 接管。
+<code>app replay</code> 已能按仓库类型回放 CLI cases、<code>app capture</code> 录下的 HTTP fixtures 与 library front-door 的 units；
+<code>app front-door</code> / <code>app wire</code> / <code>app lift</code> / <code>app drift</code> 与顶层 <code>front-door</code> 委派到同一实现。
+<code>front-door</code> 现在同时支持 CLI、HTTP 与 library 前门：<code>new</code> 建前门，<code>wire</code> 接命令/路由/unit，<code>build</code>/<code>replay</code> 构建并回放
+library，<code>lift</code> 去掉回落，<code>serve</code> 只做环回代理（不接 unit）。未接管的命令或路由仍回落原式，与上游 app 子命令还不完全等价。
 </p>
 <p>
 接管入口：

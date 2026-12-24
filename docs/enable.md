@@ -20,7 +20,7 @@
 | Elixir | 在 `defmodule` 末尾插 `defoverridable` + 同名包装 | `port.exs` + `portctl`（JSON） |
 | Scala | 重命名 `def` 后在 object/顶层同名包装 | `Port.scala` + `portctl`（tab） |
 
-Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
+Java / Kotlin / PowerShell / Swift / Rust / Bash / Lua / Scala 走 **tab 协议**（`name\targ` 进、`ok\tvalue` 出）：这些运行时的标准库没有共用 JSON 解析器，用同一条线
 是为了让包装共用一套实现（PowerShell 本有 `ConvertFrom-Json`，多写一份解析器只会多一处漂移）。其余六种（TS/JS、Python、Ruby、PHP、C#、Elixir）走 JSON。
 
 ## 为什么「重命名」这条对七种语言都成立
@@ -41,7 +41,7 @@ Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 **tab 协议**（`na
 ./scripts/smoke.sh | grep -E '^ok +enable|^ok +disable \(byte for byte\)'
 ```
 
-合起来覆盖全部十二种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash、Lua）。
+合起来覆盖全部十四种接管（TS/JS、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、Swift、Rust、Bash、Lua、Elixir、Scala）。
 
 每条链都证明**可区分的答案**，而不是「两边都等于 6」：
 
@@ -54,6 +54,8 @@ Java / Kotlin / PowerShell / Swift / Bash / Lua / Scala 走 **tab 协议**（`na
 C 里一个函数名在链接时就被绑死了：既不能重定义（同一翻译单元里两个 `twice` 是编译错误），也没有「模块属性」可以重绑。
 能被改的只有**调用方**（把 `twice(...)` 改成 `port_twice(...)`），而那不是「在单元里写一块」，是逐个改调用点——
 `enable` 的模型（只动单元、`disable` 逐字节回滚）在这里不成立。所以 C/C++ 只做移植与 `gate`，不做接管。
+
+Go 单独说明：当前只有 analyze 与 P1 的 record/scaffold 基础，gate/check 完整闭环和 takeover 都还没接上，所以也不在这十四种里。
 
 ## 限制（写出来，不藏）
 

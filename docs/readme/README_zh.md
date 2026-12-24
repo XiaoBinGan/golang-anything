@@ -69,7 +69,7 @@ gate: every case matches, every export is in the port, and every function with a
 
 - **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 - **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
-- **整程序在录到的 argv 范围内也行，也能抓 HTTP 和做 shadow。** 顶层 `front-door` 接管已录制命令的分发，没接管的命令回落到原式；`app capture`/`app shadow` 观察 HTTP，`app shadow-replay`/`client-check` 回放或检查调用轨迹，但不提供 HTTP/服务接管。
+- **整程序也能做，范围是录到的 CLI 命令/HTTP 路由。** `front-door` 接管已录制的命令与路由（也能绑定 library unit），未接管的流量回落到原式，`serve` 可代理环回原式；`app record`/`replay` 与 `app capture` 覆盖 CLI 和 HTTP 录制。生成的前门仍不等价于上游完整语义。
 - **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
 - **在别人写的真实代码上核过。** `Pester` 13/13、`click` 28/28 与 31/31、`commons-lang` 10/10 与 6/6、
   `Newtonsoft.Json` 16/16 与 17/17、`rack` 35/35 与 30/30、`escape-string-regexp` 10/10、`symfony/console` 29/29。
@@ -156,7 +156,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。同样在该基线上，**单次调用落后 napi 约 3 倍**
 （0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../../PERF.md)。
 
-**整程序目前的边界：CLI argv、HTTP 抓包与 shadow，仍不含 HTTP/服务接管。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。HTTP capture 的回放后端（`http_replay.go`）已经存在，但还没接到 `app replay`。顶层 `front-door`（Go 用来替代上游 `app front-door`/`wire`/`lift`/`drift` 的入口，不是上游顶层命令）有 new/wire/lift/drift 的基础实现，按录到的 argv 分发，不是完整的 server/front-door 端口。
+**整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它与上游仍非完全等价。
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
@@ -165,7 +165,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 ## 语言
 
-**路线图上的十七种语言已全部在 parse 接线**：十六种已打通端到端 record；Go 在路线图上仍是 analyze-only，现已补上 record/scaffold 的 P1 基础（尚未接 gate/check 的完整 CLI 闭环与 takeover）；Scala 已补 record、fuzz、bench、profile 与 takeover；Elixir 已补 record、fuzz、bench、profile 与 takeover；C、C++ 还没有 takeover。
+**路线图上的十七种语言已全部在 parse 接线**：十六种已打通端到端 record；Go 在路线图上仍是 analyze-only，现已补上 record/scaffold 的 P1 基础（尚未接 gate/check 的完整 CLI 闭环与 takeover）；Scala 已补 record、fuzz、bench、profile 与 takeover；Elixir 已补 record、fuzz、bench、profile 与 takeover；C、C++ 与 Go 还没有 takeover。
 下面第一张表是路线图，第二张表是**已经能接管调用方**的那十四种——`enable` 会改动原式，那张表的每一行都能被代码核对。
 
 | 语言 | 状态 | 核对在什么上 |
@@ -231,7 +231,7 @@ Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.
 
 另外三件是门禁形状上的差别：`scaffold` 直接生成**带类型化入口**的 Go 桩（`args []any` → `func(string) int`），
 `--test-coverage` 用原式的测试找出「没人碰的导出」，`analyze` 对闭包/Promise/Map/Set/迭代器**直接拒绝**并说明理由。
-Go 额外顶层入口共八条（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm`，以及替代上游 `app front-door`/`wire`/`lift`/`drift` 的顶层 `front-door`；它不是上游顶层命令）。对 rust-anything 6.3.0，目前只有 `cases` 标为完整对齐，其余见 [PARITY.md](../../PARITY.md)。
+Go 独有顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`。`front-door` 替代上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。对 rust-anything 6.3.0，目前只有 `cases` 标为完整对齐，其余见 [PARITY.md](../../PARITY.md)。
 
 ## 命令
 
@@ -266,8 +266,8 @@ Go 额外顶层入口共八条（`check` `fast` `promote` `scaffold` `shadow-rep
 | `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`）；拒绝负的 states 并稳定排序 |
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
 | `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
-| `golang-anything app record` / `replay` / `capture` / `inspect` / `shadow-replay` / `client-check` / `shadow` | CLI 按 argv/stdin/env 录制/回放并比对退出码、stdout、stderr（不记录文件写入）/ 环回 HTTP 抓包代理及 trace/fixture 检查 / 依赖调用 trace 回放 / 7 个 suite 或本地 client 检查 / 实时 HTTP shadow 并输出脱敏差异 |
-| `golang-anything front-door new` / `wire` / `lift` / `drift` | 顶层 Go 替身（不是这里的 `app` 子命令），对应上游 `app front-door`/`wire`/`lift`/`drift`；基础 argv 分发，部分实现 |
+| `golang-anything app record` / `replay` / `capture` / `inspect` / `shadow-replay` / `client-check` / `shadow` / `front-door` / `wire` / `lift` / `drift` | CLI 按 argv/stdin/env 录制/回放并比对退出码、stdout、stderr（不记录文件写入），`replay` 也可回放 captured HTTP 与 library cases / 环回 HTTP 抓包代理及 trace/fixture 检查 / 依赖调用 trace 回放 / 7 个 suite 或本地 client 检查 / 实时 HTTP shadow 并输出脱敏差异 / 最后四个委派到顶层 `front-door` |
+| `golang-anything front-door new` / `wire` / `build` / `replay` / `lift` / `drift` / `serve` | 顶层 Go 替身，对应上游 `app front-door`/`wire`/`lift`/`drift`：CLI、HTTP 与 library 前门；未接管流量回落原式；`serve` 只代理环回原式；与上游相比仍部分实现 |
 | `golang-anything go <repo> -- <workload>` | profile（或 `--unit`）→ 挑单元 → scaffold → record → synth → bridge → gate → build → check → report；gate 失败即停止 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
 | `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |
@@ -278,7 +278,7 @@ Go 额外顶层入口共八条（`check` `fast` `promote` `scaffold` `shadow-rep
 全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
 `mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything 6.3.0](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
-Go 共 48 个顶层入口（8 个 Go 额外入口 + 40 个上游对应入口）；目前只有 `cases` 标为完整对齐，其余部分实现。8 个额外入口是 `check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door`；`front-door` 替代上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。
+Go 共 48 个顶层入口：37 个与上游同名，1 个 `docs` 合并承接上游 `brief`/`explain`，另有 10 个 Go 独有入口（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`）；上游的 40 个含自动生成的 `help`，Go 的 `--help` 是标志位，不计入这 48 个入口。目前只有 `cases` 标为完整对齐，其余部分实现。`front-door` 替代上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。
 
 `profile` 与 `go` 都接受两种 workload 写法：`--command CMD` 或 `-- <workload>`；两种都已实现。
 

@@ -71,7 +71,7 @@ golang-anything promote --unit f go-ports/x-go        # 写入口
 golang-anything promote --unit f --revert go-ports/x-go
 ```
 
-各语言的块长什么样、为什么四种语言要先重命名、各自的限制：[enable.md](enable.md)。
+各语言的块长什么样、为什么七种语言要先重命名、各自的限制：[enable.md](enable.md)。
 
 ## 整程序
 
@@ -104,8 +104,10 @@ golang-anything app inspect /tmp/appcli --name login --exit 0 --json
 | `app client-check --local` | 跑本地 HTTP 传输检查 |
 | `app shadow --build CMD [--upstream ADDR] [--listen PORT] [--path-prefix P] [--sample-every N] [--requests N] [--timeout D] [--keep] [--json]` | 实时 HTTP shadow：构建和原式两路跑同一请求；差异只记脱敏字段，`--keep` 保存可回放请求（去掉凭据头）；`--path-prefix` 或 `--sample-every` 一给就启用只读采样（GET/HEAD/OPTIONS） |
 
-`app capture` 录下的 HTTP fixture 目前已有回放后端（`internal/app/http_replay.go`），但 `app replay` CLI 还没接上它；
-`front-door` 的接管仍只覆盖已录 argv，不是 HTTP server 接管。
+`app replay` 已能按仓库类型回放 CLI cases、`app capture` 录下的 HTTP fixtures 与 library front-door 的 units；
+`app front-door` / `app wire` / `app lift` / `app drift` 与顶层 `front-door` 委派到同一实现。
+`front-door` 现在同时支持 CLI、HTTP 与 library 前门：`new` 建前门，`wire` 接命令/路由/unit，`build`/`replay` 构建并回放
+library，`lift` 去掉回落，`serve` 只做环回代理（不接 unit）。未接管的命令或路由仍回落原式，与上游 app 子命令还不完全等价。
 
 接管入口：
 
