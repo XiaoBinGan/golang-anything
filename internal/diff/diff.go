@@ -66,6 +66,13 @@ type Outcome struct {
 	KnownFailing int `json:"known_failing,omitempty"`
 	// Fixed lists listed failures that now pass or are absent; gate still rejects them.
 	Fixed []knownfailures.Fixed `json:"fixed_known_failures,omitempty"`
+	// Accepted counts cases a known-diffs entry accepts as intentional. The Go diff does not
+	// apply known-diffs yet; report carries the field so an outcome can say how many of the
+	// matched cases were accepted rather than exact.
+	Accepted int `json:"accepted,omitempty"`
+	// Groups summarizes the distinct remaining differences, most cases first. Report lists the
+	// first five. It is built from every mismatch, before the display list is truncated.
+	Groups []Group `json:"groups,omitempty"`
 }
 
 // Passed is the sentence `gate` and a person both want.
@@ -110,6 +117,7 @@ func Run(opts Options) (Outcome, error) {
 	if opts.IgnoreKnown {
 		knownEntries = nil
 	}
+	groups := newGroupBuilder()
 	knownIndex := map[string]int{}
 	for i, e := range knownEntries {
 		knownIndex[e.Name+" "+e.Case] = i
@@ -137,16 +145,20 @@ func Run(opts Options) (Outcome, error) {
 		} else if idx, ok := knownIndex[want.Fn+" "+mismatch.Hash(want.Args)]; ok {
 			out.KnownFailing++
 			usedKnown[idx] = true
-		} else if len(out.Mismatch) < shown {
-			out.Mismatch = append(out.Mismatch, Mismatch{
+		} else {
+			m := Mismatch{
 				Fn:       want.Fn,
 				Args:     want.Args,
 				Expected: show(want),
 				Got:      show(got),
 				Why:      why,
-			})
-		} else {
-			out.Truncated = true
+			}
+			groups.add(m)
+			if len(out.Mismatch) < shown {
+				out.Mismatch = append(out.Mismatch, m)
+			} else {
+				out.Truncated = true
+			}
 		}
 	}
 	keys := make([]string, 0, len(missing))
@@ -155,6 +167,7 @@ func Run(opts Options) (Outcome, error) {
 	}
 	sort.Strings(keys)
 	out.Missing = keys
+	out.Groups = groups.finish()
 	for i, e := range knownEntries {
 		if !usedKnown[i] {
 			out.Fixed = append(out.Fixed, knownfailures.Fixed{Line: e.Line, Entry: e.Written})

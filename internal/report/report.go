@@ -6,6 +6,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -18,7 +19,55 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
+
+// Schema names the shape of report.json.
+const Schema = "golang-anything/report@1"
+
+// EndState is what a unit's bindings are for once the port is done. The manifest names it as
+// one of replace, bindings or scaffold, the same three choices upstream's bridge --end-state
+// records.
+type EndState string
+
+const (
+	EndStateReplace  EndState = "replace"
+	EndStateBindings EndState = "bindings"
+	EndStateScaffold EndState = "scaffold"
+)
+
+// Name is the manifest spelling of the end state.
+func (e EndState) Name() string { return string(e) }
+
+// AfterCutOver is what is left to do once the port matches.
+func (e EndState) AfterCutOver() string {
+	switch e {
+	case EndStateReplace:
+		return "delete the original once callers use the Go port"
+	case EndStateBindings:
+		return "the bindings stay as public API: version and document them"
+	case EndStateScaffold:
+		return "delete the bindings at cut-over"
+	default:
+		return ""
+	}
+}
+
+// Intended is one known-diffs.jsonl entry as reviewers read it. The arguments stay a hash or
+// class description; the actual input lives in the crate's own known-diffs file.
+type Intended struct {
+	Function string `json:"function"`
+	Args     string `json:"args"`
+	Reason   string `json:"reason"`
+}
+
+// Kept is one export left in the original language, with where it is and why.
+type Kept struct {
+	Name   string `json:"name"`
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Reason string `json:"reason"`
+}
 
 // Options is one report run.
 type Options struct {
@@ -31,21 +80,46 @@ type Options struct {
 
 // Card is the report's content, and what gets written.
 type Card struct {
-	Unit          string      `json:"unit"`
-	Crate         string      `json:"crate"`
-	Cases         int         `json:"cases"`
-	Matched       int         `json:"matched"`
-	FallbackCases int         `json:"fallback_cases"`
-	Throws        int         `json:"throw_paths"`
-	CoveredThrows int         `json:"covered_throw_paths"`
-	Blocked       []string    `json:"blocked,omitempty"`
-	Speedup       float64     `json:"speedup"`
-	Bench         []bench.Row `json:"bench,omitempty"`
-	Bridge        string      `json:"bridge"`
-	Machine       string      `json:"machine"`
-	At            string      `json:"at"`
-	Markdown      string      `json:"markdown_file"`
-	SVG           string      `json:"svg_file"`
+	Schema    string   `json:"schema"`
+	Unit      string   `json:"unit"`
+	Crate     string   `json:"crate"`
+	Functions []string `json:"functions"`
+	// Language and LanguageID name the original language when the manifest knows it.
+	Language   string `json:"language"`
+	LanguageID string `json:"language_id"`
+
+	Cases         int      `json:"cases"`
+	Matched       int      `json:"matched"`
+	Accepted      int      `json:"accepted"`
+	FallbackCases int      `json:"fallback_cases"`
+	Throws        int      `json:"throw_paths"`
+	CoveredThrows int      `json:"covered_throw_paths"`
+	Blocked       []string `json:"blocked,omitempty"`
+	// Comparison is what the cases were compared under; empty means exact.
+	Comparison string `json:"comparison"`
+	// Notes says what the card leans on besides a clean diff: accepted differences, error
+	// comparison wording, a recording caveat. Empty notes are omitted from JSON.
+	Notes []string `json:"notes,omitempty"`
+	// Enabled is the unit's enable state, nil where enable does not apply.
+	Enabled *bool `json:"enabled"`
+	// The distinct differences still left, most cases first (report keeps at most five).
+	Differences []diff.Group `json:"differences,omitempty"`
+	// EndState is what the bindings are for once the port is done; nil means not chosen.
+	EndState *EndState `json:"end_state"`
+	// Intended lists known-diffs.jsonl entries, the inputs the port is meant to answer
+	// differently.
+	Intended []Intended `json:"intended,omitempty"`
+	// Kept lists exports left in the original language and why.
+	Kept []Kept `json:"kept,omitempty"`
+
+	Speedup float64     `json:"speedup"`
+	Bench   []bench.Row `json:"bench,omitempty"`
+	Bridge  string      `json:"bridge"`
+	Machine string      `json:"machine"`
+	At      string      `json:"at"`
+	// Markdown and SVG are the two rendered files' paths.
+	Markdown string `json:"markdown_file"`
+	SVG      string `json:"svg_file"`
 }
 
 // Rate is the share of recorded cases the port answers.
@@ -70,17 +144,46 @@ func Run(opts Options) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
+	endState, err := parseEndState(m.EndState)
+	if err != nil {
+		return Card{}, err
+	}
+	intended, err := intendedDiffs(dir)
+	if err != nil {
+		return Card{}, err
+	}
+	comparison := recording.ReadLoosening(dir)
 	card := Card{
+		Schema:        Schema,
 		Unit:          m.Unit,
 		Crate:         m.Crate,
+		Functions:     m.FunctionNames(),
+		Language:      m.Language,
+		LanguageID:    strings.ToLower(m.Language),
 		Cases:         out.Cases,
 		Matched:       out.Matched,
+		Accepted:      out.Accepted,
 		FallbackCases: fallbackCases(out.Missing, out.PerFn),
 		Throws:        m.Throws(),
 		Blocked:       m.BlockedNames(),
+		Comparison:    comparison.Line(),
+		EndState:      endState,
+		Intended:      intended,
+		Kept:          m.JsOnly,
 		Bridge:        bridgeKind(dir),
 		Machine:       machine(),
 		At:            time.Now().Format("2006-01-02 15:04"),
+	}
+	if note, ok := acceptedNote(out.Accepted, out.Cases); ok {
+		card.Notes = append(card.Notes, note)
+	}
+	if note, ok := comparison.MessagesLine(); ok {
+		card.Notes = append(card.Notes, note)
+	}
+	if len(out.Groups) > 5 {
+		card.Differences = append([]diff.Group(nil), out.Groups[:5]...)
+	} else if len(out.Groups) > 0 {
+		card.Differences = append([]diff.Group(nil), out.Groups...)
 	}
 	// A throw path counts as proved only when a recorded case for that function raised.
 	for _, e := range m.Exports {
@@ -117,7 +220,78 @@ func Run(opts Options) (Card, error) {
 	if err := os.WriteFile(card.SVG, []byte(card.svg()), 0o644); err != nil {
 		return Card{}, err
 	}
+	raw, err := json.MarshalIndent(card, "", "  ")
+	if err != nil {
+		return Card{}, fmt.Errorf("report.json: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "report.json"), append(raw, '\n'), 0o644); err != nil {
+		return Card{}, err
+	}
 	return card, nil
+}
+
+// parseEndState reads the manifest's end_state. An empty value means the user has not chosen
+// one; any other value must be one of the three choices upstream records. A typo must fail the
+// report rather than silently print "not chosen".
+func parseEndState(raw string) (*EndState, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	state := EndState(raw)
+	switch state {
+	case EndStateReplace, EndStateBindings, EndStateScaffold:
+		return &state, nil
+	default:
+		return nil, fmt.Errorf("golang-anything.json: unknown end_state %q (want replace, bindings or scaffold)", raw)
+	}
+}
+
+// acceptedNote explains cases counted in matched that were not exact. The wording and singular /
+// plural agree with the card's headline and Markdown table.
+func acceptedNote(accepted, total int) (string, bool) {
+	if accepted <= 0 {
+		return "", false
+	}
+	noun := "differences"
+	if accepted == 1 {
+		noun = "difference"
+	}
+	verb := "are"
+	if total == 1 {
+		verb = "is"
+	}
+	return fmt.Sprintf("%d of %s %s accepted as known %s (%s), not matches",
+		accepted, count(total, "case"), verb, noun, recording.KnownDiffsFile), true
+}
+
+// intendedDiffs reads known-diffs.jsonl for reviewers. Entries with a class are named by the
+// class, not by a missing argument list; actual inputs stay in the file and in the crate.
+func intendedDiffs(dir string) ([]Intended, error) {
+	located, err := recording.KnownDiffsAt(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Intended, 0, len(located))
+	for _, item := range located {
+		entry := item.Entry
+		fn, _ := entry["fn"].(string)
+		reason, _ := entry["reason"].(string)
+		args := "null"
+		if when, ok := entry["when"].(string); ok {
+			args = "every input, when " + when
+		} else if raw, ok := entry["args"].(json.RawMessage); ok {
+			if compact, err := compactJSON(raw); err == nil {
+				args = compact
+			}
+		} else if raw, ok := entry["args"]; ok {
+			if encoded, err := json.Marshal(raw); err == nil {
+				args = string(encoded)
+			}
+		}
+		out = append(out, Intended{Function: fn, Args: args, Reason: reason})
+	}
+	return out, nil
 }
 
 // fallbackCases counts the recorded cases the original has to answer because the port lacks the
@@ -179,13 +353,25 @@ func (c Card) nothingTimed() bool {
 
 // manifest is the part of golang-anything.json a report needs.
 type manifest struct {
-	Unit    string `json:"unit"`
-	Crate   string `json:"crate"`
-	Exports []struct {
+	Unit     string `json:"unit"`
+	Crate    string `json:"crate"`
+	Language string `json:"language"`
+	EndState string `json:"end_state"`
+	JsOnly   []Kept `json:"js_only"`
+	Exports  []struct {
 		Name       string `json:"name"`
 		ThrowLines []int  `json:"throw_lines"`
 		Blocked    string `json:"blocked"`
 	} `json:"exports"`
+}
+
+// FunctionNames lists the exports a reviewer sees on the card.
+func (m manifest) FunctionNames() []string {
+	out := make([]string, 0, len(m.Exports))
+	for _, e := range m.Exports {
+		out = append(out, e.Name)
+	}
+	return out
 }
 
 // Throws counts the error paths the gate insists on.
@@ -243,7 +429,14 @@ func (c Card) Text() string {
 	fmt.Fprintf(&b, "## `%s` ported to Go\n\n", c.Unit)
 	b.WriteString("| | |\n| --- | --- |\n")
 	fmt.Fprintf(&b, "| Crate | `%s` |\n", c.Crate)
-	fmt.Fprintf(&b, "| Recorded cases matched | %d / %d (%.1f%%) |\n", c.Matched, c.Cases, c.Rate())
+	fmt.Fprintf(&b, "| Comparison | %s |\n", comparisonText(c.Comparison))
+	if c.Accepted > 0 {
+		exact := c.Matched - min(c.Accepted, c.Matched)
+		fmt.Fprintf(&b, "| Recorded cases matched | %d / %d exactly, %d accepted as known %s |\n",
+			exact, c.Cases, c.Accepted, knownDifferences(c.Accepted))
+	} else {
+		fmt.Fprintf(&b, "| Recorded cases matched | %d / %d (%.1f%%) |\n", c.Matched, c.Cases, c.Rate())
+	}
 	if c.nothingTimed() {
 		b.WriteString("| Speedup, call included | nothing to compare |\n")
 	} else {
@@ -253,12 +446,18 @@ func (c Card) Text() string {
 		fallbackPercent(c.FallbackCases, c.Cases), c.FallbackCases, count(c.Cases, "recorded case"))
 	fmt.Fprintf(&b, "| Throw paths with a recorded failing case | %d of %d |\n", c.CoveredThrows, c.Throws)
 	fmt.Fprintf(&b, "| Bridge | %s |\n", c.Bridge)
+	fmt.Fprintf(&b, "| Switched on | %s |\n", switchState(c.Enabled))
+	fmt.Fprintf(&b, "| End state | %s |\n", endStateText(c.EndState))
 	fmt.Fprintf(&b, "| Measured | %s on %s |\n", c.At, c.Machine)
 	if len(c.Blocked) > 0 {
 		fmt.Fprintf(&b, "| Stays in the original | %s |\n", strings.Join(c.Blocked, "; "))
 	}
+	b.WriteString("\n")
+	for _, note := range c.Notes {
+		fmt.Fprintf(&b, "Note: %s\n\n", escapeMarkdown(note))
+	}
 	if len(c.Bench) > 0 {
-		b.WriteString("\n| Function | Cases | Original per call | Go per call | Speedup |\n| --- | ---: | ---: | ---: | ---: |\n")
+		b.WriteString("| Function | Cases | Original per call | Go per call | Speedup |\n| --- | ---: | ---: | ---: | ---: |\n")
 		for _, r := range c.Bench {
 			speed := tableSpeed(r.Speedup)
 			if r.Failing {
@@ -267,10 +466,96 @@ func (c Card) Text() string {
 			fmt.Fprintf(&b, "| `%s` | %d | %s | %s | %s |\n", r.Name, r.Cases,
 				ns(r.OriginalNS), ns(r.PortNS), speed)
 		}
+		b.WriteString("\n")
 	}
-	b.WriteString("\nEvery number above comes from `golang-anything diff` and `golang-anything bench` on this crate; ")
+	if c.Matched < c.Cases && len(c.Differences) > 0 {
+		b.WriteString("### Remaining differences\n\n| Cases | Id | Difference |\n| ---: | --- | --- |\n")
+		for _, g := range c.Differences {
+			fmt.Fprintf(&b, "| %d | `%s` | `%s` |\n", g.Cases, g.ID, escapeMarkdown(g.Label()))
+		}
+		b.WriteString("\n")
+	}
+	if len(c.Intended) > 0 {
+		fmt.Fprintf(&b, "### Intended differences\n\nFrom `%s`: the port is meant to differ on these "+
+			"inputs.\n\n| Function | Input | Reason |\n| --- | --- | --- |\n",
+			recording.KnownDiffsFile)
+		for _, i := range c.Intended {
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", i.Function, cell(i.Args), cell(i.Reason))
+		}
+		b.WriteString("\n")
+	}
+	if len(c.Kept) > 0 {
+		language := c.Language
+		if language == "" {
+			language = "the original"
+		}
+		fmt.Fprintf(&b, "### Kept in %s\n\n| Export | Where | Reason |\n| --- | --- | --- |\n", language)
+		for _, k := range c.Kept {
+			fmt.Fprintf(&b, "| `%s` | `%s:%d` | %s |\n", k.Name, k.File, k.Line, cell(k.Reason))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("Every number above comes from `golang-anything diff` and `golang-anything bench` on this crate; ")
 	b.WriteString("regenerate with `golang-anything report " + c.Crate + "`.\n")
 	return b.String()
+}
+
+// comparisonText drops the `comparison: ` prefix Markdown already says in its first column,
+// leaving `exact` or `loosened: ...`; an empty comparison means exact.
+func comparisonText(comparison string) string {
+	if comparison == "" {
+		return "exact"
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(comparison, "comparison: "), "comparison ")
+}
+
+// compactJSON renders a listed argument value the way serde_json's Value::to_string does:
+// without insignificant whitespace and without reordering object keys.
+func compactJSON(raw json.RawMessage) (string, error) {
+	var out bytes.Buffer
+	if err := json.Compact(&out, raw); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func knownDifferences(n int) string {
+	if n == 1 {
+		return "difference"
+	}
+	return "differences"
+}
+
+func switchState(enabled *bool) string {
+	if enabled == nil {
+		return "not switched by `enable`"
+	}
+	if *enabled {
+		return "on"
+	}
+	return "off"
+}
+
+func endStateText(state *EndState) string {
+	if state == nil {
+		return "not chosen"
+	}
+	if after := state.AfterCutOver(); after != "" {
+		return fmt.Sprintf("%s: %s", state.Name(), after)
+	}
+	return state.Name()
+}
+
+func escapeMarkdown(s string) string {
+	return strings.NewReplacer("`", "'", "|", "\\|").Replace(s)
+}
+
+// cell makes text safe inside a Markdown table cell, flattening line endings first.
+func cell(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return escapeMarkdown(s)
 }
 
 // svg draws the card: the original and Go panels, the verdict, and the limits of that verdict.
@@ -281,7 +566,7 @@ func (c Card) svg() string {
 	const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 	accent := "#e8561a"
-	if c.Matched != c.Cases || c.Cases == 0 {
+	if c.Matched != c.Cases || c.Cases == 0 || c.Accepted > 0 {
 		accent = "#8a6d1f" // a report that does not pass says so in colour too
 	}
 	timed := c.timedRows()
@@ -311,9 +596,14 @@ func (c Card) svg() string {
 	if !nothing {
 		speed = speedPhrase(c.Speedup)
 	}
+	exact := c.Matched - min(c.Accepted, c.Matched)
 	headline := fmt.Sprintf("%d of %s match the original", c.Matched, count(c.Cases, "recorded case"))
-	if c.Cases > 0 && c.Matched == c.Cases {
+	if c.Cases > 0 && c.Matched == c.Cases && c.Accepted == 0 {
 		headline = "Same result as the original on all " + count(c.Cases, "recorded case")
+	}
+	if c.Accepted > 0 {
+		headline = fmt.Sprintf("%d of %s match, %d accepted as known %s",
+			exact, count(c.Cases, "recorded case"), c.Accepted, knownDifferences(c.Accepted))
 	}
 	perCall := "per call, all functions"
 	switch {
@@ -349,8 +639,11 @@ func (c Card) svg() string {
 	if c.At != "" {
 		measured = "Measured " + c.At
 	}
-	label := fmt.Sprintf("%s: %d of %s match, %s", c.Crate, c.Matched,
-		count(c.Cases, "recorded case"), speed)
+	label := fmt.Sprintf("%s: %d of %s match", c.Crate, exact, count(c.Cases, "recorded case"))
+	if c.Accepted > 0 {
+		label += fmt.Sprintf(", %d accepted as known %s", c.Accepted, knownDifferences(c.Accepted))
+	}
+	label += ", " + speed
 
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-label="` + esc(label) + `">` + "\n")
@@ -376,7 +669,11 @@ func (c Card) svg() string {
 		esc(headline), accent, esc(speed))
 	fmt.Fprintf(&b, `<text x="600" y="500" font-size="18" fill="#777777" text-anchor="middle">Fallback to the original: %s of cases · call included · %s</text>`+"\n",
 		esc(fallbackPercent(c.FallbackCases, c.Cases)), esc(c.Machine))
-	fmt.Fprintf(&b, `<text x="600" y="528" font-size="16" fill="#b45309" text-anchor="middle">%s</text>`+"\n", esc(measured))
+	footer := measured
+	if comparison := strings.TrimSpace(c.Comparison); comparison != "" && comparison != "comparison: exact" {
+		footer = comparison
+	}
+	fmt.Fprintf(&b, `<text x="600" y="528" font-size="16" fill="#b45309" text-anchor="middle">%s</text>`+"\n", esc(footer))
 	b.WriteString(`<text x="600" y="556" font-size="17" fill="#888888" text-anchor="middle">github.com/XiaoBinGan/golang-anything</text>` + "\n")
 	b.WriteString("</g>\n</svg>\n")
 	return b.String()
