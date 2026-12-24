@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -133,6 +134,18 @@ module.exports = shadow
 
 // Run writes shadow.cjs into the crate folder.
 func Run(opts Options) (string, error) {
+	return run(opts, false)
+}
+
+// RunNew writes a shadow that does not exist yet. If shadow.cjs already
+// exists, RunNew returns an error wrapping fs.ErrExist and leaves the file
+// untouched. The exclusive create also makes that guarantee when two callers
+// try to write the same shadow at once.
+func RunNew(opts Options) (string, error) {
+	return run(opts, true)
+}
+
+func run(opts Options, exclusive bool) (string, error) {
 	// The shadow wraps the original by requiring it, which is a JavaScript idea. A Python shadow would be a
 	// module that imports the unit and calls the port through the addon; that is a driver of its own.
 	if strings.HasSuffix(opts.Unit, ".py") || strings.HasSuffix(opts.Unit, ".pyi") {
@@ -166,6 +179,33 @@ func Run(opts Options) (string, error) {
 	text = strings.ReplaceAll(text, "ORIGINAL_PATH", fmt.Sprintf("%q", filepath.ToSlash(rel)))
 	text = strings.ReplaceAll(text, "FUNCTIONS", "["+strings.Join(names, ", ")+"]")
 	path := filepath.Join(dir, "shadow.cjs")
+	if exclusive {
+		// Reserve the target first. A concurrent writer that loses the create
+		// must not replace the resolver or the shadow the winner is writing.
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			if os.IsExist(err) {
+				return "", fmt.Errorf("%s exists; remove it first or pass --out: %w", path, fs.ErrExist)
+			}
+			return "", err
+		}
+		// The same resolver record uses: a shadowed unit loads exactly the way it recorded.
+		if _, err := record.WriteResolver(dir); err != nil {
+			file.Close()
+			os.Remove(path)
+			return "", err
+		}
+		if _, err := file.WriteString(text); err != nil {
+			file.Close()
+			os.Remove(path)
+			return "", err
+		}
+		if err := file.Close(); err != nil {
+			os.Remove(path)
+			return "", err
+		}
+		return path, nil
+	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return "", err
 	}

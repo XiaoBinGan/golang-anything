@@ -1,0 +1,201 @@
+package frontdoor
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
+
+	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/ts"
+)
+
+// PublicAPI builds a library front door's public API from an analysis report.
+// Units kept in the original, and units without exports, are left out. Each
+// unit's module name is derived from its final path component and stays unique
+// as the units are visited in report order, just as upstream's public_api does.
+//
+// TypeScript and JavaScript exports are read from source so exported classes,
+// which the analysis plan does not list as functions, remain part of the API.
+// Other languages use the exports already found by analyze. The shared decoding
+// accepts UTF-16 byte-order marks and replaces invalid UTF-8, matching the
+// source reader the rest of the analysis uses.
+func PublicAPI(root string, report *analyze.Report) []APIUnit {
+	if report == nil {
+		return []APIUnit{}
+	}
+	if root == "" {
+		root = report.Root
+	}
+	taken := map[string]bool{}
+	out := []APIUnit{}
+	for _, unit := range report.Units {
+		if unit.Status == "keep" {
+			continue
+		}
+		exports := libraryExports(root, report.Language, unit)
+		if len(exports) == 0 {
+			continue
+		}
+		stem := strings.TrimRight(unit.ID, "/")
+		if at := strings.LastIndexByte(stem, '/'); at >= 0 {
+			stem = stem[at+1:]
+		}
+		if at := strings.IndexByte(stem, '.'); at >= 0 {
+			stem = stem[:at]
+		}
+		out = append(out, APIUnit{
+			Unit:    unit.ID,
+			Module:  libraryModuleName(taken, stem),
+			Exports: exports,
+		})
+	}
+	return out
+}
+
+// libraryModuleName returns stem as a unique Rust module name. The first
+// collision gets _2, the next _3, and so on.
+func libraryModuleName(taken map[string]bool, stem string) string {
+	base := ident(stem)
+	module := base
+	for n := 2; taken[module]; n++ {
+		module = fmt.Sprintf("%s_%d", base, n)
+	}
+	taken[module] = true
+	return module
+}
+
+// libraryExports reads TypeScript/JavaScript exports from all of a unit's
+// files. Other units carry the exports found by analyze on the unit itself.
+func libraryExports(root, language string, unit analyze.Unit) []string {
+	script := scriptLanguage(language) || len(unit.Files) > 0
+	for _, file := range unit.Files {
+		if !scriptFile(file) {
+			script = false
+			break
+		}
+	}
+	if !script {
+		out := make([]string, 0, len(unit.Exports))
+		for _, export := range unit.Exports {
+			if export.Name != "" {
+				out = append(out, export.Name)
+			}
+		}
+		return out
+	}
+
+	out := []string{}
+	for _, file := range unit.Files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+		if err != nil {
+			continue
+		}
+		text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw)
+		if err != nil {
+			continue
+		}
+		for _, fn := range ts.ExportedFunctions(file, string(text)) {
+			if fn.Name != "" {
+				out = append(out, fn.Name)
+			}
+		}
+		for _, class := range ts.ExportedClasses(file, string(text)) {
+			if class.Name != "" {
+				out = append(out, class.Name)
+			}
+		}
+	}
+	return out
+}
+
+func scriptLanguage(language string) bool {
+	for _, part := range strings.Split(language, "+") {
+		if part == "typescript" || part == "javascript" {
+			return true
+		}
+	}
+	return false
+}
+
+func scriptFile(file string) bool {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".ts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts":
+		return true
+	}
+	return false
+}
+
+// PendingLibraryExports names every public export the port does not answer
+// yet: the exports of unwired units and the exports a wired unit kept in the
+// original. The result is ordered by API unit and export.
+func PendingLibraryExports(state State) ([]string, error) {
+	api, err := state.APIUnits()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, entry := range api {
+		wired := libraryWiredFor(state, entry.Unit)
+		for _, name := range entry.Exports {
+			if wired == nil || containsString(wired.Kept, name) {
+				out = append(out, entry.Unit+": "+name)
+			}
+		}
+	}
+	return out, nil
+}
+
+// LibRS renders the Rust front door's src/lib.rs: one public re-export of each
+// wired unit's port, plus a comment naming the units that are not wired yet.
+// Rewiring a unit changes only its re-export. PendingLibraryExports accounts
+// separately for exports a wired unit kept in the original.
+func LibRS(state State, lifted bool) (string, error) {
+	api, err := state.APIUnits()
+	if err != nil {
+		return "", err
+	}
+	safeName := strings.NewReplacer("\r", " ", "\n", " ").Replace(state.Name)
+	var out strings.Builder
+	if lifted {
+		fmt.Fprintf(&out, "//! `%s`'s public API in Rust. Written by `golang-anything front-door lift`: every unit is a plain\n", safeName)
+		out.WriteString("//! Rust library here.\n")
+	} else {
+		fmt.Fprintf(&out, "//! `%s`'s public API in Rust. Generated by `golang-anything front-door wire` from golang-anything.json;\n", safeName)
+		out.WriteString("//! it is rewritten on every wire until the lift.\n")
+	}
+
+	wired := make([]*WiredUnit, len(api))
+	pending := []string{}
+	for i, entry := range api {
+		wired[i] = libraryWiredFor(state, entry.Unit)
+		if wired[i] == nil {
+			pending = append(pending, fmt.Sprintf("`%s`", entry.Unit))
+		}
+	}
+	if len(pending) > 0 {
+		out.WriteString("//!\n//! Still only in the original: ")
+		out.WriteString(strings.Join(pending, ", "))
+		out.WriteString(".\n")
+	}
+	out.WriteByte('\n')
+	for i, entry := range api {
+		if wired[i] == nil {
+			continue
+		}
+		fmt.Fprintf(&out, "pub use %s::port as %s;\n", strings.ReplaceAll(wired[i].Crate, "-", "_"), entry.Module)
+	}
+	return out.String(), nil
+}
+
+func libraryWiredFor(state State, unit string) *WiredUnit {
+	for i := range state.Units {
+		if state.Units[i].Unit != nil && *state.Units[i].Unit == unit {
+			return &state.Units[i]
+		}
+	}
+	return nil
+}
