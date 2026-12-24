@@ -449,6 +449,16 @@ func wholeAppCodeEntries(root, rel string, lang ts.Lang) []EntryPoint {
 			Evidence: fmt.Sprintf("`%s` at %s:%d", strings.TrimSpace(matched), rel, lineAtOffset(text, at)),
 		}}
 	}
+	if lang == ts.Python {
+		if line, matched, ok := pythonMainGuard(text); ok {
+			return []EntryPoint{{
+				Kind:     WholeAppCLI,
+				Path:     rel,
+				Evidence: fmt.Sprintf("`%s` at %s:%d", strings.TrimSpace(matched), rel, line),
+			}}
+		}
+		return nil
+	}
 	main, ok := wholeAppMainPatterns[lang]
 	if !ok {
 		return nil
@@ -542,13 +552,12 @@ const wholeAppServerPattern = `WebApplication\.Create(?:Slim)?Builder|\bHttpList
 
 var wholeAppServerRE = regexp.MustCompile(wholeAppServerPattern)
 
-// wholeAppMainPatterns is upstream's per-language main detector. Python's guard accepts the two
-// operand orders and the usual single or double quotes; complex guards are intentionally a gap.
+// wholeAppMainPatterns is upstream's per-language main detector. Python's guard is read by
+// pythonMainGuard instead, so parenthesized, multiline and conjoint guards follow upstream.
 var wholeAppMainPatterns = map[ts.Lang]*regexp.Regexp{
 	ts.TypeScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
 	ts.TSX:        regexp.MustCompile(`(?m)^#!.*\bnode\b`),
 	ts.JavaScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
-	ts.Python:     regexp.MustCompile(`(?m)^[ \t]*if[ \t]+(?:__name__[ \t]*==[ \t]*(?:"__main__"|'__main__')|(?:"__main__"|'__main__')[ \t]*==[ \t]*__name__)[ \t]*:`),
 	ts.Ruby:       regexp.MustCompile(`(?m)^#!.*\bruby\b|\bARGV\b|__FILE__\s*==\s*\$(?:0|PROGRAM_NAME)\b|\$(?:0|PROGRAM_NAME)\s*==\s*__FILE__\b`),
 	ts.Java:       regexp.MustCompile(`\b(?:public\s+(?:(?:final|synchronized|strictfp)\s+)*static|static\s+(?:(?:final|synchronized|strictfp)\s+)*public)\s+(?:(?:final|synchronized|strictfp)\s+)*void\s+main\s*\(`),
 	ts.Kotlin:     regexp.MustCompile(`\bfun\s+main\s*\(`),

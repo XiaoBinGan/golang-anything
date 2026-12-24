@@ -163,3 +163,56 @@ func (b *Box) Parse(s string) error {
 		t.Fatalf("bad = %+v", bad)
 	}
 }
+
+func TestPortPanicsFollowsCallbacksAndLocalFunctionValues(t *testing.T) {
+	callback := `package port
+
+func Parse() error {
+	return run(helper)
+}
+
+func run(f func() error) error {
+	return f()
+}
+
+func helper() error {
+	panic("callback")
+}
+`
+	bad := PortPanics([]SourceFile{{Name: "port.go", Src: []byte(callback)}}, map[string]bool{"Parse": true})
+	if len(bad) != 1 || bad[0].Function != "helper" || bad[0].Line != 12 || bad[0].From != "Parse" {
+		t.Fatalf("callback panic = %+v", bad)
+	}
+
+	alias := `package port
+
+func Parse() error {
+	f := helper
+	return f()
+}
+
+func helper() error {
+	panic("alias")
+}
+`
+	bad = PortPanics([]SourceFile{{Name: "port.go", Src: []byte(alias)}}, map[string]bool{"Parse": true})
+	if len(bad) != 1 || bad[0].Function != "helper" || bad[0].Line != 9 || bad[0].From != "Parse" {
+		t.Fatalf("alias panic = %+v", bad)
+	}
+
+	unused := `package port
+
+func Parse() error {
+	f := helper
+	_ = f
+	return nil
+}
+
+func helper() error {
+	panic("never called")
+}
+`
+	if bad := PortPanics([]SourceFile{{Name: "port.go", Src: []byte(unused)}}, map[string]bool{"Parse": true}); len(bad) != 0 {
+		t.Fatalf("an uncalled function value reached a panic: %+v", bad)
+	}
+}

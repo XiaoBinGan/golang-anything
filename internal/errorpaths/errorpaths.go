@@ -138,8 +138,9 @@ func PortPanics(files []SourceFile, failing map[string]bool) []PanicSite {
 		line int
 	}
 	type node struct {
-		calls  map[string]bool
-		panics []panicAt
+		calls   map[string]bool
+		aliases map[string]map[string]bool
+		panics  []panicAt
 	}
 	nodes := map[string]*node{}
 	aliases := map[string]string{}
@@ -173,7 +174,7 @@ func PortPanics(files []SourceFile, failing map[string]bool) []PanicSite {
 			name := fn.Name.Name
 			n := nodes[name]
 			if n == nil {
-				n = &node{calls: map[string]bool{}}
+				n = &node{calls: map[string]bool{}, aliases: map[string]map[string]bool{}}
 				nodes[name] = n
 			}
 			aliases[name] = name
@@ -197,6 +198,42 @@ func PortPanics(files []SourceFile, failing map[string]bool) []PanicSite {
 				case *ast.SelectorExpr:
 					if fun.Sel != nil {
 						n.calls[fun.Sel.Name] = true
+					}
+				}
+				// A function value passed to another call can be invoked there; treating the
+				// argument as a call edge errs towards reporting, like the name-based calls.
+				for _, arg := range call.Args {
+					panicValueRefs(arg, func(name string) { n.calls[name] = true })
+				}
+				return true
+			})
+			// A local function value (`f := helper`, `var f = helper`) is followed when `f` is
+			// called; the reference alone is not a call.
+			addAlias := func(lhs, rhs ast.Expr) {
+				local, ok := lhs.(*ast.Ident)
+				if !ok || local == nil || local.Name == "_" {
+					return
+				}
+				if target := panicDirectRef(rhs); target != "" {
+					if n.aliases[local.Name] == nil {
+						n.aliases[local.Name] = map[string]bool{}
+					}
+					n.aliases[local.Name][target] = true
+				}
+			}
+			ast.Inspect(fn.Body, func(x ast.Node) bool {
+				switch stmt := x.(type) {
+				case *ast.AssignStmt:
+					if len(stmt.Lhs) == len(stmt.Rhs) {
+						for i := range stmt.Lhs {
+							addAlias(stmt.Lhs[i], stmt.Rhs[i])
+						}
+					}
+				case *ast.ValueSpec:
+					if len(stmt.Names) == len(stmt.Values) {
+						for i := range stmt.Names {
+							addAlias(stmt.Names[i], stmt.Values[i])
+						}
 					}
 				}
 				return true
@@ -232,12 +269,35 @@ func PortPanics(files []SourceFile, failing map[string]bool) []PanicSite {
 		if n == nil {
 			continue
 		}
-		calls := make([]string, 0, len(n.calls))
+		// Resolve local function values first: a call to `f` where `f := helper` reaches
+		// `helper`, while a reference that is never called adds no edge.
+		pending := make([]string, 0, len(n.calls))
 		for callee := range n.calls {
-			calls = append(calls, callee)
+			pending = append(pending, callee)
 		}
-		sort.Strings(calls)
-		for _, callee := range calls {
+		seenCalls := map[string]bool{}
+		leaf := map[string]bool{}
+		for len(pending) > 0 {
+			callee := pending[0]
+			pending = pending[1:]
+			if seenCalls[callee] {
+				continue
+			}
+			seenCalls[callee] = true
+			if targets, ok := n.aliases[callee]; ok {
+				for target := range targets {
+					pending = append(pending, target)
+				}
+				continue
+			}
+			leaf[callee] = true
+		}
+		resolved := make([]string, 0, len(leaf))
+		for callee := range leaf {
+			resolved = append(resolved, callee)
+		}
+		sort.Strings(resolved)
+		for _, callee := range resolved {
 			canonical, ok := resolve(callee)
 			if !ok || reached[canonical] != "" {
 				continue
@@ -311,5 +371,61 @@ func receiverName(fn *ast.FuncDecl) string {
 		default:
 			return ""
 		}
+	}
+}
+
+// panicDirectRef names the function a value expression directly refers to (`helper`,
+// `pkg.Helper`, `(helper)`). Calls, literals and arithmetic have no direct reference.
+func panicDirectRef(expr ast.Expr) string {
+	for {
+		paren, ok := expr.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		expr = paren.X
+	}
+	switch e := expr.(type) {
+	case *ast.Ident:
+		if e != nil && e.Name != "_" {
+			return e.Name
+		}
+	case *ast.SelectorExpr:
+		if e != nil && e.Sel != nil {
+			return e.Sel.Name
+		}
+	}
+	return ""
+}
+
+// panicValueRefs collects function-name references inside a value passed to a call or stored
+// in a container. Calling the value later may call them, so PortPanics adds them as edges.
+func panicValueRefs(expr ast.Expr, add func(string)) {
+	if expr == nil {
+		return
+	}
+	switch e := expr.(type) {
+	case *ast.Ident:
+		if e.Name != "_" {
+			add(e.Name)
+		}
+	case *ast.SelectorExpr:
+		if e.Sel != nil {
+			add(e.Sel.Name)
+		}
+	case *ast.ParenExpr:
+		panicValueRefs(e.X, add)
+	case *ast.UnaryExpr:
+		panicValueRefs(e.X, add)
+	case *ast.StarExpr:
+		panicValueRefs(e.X, add)
+	case *ast.CompositeLit:
+		for _, elt := range e.Elts {
+			panicValueRefs(elt, add)
+		}
+	case *ast.KeyValueExpr:
+		panicValueRefs(e.Value, add)
+	case *ast.BinaryExpr:
+		panicValueRefs(e.X, add)
+		panicValueRefs(e.Y, add)
 	}
 }

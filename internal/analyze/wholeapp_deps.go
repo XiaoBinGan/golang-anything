@@ -13,8 +13,8 @@ import (
 
 // wholeAppDependencies ports the upstream dependency part of the whole-app planner: every
 // runtime external import from a unit and every runtime dependency declared in a root manifest.
-// TypeScript/JavaScript imports come from ts.Scan; Go, Python, Ruby, PHP and Java come from the
-// bounded source scanners in wholeapp_deps_imports.go. Their crate tables are not ported, so
+// TypeScript/JavaScript imports come from ts.Scan; Go, Python, Ruby, PHP, Java, Kotlin and C#
+// come from the bounded source scanners in wholeapp_deps_imports.go. Their crate tables are not ported, so
 // those rows stay fit=unknown rather than guessed. The crate row is upstream's Rust-target data,
 // kept so the report's shape and fit labels match; the decisions stay Go-targeted.
 func wholeAppDependencies(root string, report *Report) []Dependency {
@@ -77,7 +77,7 @@ func wholeAppDependencies(root string, report *Report) []Dependency {
 		for _, name := range wholeAppUnitExternalPackages(root, unit) {
 			use(ts.TypeScript, name)
 		}
-		for _, lang := range []ts.Lang{ts.Go, ts.Python, ts.Ruby, ts.Php, ts.Java} {
+		for _, lang := range []ts.Lang{ts.Go, ts.Python, ts.Ruby, ts.Php, ts.Java, ts.Kotlin, ts.CSharp} {
 			for _, name := range wholeAppUnitExternalPackagesForLang(root, unit, lang, importCtx) {
 				use(lang, name)
 			}

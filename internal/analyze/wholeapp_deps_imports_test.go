@@ -336,3 +336,132 @@ func TestWholeAppImportDecisionsCountEachUnitOnce(t *testing.T) {
 		t.Fatalf("dependency decision question = %q", question)
 	}
 }
+
+func TestPlanWholeAppScansKotlinAndCSharpImports(t *testing.T) {
+	t.Run("kotlin", func(t *testing.T) {
+		root := t.TempDir()
+		writeWholeAppFile(t, root, "build.gradle.kts", `dependencies {
+    implementation("com.google.code.gson:gson:2.11.0")
+}
+`)
+		writeWholeAppFile(t, root, "src/main/kotlin/com/example/app/App.kt", `package com.example.app
+
+import com.google.gson.Gson
+import com.google.gson.*
+import com.example.local.LocalThing
+import java.util.List
+import kotlin.collections.List
+import kotlinx.coroutines.Dispatchers
+import com.acme.client.Client as C
+import com.acme.client.*
+// import com.comment.Hidden
+val text = "import com.stringfaker.Lib"
+`)
+		writeWholeAppFile(t, root, "src/main/kotlin/com/example/local/Local.kt", `package com.example.local
+
+class LocalThing
+`)
+		plan := PlanWholeApp(root, &Report{
+			Root: root, Language: "kotlin",
+			Units: []Unit{{ID: "src/main/kotlin/com/example/app/App.kt", Files: []string{"src/main/kotlin/com/example/app/App.kt"}, Status: "ready"}},
+		})
+		got := wholeAppDependencyNames(plan)
+		want := []string{"com.acme", "com.google", "kotlinx.coroutines", "com.google.code.gson:gson"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("dependencies = %v, want %v\nfull: %+v", got, want, plan.Dependencies)
+		}
+		for _, dep := range plan.Dependencies {
+			if dep.Name == "com.google.code.gson:gson" {
+				if !dep.Declared || dep.UsedBy != 0 {
+					t.Errorf("declared Gradle dependency = %+v", dep)
+				}
+				continue
+			}
+			if dep.UsedBy != 1 || dep.Fit != "unknown" || dep.Declared {
+				t.Errorf("imported Kotlin dependency = %+v", dep)
+			}
+		}
+		for _, absent := range []string{
+			"java", "kotlin", "com.example", "com.example.local", "kotlinx",
+			"com.comment", "com.stringfaker",
+		} {
+			if dep, ok := wholeAppDependenciesByName(plan)[absent]; ok {
+				t.Errorf("stdlib, local or decoy import %q was reported: %+v", absent, dep)
+			}
+		}
+	})
+
+	t.Run("csharp", func(t *testing.T) {
+		root := t.TempDir()
+		writeWholeAppFile(t, root, "App.csproj", `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include='Newtonsoft.Json' Version="13.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.0" />
+    <PackageReference Include="Serilog" Version="3.0.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
+  </ItemGroup>
+</Project>
+`)
+		writeWholeAppFile(t, root, "Tests/Tests.csproj", `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit" Version="2.0.0" />
+    <PackageReference Include="Bogus" Version="35.0.0" />
+  </ItemGroup>
+</Project>
+`)
+		writeWholeAppFile(t, root, "src/App.cs", `using System;
+using System.Text.Json;
+using System.Collections.Generic;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Microsoft.Extensions.Logging;
+using Acme.Tools;
+using static System.Math;
+using J = Newtonsoft.Json.JsonConvert;
+using Local = Acme.Tools.Helper;
+
+// using Commented.Lib;
+namespace Acme.App
+{
+    class App
+    {
+        string text = "using StringFake.Lib;";
+    }
+}
+`)
+		writeWholeAppFile(t, root, "src/Helper.cs", `namespace Acme.Tools
+{
+    class Helper {}
+}
+`)
+		plan := PlanWholeApp(root, &Report{
+			Root: root, Language: "csharp",
+			Units: []Unit{{ID: "src/App.cs", Files: []string{"src/App.cs"}, Status: "ready"}},
+		})
+		got := wholeAppDependencyNames(plan)
+		want := []string{"Microsoft.Extensions", "Newtonsoft.Json", "Microsoft.Extensions.Logging"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("dependencies = %v, want %v\nfull: %+v", got, want, plan.Dependencies)
+		}
+		deps := wholeAppDependenciesByName(plan)
+		if json := deps["Newtonsoft.Json"]; !json.Declared || json.UsedBy != 1 || json.Fit != "unknown" {
+			t.Errorf("Newtonsoft.Json dependency = %+v", json)
+		}
+		if ext := deps["Microsoft.Extensions"]; ext.Declared || ext.UsedBy != 1 {
+			t.Errorf("Microsoft.Extensions dependency = %+v", ext)
+		}
+		if logging := deps["Microsoft.Extensions.Logging"]; !logging.Declared || logging.UsedBy != 0 {
+			t.Errorf("declared Microsoft.Extensions.Logging dependency = %+v", logging)
+		}
+		for _, absent := range []string{
+			"System", "Acme", "Acme.Tools", "Acme.App", "Commented",
+			"StringFake", "Serilog", "Bogus", "xunit", "Microsoft.SourceLink",
+		} {
+			if dep, ok := deps[absent]; ok {
+				t.Errorf("platform, local, test or decoy import %q was reported: %+v", absent, dep)
+			}
+		}
+	})
+}

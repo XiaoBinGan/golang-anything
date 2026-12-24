@@ -300,6 +300,9 @@ func wholeAppDeclaredDependencies(root string, report *Report) map[ts.Lang]map[s
 	if wholeAppHasLanguage(report, ts.Go) {
 		add(ts.Go, goDeclaredPackages(root))
 	}
+	if wholeAppHasLanguage(report, ts.CSharp) {
+		add(ts.CSharp, csharpDeclaredPackages(root))
+	}
 	return out
 }
 

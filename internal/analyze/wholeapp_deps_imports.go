@@ -16,10 +16,10 @@ import (
 )
 
 // This file is the bounded source-import side of non-TypeScript whole-app dependencies.
-// It scans the five languages whose root manifests are read in wholeapp_manifests.go, drops
-// standard-library and workspace-local imports, and reports the names upstream's dependency
-// planner would expose. The crate tables for these languages are not ported here, so rows stay
-// fit=unknown; declarations are still joined by their normalized spelling.
+// It scans the languages whose root manifests are read in wholeapp_manifests.go plus Kotlin and
+// C#, drops standard-library and workspace-local imports, and reports the names upstream's
+// dependency planner would expose. The crate tables for these languages are not ported here, so
+// rows stay fit=unknown; declarations are still joined by their normalized spelling.
 
 type wholeAppImportContext struct {
 	goModule      string
@@ -30,6 +30,7 @@ type wholeAppImportContext struct {
 	phpNamespaces []string
 	javaPackages  map[string]bool
 	javaClasses   map[string]map[string]bool
+	csNamespaces  map[string]bool
 }
 
 func newWholeAppImportContext(root string, report *Report) *wholeAppImportContext {
@@ -40,6 +41,7 @@ func newWholeAppImportContext(root string, report *Report) *wholeAppImportContex
 		phpFiles:      map[string]bool{},
 		javaPackages:  map[string]bool{},
 		javaClasses:   map[string]map[string]bool{},
+		csNamespaces:  map[string]bool{},
 	}
 	if report == nil {
 		return ctx
@@ -72,22 +74,33 @@ func newWholeAppImportContext(root string, report *Report) *wholeAppImportContex
 			ctx.rubyFiles[file] = true
 		case ts.Php:
 			ctx.phpFiles[file] = true
-		case ts.Java:
+		case ts.Java, ts.Kotlin:
 			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 			if err != nil {
 				continue
 			}
-			pkg := wholeAppJavaPackage(string(raw))
+			pkg, suffix := wholeAppJavaPackage(string(raw)), ".java"
+			if lang == ts.Kotlin {
+				pkg, suffix = wholeAppKotlinPackage(string(raw)), ".kt"
+			}
 			if pkg == "" {
 				continue
 			}
 			ctx.javaPackages[pkg] = true
 			base := path.Base(file)
-			if strings.HasSuffix(base, ".java") {
+			if strings.HasSuffix(base, suffix) {
 				if ctx.javaClasses[pkg] == nil {
 					ctx.javaClasses[pkg] = map[string]bool{}
 				}
-				ctx.javaClasses[pkg][strings.TrimSuffix(base, ".java")] = true
+				ctx.javaClasses[pkg][strings.TrimSuffix(base, suffix)] = true
+			}
+		case ts.CSharp:
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+			if err != nil {
+				continue
+			}
+			for _, ns := range wholeAppCSharpNamespaces(string(raw)) {
+				ctx.csNamespaces[ns] = true
 			}
 		}
 	}
@@ -186,6 +199,10 @@ func wholeAppUnitExternalPackagesForLang(root string, unit Unit, lang ts.Lang, c
 			specs = wholeAppPHPImportSpecs(source)
 		case ts.Java:
 			specs = wholeAppJavaImportSpecs(source)
+		case ts.Kotlin:
+			specs = wholeAppKotlinImportSpecs(source)
+		case ts.CSharp:
+			specs = wholeAppCSharpUsingSpecs(source)
 		}
 		for _, spec := range specs {
 			if name := ctx.externalPackage(lang, file, spec); name != "" {
@@ -251,17 +268,40 @@ func (ctx *wholeAppImportContext) externalPackage(lang ts.Lang, from, spec strin
 			return ""
 		}
 		return wholeAppPHPPackageOf(spec)
-	case ts.Java:
+	case ts.Java, ts.Kotlin:
 		spec = wholeAppCompactJavaSpec(spec)
 		if spec == "" {
 			return ""
 		}
 		first := strings.SplitN(spec, ".", 2)[0]
 		if first == "java" || first == "javax" || first == "jdk" || first == "sun" ||
-			strings.HasPrefix(spec, "com.sun.") {
+			strings.HasPrefix(spec, "com.sun.") ||
+			(lang == ts.Kotlin && first == "kotlin") {
 			return ""
 		}
 		if ctx.javaLocal(spec) {
+			return ""
+		}
+		parts := strings.Split(spec, ".")
+		if len(parts) < 2 {
+			return ""
+		}
+		return strings.Join(parts[:2], ".")
+	case ts.CSharp:
+		spec = strings.TrimSpace(strings.TrimPrefix(spec, "global::"))
+		if spec == "" {
+			return ""
+		}
+		first := strings.SplitN(spec, ".", 2)[0]
+		// The BCL and the SDK namespaces that are not NuGet packages are platform, matching
+		// upstream's C# resolver. Microsoft.Extensions/AspNetCore/EntityFrameworkCore are NuGet.
+		if first == "System" || (first == "Microsoft" &&
+			!strings.HasPrefix(spec, "Microsoft.Extensions") &&
+			!strings.HasPrefix(spec, "Microsoft.AspNetCore") &&
+			!strings.HasPrefix(spec, "Microsoft.EntityFrameworkCore")) {
+			return ""
+		}
+		if ctx.csharpLocal(spec) {
 			return ""
 		}
 		parts := strings.Split(spec, ".")
@@ -325,6 +365,13 @@ func (ctx *wholeAppImportContext) javaLocal(spec string) bool {
 	parts := strings.Split(spec, ".")
 	for k := len(parts) - 1; k >= 1; k-- {
 		if ctx.javaClasses[strings.Join(parts[:k], ".")][parts[k]] {
+			return true
+		}
+	}
+	// Kotlin top-level functions and classes need not share a file name, so an import whose
+	// package prefix names a project package is project code too.
+	for k := len(parts) - 1; k >= 2; k-- {
+		if ctx.javaPackages[strings.Join(parts[:k], ".")] {
 			return true
 		}
 	}
@@ -1181,6 +1228,107 @@ func wholeAppJavaCode(source string) string {
 		}
 	}
 	return string(b)
+}
+
+// wholeAppKotlinPackage reads a Kotlin file's package declaration, using the same comment and
+// string blanker as Java so a decoy in text can not name a package.
+func wholeAppKotlinPackage(source string) string {
+	match := wholeAppKotlinPackageRE.FindStringSubmatch(wholeAppJavaCode(source))
+	if len(match) < 2 {
+		return ""
+	}
+	return wholeAppCompactJavaSpec(match[1])
+}
+
+var wholeAppKotlinPackageRE = regexp.MustCompile(`(?m)^[ \t]*package[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
+
+// wholeAppKotlinImportSpecs reads `import a.b.C` and `import a.b.*` lines. An alias keeps the
+// dotted path, as upstream's Kotlin import fact does.
+func wholeAppKotlinImportSpecs(source string) []string {
+	var out []string
+	for _, line := range strings.Split(wholeAppJavaCode(source), "\n") {
+		text := strings.TrimSpace(line)
+		if !strings.HasPrefix(text, "import ") {
+			continue
+		}
+		spec := strings.TrimSpace(strings.TrimPrefix(text, "import "))
+		if at := strings.IndexByte(spec, ';'); at >= 0 {
+			spec = spec[:at]
+		}
+		if at := strings.Index(spec, " as "); at >= 0 {
+			spec = spec[:at]
+		}
+		spec = strings.TrimSpace(spec)
+		if spec == "" || strings.ContainsAny(spec, " \t") {
+			continue
+		}
+		out = append(out, spec)
+	}
+	return out
+}
+
+// wholeAppCSharpNamespaces reads the namespaces a project declares. An import equal to, below
+// or above one of them names project code, not a NuGet package.
+func wholeAppCSharpNamespaces(source string) []string {
+	matches := wholeAppCSharpNamespaceRE.FindAllStringSubmatch(wholeAppJavaCode(source), -1)
+	out := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if len(match) >= 2 {
+			out = append(out, wholeAppCompactJavaSpec(match[1]))
+		}
+	}
+	return out
+}
+
+var wholeAppCSharpNamespaceRE = regexp.MustCompile(`(?m)^[ \t]*namespace[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
+
+// wholeAppCSharpUsingSpecs reads `using`, `global using`, `using static` and alias directives.
+// `using (...)` statements and local `using var` declarations are not imports; a string or
+// comment blanked by wholeAppJavaCode cannot invent one.
+func wholeAppCSharpUsingSpecs(source string) []string {
+	var out []string
+	for _, line := range strings.Split(wholeAppJavaCode(source), "\n") {
+		text := strings.TrimSpace(line)
+		if strings.HasPrefix(text, "global ") {
+			text = strings.TrimSpace(strings.TrimPrefix(text, "global "))
+		}
+		if !strings.HasPrefix(text, "using ") {
+			continue
+		}
+		rest := strings.TrimSpace(strings.TrimPrefix(text, "using "))
+		if rest == "" || strings.HasPrefix(rest, "(") || strings.HasPrefix(rest, "var ") {
+			continue
+		}
+		if at := strings.IndexByte(rest, ';'); at >= 0 {
+			rest = rest[:at]
+		}
+		rest = strings.TrimSpace(rest)
+		rest = strings.TrimPrefix(rest, "static ")
+		rest = strings.TrimSpace(rest)
+		if at := strings.IndexByte(rest, '='); at >= 0 {
+			alias := strings.TrimSpace(rest[:at])
+			if alias == "" || strings.ContainsAny(alias, " \t") {
+				continue
+			}
+			rest = strings.TrimSpace(rest[at+1:])
+		}
+		rest = strings.TrimSpace(rest)
+		if rest == "" || strings.ContainsAny(rest, " \t") {
+			continue
+		}
+		out = append(out, rest)
+	}
+	return out
+}
+
+// csharpLocal reports whether an import names namespace code declared in the project.
+func (ctx *wholeAppImportContext) csharpLocal(spec string) bool {
+	for ns := range ctx.csNamespaces {
+		if spec == ns || strings.HasPrefix(spec, ns+".") || strings.HasPrefix(ns, spec+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func wholeAppPHPPackageOf(spec string) string {
