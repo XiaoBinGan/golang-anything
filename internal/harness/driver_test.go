@@ -158,6 +158,18 @@ func TestDriverHelperProcess(t *testing.T) {
 			os.Stderr.WriteString("stderr line " + strconv.Itoa(i) + "\n")
 		}
 		os.Exit(3)
+	case "floodfail":
+		// More stderr than the capture retains: the failure message must keep
+		// the last MiB, and in particular the final lines, not everything.
+		_, _ = os.Stderr.WriteString("first line\n")
+		line := strings.Repeat("x", 1024) + "\n"
+		for i := 0; i < 1500; i++ {
+			if _, err := os.Stderr.WriteString(line); err != nil {
+				os.Exit(13)
+			}
+		}
+		_, _ = os.Stderr.WriteString("last line\n")
+		os.Exit(3)
 	}
 	os.Exit(12)
 }
@@ -268,5 +280,29 @@ func TestRunBenchDriverKeepsLastTwentyFiveStderrLines(t *testing.T) {
 	}
 	if strings.Count(text, "stderr line ") != 25 {
 		t.Fatalf("error kept %d stderr lines, want 25:\n%s", strings.Count(text, "stderr line "), text)
+	}
+}
+
+func TestRunBenchDriverBoundsFloodedStderr(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "bench.json")
+	key := ResultKey()
+	_, err := RunBenchDriver(helperCmd(t, "floodfail", key, out, ""), "bench", nil, key, out)
+	if err == nil {
+		t.Fatal("failing driver succeeded")
+	}
+	text := err.Error()
+	if !strings.Contains(text, "bench failed (exit status 3):") {
+		t.Fatalf("error does not name the exit status: %.200q", text)
+	}
+	last := lastStderrLines(text[len("bench failed (exit status 3):\n"):], 25)
+	if len(last) != 25 || last[len(last)-1] != "last line" {
+		t.Fatalf("error does not end with the driver's last lines: %q", last)
+	}
+	if strings.Contains(text, "first line") {
+		t.Fatal("error kept the beginning of a stream larger than the retention cap")
+	}
+	// Last MiB of stderr plus the short failure prefix, not the 1.5 MiB printed.
+	if len(text) > (1<<20)+(1<<10) {
+		t.Fatalf("failure message is %d bytes, want about one MiB", len(text))
 	}
 }

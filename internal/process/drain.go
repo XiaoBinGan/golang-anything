@@ -1,0 +1,214 @@
+package process
+
+import (
+	"io"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Keep is the default number of tail bytes retained for each output stream:
+// 1 MiB, the port of upstream's KEEP constant.
+const Keep = 1 << 20
+
+const drainChunk = 8192
+
+// Drain reads a stream to its end on a goroutine of its own, keeping a bounded
+// buffer of the last bytes. It is the port of upstream's Drain and
+// drain_io::drain.
+//
+// A Drain owns its stream: when the stream ends, or the Drain is stopped or
+// taken, the stream is closed if it is an io.Closer. Once the Drain is taken
+// or stopped the goroutine keeps nothing more, and a blocked Read on a pipe or
+// other pollable file is woken so the goroutine lets go of the stream without
+// waiting for EOF.
+type Drain struct {
+	kept *tailBuffer
+	stop atomic.Bool
+	done chan struct{}
+
+	once    sync.Once
+	closer  io.Closer
+	release func()
+}
+
+// StartDrain starts reading stream and keeps at most the last keep bytes.
+// A keep below zero keeps nothing. A nil stream finishes immediately. The
+// caller must eventually call Take, Stop or Finish; Go has no drop hook to
+// wake the reader for it.
+func StartDrain(stream io.Reader, keep int) *Drain {
+	if keep < 0 {
+		keep = 0
+	}
+	d := &Drain{
+		kept:    newTailBuffer(keep),
+		done:    make(chan struct{}),
+		release: func() {},
+	}
+	if stream == nil {
+		close(d.done)
+		return d
+	}
+	if closer, ok := stream.(io.Closer); ok {
+		d.closer = closer
+	}
+	if file, ok := stream.(*os.File); ok {
+		// A pollable file turns a read deadline into a shutdown signal. This
+		// matches upstream's unix drain, which makes the child stream
+		// non-blocking and polls it together with a wake pipe.
+		d.release = func() {
+			_ = file.SetReadDeadline(time.Now())
+			_ = file.Close()
+		}
+	} else {
+		d.release = func() {
+			if d.closer != nil {
+				_ = d.closer.Close()
+			}
+		}
+	}
+	go func() {
+		defer close(d.done)
+		defer d.once.Do(d.release)
+		d.read(stream)
+	}()
+	return d
+}
+
+// read is upstream's drain loop. A stop is checked before every read and every
+// append, so a stream that never ends still stops at the next chunk.
+func (d *Drain) read(stream io.Reader) {
+	buf := make([]byte, drainChunk)
+	for {
+		if d.stop.Load() {
+			return
+		}
+		n, err := stream.Read(buf)
+		if n > 0 {
+			if d.stop.Load() || !d.kept.append(buf[:n]) {
+				return
+			}
+		}
+		if err != nil {
+			// EOF and every other read error end the drain, as upstream's
+			// loop breaks on any error other than Interrupted. EINTR is
+			// retried inside os.File.Read, and a woken stream reports a
+			// deadline or closed-file error, which also ends here.
+			return
+		}
+	}
+}
+
+// IsFinished reports whether the reading goroutine has ended.
+func (d *Drain) IsFinished() bool {
+	if d == nil {
+		return true
+	}
+	select {
+	case <-d.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// Take stops the drain and returns what was read so far, trimmed to the
+// retention cap. It does not wait for the stream to end, and the goroutine
+// keeps nothing more afterwards. Later calls return nil. It is upstream's
+// Drain::take, including the stop that Drop performs.
+func (d *Drain) Take() []byte {
+	if d == nil {
+		return nil
+	}
+	d.stop.Store(true)
+	kept := d.kept.take()
+	d.once.Do(d.release)
+	return kept
+}
+
+// Stop makes the drain keep nothing more and wakes its blocked reader, without
+// waiting for the goroutine. It is what upstream's StopOnDrop does when a
+// Drain is dropped; Go callers call it explicitly.
+func (d *Drain) Stop() {
+	if d == nil {
+		return
+	}
+	d.stop.Store(true)
+	d.kept.take()
+	d.once.Do(d.release)
+}
+
+// Finish waits for the stream to end and returns everything kept, trimmed to
+// the retention cap. It is upstream's Drain::finish.
+func (d *Drain) Finish() []byte {
+	if d == nil {
+		return nil
+	}
+	<-d.done
+	return d.kept.take()
+}
+
+// tailBuffer retains at most keep trailing bytes. It trims while streaming
+// once the buffer grows past twice the cap, so a long-running writer costs at
+// most about 2*cap plus one read chunk regardless of how much it prints. That
+// is upstream's Retention::Tail policy and append threshold.
+type tailBuffer struct {
+	mu     sync.Mutex
+	keep   int
+	buf    []byte
+	closed bool
+}
+
+func newTailBuffer(keep int) *tailBuffer {
+	return &tailBuffer{keep: keep}
+}
+
+// append adds p and reports whether the drain should keep reading. It returns
+// false once the buffer was taken or stopped.
+func (b *tailBuffer) append(p []byte) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	b.buf = append(b.buf, p...)
+	// keep*2 can overflow for an absurd cap; a cap that large cannot be
+	// reached in practice, and skipping the trim keeps the buffer bounded
+	// only by the read itself.
+	if b.keep <= int(^uint(0)>>1)/2 && len(b.buf) > b.keep*2 {
+		b.trimLocked()
+	}
+	return true
+}
+
+func (b *tailBuffer) trimLocked() {
+	if len(b.buf) <= b.keep {
+		return
+	}
+	if b.keep == 0 {
+		b.buf = b.buf[:0]
+		return
+	}
+	copy(b.buf, b.buf[len(b.buf)-b.keep:])
+	b.buf = b.buf[:b.keep]
+}
+
+// take closes the buffer to further appends and returns the retained tail.
+func (b *tailBuffer) take() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	b.trimLocked()
+	out := b.buf
+	b.buf = nil
+	return out
+}
+
+// length reports how many bytes are currently retained. Tests use it to wait
+// for a blocked drain without consuming what it holds.
+func (b *tailBuffer) length() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.buf)
+}

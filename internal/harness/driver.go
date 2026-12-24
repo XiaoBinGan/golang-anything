@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 )
 
 // This file ports the driver-side half of upstream src/harness.rs that the
@@ -123,15 +125,20 @@ func RunBenchDriver(cmd *exec.Cmd, what string, input []byte, key, out string) (
 	}
 	defer cleanup()
 
-	cmd.Stdin = bytes.NewReader(input)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		status := err.Error()
-		if cmd.ProcessState != nil {
-			status = cmd.ProcessState.String()
+	// Upstream runs the driver through process::output_with_input: input on a
+	// pipe, the last MiB of each stream retained, and no time limit unless
+	// the command-timeout variable sets one. A driver that prints more than
+	// the buffer holds must not be able to make the failure message unbounded.
+	captured, err := process.RunOutputWithInput(cmd, input, 0)
+	if err != nil {
+		return "", err
+	}
+	if !captured.Success() {
+		status := "exit status unknown"
+		if captured.Status != nil {
+			status = captured.Status.String()
 		}
-		return "", fmt.Errorf("%s failed (%s):\n%s", what, status, strings.Join(lastStderrLines(stderr.String(), 25), "\n"))
+		return "", fmt.Errorf("%s failed (%s):\n%s", what, status, strings.Join(lastStderrLines(captured.StderrText(), 25), "\n"))
 	}
 	raw, err := os.ReadFile(out)
 	if err != nil {
