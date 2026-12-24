@@ -126,6 +126,13 @@ func capture(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout ti
 }
 
 func captureTo(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout time.Duration, stdoutSink, stderrSink io.Writer) (*Output, error) {
+	return captureMode(cmd, input, feed, keep, keep, false, defaultTimeout, stdoutSink, stderrSink)
+}
+
+// captureMode is the shared capture implementation. stdoutKeep caps stdout's
+// retained tail; stderrKeep caps stderr's unless cargoStderr selects upstream's
+// CargoStderr retention. Both sinks receive every chunk.
+func captureMode(cmd *exec.Cmd, input []byte, feed bool, stdoutKeep, stderrKeep int, cargoStderr bool, defaultTimeout time.Duration, stdoutSink, stderrSink io.Writer) (*Output, error) {
 	if cmd == nil {
 		return nil, errors.New("process: nil command")
 	}
@@ -188,8 +195,13 @@ func captureTo(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout 
 		go writeInput(stdinWrite, input)
 	}
 
-	outDrain := startDrain(stdoutRead, keep, stdoutSink)
-	errDrain := startDrain(stderrRead, keep, stderrSink)
+	outDrain := startDrain(stdoutRead, stdoutKeep, stdoutSink)
+	var errDrain *Drain
+	if cargoStderr {
+		errDrain = startCargoStderrDrain(stderrRead, stderrSink)
+	} else {
+		errDrain = startDrain(stderrRead, stderrKeep, stderrSink)
+	}
 	drains := []*Drain{outDrain, errDrain}
 	pid := cmd.Process.Pid
 

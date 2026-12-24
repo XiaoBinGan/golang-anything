@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/XiaoBinGan/golang-anything/internal/batchcheck"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 )
 
@@ -62,6 +63,17 @@ func Run(crateDir string, limit int, variantFiles []string) ([]Result, error) {
 	} else {
 		variants = Mutants(string(raw), limit)
 	}
+	// A crate with custom batch indexes must replay them for each trial too,
+	// as upstream's mutation harness does. Prepare is only consulted when the
+	// manifest exists so crates that predate manifests keep their old shape.
+	expectedBatches := 0
+	if _, statErr := os.Stat(filepath.Join(crateDir, "golang-anything.json")); statErr == nil {
+		plans, perr := batchcheck.Prepare(crateDir)
+		if perr != nil {
+			return nil, perr
+		}
+		expectedBatches = len(plans)
+	}
 	var out []Result
 	for i, v := range variants {
 		tmp, err := os.MkdirTemp("", "ga-mutate-")
@@ -83,11 +95,36 @@ func Run(crateDir string, limit int, variantFiles []string) ([]Result, error) {
 		} else {
 			r.Cases, r.Matched, r.Mismatches = diffOut.Cases, diffOut.Matched, len(diffOut.Mismatch)
 			r.Killed = r.Mismatches > 0
+			if expectedBatches > 0 {
+				r.Error = replayBatches(tmp, expectedBatches)
+			}
 		}
 		out = append(out, r)
 		os.RemoveAll(tmp)
 	}
 	return out, nil
+}
+
+// replayBatches runs the trial's custom batch indexes and reports why the
+// trial is not a complete mutation replay. An incomplete or failed batch
+// replay is an error for the trial, not a killed mutant, matching upstream's
+// classify step.
+func replayBatches(trialDir string, expected int) string {
+	batches, err := batchcheck.RunMutationReplay(trialDir)
+	if err != nil {
+		return "custom batch replay failed: " + err.Error()
+	}
+	if len(batches) != expected {
+		return fmt.Sprintf("custom batch replay exercised %d of %d original indexes", len(batches), expected)
+	}
+	for _, b := range batches {
+		if b.Error != nil || b.Failed != 0 || b.RankFailed != 0 || b.LeftOut != 0 ||
+			b.NotDecoded != 0 || len(b.UsedKnownDiffs) != 0 || b.Cases == 0 || b.Groups == 0 ||
+			b.Passed != b.Cases || b.RankPassed != b.RankChecks {
+			return "custom batch replay failed or left out recorded calls"
+		}
+	}
+	return ""
 }
 
 func copyTree(src, dst string) error {

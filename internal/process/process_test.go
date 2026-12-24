@@ -55,6 +55,37 @@ func TestHelperProcess(t *testing.T) {
 			_, _ = io.WriteString(os.Stderr, err.Error())
 			os.Exit(2)
 		}
+	case "watch-stuck":
+		progress := os.Getenv("PROCESS_HELPER_PROGRESS")
+		_ = os.WriteFile(progress, []byte("0\n"), 0o644)
+		time.Sleep(10 * time.Minute)
+	case "watch-reset":
+		progress := os.Getenv("PROCESS_HELPER_PROGRESS")
+		_ = os.WriteFile(progress, []byte("0\n"), 0o644)
+		time.Sleep(300 * time.Millisecond)
+		_ = os.WriteFile(progress, []byte("0\n1\n"), 0o644)
+		time.Sleep(300 * time.Millisecond)
+		_ = os.WriteFile(progress, []byte("0\n1\nend\n"), 0o644)
+		_, _ = io.WriteString(os.Stdout, "watched-finished")
+	case "cargo":
+		_, _ = io.WriteString(os.Stderr, "error[E0382]: moved value\n")
+		writePattern(os.Stderr, 2<<20)
+	case "stdin-check":
+		raw, _ := io.ReadAll(os.Stdin)
+		if string(raw) != os.Getenv("PROCESS_HELPER_EXPECT") {
+			os.Exit(7)
+		}
+	case "stdin-descendant":
+		// The parent exits without reading stdin; its child inherits the read
+		// end, so a writer of a large input is still blocked after the wait.
+		child := exec.Command("sleep", "10")
+		child.Stdin = os.Stdin
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Start(); err != nil {
+			_, _ = io.WriteString(os.Stderr, err.Error())
+			os.Exit(2)
+		}
 	default:
 		_, _ = io.WriteString(os.Stderr, "unknown helper mode "+mode)
 		os.Exit(2)

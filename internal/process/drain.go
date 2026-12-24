@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/rustguide"
 )
 
 // Keep is the default number of tail bytes retained for each output stream:
@@ -50,8 +52,19 @@ func startDrain(stream io.Reader, keep int, sink io.Writer) *Drain {
 	if keep < 0 {
 		keep = 0
 	}
+	return startDrainBuffered(stream, newTailBuffer(keep), sink)
+}
+
+// startCargoStderrDrain reads Cargo's stderr with upstream's CargoStderr
+// retention: the last Keep bytes, but reserving room for the first recognized
+// rustc diagnostic header that would otherwise be cut off.
+func startCargoStderrDrain(stream io.Reader, sink io.Writer) *Drain {
+	return startDrainBuffered(stream, newCargoStderrBuffer(), sink)
+}
+
+func startDrainBuffered(stream io.Reader, kept *tailBuffer, sink io.Writer) *Drain {
 	d := &Drain{
-		kept:    newTailBuffer(keep),
+		kept:    kept,
 		done:    make(chan struct{}),
 		release: func() {},
 		sink:    sink,
@@ -174,12 +187,20 @@ func (d *Drain) Finish() []byte {
 type tailBuffer struct {
 	mu     sync.Mutex
 	keep   int
+	cargo  bool
 	buf    []byte
 	closed bool
 }
 
 func newTailBuffer(keep int) *tailBuffer {
 	return &tailBuffer{keep: keep}
+}
+
+// newCargoStderrBuffer retains a Cargo stream under upstream's CargoStderr
+// policy. Its cap is Keep, and trimming uses rustguide.TrimCargoStderr so one
+// supported diagnostic header survives ahead of the tail.
+func newCargoStderrBuffer() *tailBuffer {
+	return &tailBuffer{keep: Keep, cargo: true}
 }
 
 // append adds p and reports whether the drain should keep reading. It returns
@@ -201,6 +222,10 @@ func (b *tailBuffer) append(p []byte) bool {
 }
 
 func (b *tailBuffer) trimLocked() {
+	if b.cargo {
+		b.buf = rustguide.TrimCargoStderr(b.buf, b.keep)
+		return
+	}
 	if len(b.buf) <= b.keep {
 		return
 	}
@@ -208,8 +233,20 @@ func (b *tailBuffer) trimLocked() {
 		b.buf = b.buf[:0]
 		return
 	}
-	copy(b.buf, b.buf[len(b.buf)-b.keep:])
-	b.buf = b.buf[:b.keep]
+	// Upstream's Retention::Tail starts at the byte offset len-cap, then
+	// advances past continuation bytes (at most three) so a cut never leaves
+	// a replacement character where a character that fits would have read.
+	start := len(b.buf) - b.keep
+	limit := len(b.buf)
+	if start+3 < limit {
+		limit = start + 3
+	}
+	for start < limit && b.buf[start]&0xC0 == 0x80 {
+		start++
+	}
+	kept := len(b.buf) - start
+	copy(b.buf, b.buf[start:])
+	b.buf = b.buf[:kept]
 }
 
 // take closes the buffer to further appends and returns the retained tail.
