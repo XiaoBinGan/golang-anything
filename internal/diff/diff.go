@@ -58,6 +58,10 @@ type Outcome struct {
 	// Cases counts, per function, the recorded cases: an export with none of these is a port nothing
 	// ever asked a question about.
 	PerFn map[string]int `json:"cases_by_fn,omitempty"`
+	// MatchedByFn counts, per function, the recorded cases the port answered like the original.
+	// Report uses it to leave a failing function's timing out of the verdict instead of
+	// publishing the cost of a panic or a missing port as if it were the work.
+	MatchedByFn map[string]int `json:"matched_by_fn,omitempty"`
 	// KnownFailing counts failures listed in known-failures.txt.
 	KnownFailing int `json:"known_failing,omitempty"`
 	// Fixed lists listed failures that now pass or are absent; gate still rejects them.
@@ -93,7 +97,12 @@ func Run(opts Options) (Outcome, error) {
 	for _, a := range answers {
 		byCall[callKey(a.Fn, a.Args)] = a
 	}
-	out := Outcome{Cases: len(recorded), ErrorCases: map[string]int{}, PerFn: map[string]int{}}
+	out := Outcome{
+		Cases:       len(recorded),
+		ErrorCases:  map[string]int{},
+		PerFn:       map[string]int{},
+		MatchedByFn: map[string]int{},
+	}
 	knownEntries, err := knownfailures.Read(opts.CrateDir)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("known-failures.txt: %w", err)
@@ -123,6 +132,7 @@ func Run(opts Options) (Outcome, error) {
 		}
 		if why := sameWith(want, got, tolerance, opts.Messages); why == "" {
 			out.Matched++
+			out.MatchedByFn[want.Fn]++
 			continue
 		} else if idx, ok := knownIndex[want.Fn+" "+mismatch.Hash(want.Args)]; ok {
 			out.KnownFailing++

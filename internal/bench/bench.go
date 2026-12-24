@@ -42,6 +42,9 @@ type Row struct {
 	OriginalNS float64 `json:"original_ns,omitempty"`
 	PortNS     float64 `json:"port_ns,omitempty"`
 	Speedup    float64 `json:"speedup,omitempty"`
+	// Failing says some recorded cases of this function do not match, or the port lacks it, so
+	// report leaves the row out of the verdict instead of timing a failure as if it were the work.
+	Failing bool `json:"failing,omitempty"`
 	// Unported counts the calls whose answer was the scaffold's `not implemented: port …`. A row where
 	// every call said that is not a port: it is a timing of fmt.Errorf, which read 17 ns / 8.83x "slower"
 	// for a C function whose real port answers in 5 ns / 3.10x.
