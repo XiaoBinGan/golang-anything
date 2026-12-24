@@ -28,7 +28,6 @@ const (
 	maxPprofRows    = 500_000
 	maxPprofNumbers = 8 * 1024 * 1024
 	maxPprofFrames  = 16 * 1024 * 1024
-	shortPprofRunMS = 300.0
 	// Keep the upstream report threshold: a sampled function below 1% of the run is noise.
 	// Caller branches are ranked and capped so one hot leaf cannot flood the report.
 	minPprofHotShare = 0.01
@@ -978,7 +977,7 @@ func importedPprof(root string, p pprofProfile, exts map[string]bool, goLang boo
 	}
 	if duration == nil {
 		warnings = append(warnings, "The export has no wall duration. Check the recording interval before trusting the ranking.")
-	} else if *duration < shortPprofRunMS {
+	} else if *duration < profileShortRunMS {
 		warnings = append(warnings, "The wall duration is short. Profile a longer workload before trusting the ranking.")
 	}
 	seconds := 0.0

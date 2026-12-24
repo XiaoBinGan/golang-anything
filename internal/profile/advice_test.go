@@ -148,3 +148,35 @@ func TestProfileCallerAdviceNeedsMajorityAndPortableCaller(t *testing.T) {
 		t.Fatalf("a caller from a non-portable unit was suggested: %q", got)
 	}
 }
+
+func TestProfileAdviceWithRunRejectsShortRunsAndTinyExports(t *testing.T) {
+	unit := analyze.Unit{
+		ID: "app.py", Files: []string{"app.py"}, Status: "ready", Bridgeable: 1,
+		Exports: []analyze.Export{{Name: "work", Line: 3}},
+	}
+	byFile := map[string]analyze.Unit{"app.py": unit}
+	hot := &Hot{Function: "work", File: "app.py", Line: 3, TotalPct: 10, Share: 10}
+	for _, tc := range []struct {
+		name       string
+		runMS      float64
+		totalPct   float64
+		hasCommand bool
+		sampled    bool
+		want       string
+	}{
+		{"short run", 50, 10, true, false, "Too little to call hot: 10% of a 50 ms run"},
+		{"tiny share", 500, 2, true, false, "Too little to call hot: 2% of a 500 ms run"},
+		{"long enough", 500, 10, true, false, "Hot and exported by `app.py`"},
+		{"sampled import", 50, 10, true, true, "accounts for 10% of sampled CPU time"},
+		{"unknown duration", 0, 10, true, false, "Hot and exported by `app.py`"},
+		{"no command", 50, 10, false, false, "Hot and exported by `app.py`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hot.TotalPct, hot.Share = tc.totalPct, tc.totalPct
+			got := profileAdviceWithRun(byFile, unit, hot, tc.sampled, tc.runMS, tc.hasCommand)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("advice = %q, want containing %q", got, tc.want)
+			}
+		})
+	}
+}

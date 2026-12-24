@@ -4933,7 +4933,7 @@ func runProfile(args []string) error {
 	command := fs.String("command", "", "the workload: a script node runs, with its arguments")
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	pprofPath := fs.String("pprof", "", "import a symbolized Go pprof CPU profile (protobuf, optionally gzip); - reads stdin")
-	hotpathOut := fs.Bool("hotpath", false, "report the hotpath profile a prior upstream run left in <crate>/target/hotpath")
+	hotpathOut := fs.Bool("hotpath", false, "replay <crate>/cases.jsonl through its Rust port with hotpath, or read the report a prior run left in <crate>/target/hotpath")
 	language := fs.String("lang", "", "source language for --pprof; auto-detected when empty")
 	stripPrefix := fs.String("strip-prefix", "", "map a --pprof source directory such as /app onto the repository")
 	top := fs.Int("top", 12, "hot functions to show")
@@ -4953,7 +4953,17 @@ func runProfile(args []string) error {
 		if len(workload) != 0 {
 			return fmt.Errorf("profile accepts either --hotpath or a workload, not both")
 		}
-		rep, err := profile.ReadHotpath(fs.Arg(0), "")
+		crate := fs.Arg(0)
+		portPath := filepath.Join(crate, "src", "port.rs")
+		var rep profile.HotpathReport
+		var err error
+		if info, statErr := os.Stat(portPath); statErr == nil && info.Mode().IsRegular() {
+			// A crate with a port is replayable: upstream runs it in a shadow copy. A report-only
+			// fixture without src/port.rs keeps the older read-from-target/hotpath path.
+			rep, err = profile.RunHotpath(crate)
+		} else {
+			rep, err = profile.ReadHotpath(crate, "")
+		}
 		if err != nil {
 			return err
 		}

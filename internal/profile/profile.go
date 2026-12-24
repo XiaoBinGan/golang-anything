@@ -78,6 +78,15 @@ type PprofInfo struct {
 // child processes: the same work in the target language still waits.
 const ChildAdvice = "Porting code will not speed this up: keep one long-lived process open, batch the commands, or call the API directly."
 
+// Upstream's run-length thresholds: a run shorter than MinRunMS, or a function under 5% of the
+// run, is too noisy to call hot. Sampled offline profiles use a distinct message because they do
+// not measure a live workload's wall-clock run.
+const (
+	profileShortRunMS  = 300.0
+	profileMinRunMS    = 100.0
+	profileMinSharePct = 5.0
+)
+
 // MostlyWaits reports whether most of the function's inclusive time is spent waiting on
 // synchronous child processes. Such a function is not a useful port target.
 func (h Hot) MostlyWaits() bool {
@@ -564,7 +573,7 @@ func annotateUnits(repo string, rep *Report, top int) {
 			continue
 		}
 		h.Portable = profilePortableReason(unit)
-		h.Advice = profileAdvice(byFile, unit, h, rep.Pprof != nil)
+		h.Advice = profileAdviceWithRun(byFile, unit, h, rep.Pprof != nil, rep.Seconds*1000, len(rep.Command) > 0)
 	}
 	for i := range rep.Hot {
 		rep.Hot[i].Ceiling = profileCeiling(rep.Hot[i].TotalPct, rep.Hot[i].ChildPct)
@@ -654,6 +663,13 @@ func profileCallerAdvice(byFile map[string]analyze.Unit, h *Hot) string {
 // then the caller that pays for most of the function, then whether the export can cross the bridge.
 // Sampled CPU reports use a distinct sentence because they have no call counts or wall-clock waits.
 func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool) string {
+	return profileAdviceWithRun(byFile, unit, h, sampled, 0, false)
+}
+
+// profileAdviceWithRun is profileAdvice plus the live-run noise check from upstream's port_it:
+// when a command actually ran and its measured time is available, a run under 100 ms or an
+// export under 5% of the run is not strong enough to recommend a port without a longer sample.
+func profileAdviceWithRun(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool, runMS float64, hasCommand bool) string {
 	if h.MostlyWaits() {
 		return fmt.Sprintf("Hot, but %.0f%% of its time waits on child processes. %s", *h.ChildPct, ChildAdvice)
 	}
@@ -673,13 +689,17 @@ func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sa
 	if e.Blocked != "" {
 		return fmt.Sprintf("Hot, but `bridge` keeps `%s` in the source language: %s.", h.Function, e.Blocked)
 	}
+	pct := h.TotalPct
+	if pct == 0 {
+		pct = h.Share
+	}
 	if sampled {
-		pct := h.TotalPct
-		if pct == 0 {
-			pct = h.Share
-		}
 		return fmt.Sprintf("`%s` accounts for %.0f%% of sampled CPU time. Check that the export represents your workload before trying `golang-anything bridge %s`.",
 			h.Function, pct, unit.ID)
+	}
+	if hasCommand && runMS > 0 && (runMS < profileMinRunMS || pct < profileMinSharePct) {
+		return fmt.Sprintf("Too little to call hot: %.0f%% of a %.0f ms run. Profile a longer workload (loop it, or give it a bigger input) before porting `%s`; if it still stands out, `golang-anything bridge %s`.",
+			pct, runMS, h.Function, unit.ID)
 	}
 	return fmt.Sprintf("Hot and exported by `%s`: port it (`golang-anything bridge %s`), then check `golang-anything bench`.",
 		unit.ID, unit.ID)
