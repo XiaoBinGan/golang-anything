@@ -1,7 +1,7 @@
 // Package effects ports the app effect sinks and their saved configuration from
 // the upstream src/effects.rs. This bounded port covers effect configuration,
-// HTTP response rules, the HTTP sink, environment setup and draining recorded
-// events. SMTP, database reset and database dump execution are left out.
+// HTTP response rules, the HTTP and SMTP sinks, environment setup and draining
+// recorded events. Database reset and database dump execution are left out.
 package effects
 
 import (

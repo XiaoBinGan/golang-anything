@@ -237,16 +237,29 @@ func TestHTTPSinkBodyAndHeadLimits(t *testing.T) {
 	}
 }
 
-func TestStartRejectsInvalidSavedRuleAndSMTP(t *testing.T) {
+func TestStartRejectsInvalidSavedRule(t *testing.T) {
 	config := &EffectsConfig{HTTP: true, HTTPResponses: []HttpResponseRule{{
 		Method: "GET", Path: "/x", Status: 103,
 	}}}
 	if _, err := Start(config); err == nil {
 		t.Fatal("invalid saved HTTP status accepted")
 	}
-	config = &EffectsConfig{SMTP: true}
-	if _, err := Start(config); err == nil {
-		t.Fatal("SMTP sink unexpectedly started")
+	// A disabled sink has no port; enabling SMTP does not enable HTTP.
+	off, err := Start(&EffectsConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer off.Close()
+	if off.Port() != 0 || off.SMTPPort() != 0 {
+		t.Fatalf("ports for empty config = HTTP %d, SMTP %d; want zero", off.Port(), off.SMTPPort())
+	}
+	mailOnly, err := Start(&EffectsConfig{SMTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mailOnly.Close()
+	if mailOnly.Port() != 0 || mailOnly.SMTPPort() == 0 {
+		t.Fatalf("ports for SMTP-only config = HTTP %d, SMTP %d", mailOnly.Port(), mailOnly.SMTPPort())
 	}
 }
 

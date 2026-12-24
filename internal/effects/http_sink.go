@@ -3,7 +3,6 @@ package effects
 import (
 	"bufio"
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -43,6 +42,7 @@ type httpSink struct {
 type Sinks struct {
 	config EffectsConfig
 	http   *httpSink
+	smtp   *smtpSink
 
 	mu     sync.Mutex
 	events []string
@@ -51,14 +51,12 @@ type Sinks struct {
 	closeOnce sync.Once
 }
 
-// Start binds the configured HTTP sink on a loopback ephemeral port. SMTP is
-// outside this bounded port and returns an explicit unsupported error.
+// Start binds each configured sink on a loopback ephemeral port. HTTP rules
+// are validated before either listener is bound, and a failed bind closes any
+// listener already opened for this Sinks value.
 func Start(config *EffectsConfig) (*Sinks, error) {
 	if config == nil {
 		config = &EffectsConfig{}
-	}
-	if config.SMTP {
-		return nil, errors.New("effects: SMTP sink is not ported")
 	}
 	if config.HTTP {
 		for _, rule := range config.HTTPResponses {
@@ -74,9 +72,24 @@ func Start(config *EffectsConfig) (*Sinks, error) {
 			return nil, fmt.Errorf("starting an effect sink: %w", err)
 		}
 		port := uint16(listener.Addr().(*net.TCPAddr).Port)
-		sink := &httpSink{port: port, listener: listener, stop: make(chan struct{}), acceptDone: make(chan struct{})}
-		sinks.http = sink
-		go sinks.acceptHTTP(sink)
+		sinks.http = &httpSink{port: port, listener: listener, stop: make(chan struct{}), acceptDone: make(chan struct{})}
+	}
+	if config.SMTP {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			if sinks.http != nil {
+				_ = sinks.http.listener.Close()
+			}
+			return nil, fmt.Errorf("starting an effect sink: %w", err)
+		}
+		port := uint16(listener.Addr().(*net.TCPAddr).Port)
+		sinks.smtp = &smtpSink{port: port, listener: listener, stop: make(chan struct{}), acceptDone: make(chan struct{})}
+	}
+	if sinks.http != nil {
+		go sinks.acceptHTTP(sinks.http)
+	}
+	if sinks.smtp != nil {
+		go sinks.acceptSMTP(sinks.smtp)
 	}
 	return sinks, nil
 }
@@ -110,7 +123,8 @@ func (s *Sinks) acceptHTTP(sink *httpSink) {
 }
 
 // Env returns the environment additions for the running sinks, in upstream's
-// order: HTTP sink variables, then configured variables in sorted name order.
+// order: HTTP sink variables, SMTP sink variables, then configured variables
+// in sorted name order.
 func (s *Sinks) Env() []EnvVar {
 	out := []EnvVar{}
 	if s.http != nil {
@@ -124,6 +138,14 @@ func (s *Sinks) Env() []EnvVar {
 			out = append(out, EnvVar{Name: name, Value: ""})
 		}
 	}
+	if s.smtp != nil {
+		port := strconv.Itoa(int(s.smtp.port))
+		out = append(out,
+			EnvVar{Name: "SMTP_HOST", Value: "127.0.0.1"},
+			EnvVar{Name: "SMTP_PORT", Value: port},
+			EnvVar{Name: "RUST_ANYTHING_SMTP_SINK", Value: "smtp://127.0.0.1:" + port},
+		)
+	}
 	for _, name := range sortedEnvNames(s.config.Env) {
 		kind := s.config.Env[name]
 		value := ""
@@ -133,8 +155,21 @@ func (s *Sinks) Env() []EnvVar {
 				continue
 			}
 			value = fmt.Sprintf("http://127.0.0.1:%d", s.http.port)
-		case "smtp-host", "smtp-port", "smtp-url":
-			continue
+		case "smtp-host":
+			if s.smtp == nil {
+				continue
+			}
+			value = "127.0.0.1"
+		case "smtp-port":
+			if s.smtp == nil {
+				continue
+			}
+			value = strconv.Itoa(int(s.smtp.port))
+		case "smtp-url":
+			if s.smtp == nil {
+				continue
+			}
+			value = fmt.Sprintf("smtp://127.0.0.1:%d", s.smtp.port)
 		default:
 			continue
 		}
@@ -144,11 +179,21 @@ func (s *Sinks) Env() []EnvVar {
 }
 
 // Port reports the bound HTTP sink port, or zero when the HTTP sink is off.
+// It remains HTTP-only so existing callers keep their meaning; use SMTPPort
+// for the mail sink.
 func (s *Sinks) Port() uint16 {
 	if s.http == nil {
 		return 0
 	}
 	return s.http.port
+}
+
+// SMTPPort reports the bound SMTP sink port, or zero when the SMTP sink is off.
+func (s *Sinks) SMTPPort() uint16 {
+	if s.smtp == nil {
+		return 0
+	}
+	return s.smtp.port
 }
 
 func (s *Sinks) push(event string) {
@@ -180,6 +225,12 @@ func (s *Sinks) Close() {
 			_ = s.http.listener.Close()
 			<-s.http.acceptDone
 			s.http.wg.Wait()
+		}
+		if s.smtp != nil {
+			close(s.smtp.stop)
+			_ = s.smtp.listener.Close()
+			<-s.smtp.acceptDone
+			s.smtp.wg.Wait()
 		}
 	})
 }
