@@ -111,7 +111,15 @@ const PAIRWISE_HEAD = 6
 const MAX_OVERSIZED = 3
 const push = c => {
   const key = c.fn + '|' + JSON.stringify(c.args)
-  if (seen.has(key)) return
+  if (seen.has(key)) {
+    // A test call can repeat a value the generator already recorded. Attach its source to that
+    // case instead of writing a second, identical case or losing where the call came from.
+    if (c.from) {
+      const prior = write.find(x => x.fn === c.fn && JSON.stringify(x.args) === JSON.stringify(c.args))
+      if (prior && !prior.from) prior.from = c.from
+    }
+    return
+  }
   seen.add(key)
   write.push(c)
 }
@@ -130,7 +138,8 @@ const canCarry = v => {
 }
 
 let caseIndex = 0
-const call = (fn, args) => {
+const withFrom = (item, from) => from && typeof from === 'object' ? { ...item, from } : item
+const call = (fn, args, from = null) => {
   pinCase(caseIndex++)
   if (slow.has(fn)) return
   const target = resolve(plan[fn]?.path ?? fn)
@@ -154,10 +163,10 @@ const call = (fn, args) => {
         JSON.stringify(decode(args)) + '; that case is skipped\n')
       return
     }
-    push({ fn, args: decode(args), ok })
+    push(withFrom({ fn, args: decode(args), ok }, from))
   } catch (e) {
     const type = e && e.constructor ? e.constructor.name : 'Error'
-    push({ fn, args: decode(args), error: type + ': ' + String(e.message ?? e) })
+    push(withFrom({ fn, args: decode(args), error: type + ': ' + String(e.message ?? e) }, from))
   }
   // The first calls of a function pay for the module: node's loader, a lazily built table, a JIT that has not
   // run yet. Judging them against the budget marked the function slow on a busy machine and cut the paired walk
@@ -223,7 +232,7 @@ try {
 for (const c of extra) {
   if (typeof resolve(plan[c.fn]?.path ?? c.fn) !== 'function') continue
   if (only && !only.split(',').includes(c.fn)) continue
-  call(c.fn, c.args ?? [], c.kwargs)
+  call(c.fn, c.args ?? [], c.from)
 }
 
 // A function that hit the budget is reported on stderr; its recorded cases are still valid.
@@ -1031,6 +1040,24 @@ func allInputsHaveSource(path string) bool {
 	return seen
 }
 
+// inputSourcesKept reports the recorders that carry an input line's `from` onto the case it
+// produces. Those are the languages `record --from-tests` knows, plus Go: a node, Python or Ruby
+// recorder that dropped the source would make a gate read the call as generated.
+func inputSourcesKept(unit analyze.Unit) bool {
+	if isGoUnit(unit) {
+		return true
+	}
+	if len(unit.Files) == 0 {
+		return false
+	}
+	first := unit.Files[0]
+	switch strings.ToLower(filepath.Ext(first)) {
+	case ".py", ".pyi", ".rb", ".rake":
+		return true
+	}
+	return isJSFile(first)
+}
+
 // refuseRecordedSecrets keeps environment secrets out of the committable recording.
 // A leak restores a clean previous recording or removes/empties the new one.
 func refuseRecordedSecrets(casesPath string, previous []byte) error {
@@ -1072,7 +1099,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	}
 	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
 		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
-	if isGoUnit(opts.Unit) && opts.Inputs != "" && allInputsHaveSource(opts.Inputs) {
+	if inputSourcesKept(opts.Unit) && opts.Inputs != "" && allInputsHaveSource(opts.Inputs) {
 		meta[recording.SourcesKeptField] = true
 	}
 	if isGoUnit(opts.Unit) {

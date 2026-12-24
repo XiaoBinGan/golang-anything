@@ -96,13 +96,14 @@ unless extra_path.empty?
     # nothing and said nothing. Found on rack 2.2.8.
     entry = plan[c['fn']]
     path = entry.is_a?(Hash) ? (entry['path'] || c['fn']) : c['fn']
-    calls << [c['fn'], path, c['args'] || []]
+    calls << [c['fn'], path, c['args'] || [], c['kwargs'] || {}, c['from']]
   end
 end
 
 written = 0
 File.open(out_path, 'w') do |out|
-  calls.each do |name, path, args|
+  calls.each do |name, path, args, kwargs, origin|
+    kwargs = {} unless kwargs.is_a?(Hash)
     # A dotted path is Owner.method: the owner is a constant, the last segment is the method.
     target = if path.include?('.')
                owner = path.split('.')[0..-2].inject(Object) { |mod, part| mod.const_get(part) }
@@ -117,8 +118,16 @@ File.open(out_path, 'w') do |out|
               target.respond_to?(method_name)
     next unless visible
     case_ = { 'fn' => name, 'args' => args.map { |a| mark(a) } }
+    case_['from'] = origin if origin.is_a?(Hash)
     begin
-      answer = mark(target.send(method_name, *args))
+      # JSON object keys are strings; Ruby keyword parameters are symbols. The recorder keeps the
+      # keyword spelling in --inputs so methods with required keywords are replayed as calls.
+      keywords = kwargs.transform_keys(&:to_sym)
+      answer = if keywords.empty?
+                 target.send(method_name, *args)
+               else
+                 target.send(method_name, *args, **keywords)
+               end
       next if JSON.generate(answer).bytesize > MAX_BYTES
       case_['ok'] = answer
     rescue StandardError, TypeError => e

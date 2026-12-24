@@ -586,7 +586,7 @@ func runRecord(args []string) error {
 	unit := fs.String("unit", "", "unit id from analyze")
 	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
-	fromTests := fs.Bool("from-tests", false, "capture calls from the original's own tests: record --from-tests -- go test ./... (Go packages or Python modules)")
+	fromTests := fs.Bool("from-tests", false, "capture calls from the original's own tests: record --from-tests -- go test ./... (TypeScript/JavaScript, Python, Ruby or Go)")
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")

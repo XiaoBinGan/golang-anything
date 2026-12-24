@@ -504,8 +504,8 @@ func TestCaptureFromTestsRequiresCommandAndGoUnit(t *testing.T) {
 	if _, err := CaptureFromTests(CaptureOptions{}); err == nil || !strings.Contains(err.Error(), "test command after `--`") {
 		t.Fatalf("empty command error = %v", err)
 	}
-	if _, err := CaptureFromTests(CaptureOptions{Command: []string{"go", "test"}, Unit: analyze.Unit{ID: "unit", Files: []string{"unit.ts"}}}); err == nil || !strings.Contains(err.Error(), "not a Go package") {
-		t.Fatalf("non-Go unit error = %v", err)
+	if _, err := CaptureFromTests(CaptureOptions{Command: []string{"go", "test"}, Unit: analyze.Unit{ID: "unit", Files: []string{"unit.php"}}}); err == nil || !strings.Contains(err.Error(), "not one of those") {
+		t.Fatalf("unsupported-language unit error = %v", err)
 	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain is not installed")

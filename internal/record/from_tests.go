@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,9 +42,10 @@ func nextCaptureRunID() string {
 	return fmt.Sprintf("%d-%d", os.Getpid(), captureRunSeq.Add(1))
 }
 
-// CaptureOptions is one `record --from-tests` capture. Go package units run under a build overlay;
-// Python module units run under a sitecustomize hook. The per-run file and sampling are shared by
-// both.
+// CaptureOptions is one `record --from-tests` capture. Go package units run under a build overlay,
+// Python modules under a sitecustomize import hook, TypeScript/JavaScript modules under a Node
+// loader hook, and Ruby modules under a TracePoint preload. The per-run file and sampling are shared
+// by all four.
 type CaptureOptions struct {
 	CrateDir string
 	Unit     analyze.Unit
@@ -108,22 +110,18 @@ func captureMaxBytes(opts CaptureOptions) int64 {
 }
 
 // CaptureFromTests runs the original's test command under an instrumentation that calls the unit's
-// exported functions: a Go build overlay for Go packages and an import hook for Python modules. It
-// writes the sampled calls to a per-run file and returns that path; source files are never edited.
-// A failing test command is a successful capture with TestsPassed false, because the calls made
-// before the failure are still evidence.
+// exported functions: a Go build overlay, a Python import hook, a Node loader hook, or a Ruby
+// TracePoint preload. It writes the sampled calls to a per-run file and returns that path; source
+// files are never edited. A failing test command is a successful capture with TestsPassed false,
+// because the calls made before the failure are still evidence.
 func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 	var out Capture
 	if len(opts.Command) == 0 {
 		return out, fmt.Errorf("--from-tests needs the test command after `--`, e.g. `-- go test ./...`")
 	}
-	if len(opts.Unit.Files) == 0 {
-		return out, fmt.Errorf("--from-tests captures Go package and Python module test suites in this build; unit %q is not a Go package or Python module", opts.Unit.ID)
-	}
-	ext := strings.ToLower(filepath.Ext(opts.Unit.Files[0]))
-	isGo, isPython := ext == ".go", ext == ".py"
-	if !isGo && !isPython {
-		return out, fmt.Errorf("--from-tests captures Go package and Python module test suites in this build; unit %q is not a Go package or Python module", opts.Unit.ID)
+	language, ok := captureLanguage(opts.Unit)
+	if !ok {
+		return out, fmt.Errorf("--from-tests captures TypeScript/JavaScript, Python, Ruby and Go test suites; unit %q is not one of those", opts.Unit.ID)
 	}
 	crateDir, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
@@ -146,18 +144,33 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 	var skipped []string
 	var overlay string
 	var pyPlan *pythonCapturePlan
-	if isGo {
+	var jsPlan *jsCapturePlan
+	var rbPlan *rubyCapturePlan
+	switch language {
+	case "go":
 		plan, err := prepareGoCapture(opts.Unit, root, hookDir)
 		if err != nil {
 			return out, err
 		}
 		names, skipped, overlay = plan.names, plan.skipped, plan.overlay
-	} else {
+	case "python":
 		pyPlan, err = preparePythonCapture(opts.Unit, root, hookDir)
 		if err != nil {
 			return out, err
 		}
 		names = pyPlan.names
+	case "js":
+		jsPlan, err = prepareJSCapture(opts.Unit, root, hookDir)
+		if err != nil {
+			return out, err
+		}
+		names, skipped = jsPlan.names, jsPlan.skipped
+	case "ruby":
+		rbPlan, err = prepareRubyCapture(opts.Unit, root, hookDir)
+		if err != nil {
+			return out, err
+		}
+		names, skipped = rbPlan.names, rbPlan.skipped
 	}
 	maxBytes := captureMaxBytes(opts)
 	output := opts.Output
@@ -183,7 +196,7 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		}
 		env = append(env, "GOFLAGS="+flags)
 	}
-	if isPython && len(pyPlan.names) > 0 {
+	if pyPlan != nil && len(pyPlan.names) > 0 {
 		hookPath, err := filepath.Abs(filepath.Dir(pyPlan.hook))
 		if err != nil {
 			return out, err
@@ -196,6 +209,36 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 			"PYTHONPATH="+pythonPath,
 			"PYTHONDONTWRITEBYTECODE=1",
 			"GOLANG_ANYTHING_CAPTURE_FUNCS="+pyPlan.want,
+		)
+	}
+	if jsPlan != nil && len(jsPlan.names) > 0 {
+		importFlag := "--import=" + captureFileURL(jsPlan.hook)
+		options := strings.TrimSpace(os.Getenv("NODE_OPTIONS"))
+		if options != "" {
+			options += " "
+		}
+		env = append(env,
+			"NODE_OPTIONS="+options+importFlag,
+			"GOLANG_ANYTHING_CAPTURE_FUNCS="+jsPlan.want,
+		)
+	}
+	if rbPlan != nil && len(rbPlan.names) > 0 {
+		hookPath, err := filepath.Abs(filepath.Dir(rbPlan.hook))
+		if err != nil {
+			return out, err
+		}
+		rubyLib := hookPath
+		if rest := os.Getenv("RUBYLIB"); rest != "" {
+			rubyLib += string(os.PathListSeparator) + rest
+		}
+		rubyOpt := "-r" + rubyCaptureHook
+		if rest := strings.TrimSpace(os.Getenv("RUBYOPT")); rest != "" {
+			rubyOpt += " " + rest
+		}
+		env = append(env,
+			"RUBYLIB="+rubyLib,
+			"RUBYOPT="+rubyOpt,
+			"GOLANG_ANYTHING_CAPTURE_FUNCS="+rbPlan.want,
 		)
 	}
 	cmd.Env = env
@@ -230,6 +273,41 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		TestsPassed:    testsPassed,
 		StoppedAtBytes: capped,
 	}, nil
+}
+
+// captureLanguage picks the instrumentation from the unit's first source file. Every helper below
+// still validates the files it reads, so a mixed or unusual unit gets a concrete error rather than
+// an unrelated hook silently doing nothing.
+func captureLanguage(unit analyze.Unit) (string, bool) {
+	if len(unit.Files) == 0 {
+		return "", false
+	}
+	first := unit.Files[0]
+	switch {
+	case strings.EqualFold(filepath.Ext(first), ".go"):
+		return "go", true
+	case strings.EqualFold(filepath.Ext(first), ".py"):
+		return "python", true
+	case isJSFile(first):
+		return "js", true
+	case isRubyFile(first):
+		return "ruby", true
+	}
+	return "", false
+}
+
+// captureFileURL turns a hook path into the file URL NODE_OPTIONS can carry without quoting. Node
+// parses NODE_OPTIONS into options, so a raw path containing a space would split into two options.
+func captureFileURL(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	slashed := filepath.ToSlash(abs)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String()
 }
 
 type captureReservoir struct {
