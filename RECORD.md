@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（790 条）
+## 四、让检查本身可信（791 条）
 
+- **fix: keep Makefile control out of Go-source grep scan**
+  - 修复：gofmt negative control 改用 grep -qE，避免 doccheck 把 Makefile 输出/文件名当成 Go 源消息检查。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **cases: close raw summary, stats, and minimize parity**
   - 源码级迁移：cases raw：保留原行字节、summaries/sources/stats/warnings、minimize shape/known 过滤、JSON/text CLI 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

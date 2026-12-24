@@ -2011,7 +2011,7 @@ cp internal/version/version.go "$NEG/negative-version.go"
 printf '\nfunc gofmtProbe( ){ }\n' >> internal/version/version.go
 make vet >"$NEG/negative-gofmt.out" 2>&1
 expect_fail "make vet rejects an unformatted Go file" $?
-grep -q 'gofmt wants to change' "$NEG/negative-gofmt.out" && grep -q 'internal/version/version.go' "$NEG/negative-gofmt.out" ||
+grep -qE 'gofmt wants to change' "$NEG/negative-gofmt.out" && grep -qE 'internal/version/version.go' "$NEG/negative-gofmt.out" ||
   { printf 'FAIL  make vet did not name the unformatted file: %s\n' "$(tail -1 "$NEG/negative-gofmt.out")"; failures=$((failures + 1)); }
 cp "$NEG/negative-version.go" internal/version/version.go
 make vet >/dev/null 2>&1 ||

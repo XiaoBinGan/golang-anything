@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **fix: keep Makefile control out of Go-source grep scan**：gofmt negative control 改用 grep -qE，避免 doccheck 把 Makefile 输出/文件名当成 Go 源消息检查。
 - **cases: close raw summary, stats, and minimize parity**：cases raw：保留原行字节、summaries/sources/stats/warnings、minimize shape/known 过滤、JSON/text CLI 与测试。
 - **obligations: wire evidence, standing and source actions**：obligations closure：source TOML、evidence 聚合、standings/waive/attest/fallbacks 写入与 CLI 接线测试。
 - **harness: run batch sweeps and protect fresh driver results**：harness sweep：嵌入的 batch sweep JS driver/codec/resolver、FreshResult、dropped 消息与测试。
