@@ -1195,6 +1195,16 @@ func runDiff(args []string, gate bool) error {
 		return err
 	}
 	checks := diff.Check(out, throws, blocked)
+	// Custom <Fn>Index implementations are not exercised by per-item diff. When the
+	// crate declares a batch and defines one, check it against the recording. A crate
+	// with neither keeps the exact gate output it had before.
+	if batchChecks := runGateBatchIndex(crate, *tolerance, *asJSON); len(batchChecks) > 0 {
+		auditChecks = append(auditChecks, batchChecks...)
+		if !batchChecks[0].Passed {
+			recordGate(false)
+			return fmt.Errorf("gate: batch index: %s", batchChecks[0].Detail)
+		}
+	}
 	apiCheck := audit.GateCheck{Name: "api", Passed: len(checks.Missing) == 0, Detail: "every export is in the port"}
 	if len(checks.Missing) > 0 {
 		apiCheck.Detail = "no port for " + strings.Join(checks.Missing, ", ")
