@@ -1,11 +1,15 @@
 package frontdoor
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 )
 
 func TestLibraryPackageNameMatchesUpstreamNormalization(t *testing.T) {
@@ -306,5 +310,45 @@ func TestCargoBuildLibReportsStderrAndMissingCargo(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if err := CargoBuildLib(app, ""); err == nil || !strings.Contains(err.Error(), "running cargo") {
 		t.Fatalf("missing cargo error = %v", err)
+	}
+}
+
+func TestCargoBuildLibKeepsOnlyTheBoundedStderrTail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake cargo uses a POSIX shell script")
+	}
+	app := t.TempDir()
+	fakeCargo(t, `echo 'first cargo line' >&2
+head -c 2097152 /dev/zero | tr '\0' 'x' >&2
+echo 'last cargo line' >&2
+exit 3`)
+	err := CargoBuildLib(app, "")
+	if err == nil {
+		t.Fatal("CargoBuildLib accepted a failing cargo")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "last cargo line") || strings.Contains(message, "first cargo line") {
+		t.Fatalf("cargo error does not hold exactly the bounded tail: %d bytes", len(message))
+	}
+	if len(message) > process.Keep+1024 {
+		t.Fatalf("cargo error is %d bytes, want the last MiB plus the prefix", len(message))
+	}
+}
+
+func TestCargoBuildLibStopsAtTheCommandTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake cargo uses a POSIX shell script")
+	}
+	t.Setenv(process.TimeoutEnv, "0.3")
+	t.Setenv(process.UpstreamTimeoutEnv, "")
+	app := t.TempDir()
+	fakeCargo(t, `sleep 5`)
+	start := time.Now()
+	err := CargoBuildLib(app, "")
+	if !errors.Is(err, process.ErrCommandTimeout) {
+		t.Fatalf("CargoBuildLib timeout error = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("CargoBuildLib waited %s for a stopped cargo", elapsed)
 	}
 }

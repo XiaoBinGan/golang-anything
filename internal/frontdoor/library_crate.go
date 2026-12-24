@@ -1,12 +1,14 @@
 package frontdoor
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 )
 
 // LibraryPackageName turns a library's display name into the Cargo package name
@@ -222,13 +224,15 @@ func CargoBuildLib(appDir, targetDir string) error {
 	if targetDir != "" {
 		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if _, ok := err.(*exec.ExitError); ok || stderr.Len() > 0 {
-			return fmt.Errorf("cargo build in %s failed:\n%s", root, stderr.String())
+	out, err := process.RunOutput(cmd, process.Build)
+	if err != nil {
+		if errors.Is(err, process.ErrCommandTimeout) {
+			return fmt.Errorf("cargo build in %s failed: %w", root, err)
 		}
 		return fmt.Errorf("running cargo: %w", err)
+	}
+	if !out.Success() {
+		return fmt.Errorf("cargo build in %s failed:\n%s", root, out.StderrText())
 	}
 	return nil
 }

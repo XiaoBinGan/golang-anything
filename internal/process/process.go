@@ -13,9 +13,12 @@ package process
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -96,10 +99,37 @@ func RunOutputWithCap(cmd *exec.Cmd, keep int, defaultTimeout time.Duration) (*O
 	return capture(cmd, nil, false, keep, defaultTimeout)
 }
 
+// RunOutputTo runs cmd like RunOutput and forwards every byte of stdout and
+// stderr to the corresponding writer. Both streams are still retained only as
+// bounded tails in Output. A nil writer discards that stream; when the same
+// writer is given for both streams, this function serializes the writes.
+//
+// Forwarding applies backpressure: a slow writer can hold the command until
+// the time limit, at which point the process group is stopped. A writer that
+// fails stops receiving output while the stream continues to be drained for
+// the bounded tail.
+func RunOutputTo(cmd *exec.Cmd, stdout, stderr io.Writer, defaultTimeout time.Duration) (*Output, error) {
+	return captureTo(cmd, nil, false, Keep, defaultTimeout, stdout, stderr)
+}
+
+// RunOutputWithCapTo is RunOutputTo with an explicit per-stream retention cap.
+// Zero keeps nothing; a negative cap is an error.
+func RunOutputWithCapTo(cmd *exec.Cmd, keep int, stdout, stderr io.Writer, defaultTimeout time.Duration) (*Output, error) {
+	if keep < 0 {
+		return nil, fmt.Errorf("process: capture cap %d must not be negative", keep)
+	}
+	return captureTo(cmd, nil, false, keep, defaultTimeout, stdout, stderr)
+}
+
 func capture(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout time.Duration) (*Output, error) {
+	return captureTo(cmd, input, feed, keep, defaultTimeout, nil, nil)
+}
+
+func captureTo(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout time.Duration, stdoutSink, stderrSink io.Writer) (*Output, error) {
 	if cmd == nil {
 		return nil, errors.New("process: nil command")
 	}
+	stdoutSink, stderrSink = synchronizedSinks(stdoutSink, stderrSink)
 	if cmd.Process != nil {
 		return nil, errors.New("process: command already started")
 	}
@@ -158,8 +188,8 @@ func capture(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout ti
 		go writeInput(stdinWrite, input)
 	}
 
-	outDrain := StartDrain(stdoutRead, keep)
-	errDrain := StartDrain(stderrRead, keep)
+	outDrain := startDrain(stdoutRead, keep, stdoutSink)
+	errDrain := startDrain(stderrRead, keep, stderrSink)
 	drains := []*Drain{outDrain, errDrain}
 	pid := cmd.Process.Pid
 
@@ -179,6 +209,7 @@ func capture(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout ti
 			killProcessGroup(pid)
 			waitErr = <-waitCh
 			stopDrains(drains)
+			waitDrains(drains, settleWindow)
 			return nil, fmt.Errorf(
 				"%w: `%s` was still running after %ss and was stopped (set %s to allow longer)",
 				ErrCommandTimeout, shown(cmd), SecondsText(limit), TimeoutEnv)
@@ -196,6 +227,7 @@ func capture(cmd *exec.Cmd, input []byte, feed bool, keep int, defaultTimeout ti
 			// letting the drains go.
 			killProcessGroup(pid)
 			stopDrains(drains)
+			waitDrains(drains, settleWindow)
 			return nil, fmt.Errorf("process: waiting for `%s`: %w", shown(cmd), waitErr)
 		}
 		// A non-zero exit is an outcome, not a failure to run the command.
@@ -257,6 +289,35 @@ func stopDrains(drains []*Drain) {
 	for _, d := range drains {
 		d.Stop()
 	}
+}
+
+type lockedSink struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (s *lockedSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// synchronizedSinks serializes writes when a caller forwards both streams to
+// the same writer. os/exec makes the same guarantee for cmd.Stdout and
+// cmd.Stderr; the drains here are two goroutines and need the lock explicitly.
+func synchronizedSinks(stdout, stderr io.Writer) (io.Writer, io.Writer) {
+	if stdout == nil || stderr == nil {
+		return stdout, stderr
+	}
+	a, b := reflect.ValueOf(stdout), reflect.ValueOf(stderr)
+	if a.Type() != b.Type() || !a.Type().Comparable() {
+		return stdout, stderr
+	}
+	if a.Interface() != b.Interface() {
+		return stdout, stderr
+	}
+	shared := &lockedSink{mu: &sync.Mutex{}, w: stdout}
+	return shared, shared
 }
 
 // shown names a command as upstream's shown() does: the program and arguments

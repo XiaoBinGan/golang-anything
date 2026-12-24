@@ -31,6 +31,7 @@ type Drain struct {
 	once    sync.Once
 	closer  io.Closer
 	release func()
+	sink    io.Writer
 }
 
 // StartDrain starts reading stream and keeps at most the last keep bytes.
@@ -38,6 +39,14 @@ type Drain struct {
 // caller must eventually call Take, Stop or Finish; Go has no drop hook to
 // wake the reader for it.
 func StartDrain(stream io.Reader, keep int) *Drain {
+	return startDrain(stream, keep, nil)
+}
+
+// startDrain is StartDrain with an optional sink receiving every chunk in
+// stream order. A sink write error stops forwarding but does not stop the
+// tail: the command's pipe still has to be drained so it cannot block. The
+// caller supplies any synchronization needed when two streams share a sink.
+func startDrain(stream io.Reader, keep int, sink io.Writer) *Drain {
 	if keep < 0 {
 		keep = 0
 	}
@@ -45,6 +54,7 @@ func StartDrain(stream io.Reader, keep int) *Drain {
 		kept:    newTailBuffer(keep),
 		done:    make(chan struct{}),
 		release: func() {},
+		sink:    sink,
 	}
 	if stream == nil {
 		close(d.done)
@@ -80,6 +90,7 @@ func StartDrain(stream io.Reader, keep int) *Drain {
 // append, so a stream that never ends still stops at the next chunk.
 func (d *Drain) read(stream io.Reader) {
 	buf := make([]byte, drainChunk)
+	sink := d.sink
 	for {
 		if d.stop.Load() {
 			return
@@ -88,6 +99,13 @@ func (d *Drain) read(stream io.Reader) {
 		if n > 0 {
 			if d.stop.Load() || !d.kept.append(buf[:n]) {
 				return
+			}
+			if sink != nil {
+				if _, writeErr := sink.Write(buf[:n]); writeErr != nil {
+					// Keep reading to preserve the bounded tail and avoid
+					// blocking the child once the destination is gone.
+					sink = nil
+				}
 			}
 		}
 		if err != nil {

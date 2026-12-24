@@ -3,8 +3,8 @@ package record
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
@@ -164,16 +165,8 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		output = os.Stderr
 	}
 
-	ctx := context.Background()
-	cancel := func() {}
-	if opts.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
-	}
-	defer cancel()
-	cmd := exec.CommandContext(ctx, opts.Command[0], opts.Command[1:]...)
+	cmd := exec.Command(opts.Command[0], opts.Command[1:]...)
 	cmd.Dir = root
-	cmd.Stdout = output
-	cmd.Stderr = output
 	env := append(os.Environ(),
 		"GOLANG_ANYTHING_CAPTURE="+rawPath,
 		"GOLANG_ANYTHING_CAPTURE_MAX_BYTES="+strconv.FormatInt(maxBytes, 10),
@@ -206,18 +199,22 @@ func CaptureFromTests(opts CaptureOptions) (Capture, error) {
 		)
 	}
 	cmd.Env = env
-	runErr := cmd.Run()
-	testsPassed := true
+	// Stream the suite's output to the caller while retaining only a bounded
+	// tail here. RunOutputTo also stops the whole process group on a timeout,
+	// so a test descendant that inherits the pipe cannot hold the capture past
+	// its limit.
+	result, runErr := process.RunOutputTo(cmd, output, output, opts.Timeout)
 	if runErr != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return out, fmt.Errorf("the test command did not finish in %s: %w", opts.Timeout, runErr)
+		if errors.Is(runErr, process.ErrCommandTimeout) {
+			limit := process.Limit(opts.Timeout)
+			if limit > 0 {
+				return out, fmt.Errorf("the test command did not finish in %s: %w", limit, runErr)
+			}
+			return out, fmt.Errorf("the test command did not finish: %w", runErr)
 		}
-		if _, exited := runErr.(*exec.ExitError); exited {
-			testsPassed = false
-		} else {
-			return out, fmt.Errorf("running `%s`: %w", strings.Join(opts.Command, " "), runErr)
-		}
+		return out, fmt.Errorf("running `%s`: %w", strings.Join(opts.Command, " "), runErr)
 	}
+	testsPassed := result.Success()
 
 	text, perFunction, capped, err := sampleCapturedCalls(rawPath, names, maxBytes)
 	if err != nil {

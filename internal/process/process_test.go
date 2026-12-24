@@ -410,3 +410,78 @@ func TestHelperProcessUnknownModeFails(t *testing.T) {
 		t.Fatalf("stderr = %q", out.StderrText())
 	}
 }
+
+func TestRunOutputToForwardsEveryByteAndKeepsBoundedTail(t *testing.T) {
+	clearTimeoutEnv(t)
+	const n = Keep + 4096
+	cmd := helperCommand(t, "flood", "PROCESS_HELPER_BYTES="+strconv.Itoa(n))
+	var stdout, stderr bytes.Buffer
+	out, err := RunOutputTo(cmd, &stdout, &stderr, 30*time.Second)
+	if err != nil {
+		t.Fatalf("RunOutputTo: %v", err)
+	}
+	if !out.Success() {
+		t.Fatalf("status = %v", out.Status)
+	}
+	if stdout.Len() != n {
+		t.Fatalf("forwarded stdout = %d bytes, want %d", stdout.Len(), n)
+	}
+	if stderr.Len() != n/2 {
+		t.Fatalf("forwarded stderr = %d bytes, want %d", stderr.Len(), n/2)
+	}
+	if got, want := stdout.Bytes(), expectedStream(n); !bytes.Equal(got, want) {
+		t.Fatalf("forwarded stdout does not contain the complete pattern (%d bytes)", len(got))
+	}
+	if got, want := stdout.Bytes()[stdout.Len()-len(out.Stdout):], out.Stdout; !bytes.Equal(got, want) {
+		t.Fatal("retained stdout is not the tail of the forwarded stream")
+	}
+	if got, want := stderr.Bytes(), expectedStream(n/2); !bytes.Equal(got, want) {
+		t.Fatal("forwarded stderr does not contain the complete pattern")
+	}
+}
+
+func expectedStream(n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = byte('a' + i%26)
+	}
+	return out
+}
+
+func TestRunOutputToSerializesASharedWriter(t *testing.T) {
+	clearTimeoutEnv(t)
+	const n = 8192
+	var together bytes.Buffer
+	cmd := helperCommand(t, "flood", "PROCESS_HELPER_BYTES="+strconv.Itoa(n))
+	out, err := RunOutputTo(cmd, &together, &together, 30*time.Second)
+	if err != nil {
+		t.Fatalf("RunOutputTo: %v", err)
+	}
+	if !out.Success() {
+		t.Fatalf("status = %v", out.Status)
+	}
+	if got, want := together.Len(), n+n/2; got != want {
+		t.Fatalf("shared writer received %d bytes, want %d", got, want)
+	}
+}
+
+func TestRunOutputToKeepsTailWhenSinkFails(t *testing.T) {
+	clearTimeoutEnv(t)
+	cmd := helperCommand(t, "flood", "PROCESS_HELPER_BYTES=131072")
+	out, err := RunOutputTo(cmd, failingWriter{}, failingWriter{}, 30*time.Second)
+	if err != nil {
+		t.Fatalf("RunOutputTo: %v", err)
+	}
+	if !out.Success() {
+		t.Fatalf("status = %v", out.Status)
+	}
+	if !bytes.Equal(out.Stdout, expectedTail(131072, Keep)) {
+		t.Fatal("stdout tail was not retained after the sink failed")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("sink is gone")
+}

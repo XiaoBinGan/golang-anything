@@ -8,6 +8,13 @@ import (
 )
 
 const (
+	// Tests, Build and Quick are the shared limits upstream uses for a test
+	// suite, a build or compiler invocation, and a short probe. They are the
+	// port of process::TESTS, process::BUILD and process::QUICK.
+	Tests = 30 * time.Minute
+	Build = 30 * time.Minute
+	Quick = 60 * time.Second
+
 	// TimeoutEnv names the environment variable that overrides a command time
 	// limit, in seconds. It is the port's spelling of upstream's
 	// RUST_ANYTHING_COMMAND_TIMEOUT.

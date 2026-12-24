@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
@@ -507,5 +509,34 @@ func TestCaptureFromTestsRequiresCommandAndGoUnit(t *testing.T) {
 	}
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain is not installed")
+	}
+}
+
+func TestCaptureFromTestsTimeoutStopsTheProcessGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the timeout helper uses a POSIX shell")
+	}
+	root, crate := writeCaptureModule(t, map[string]string{
+		"calc.go": `package calc
+func Add(a, b int) int { return a + b }
+`,
+	})
+	unit := captureUnit(t, root)
+	t.Setenv("GOLANG_ANYTHING_COMMAND_TIMEOUT", "")
+	t.Setenv("RUST_ANYTHING_COMMAND_TIMEOUT", "")
+	var output bytes.Buffer
+	start := time.Now()
+	_, err := CaptureFromTests(CaptureOptions{
+		CrateDir: crate,
+		Unit:     unit,
+		Command:  []string{"sh", "-c", "sleep 10 & wait"},
+		Output:   &output,
+		Timeout:  200 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "did not finish in 200ms") {
+		t.Fatalf("CaptureFromTests timeout error = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("CaptureFromTests waited %s for a stopped test group", elapsed)
 	}
 }

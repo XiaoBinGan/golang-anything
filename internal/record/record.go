@@ -25,6 +25,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -409,26 +410,14 @@ func Run(opts Options) (Summary, error) {
 		// hiding the exact source files the fingerprint was taken from.
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		// The Go driver writes JSONL to stdout while every other language writes the path it was
-		// handed. Capture it into the same staged file, then publish it with the same atomic rename.
-		stagedFile, openErr := os.Create(staged)
-		if openErr != nil {
-			return Summary{}, openErr
-		}
-		cmd.Stdout = stagedFile
-		cmd.Stderr = os.Stderr
-		runErr := cmd.Run()
-		closeErr := stagedFile.Close()
-		if runErr != nil {
-			_ = os.Remove(staged)
+		// handed. Stream it into the same staged file, keeping only a bounded tail in memory, then
+		// publish it with the same atomic rename.
+		if runErr := runRecordToStaged(cmd, staged, 0); runErr != nil {
 			if ctx.Err() != nil {
 				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Go case runs too long, "+
 					"so add real inputs with --inputs instead", limit)
 			}
 			return Summary{}, fmt.Errorf("recording the Go package failed: %w", runErr)
-		}
-		if closeErr != nil {
-			_ = os.Remove(staged)
-			return Summary{}, closeErr
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -467,21 +456,16 @@ func Run(opts Options) (Summary, error) {
 		binary := filepath.Join(work, "recorder")
 		build := exec.CommandContext(ctx, "rustc", "--edition", "2021", "-O", "-A", "warnings",
 			"-C", "instrument-coverage", "-o", binary, harness)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
+		if _, err := runRecordCommand(build, nil, os.Stderr, 0); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
 		rustProfPath := filepath.Join(work, "rust.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+rustProfPath)
-		stdout, err := run.Output()
-		if err != nil {
+		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
 		writeRustCoverage(binary, rustProfPath, unitPath, opts.CrateDir)
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
-		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
@@ -540,8 +524,7 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		compile := exec.CommandContext(ctx, "elixirc", "-o", ebin, unitPath)
-		compile.Stderr = os.Stderr
-		if err := compile.Run(); err != nil {
+		if _, err := runRecordCommand(compile, nil, os.Stderr, 0); err != nil {
 			return Summary{}, fmt.Errorf("compiling the Elixir unit for coverage: %w", err)
 		}
 		elixirCovPath = filepath.Join(work, "elixir-lines.txt")
@@ -599,21 +582,16 @@ func Run(opts Options) (Summary, error) {
 			args = append(args, CXXProjectFlags(unitPath)...)
 		}
 		build := exec.CommandContext(ctx, compiler, args...)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
+		if _, err := runRecordCommand(build, nil, os.Stderr, 0); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
 		profPath := filepath.Join(work, "c.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
-		stdout, err := run.Output()
-		if err != nil {
+		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
 		writeCXXCoverage(binary, profPath, unitPath, opts.CrateDir)
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
-		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
@@ -652,8 +630,7 @@ func Run(opts Options) (Summary, error) {
 		}
 		args = append(args, unitPath, recorder)
 		build := exec.CommandContext(ctx, "javac", args...)
-		build.Stderr = os.Stderr
-		if err := build.Run(); err != nil {
+		if _, err := runRecordCommand(build, nil, os.Stderr, 0); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
 		javaCovPath := ""
@@ -665,17 +642,12 @@ func Run(opts Options) (Summary, error) {
 		}
 		javaArgs = append(javaArgs, "-cp", classes, "Recorder")
 		cmd = exec.CommandContext(ctx, "java", javaArgs...)
-		cmd.Stderr = os.Stderr
-		// The harness prints to stdout: capture it and write the staged file itself.
-		stdout, err := cmd.Output()
-		if err != nil {
+		// The harness prints to stdout: stream it into the staged file itself.
+		if err := runRecordToStaged(cmd, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
 		if javaCovPath != "" {
 			writeJavaCoverage(javaCovPath, unitPath, opts.CrateDir)
-		}
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -759,8 +731,8 @@ func Run(opts Options) (Summary, error) {
 		build := func() error {
 			cmd := exec.CommandContext(ctx, "dotnet", "build", "--nologo", "-c", "Release", "-o", outDir)
 			cmd.Dir = dir
-			cmd.Stderr = os.Stderr
-			return cmd.Run()
+			_, err := runRecordCommand(cmd, nil, os.Stderr, 0)
+			return err
 		}
 		if err := build(); err != nil {
 			// Siblings are there for a promoted unit that instantiates one, but a real project's folder holds
@@ -787,12 +759,8 @@ func Run(opts Options) (Summary, error) {
 		if root := dotnetRoot(); root != "" {
 			run.Env = append(os.Environ(), "DOTNET_ROOT="+root)
 		}
-		stdout, err := run.Output()
-		if err != nil {
+		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
-		}
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -828,8 +796,8 @@ func Run(opts Options) (Summary, error) {
 			args := append([]string{"-O", "-profile-generate", "-profile-coverage-mapping"}, srcs...)
 			args = append(args, "-o", binary)
 			build := exec.CommandContext(ctx, "swiftc", args...)
-			build.Stderr = os.Stderr
-			return build.Run()
+			_, err := runRecordCommand(build, nil, os.Stderr, 0)
+			return err
 		}
 		if err := buildSwift(sources); err != nil {
 			// A module's other source files can carry dependencies that need another module's sources
@@ -843,12 +811,8 @@ func Run(opts Options) (Summary, error) {
 		profPath := filepath.Join(work, "swift.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
-		stdout, err := run.Output()
-		if err != nil {
+		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
-		}
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -893,8 +857,8 @@ func Run(opts Options) (Summary, error) {
 			_ = os.Remove(filepath.Join(work, "recorder.jar"))
 			build := exec.CommandContext(ctx, "kotlinc",
 				append(srcs, "-include-runtime", "-d", filepath.Join(work, "recorder.jar"))...)
-			build.Stderr = os.Stderr
-			return build.Run()
+			_, err := runRecordCommand(build, nil, os.Stderr, 0)
+			return err
 		}
 		if err := buildKt(sources); err != nil {
 			// Real repositories put dependent sources in other directories (Arrow's commonMain/ has
@@ -914,15 +878,12 @@ func Run(opts Options) (Summary, error) {
 				"-javaagent:"+jar+"="+javaCovPath)
 		}
 		javaArgs = append(javaArgs, "-jar", filepath.Join(work, "recorder.jar"))
-		stdout, err := exec.CommandContext(ctx, "java", javaArgs...).Output()
-		if err != nil {
+		javaRun := exec.CommandContext(ctx, "java", javaArgs...)
+		if err := runRecordToStaged(javaRun, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
 		if javaCovPath != "" {
 			writeKotlinCoverage(javaCovPath, unitPath, opts.CrateDir)
-		}
-		if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -998,8 +959,7 @@ func Run(opts Options) (Summary, error) {
 		}
 		cmd.Env = pin.ApplyEnviron(env, pinCfg)
 	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if _, err := runRecordCommand(cmd, nil, os.Stderr, 0); err != nil {
 		if ctx.Err() != nil {
 			return Summary{}, fmt.Errorf("recording did not finish in %s: one generated case runs too long, "+
 				"so add real inputs with --inputs instead", limit)
@@ -1147,9 +1107,9 @@ func pythonModuleName(rel string) string {
 func DotnetRoot() string { return dotnetRoot() }
 
 func dotnetRoot() string {
-	out, err := exec.Command("dotnet", "--info").Output()
-	if err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
+	out, err := process.RunOutput(exec.Command("dotnet", "--info"), process.Quick)
+	if err == nil && out.Success() {
+		for _, line := range strings.Split(out.StdoutText(), "\n") {
 			if i := strings.Index(line, "Base Path:"); i >= 0 {
 				base := strings.TrimSpace(line[i+len("Base Path:"):])
 				// <root>/sdk/<version> — the root is two levels up (the shared host lives in <root>/host).
@@ -1329,9 +1289,7 @@ func coverage(work string, u analyze.Unit, command []string) ([]string, error) {
 	}
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Env = append(os.Environ(), "NODE_V8_COVERAGE="+dir)
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if _, err := runRecordCommand(cmd, os.Stderr, os.Stderr, process.Tests); err != nil {
 		return nil, fmt.Errorf("%v: %w", command, err)
 	}
 	// The ranges a covered run reports for this unit tell us which lines ran.
@@ -1510,16 +1468,11 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 	// not fit a compile.
 	rustProfPath := filepath.Join(dir, "rust.profraw")
 	run := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
-	run.Stderr = os.Stderr
 	run.Env = append(os.Environ(), "RUSTFLAGS=-C instrument-coverage", "LLVM_PROFILE_FILE="+rustProfPath)
-	stdout, err := run.Output()
-	if err != nil {
+	if err := runRecordToStaged(run, staged, 0); err != nil {
 		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", err)
 	}
 	writeRustCoverage(filepath.Join(dir, "target", "debug", binary), rustProfPath, unitPath, opts.CrateDir)
-	if err := os.WriteFile(staged, stdout, 0o644); err != nil {
-		return Summary{}, err
-	}
 	if err := os.Rename(staged, out); err != nil {
 		return Summary{}, err
 	}
