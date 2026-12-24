@@ -172,7 +172,7 @@ func pathRefs(path string) ([]pathRef, error) {
 			return nil, errors.New("invalid path binding name")
 		}
 		beforeOK := start > 0 && path[start-1] == '/'
-		afterOK := end == len(path) || path[end] == '/' || path[end] == '?'
+		afterOK := end == len(path) || path[end] == '/' || path[end] == '?' || path[end] == '#'
 		if !(start < query && beforeOK && afterOK) {
 			return nil, errors.New("a path binding must occupy one complete path segment")
 		}

@@ -13,6 +13,7 @@ func TestPathRefsAcceptsOnlyCompletePathSegments(t *testing.T) {
 	}{
 		{path: "/items/{{item}}", want: []string{"item"}},
 		{path: "/users/{{id}}/posts?q=}}", want: []string{"id"}},
+		{path: "/users/{{id}}#section", want: []string{"id"}},
 		{path: "/search?filter={\"a\":{\"b\":1}}"},
 		{path: "/{{first}}/x/{{second}}?q=plain", want: []string{"first", "second"}},
 	}
@@ -40,7 +41,6 @@ func TestPathRefsRejectsAmbiguousOrPartialBindings(t *testing.T) {
 		"/users/pre{{id}}/posts",
 		"/users/{{bad-name}}",
 		"/users/{{}}",
-		"/users/{{id}}#fragment",
 		"/users/}}/{{id}}",
 		"users/{{id}}",
 		"//users/{{id}}",
