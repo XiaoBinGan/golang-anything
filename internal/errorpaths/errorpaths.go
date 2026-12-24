@@ -2,9 +2,9 @@
 //
 // It answers three questions the gate asks about a port: which recorded calls failed (an error or
 // a panic both count), whether a recorded failing case reaches an original error path, and whether
-// the port panics in a function the original answers with an error. It deliberately stops short of
-// upstream's multi-language raise scanner: the Go parser already records throw lines for the
-// source languages this tool bridges.
+// the port panics in a function the original answers with an error. Raises adds a bounded,
+// line-based port of upstream's multi-language throw/raise scanner; callers supply the source
+// files and original export lines in memory.
 package errorpaths
 
 import (
