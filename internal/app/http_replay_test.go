@@ -412,12 +412,16 @@ func TestHTTPReplayMissingFixture(t *testing.T) {
 		want      string
 	}{
 		{name: "toml", writeTOML: false, want: "missing fixture"},
-		{name: "body", writeTOML: true, want: "missing body"},
+		{name: "body", writeTOML: true, want: "recording"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repo := t.TempDir()
-			writeHTTPReplayTestManifest(t, repo, []string{"http/capture-0000000001.toml"})
+			if test.writeTOML {
+				writeHTTPReplayCaptureManifest(t, repo, []string{"capture-0000000001"}, 5)
+			} else {
+				writeHTTPReplayTestManifest(t, repo, []string{"http/capture-0000000001.toml"})
+			}
 			if test.writeTOML {
 				writeHTTPReplayTestFixture(t, repo, "capture-0000000001", httpReplayTestFixture{
 					method:       "GET",
@@ -577,6 +581,25 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 		}
 	}
 	mux.HandleFunc("/journal-ok", writeBody(http.StatusOK, "text/plain; charset=utf-8", "ok"))
+	mux.HandleFunc("/echo-body", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+	})
+	mux.HandleFunc("/no-body", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/outbound", func(w http.ResponseWriter, r *http.Request) {
+		response, err := http.Get("http://example.test/effect")
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/journal-fallback", func(w http.ResponseWriter, r *http.Request) {
 		file, err := os.OpenFile(journalPath, os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {

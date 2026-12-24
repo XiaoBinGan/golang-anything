@@ -9,6 +9,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/XiaoBinGan/golang-anything/internal/effects"
 	"github.com/XiaoBinGan/golang-anything/internal/httpflow"
 )
 
@@ -71,6 +73,9 @@ type httpReplayManifest struct {
 	// recorded is the capture's own case list. It takes precedence over scanning
 	// the directory when no explicit fixtures list was supplied.
 	recorded []string
+	// effects configures the outbound-effect sinks for every server start, so a
+	// recorded <case>.effects file can be compared with what the build produced.
+	effects *effects.EffectsConfig
 }
 
 type httpReplayFixture struct {
@@ -79,11 +84,20 @@ type httpReplayFixture struct {
 	path            string
 	hasBody         bool
 	requestBody     []byte
+	bodyBase64      string
+	hasBodyBase64   bool
+	bodyFile        string
+	hasBodyFile     bool
 	responseBody    []byte
+	bodyMissing     bool
 	requestHeaders  map[string]string
 	status          int
 	responseHeaders map[string]string
 	optionalHeaders map[string]bool
+	literals        map[string]bool
+	binary          bool
+	expectedEffects []byte
+	hasEffects      bool
 	flow            *httpflow.Flow
 	recordedPath    string
 }
@@ -256,9 +270,26 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	_ = journalFile.Close()
 	_ = os.Remove(journalPath)
 	defer os.Remove(journalPath)
+	var sinks *effects.Sinks
+	if manifest.effects != nil {
+		sinks, err = effects.Start(manifest.effects)
+		if err != nil {
+			return outcome, err
+		}
+		defer sinks.Close()
+		if err := sinks.Reset(repoAbs, repoAbs); err != nil {
+			return outcome, err
+		}
+	}
+	env := os.Environ()
+	if sinks != nil {
+		for _, pair := range sinks.Env() {
+			env = append(env, pair.Name+"="+pair.Value)
+		}
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = repoAbs
-	cmd.Env = withHTTPReplayJournal(withHTTPReplayPort(os.Environ(), port), journalPath)
+	cmd.Env = withHTTPReplayJournal(withHTTPReplayPort(env, port), journalPath)
 	proc, err := startHTTPReplayProcess(cmd)
 	if err != nil {
 		return outcome, fmt.Errorf("start --build command: %w", err)
@@ -296,6 +327,10 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		} else {
 			why = replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
 		}
+		actualEffects := ""
+		if sinks != nil {
+			actualEffects = string(sinks.Take(repoAbs, repoAbs))
+		}
 		after, afterKnown := httpFallbackLines(journalPath)
 		switch {
 		case beforeKnown && afterKnown && after > before:
@@ -312,6 +347,21 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		if flowErr != nil {
 			outcome.Seconds = time.Since(started).Seconds()
 			return outcome, fmt.Errorf("flow case %s: %w", strings.TrimSuffix(fixture.name, ".toml"), flowErr)
+		}
+		if fixture.bodyMissing && httpReplayRecordedContains(manifest.recorded, fixture.name) {
+			problem := fmt.Sprintf("recording: the recording wrote http/%s.body and it is gone, so the response body was not compared", strings.TrimSuffix(fixture.name, ".toml"))
+			if why != "" {
+				why += "; "
+			}
+			why += problem
+		}
+		if fixture.hasEffects {
+			if !bytes.Equal(fixture.expectedEffects, []byte(actualEffects)) {
+				if why != "" {
+					why += "; "
+				}
+				why += "effects differs"
+			}
 		}
 		if why != "" {
 			outcome.Failed = append(outcome.Failed, fixtureFailureName(fixture.name)+": "+why)
@@ -348,6 +398,18 @@ func httpFallbackLines(path string) (int, bool) {
 
 func fixtureFailureName(name string) string {
 	return HTTPDir + "/" + name
+}
+
+// httpReplayRecordedContains reports whether manifest.recorded names this
+// fixture. Recorded names may be stems or include the .toml suffix.
+func httpReplayRecordedContains(recorded []string, name string) bool {
+	stem := strings.TrimSuffix(name, ".toml")
+	for _, raw := range recorded {
+		if strings.TrimSuffix(raw, ".toml") == stem {
+			return true
+		}
+	}
+	return false
 }
 
 // loadHTTPReplayManifest accepts both a flat manifest and the grouped
@@ -388,6 +450,13 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 			return manifest, fmt.Errorf("HTTP replay manifest: recorded: %w", err)
 		}
 		manifest.recorded = recorded
+	}
+	if raw, ok := root["effects"]; ok && !isJSONNull(raw) {
+		var settings effects.EffectsConfig
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return manifest, fmt.Errorf("HTTP replay manifest: effects: %w", err)
+		}
+		manifest.effects = &settings
 	}
 	if nested, ok := root["http"]; ok {
 		nested = bytes.TrimSpace(nested)
@@ -686,199 +755,342 @@ func loadHTTPReplayFixture(casesDir, name string) (*httpReplayFixture, error) {
 		}
 		return nil, fmt.Errorf("read fixture %s: %w", name, err)
 	}
-	bodyName := strings.TrimSuffix(name, ".toml") + ".body"
-	body, err := readCaptureText(casesDir, HTTPDir, bodyName)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("missing body %s", bodyName)
-		}
-		return nil, fmt.Errorf("read body %s: %w", bodyName, err)
-	}
 	fixture, err := parseHTTPReplayFixture(name, doc)
 	if err != nil {
 		return nil, fmt.Errorf("invalid fixture %s: %w", name, err)
 	}
-	fixture.responseBody = []byte(body)
+	stem := strings.TrimSuffix(name, ".toml")
+	bodyName := stem + ".body"
+	body, err := readCaptureText(casesDir, HTTPDir, bodyName)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("read body %s: %w", bodyName, err)
+		}
+		// A hand-written case may compare only status and headers. A recording
+		// made with app record always writes its body, and replay refuses a
+		// missing one after loading (see ReplayHTTP).
+		fixture.bodyMissing = true
+	} else {
+		fixture.responseBody = []byte(body)
+	}
+	effectsName := stem + "." + "effects"
+	expectedEffects, err := readCaptureText(casesDir, HTTPDir, effectsName)
+	if err == nil {
+		fixture.expectedEffects = []byte(expectedEffects)
+		fixture.hasEffects = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read effects %s: %w", effectsName, err)
+	}
+	if fixture.hasBodyBase64 {
+		decoded, err := decodeHTTPReplayBase64Strict(fixture.bodyBase64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid request.body_base64: %w", err)
+		}
+		fixture.requestBody = decoded
+	}
+	if fixture.hasBodyFile {
+		decoded, err := readHTTPReplayBodyFile(casesDir, fixture.bodyFile)
+		if err != nil {
+			return nil, fmt.Errorf("request.body_file %q: %w", fixture.bodyFile, err)
+		}
+		fixture.requestBody = decoded
+	}
 	return fixture, nil
+}
+
+// decodeHTTPReplayBase64Strict matches upstream's decoder: ASCII whitespace is
+// ignored, the remaining length must be a multiple of four, only the last
+// quartet may carry padding, and the padding must be in its canonical place.
+func decodeHTTPReplayBase64Strict(text string) ([]byte, error) {
+	cleaned := make([]byte, 0, len(text))
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case ' ', '\t', '\n', '\r', '\v', '\f':
+			continue
+		default:
+			cleaned = append(cleaned, text[i])
+		}
+	}
+	if len(cleaned) == 0 {
+		return []byte{}, nil
+	}
+	if len(cleaned)%4 != 0 {
+		return nil, errors.New("base64 length must be a multiple of 4")
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(string(cleaned))
+	if err != nil {
+		return nil, errors.New("invalid base64")
+	}
+	return decoded, nil
+}
+
+// readHTTPReplayBodyFile reads request.body_file. The path is relative to the
+// http/ case directory and, after resolving links, must stay inside it.
+func readHTTPReplayBodyFile(casesDir, relative string) ([]byte, error) {
+	if relative == "" || filepath.IsAbs(relative) || filepath.VolumeName(relative) != "" {
+		return nil, errors.New("must be a relative path under http/")
+	}
+	for _, part := range strings.FieldsFunc(relative, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == ".." {
+			return nil, errors.New("must not contain ..")
+		}
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(casesDir, HTTPDir))
+	if err != nil {
+		return nil, err
+	}
+	candidate, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(relative)))
+	if err != nil {
+		return nil, err
+	}
+	inside, err := filepath.Rel(root, candidate)
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+		return nil, errors.New("escapes http/")
+	}
+	info, err := os.Stat(candidate)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("is not a regular file")
+	}
+	return os.ReadFile(candidate)
 }
 
 func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 	fixture := &httpReplayFixture{
 		name:            name,
+		method:          "GET",
 		requestHeaders:  map[string]string{},
 		responseHeaders: map[string]string{},
 		optionalHeaders: map[string]bool{},
+		literals:        map[string]bool{},
 	}
-	section := ""
-	seen := map[string]bool{}
-	seenMethod, seenPath, seenStatus := false, false, false
-	seenFlowStatus, seenRecordedPath := false, false
-	for lineIndex, raw := range strings.Split(doc, "\n") {
-		lineNo := lineIndex + 1
-		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	root, err := parseTOMLDocumentMap(doc)
+	if err != nil {
+		message := err.Error()
+		if strings.Contains(message, "duplicate key") {
+			message = strings.Replace(message, "duplicate key", "duplicate field", 1)
 		}
-		if strings.HasPrefix(line, "[") {
-			if !strings.HasSuffix(line, "]") {
-				return nil, fmt.Errorf("line %d: invalid section", lineNo)
-			}
-			section = strings.TrimSpace(line[1 : len(line)-1])
-			switch section {
-			case "request", "request.headers", "response", "response.headers",
-				"flow", "flow.capture", "flow.response_refs":
-			default:
-				return nil, fmt.Errorf("line %d: unknown section %q", lineNo, section)
-			}
-			if strings.HasPrefix(section, "flow") && fixture.flow == nil {
-				fixture.flow = &httpflow.Flow{
-					Capture:      map[string]string{},
-					ResponseRefs: map[string]string{},
-				}
-			}
-			continue
+		return nil, fmt.Errorf("invalid TOML: %s", message)
+	}
+	requestValue, hasRequest := root["request"]
+	responseValue, hasResponse := root["response"]
+	if !hasRequest {
+		return nil, errors.New("missing [request]")
+	}
+	if !hasResponse {
+		return nil, errors.New("missing [response]")
+	}
+	request, ok := requestValue.(map[string]any)
+	if !ok {
+		return nil, errors.New("[request] must be a table")
+	}
+	response, ok := responseValue.(map[string]any)
+	if !ok {
+		return nil, errors.New("[response] must be a table")
+	}
+
+	if value, ok := request["method"]; ok {
+		method, isString := value.(string)
+		if !isString || !isHTTPToken(method) {
+			return nil, errors.New("invalid request.method")
 		}
-		keyRaw, valueRaw, ok := strings.Cut(line, "=")
-		if !ok {
-			return nil, fmt.Errorf("line %d: expected key = value", lineNo)
+		fixture.method = method
+	}
+	path, ok := request["path"].(string)
+	if !ok || !lastHTTPPathValid(path) {
+		return nil, errors.New("missing or invalid request.path")
+	}
+	fixture.path = path
+
+	bodyForms := 0
+	if value, ok := request["body"]; ok {
+		bodyForms++
+		text, isString := value.(string)
+		if !isString {
+			return nil, errors.New("request.body must be a string")
 		}
-		keyRaw = strings.TrimSpace(keyRaw)
-		valueRaw = strings.TrimSpace(valueRaw)
-		if !validTOMLKey(keyRaw) || valueRaw == "" {
-			return nil, fmt.Errorf("line %d: invalid TOML field", lineNo)
+		fixture.hasBody = true
+		fixture.requestBody = []byte(text)
+	}
+	if value, ok := request["body_base64"]; ok {
+		bodyForms++
+		text, isString := value.(string)
+		if !isString {
+			return nil, errors.New("request.body_base64 must be a string")
 		}
-		key := keyRaw
-		if len(keyRaw) >= 2 && (keyRaw[0] == '"' || keyRaw[0] == '\'') {
-			decoded, err := parseTOMLString(keyRaw)
-			if err != nil {
-				return nil, fmt.Errorf("line %d: invalid field name", lineNo)
-			}
-			key = decoded
+		fixture.hasBody = true
+		fixture.hasBodyBase64 = true
+		fixture.bodyBase64 = text
+	}
+	if value, ok := request["body_file"]; ok {
+		bodyForms++
+		text, isString := value.(string)
+		if !isString {
+			return nil, errors.New("request.body_file must be a string")
 		}
-		identity := section + "\x00" + key
-		if section == "request.headers" || section == "response.headers" {
-			identity = strings.ToLower(identity)
-		}
-		if seen[identity] {
-			return nil, fmt.Errorf("line %d: duplicate field %q", lineNo, key)
-		}
-		seen[identity] = true
-		switch section {
-		case "request":
-			switch key {
-			case "method":
-				value, err := parseHTTPReplayTOMLString(valueRaw)
-				if err != nil || !isHTTPToken(value) {
-					return nil, fmt.Errorf("line %d: invalid method", lineNo)
-				}
-				fixture.method = value
-				seenMethod = true
-			case "path":
-				value, err := parseHTTPReplayTOMLString(valueRaw)
-				if err != nil {
-					return nil, fmt.Errorf("line %d: path must be a string", lineNo)
-				}
-				fixture.path = value
-				seenPath = true
-			case "body":
-				value, err := parseTOMLString(valueRaw)
-				if err != nil {
-					return nil, fmt.Errorf("line %d: body must be a string", lineNo)
-				}
-				fixture.hasBody = true
-				fixture.requestBody = []byte(value)
-			default:
-				return nil, fmt.Errorf("line %d: unknown request field %q", lineNo, key)
-			}
-		case "request.headers":
-			if err := addHTTPReplayHeader(fixture.requestHeaders, key, valueRaw); err != nil {
-				return nil, fmt.Errorf("line %d: %w", lineNo, err)
-			}
-		case "response":
-			switch key {
-			case "status":
-				value, err := strconv.Atoi(strings.ReplaceAll(valueRaw, "_", ""))
-				if err != nil || value < 100 || value > 999 {
-					return nil, fmt.Errorf("line %d: invalid status", lineNo)
-				}
-				fixture.status = value
-				seenStatus = true
-			case "binary":
-				if valueRaw != "true" && valueRaw != "false" {
-					return nil, fmt.Errorf("line %d: binary must be true or false", lineNo)
-				}
-			case "optional_headers":
-				names, err := parseHTTPReplayStringArray(valueRaw)
-				if err != nil {
-					return nil, fmt.Errorf("line %d: invalid optional_headers", lineNo)
-				}
-				for _, header := range names {
-					if !isHTTPToken(header) {
-						return nil, fmt.Errorf("line %d: invalid optional header name", lineNo)
-					}
-					fixture.optionalHeaders[strings.ToLower(header)] = true
-				}
-			default:
-				return nil, fmt.Errorf("line %d: unknown response field %q", lineNo, key)
-			}
-		case "response.headers":
-			if err := addHTTPReplayHeader(fixture.responseHeaders, key, valueRaw); err != nil {
-				return nil, fmt.Errorf("line %d: %w", lineNo, err)
-			}
-		case "":
-			if key != "recorded_path" {
-				return nil, fmt.Errorf("line %d: field outside a section", lineNo)
-			}
-			value, err := parseHTTPReplayTOMLString(valueRaw)
-			if err != nil {
-				return nil, fmt.Errorf("line %d: recorded_path must be a string", lineNo)
-			}
-			fixture.recordedPath = value
-			seenRecordedPath = true
-		case "flow":
-			if key != "expect_status" {
-				return nil, fmt.Errorf("line %d: unknown flow field %q", lineNo, key)
-			}
-			value, err := strconv.Atoi(strings.ReplaceAll(valueRaw, "_", ""))
-			if err != nil || value < 0 || value > 65535 {
-				return nil, fmt.Errorf("line %d: flow.expect_status must be an integer", lineNo)
-			}
-			fixture.flow.ExpectStatus = uint16(value)
-			seenFlowStatus = true
-		case "flow.capture":
-			value, err := parseTOMLString(valueRaw)
-			if err != nil {
-				return nil, fmt.Errorf("line %d: flow.capture values must be strings", lineNo)
-			}
-			fixture.flow.Capture[key] = value
-		case "flow.response_refs":
-			value, err := parseTOMLString(valueRaw)
-			if err != nil {
-				return nil, fmt.Errorf("line %d: flow.response_refs values must be strings", lineNo)
-			}
-			fixture.flow.ResponseRefs[key] = value
-		default:
-			return nil, fmt.Errorf("line %d: field outside a section", lineNo)
+		fixture.hasBody = true
+		fixture.hasBodyFile = true
+		fixture.bodyFile = text
+	}
+	if bodyForms > 1 {
+		return nil, errors.New("[request] may specify at most one of body, body_base64, or body_file")
+	}
+	if value, ok := request["headers"]; ok {
+		if err := parseHTTPReplayHeaderTable(value, fixture.requestHeaders); err != nil {
+			return nil, fmt.Errorf("request.headers: %w", err)
 		}
 	}
-	if fixture.flow != nil {
-		if !seenFlowStatus {
-			return nil, errors.New("missing flow.expect_status")
+
+	statusValue, ok := response["status"].(int64)
+	if !ok || statusValue < 0 || statusValue > 65535 {
+		return nil, errors.New("missing or invalid response.status")
+	}
+	fixture.status = int(statusValue)
+	if value, ok := response["binary"].(bool); ok {
+		fixture.binary = value
+	}
+	if value, ok := response["optional_headers"]; ok {
+		names, err := httpReplayStringList(value, "optional_headers")
+		if err != nil {
+			return nil, err
 		}
-		if !seenRecordedPath {
+		for _, header := range names {
+			if !isHTTPToken(header) {
+				return nil, fmt.Errorf("invalid optional header name %q", header)
+			}
+			fixture.optionalHeaders[strings.ToLower(header)] = true
+		}
+	}
+	if value, ok := response["literal"]; ok {
+		fields, err := httpReplayStringList(value, "literal")
+		if err != nil {
+			return nil, err
+		}
+		for _, field := range fields {
+			lower := strings.ToLower(field)
+			if lower != "body" && lower != "effects" &&
+				!(strings.HasPrefix(lower, "header ") && len(lower) > len("header ")) {
+				return nil, fmt.Errorf("unknown literal response field %q", field)
+			}
+			fixture.literals[lower] = true
+		}
+	}
+	if value, ok := response["headers"]; ok {
+		if err := parseHTTPReplayHeaderTable(value, fixture.responseHeaders); err != nil {
+			return nil, fmt.Errorf("response.headers: %w", err)
+		}
+	}
+
+	if value, ok := root["recorded_path"]; ok {
+		text, isString := value.(string)
+		if !isString {
+			return nil, errors.New("recorded_path must be a string")
+		}
+		fixture.recordedPath = text
+	}
+	if value, ok := root["flow"]; ok {
+		flow, err := parseHTTPReplayFlow(value)
+		if err != nil {
+			return nil, err
+		}
+		fixture.flow = flow
+		if fixture.recordedPath == "" {
 			return nil, errors.New("a flow case must include its recorded_path")
 		}
 	}
-	if !seenMethod || fixture.method == "" {
-		return nil, errors.New("missing request.method")
-	}
-	if !seenPath || !lastHTTPPathValid(fixture.path) {
-		return nil, errors.New("missing or invalid request.path")
-	}
-	if !seenStatus {
-		return nil, errors.New("missing response.status")
-	}
 	return fixture, nil
+}
+
+// parseHTTPReplayFlow reads the optional dependency-capture table. Unknown
+// fields are refused, as upstream's Flow reader does.
+func parseHTTPReplayFlow(value any) (*httpflow.Flow, error) {
+	table, ok := value.(map[string]any)
+	if !ok {
+		return nil, errors.New("flow must be a table")
+	}
+	flow := &httpflow.Flow{Capture: map[string]string{}, ResponseRefs: map[string]string{}}
+	statusValue, present := table["expect_status"]
+	if !present {
+		return nil, errors.New("missing flow.expect_status")
+	}
+	status, isInteger := statusValue.(int64)
+	if !isInteger {
+		return nil, errors.New("flow.expect_status must be an integer")
+	}
+	if status < 0 || status > 65535 {
+		return nil, errors.New("invalid flow.expect_status")
+	}
+	flow.ExpectStatus = uint16(status)
+	for key, raw := range table {
+		switch key {
+		case "expect_status":
+		case "capture", "response_refs":
+			entries, ok := raw.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("flow.%s must be a table", key)
+			}
+			target := flow.Capture
+			if key == "response_refs" {
+				target = flow.ResponseRefs
+			}
+			for name, item := range entries {
+				text, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("flow.%s values must be strings", key)
+				}
+				target[name] = text
+			}
+		default:
+			if _, isTable := raw.(map[string]any); isTable {
+				return nil, fmt.Errorf("unknown section %q", key)
+			}
+			return nil, fmt.Errorf("unknown flow field %q", key)
+		}
+	}
+	return flow, nil
+}
+
+func parseHTTPReplayHeaderTable(value any, headers map[string]string) error {
+	table, ok := value.(map[string]any)
+	if !ok {
+		return nil // upstream treats a non-table header value as no headers
+	}
+	names := make([]string, 0, len(table))
+	for name := range table {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !isHTTPToken(name) {
+			return fmt.Errorf("invalid header name %q", name)
+		}
+		// Upstream reads a non-string header value as the empty string.
+		text, _ := table[name].(string)
+		lower := strings.ToLower(name)
+		if _, exists := headers[lower]; exists {
+			return fmt.Errorf("duplicate header %q", name)
+		}
+		headers[lower] = text
+	}
+	return nil
+}
+
+func httpReplayStringList(value any, field string) ([]string, error) {
+	items, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a list", field)
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		text, ok := item.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s items must be strings", field)
+		}
+		out = append(out, text)
+	}
+	return out, nil
 }
 
 func parseHTTPReplayTOMLString(raw string) (string, error) {
@@ -1270,7 +1482,7 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 		differences = append(differences, fmt.Sprintf("unexpected header %q", name))
 	}
 
-	bodyMatches := bytes.Equal(body, fixture.responseBody)
+	bodyMatches := fixture.bodyMissing || bytes.Equal(body, fixture.responseBody)
 	if !bodyMatches && fixture.status >= 400 && !errorBodies.IsExact() {
 		bodyMatches = (len(body) == 0) == (len(fixture.responseBody) == 0)
 	}

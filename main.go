@@ -4643,6 +4643,12 @@ func runAppCapture(args []string) error {
 	if len(pos) != 0 {
 		return fmt.Errorf("app capture HTTP mode takes no positional arguments; legacy CLI recording is `app capture <repo> --command CMD`")
 	}
+	if appFlagWasSet(fs, "requests") && *requests == 0 {
+		return fmt.Errorf("app capture: --requests must be at least 1")
+	}
+	if appFlagWasSet(fs, "timeout") && timeout == 0 {
+		return fmt.Errorf("app capture: --timeout must be at least 1 second")
+	}
 	opts := app.CaptureOptions{
 		Upstream: *upstream, Out: *outDir, Listen: *listen, Requests: *requests,
 		Timeout: timeout, SaveCases: *saveCases,

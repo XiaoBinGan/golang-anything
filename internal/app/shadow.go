@@ -459,22 +459,25 @@ func savedShadowOriginal(repo string) ([]string, error) {
 }
 
 func validShadowUpstreamSyntax(text string) bool {
-	_, portText, err := net.SplitHostPort(text)
-	if err != nil {
+	host, portText, err := net.SplitHostPort(text)
+	if err != nil || strings.TrimSpace(host) == "" {
 		return false
 	}
 	port, err := strconv.Atoi(portText)
 	return err == nil && port > 0 && port <= 65535
 }
 
-// shadowUpstreamAddr accepts a loopback address (or localhost) with a nonzero port.
+// shadowUpstreamAddr accepts any HOST:PORT that resolves to an address with a
+// nonzero port, as upstream's ToSocketAddrs does. The original may be on
+// another host or already running behind a hostname; the proxy itself still
+// listens on loopback.
 func shadowUpstreamAddr(text string) (string, error) {
 	if !validShadowUpstreamSyntax(text) {
 		return "", fmt.Errorf("--upstream %q: give HOST:PORT", text)
 	}
 	addr, err := net.ResolveTCPAddr("tcp", text)
-	if err != nil || addr.IP == nil || !addr.IP.IsLoopback() || addr.Port == 0 {
-		return "", fmt.Errorf("--upstream must be a loopback address with a nonzero port, e.g. 127.0.0.1:3000")
+	if err != nil || addr.Port == 0 {
+		return "", fmt.Errorf("--upstream %q: no address", text)
 	}
 	return addr.String(), nil
 }

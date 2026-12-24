@@ -38,7 +38,12 @@ func formatHTTPReplayFixture(fixture *httpReplayFixture) (string, error) {
 	b.WriteString("[request]\n")
 	fmt.Fprintf(&b, "method = %s\n", tomlQuote(fixture.method))
 	fmt.Fprintf(&b, "path = %s\n", tomlQuote(fixture.path))
-	if fixture.hasBody || len(fixture.requestBody) > 0 {
+	switch {
+	case fixture.hasBodyFile:
+		fmt.Fprintf(&b, "body_file = %s\n", tomlQuote(fixture.bodyFile))
+	case fixture.hasBodyBase64:
+		fmt.Fprintf(&b, "body_base64 = %s\n", tomlQuote(fixture.bodyBase64))
+	case fixture.hasBody || len(fixture.requestBody) > 0:
 		fmt.Fprintf(&b, "body = %s\n", tomlQuote(string(fixture.requestBody)))
 	}
 	if len(fixture.requestHeaders) > 0 {
@@ -49,6 +54,23 @@ func formatHTTPReplayFixture(fixture *httpReplayFixture) (string, error) {
 	}
 	b.WriteString("\n[response]\n")
 	fmt.Fprintf(&b, "status = %d\n", fixture.status)
+	if fixture.binary {
+		b.WriteString("binary = true\n")
+	}
+	if len(fixture.literals) > 0 {
+		fields := make([]string, 0, len(fixture.literals))
+		for field, present := range fixture.literals {
+			if present {
+				fields = append(fields, field)
+			}
+		}
+		sort.Strings(fields)
+		quoted := make([]string, 0, len(fields))
+		for _, field := range fields {
+			quoted = append(quoted, tomlQuote(field))
+		}
+		fmt.Fprintf(&b, "literal = [%s]\n", strings.Join(quoted, ", "))
+	}
 	optional := make([]string, 0, len(fixture.optionalHeaders))
 	for header, present := range fixture.optionalHeaders {
 		if present {

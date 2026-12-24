@@ -169,6 +169,12 @@ func captureSkipReason(req *wireRequest, resp *wireResponse) string {
 		return "unsupported_method"
 	}
 	for _, h := range req.Headers {
+		// The saved fixture drops Host before the skip checks, as upstream does:
+		// replay sets its own Host, so a hostname that happens to contain a
+		// credential marker is not a reason to withhold the case.
+		if strings.EqualFold(h.Name, "host") {
+			continue
+		}
 		if strings.EqualFold(h.Name, "content-encoding") || strings.EqualFold(h.Name, "upgrade") {
 			return "opaque_payload"
 		}
@@ -182,6 +188,9 @@ func captureSkipReason(req *wireRequest, resp *wireResponse) string {
 		return "opaque_payload"
 	}
 	for _, h := range req.Headers {
+		if strings.EqualFold(h.Name, "host") {
+			continue
+		}
 		if sensitiveText(h.Name) || sensitiveText(h.Value) {
 			return "sensitive"
 		}

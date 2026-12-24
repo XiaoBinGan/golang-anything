@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -104,99 +103,90 @@ func parseShadowHeaderCase(path string) (shadowHeaderCase, error) {
 		headers:  map[string]string{},
 		literals: map[string]bool{},
 	}
-	section := ""
-	seenPath, seenStatus := false, false
-	for lineIndex, rawLine := range strings.Split(string(raw), "\n") {
-		lineNo := lineIndex + 1
-		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			if !strings.HasSuffix(line, "]") {
-				return shadowHeaderCase{}, fmt.Errorf("line %d: invalid section", lineNo)
-			}
-			section = strings.TrimSpace(line[1 : len(line)-1])
-			continue
-		}
-		keyRaw, valueRaw, ok := strings.Cut(line, "=")
-		if !ok {
-			return shadowHeaderCase{}, fmt.Errorf("line %d: expected key = value", lineNo)
-		}
-		keyRaw = strings.TrimSpace(keyRaw)
-		valueRaw = strings.TrimSpace(valueRaw)
-		if !validTOMLKey(keyRaw) || valueRaw == "" {
-			return shadowHeaderCase{}, fmt.Errorf("line %d: invalid TOML field", lineNo)
-		}
-		key := keyRaw
-		if len(keyRaw) >= 2 && (keyRaw[0] == '"' || keyRaw[0] == '\'') {
-			decoded, err := parseTOMLString(keyRaw)
-			if err != nil {
-				return shadowHeaderCase{}, fmt.Errorf("line %d: invalid field name", lineNo)
-			}
-			key = decoded
-		}
-		switch section {
-		case "request":
-			switch key {
-			case "method":
-				value, err := parseHTTPReplayTOMLString(valueRaw)
-				if err != nil || !isHTTPToken(value) {
-					return shadowHeaderCase{}, fmt.Errorf("line %d: invalid method", lineNo)
-				}
-				spec.method = value
-			case "path":
-				value, err := parseHTTPReplayTOMLString(valueRaw)
-				if err != nil {
-					return shadowHeaderCase{}, fmt.Errorf("line %d: path must be a string", lineNo)
-				}
-				spec.path = value
-				seenPath = true
-			}
-		case "response":
-			switch key {
-			case "status":
-				value, err := strconv.Atoi(strings.ReplaceAll(valueRaw, "_", ""))
-				if err != nil || value < 0 || value > 65535 {
-					return shadowHeaderCase{}, fmt.Errorf("line %d: invalid status", lineNo)
-				}
-				seenStatus = true
-			case "optional_headers":
-				names, err := parseHTTPReplayStringArray(valueRaw)
-				if err != nil {
-					return shadowHeaderCase{}, fmt.Errorf("line %d: invalid optional_headers", lineNo)
-				}
-				for _, name := range names {
-					if !isHTTPToken(name) {
-						return shadowHeaderCase{}, fmt.Errorf("line %d: invalid optional header name", lineNo)
-					}
-					spec.optional = append(spec.optional, strings.ToLower(name))
-				}
-			case "literal":
-				fields, err := parseHTTPReplayStringArray(valueRaw)
-				if err != nil {
-					return shadowHeaderCase{}, fmt.Errorf("line %d: invalid literal fields", lineNo)
-				}
-				for _, field := range fields {
-					lower := strings.ToLower(field)
-					if lower != "body" && lower != "effects" &&
-						!(strings.HasPrefix(lower, "header ") && len(lower) > len("header ")) {
-						return shadowHeaderCase{}, fmt.Errorf("line %d: unknown literal response field", lineNo)
-					}
-					spec.literals[lower] = true
-				}
-			}
-		case "response.headers":
-			if err := addHTTPReplayHeader(spec.headers, key, valueRaw); err != nil {
-				return shadowHeaderCase{}, fmt.Errorf("line %d: %w", lineNo, err)
-			}
-		}
+	root, err := parseTOMLDocumentMap(string(raw))
+	if err != nil {
+		return shadowHeaderCase{}, err
 	}
-	if !seenPath {
+	request := tomlTable(root, "request")
+	response := tomlTable(root, "response")
+	if request == nil {
 		return shadowHeaderCase{}, errors.New("missing request.path")
 	}
-	if !seenStatus {
+	if response == nil {
 		return shadowHeaderCase{}, errors.New("missing response.status")
+	}
+	if value, ok := request["method"]; ok {
+		method, isString := value.(string)
+		if !isString || !isHTTPToken(method) {
+			return shadowHeaderCase{}, errors.New("invalid method")
+		}
+		spec.method = method
+	}
+	pathValue, ok := request["path"].(string)
+	if !ok {
+		return shadowHeaderCase{}, errors.New("missing request.path")
+	}
+	spec.path = pathValue
+	status, ok := response["status"].(int64)
+	if !ok || status < 0 || status > 65535 {
+		return shadowHeaderCase{}, errors.New("missing response.status")
+	}
+	if value, ok := response["optional_headers"]; ok {
+		items, isList := value.([]any)
+		if !isList {
+			return shadowHeaderCase{}, errors.New("invalid optional_headers")
+		}
+		for _, item := range items {
+			name, isString := item.(string)
+			if !isString {
+				continue // upstream keeps only the strings in this list
+			}
+			if !isHTTPToken(name) {
+				return shadowHeaderCase{}, fmt.Errorf("invalid optional header name %q", name)
+			}
+			spec.optional = append(spec.optional, strings.ToLower(name))
+		}
+	}
+	if value, ok := response["literal"]; ok {
+		items, isList := value.([]any)
+		if !isList {
+			return shadowHeaderCase{}, errors.New("invalid literal fields")
+		}
+		for _, item := range items {
+			field, isString := item.(string)
+			if !isString {
+				return shadowHeaderCase{}, errors.New("invalid literal fields")
+			}
+			lower := strings.ToLower(field)
+			if lower != "body" && lower != "effects" &&
+				!(strings.HasPrefix(lower, "header ") && len(lower) > len("header ")) {
+				return shadowHeaderCase{}, fmt.Errorf("unknown literal response field %q", field)
+			}
+			spec.literals[lower] = true
+		}
+	}
+	if value, ok := response["headers"]; ok {
+		headers, isTable := value.(map[string]any)
+		if !isTable {
+			// Upstream reads a non-table header value as no headers.
+			return spec, nil
+		}
+		names := make([]string, 0, len(headers))
+		for name := range headers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if !isHTTPToken(name) {
+				return shadowHeaderCase{}, fmt.Errorf("invalid header name %q", name)
+			}
+			text, _ := headers[name].(string)
+			lower := strings.ToLower(name)
+			if _, exists := spec.headers[lower]; exists {
+				return shadowHeaderCase{}, fmt.Errorf("duplicate header %q", name)
+			}
+			spec.headers[lower] = text
+		}
 	}
 	return spec, nil
 }

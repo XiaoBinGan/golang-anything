@@ -263,67 +263,26 @@ func validTOMLValue(value string) bool {
 	return false
 }
 
-// parseSavedFixture validates the simple TOML documents capture writes and extracts the two
-// fields an inspect payload must agree with. The fixture is never evaluated as code.
+// parseSavedFixture parses the saved TOML document and extracts the method and
+// response status an inspect payload must agree with. The whole document must
+// be valid TOML, including comments, quoted keys, arrays and multiline strings;
+// it is never evaluated as code.
 func parseSavedFixture(doc string) (method string, status int, ok bool) {
-	section := ""
-	seen := map[string]bool{}
-	seenMethod, seenStatus := false, false
-	for _, raw := range strings.Split(doc, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			if !strings.HasSuffix(line, "]") || len(line) < 3 {
-				return "", 0, false
-			}
-			section = strings.TrimSpace(line[1 : len(line)-1])
-			if section == "" {
-				return "", 0, false
-			}
-			continue
-		}
-		key, value, found := strings.Cut(line, "=")
-		if !found {
-			return "", 0, false
-		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		if !validTOMLKey(key) || !validTOMLValue(value) {
-			return "", 0, false
-		}
-		canonicalKey := key
-		if len(key) >= 2 && (key[0] == '"' || key[0] == '\'') {
-			decoded, err := parseTOMLString(key)
-			if err != nil {
-				return "", 0, false
-			}
-			canonicalKey = decoded
-		}
-		identity := section + "\x00" + canonicalKey
-		if seen[identity] {
-			return "", 0, false
-		}
-		seen[identity] = true
-		switch {
-		case section == "request" && canonicalKey == "method":
-			text, err := parseTOMLString(value)
-			if err != nil || seenMethod {
-				return "", 0, false
-			}
-			method = text
-			seenMethod = true
-		case section == "response" && canonicalKey == "status":
-			n, err := strconv.Atoi(strings.ReplaceAll(value, "_", ""))
-			if err != nil || seenStatus {
-				return "", 0, false
-			}
-			status = n
-			seenStatus = true
-		}
+	root, err := parseTOMLDocumentMap(doc)
+	if err != nil {
+		return "", 0, false
 	}
-	return method, status, seenMethod && seenStatus && method != ""
+	request := tomlTable(root, "request")
+	response := tomlTable(root, "response")
+	if request == nil || response == nil {
+		return "", 0, false
+	}
+	method, hasMethod := tomlString(request, "method")
+	statusValue, hasStatus := response["status"].(int64)
+	if !hasMethod || method == "" || !hasStatus || int64(int(statusValue)) != statusValue {
+		return "", 0, false
+	}
+	return method, int(statusValue), true
 }
 
 func parseTOMLString(value string) (string, error) {
