@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeAndroidDiffADB = `
@@ -21,6 +22,7 @@ shell)
   ;;
 push) exit 0 ;;
 pull)
+  if [ "${FAKE_ADB_PULL_SKIP:-0}" = "1" ]; then exit 0; fi
   cp "$FAKE_ADB_PULL_SRC" "$3"
   ;;
 *) exit 0 ;;
@@ -119,5 +121,96 @@ func TestReadDriverAnswersAcceptsJSONLAndWrapper(t *testing.T) {
 	answers, err = readDriverAnswers(wrapped)
 	if err != nil || len(answers) != 1 || answers[0].Fn != "a" {
 		t.Fatalf("wrapped answers = %#v, %v", answers, err)
+	}
+}
+
+func TestDiffRefusesLibraryOlderThanSources(t *testing.T) {
+	crate, logPath := androidDiffFixture(t, `[{"fn":"add","args":[1,2],"ok":3}]`)
+	source := filepath.Join(crate, "src", "Demo.kt")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("class Demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sourceTime := now.Add(-time.Hour)
+	libTime := now.Add(-2 * time.Hour)
+	if err := os.Chtimes(source, sourceTime, sourceTime); err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join(crate, "jniLibs", "arm64-v8a", "libdemo_port.so")
+	if err := os.Chtimes(lib, libTime, libTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(crate, "golang-anything.json"), libTime, libTime); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"})
+	if err == nil || !strings.Contains(err.Error(), "older than the crate's sources") {
+		t.Fatalf("stale library error = %v", err)
+	}
+	if calls := strings.Join(commandLog(t, logPath), "\n"); strings.Contains(calls, "push ") {
+		t.Fatalf("stale library was pushed to the device:\n%s", calls)
+	}
+}
+
+func TestDiffAcceptsLibraryNewerThanSources(t *testing.T) {
+	crate, _ := androidDiffFixture(t, `[{"fn":"add","args":[1,2],"ok":3}]`)
+	source := filepath.Join(crate, "src", "Demo.kt")
+	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("class Demo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(source, now.Add(-2*time.Hour), now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(crate, "golang-anything.json"), now.Add(-2*time.Hour), now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join(crate, "jniLibs", "arm64-v8a", "libdemo_port.so")
+	if err := os.Chtimes(lib, now, now); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Cases != 1 || out.Matched != 1 {
+		t.Fatalf("outcome = %+v, want one matching case", out)
+	}
+}
+
+func TestDiffDoesNotReusePreviousResultWhenPullWritesNothing(t *testing.T) {
+	crate, _ := androidDiffFixture(t, `[]`)
+	work := filepath.Join(crate, "work", "android-device", "diff")
+	// This is the fixed path an earlier build wrote. It must not answer a run
+	// whose own pull wrote no file.
+	stale := `[{"fn":"add","args":[1,2],"ok":3}]`
+	if err := os.WriteFile(filepath.Join(work, "diff.json"), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_ADB_PULL_SKIP", "1")
+	_, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"})
+	if err == nil {
+		t.Fatalf("diff succeeded with no fresh answers; it read a stale result")
+	}
+	if !strings.Contains(err.Error(), "diff-android-") {
+		t.Fatalf("diff error does not name the fresh result path: %v", err)
+	}
+}
+
+func TestFreshDiffResultNeverReusesAPath(t *testing.T) {
+	work := t.TempDir()
+	first := freshDiffResult(work)
+	second := freshDiffResult(work)
+	if first == second {
+		t.Fatalf("two runs were given the same result path %s", first)
+	}
+	if filepath.Base(first) == "diff.json" || filepath.Base(second) == "diff.json" {
+		t.Fatalf("fresh result fell back to the legacy fixed name: %s, %s", first, second)
 	}
 }

@@ -2,6 +2,7 @@ package androiddevice
 
 import (
 	"context"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,16 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 )
+
+// androidPageSize is the ELF segment alignment Android requires for 64-bit
+// libraries. The NDK clang driver may already align to 16 KB, but the build
+// states it explicitly and verifies the result before installing the library.
+const androidPageSize = 16 * 1024
+
+// pageAlignmentFlags is passed through CGO_LDFLAGS to the NDK linker. It is
+// upstream android.rs's 16 KB segment alignment made explicit for the Go
+// c-shared linker.
+const pageAlignmentFlags = "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
 // DefaultABIs are built when no --abi is given: phones and emulators. The
 // generated JVM driver needs API 26, so the 32-bit x86 emulator is opt-in.
@@ -154,9 +165,11 @@ func ndkLinker(bin string, target androidTarget, api int) (string, error) {
 	return path, nil
 }
 
-// BuildAndroid compiles cmd/portlib once per ABI into <out>/<abi>/libport.so.
-// Build failures remove the partial file; an earlier library at that path is
-// replaced only after the new build succeeds.
+// BuildAndroid compiles cmd/portlib once per ABI into
+// <out>/<abi>/lib<name>.so, where name comes from the manifest and defaults to
+// port, as upstream android.rs names its JNI library. Build failures remove
+// the partial file; an earlier library at that path is replaced only after the
+// new build succeeds.
 func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 	if opts.API == 0 {
 		opts.API = DefaultAPI
@@ -170,6 +183,17 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 	}
 	if info, statErr := os.Stat(filepath.Join(crate, "cmd", "portlib", "main.go")); statErr != nil || info.IsDir() {
 		return BuildReport{}, fmt.Errorf("%s has no cmd/portlib/main.go yet: run `golang-anything build --fast %s` once so the c-shared port source exists", crate, crate)
+	}
+	inputs, err := androidInputsDigest(crate)
+	if err != nil {
+		return BuildReport{}, err
+	}
+	record, present, err := loadAndroidBuildRecord(crate)
+	if err != nil {
+		return BuildReport{}, err
+	}
+	if !present || record.Inputs != inputs {
+		record = emptyAndroidBuildRecord(inputs)
 	}
 	abiNames := opts.ABIs
 	if len(abiNames) == 0 {
@@ -202,6 +226,10 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 	if abs, absErr := filepath.Abs(out); absErr == nil {
 		out = abs
 	}
+	libName, err := androidBuildLibraryName(crate)
+	if err != nil {
+		return BuildReport{}, err
+	}
 	report := BuildReport{NDK: ndk, API: opts.API}
 	for _, abi := range abis {
 		target, err := targetFor(abi)
@@ -216,8 +244,8 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 		if err := os.MkdirAll(destDir, 0o755); err != nil {
 			return BuildReport{}, err
 		}
-		dest := filepath.Join(destDir, "libport.so")
-		tmp, err := os.CreateTemp(destDir, ".libport-*.so")
+		dest := filepath.Join(destDir, "lib"+libName+".so")
+		tmp, err := os.CreateTemp(destDir, ".lib-*.so")
 		if err != nil {
 			return BuildReport{}, err
 		}
@@ -237,6 +265,7 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 			"GOOS=android",
 			"GOARCH="+target.goarch,
 			"CC="+linker,
+			"CGO_LDFLAGS="+pageAlignmentFlags,
 			"GOWORK=off",
 		)
 		if target.goarm != "" {
@@ -249,9 +278,32 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 			os.Remove(tmpPath)
 			return BuildReport{}, fmt.Errorf("go build --target %s: %w", abi, err)
 		}
+		if err := checkPageSize(abi, tmpPath); err != nil {
+			os.Remove(tmpPath)
+			return BuildReport{}, err
+		}
+		current, err := androidInputsDigest(crate)
+		if err != nil {
+			os.Remove(tmpPath)
+			return BuildReport{}, err
+		}
+		if current != inputs {
+			os.Remove(tmpPath)
+			return BuildReport{}, fmt.Errorf("the sources of %s changed while building; run the command again", crate)
+		}
+		artifact, err := fileSHA256(tmpPath)
+		if err != nil {
+			os.Remove(tmpPath)
+			return BuildReport{}, err
+		}
 		if err := os.Rename(tmpPath, dest); err != nil {
 			os.Remove(tmpPath)
 			return BuildReport{}, err
+		}
+		record.Inputs = inputs
+		record.Artifacts[abi.String()] = artifact
+		if err := saveAndroidBuildRecord(crate, record); err != nil {
+			return BuildReport{}, fmt.Errorf("recording what %s was built from: %w", dest, err)
 		}
 		report.Libraries = append(report.Libraries, BuiltLibrary{ABI: abi.String(), Path: dest})
 	}
@@ -270,9 +322,52 @@ func BuildEnv(ndk string, api int, abi ABI) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	env := []string{"CGO_ENABLED=1", "GOOS=android", "GOARCH=" + target.goarch, "CC=" + linker, "GOWORK=off"}
+	env := []string{"CGO_ENABLED=1", "GOOS=android", "GOARCH=" + target.goarch, "CC=" + linker, "CGO_LDFLAGS=" + pageAlignmentFlags, "GOWORK=off"}
 	if target.goarm != "" {
 		env = append(env, "GOARM="+target.goarm)
 	}
 	return env, nil
+}
+
+// checkPageSize verifies every LOAD segment of a 64-bit Android library is
+// aligned to 16 KB. This is upstream android.rs's check_page_size, applied to
+// the Go c-shared artifact directly instead of parsing llvm-readelf output.
+func checkPageSize(abi ABI, library string) error {
+	if abi != Arm64 && abi != X86_64 {
+		return nil
+	}
+	file, err := elf.Open(library)
+	if err != nil {
+		return fmt.Errorf("checking %s: %w", library, err)
+	}
+	defer file.Close()
+
+	loads := 0
+	misaligned := 0
+	firstAlignment := uint64(0)
+	for _, program := range file.Progs {
+		if program.Type != elf.PT_LOAD {
+			continue
+		}
+		loads++
+		if program.Align < androidPageSize {
+			if misaligned == 0 {
+				firstAlignment = program.Align
+			}
+			misaligned++
+		}
+	}
+	if loads == 0 {
+		return fmt.Errorf("checking %s: the library has no LOAD segments", library)
+	}
+	if misaligned > 0 {
+		noun := "segments"
+		verb := "are"
+		if misaligned == 1 {
+			noun = "segment"
+			verb = "is"
+		}
+		return fmt.Errorf("checking %s: %d LOAD %s %s not 16 KB aligned (first alignment %d bytes)", library, misaligned, noun, verb, firstAlignment)
+	}
+	return nil
 }

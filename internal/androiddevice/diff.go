@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
@@ -30,6 +33,32 @@ type DiffOptions struct {
 	Messages       bool
 	IgnoreKnown    bool
 	IgnoreKeyOrder bool
+}
+
+var diffResultRun atomic.Uint64
+
+// freshDiffResult names the file one device diff writes its answers to. A
+// fixed name would let a pull that silently wrote nothing reuse the previous
+// run's answers; upstream's fresh_result gives every run its own path. Old
+// result files are left alone unless they are the plain legacy name or are
+// older than ten minutes, since another diff may still be running.
+func freshDiffResult(work string) string {
+	stem := "diff-android"
+	own := stem + ".json"
+	prefix := stem + "-"
+	if entries, err := os.ReadDir(work); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			old := false
+			if info, err := entry.Info(); err == nil {
+				old = time.Since(info.ModTime()) > 10*time.Minute
+			}
+			if name == own || old && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".json") {
+				_ = os.Remove(filepath.Join(work, name))
+			}
+		}
+	}
+	return filepath.Join(work, fmt.Sprintf("%s-%x-%x-%d.json", stem, os.Getpid(), time.Now().UnixNano(), diffResultRun.Add(1)))
 }
 
 type androidManifest struct {
@@ -84,6 +113,29 @@ func androidLanguage(unit string) (recording.Language, error) {
 		ext = "unknown"
 	}
 	return "", fmt.Errorf("--profile android needs a JVM crate (Java or Kotlin), not %s", ext)
+}
+
+// androidBuildLibraryName is the file name an Android build installs. A
+// manifest that names a JNI library uses it; a crate without one keeps the
+// generic libport.so name. Diff uses androidLibName for the same choice, so a
+// build and the following diff look for the same file.
+func androidBuildLibraryName(crateDir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "port", nil
+		}
+		return "", fmt.Errorf("reading Android manifest: %w", err)
+	}
+	var manifest androidManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return "", fmt.Errorf("reading Android manifest: %w", err)
+	}
+	name := androidLibName(manifest, crateDir)
+	if !validLibName(name) {
+		return "", fmt.Errorf("invalid library name `%s`", name)
+	}
+	return name, nil
 }
 
 func androidLibName(manifest androidManifest, crateDir string) string {
@@ -196,6 +248,9 @@ func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	if info, statErr := os.Stat(lib); statErr != nil || info.IsDir() {
 		return diff.Outcome{}, fmt.Errorf("no %s for the device ABI %s; run `golang-anything build %s --profile android --abi %s` first", lib, abi, crate, abi)
 	}
+	if err := requireCurrentLibrary(crate, lib, abi); err != nil {
+		return diff.Outcome{}, err
+	}
 	driverAbs, err := filepath.Abs(driverJar)
 	if err != nil {
 		return diff.Outcome{}, err
@@ -235,7 +290,7 @@ func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	if err := device.Driver(ctx, remoteJar, properties, "diff", []string{remoteTargets, remoteCases, remoteOut, "0"}, ""); err != nil {
 		return diff.Outcome{}, err
 	}
-	localOut := filepath.Join(work, "diff.json")
+	localOut := freshDiffResult(work)
 	if err := device.Pull(ctx, remoteOut, localOut); err != nil {
 		return diff.Outcome{}, err
 	}
@@ -246,6 +301,102 @@ func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	return diff.CompareOutcome(crate, recorded, answers, diff.Options{
 		Tolerance: opts.Tolerance, Shown: opts.Shown, Messages: opts.Messages, IgnoreKnown: opts.IgnoreKnown,
 	})
+}
+
+// requireCurrentLibrary refuses a library older than any source the Android
+// build consumes. A diff against an older library would prove the previous
+// port, not the one in the crate.
+func requireCurrentLibrary(crateDir, lib string, abi ABI) error {
+	info, err := os.Stat(lib)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", lib, err)
+	}
+	newer, err := newestAndroidSource(crateDir, info.ModTime())
+	if err != nil {
+		return err
+	}
+	if newer != "" {
+		return fmt.Errorf("%s is older than the crate's sources (%s), so diff would test the previous port; run `golang-anything build %s --profile android --abi %s` first", lib, newer, crateDir, abi)
+	}
+	record, present, err := loadAndroidBuildRecord(crateDir)
+	if err != nil {
+		return err
+	}
+	if !present {
+		// A library installed by an older build or copied into place has no
+		// content record; the mtime check above still applies.
+		return nil
+	}
+	want, ok := record.Artifacts[abi.String()]
+	if !ok {
+		return fmt.Errorf("%s has no record of the %s library the last build made; run `golang-anything build %s --profile android --abi %s` first", lib, abi, crateDir, abi)
+	}
+	inputs, err := androidInputsDigest(crateDir)
+	if err != nil {
+		return err
+	}
+	if inputs != record.Inputs {
+		return fmt.Errorf("%s was built from other contents than the crate's sources have now, so diff would test the previous port; run `golang-anything build %s --profile android --abi %s` first", lib, crateDir, abi)
+	}
+	got, err := fileSHA256(lib)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", lib, err)
+	}
+	if got != want {
+		return fmt.Errorf("%s is not the %s library the last build made; run `golang-anything build %s --profile android --abi %s` first", lib, abi, crateDir, abi)
+	}
+	return nil
+}
+
+// newestAndroidSource returns the path of the newest build input modified
+// after the library, or "" when the library is current. Work folders, installed
+// libraries and dependency caches are outputs, not inputs to the port build.
+func newestAndroidSource(crateDir string, libraryTime time.Time) (string, error) {
+	var newest string
+	var newestTime time.Time
+	err := filepath.WalkDir(crateDir, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if path == crateDir {
+				return nil
+			}
+			switch entry.Name() {
+			case ".git", ".golang-anything", ".rust-anything", "jniLibs", "node_modules", "target", "vendor", "work":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() || !androidBuildInput(path) {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().After(libraryTime) && (newest == "" || info.ModTime().After(newestTime)) {
+			newest = path
+			newestTime = info.ModTime()
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("checking Android library freshness: %w", err)
+	}
+	return newest, nil
+}
+
+func androidBuildInput(path string) bool {
+	switch filepath.Base(path) {
+	case "go.mod", "go.sum", "go.work", "golang-anything.json":
+		return true
+	}
+	switch filepath.Ext(path) {
+	case ".go", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".s", ".S", ".java", ".kt", ".kts":
+		return true
+	}
+	return false
 }
 
 func readDriverAnswers(path string) ([]cases.Case, error) {
