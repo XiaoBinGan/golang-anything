@@ -19,6 +19,8 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
+	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
@@ -140,6 +142,20 @@ func Run(opts Options) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
+	if msg, err := fuzz.RecoverInterrupted(dir); err != nil {
+		return Card{}, err
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+	unlock, err := harness.LockRecording(dir)
+	if err != nil {
+		return Card{}, err
+	}
+	defer unlock()
+	verificationNotes, err := verifyRecording(dir, m)
+	if err != nil {
+		return Card{}, err
+	}
 	out, err := diff.Run(diff.Options{CrateDir: dir, Shown: 0})
 	if err != nil {
 		return Card{}, err
@@ -174,6 +190,7 @@ func Run(opts Options) (Card, error) {
 		Machine:       machine(),
 		At:            time.Now().Format("2006-01-02 15:04"),
 	}
+	card.Notes = append(card.Notes, verificationNotes...)
 	if note, ok := acceptedNote(out.Accepted, out.Cases); ok {
 		card.Notes = append(card.Notes, note)
 	}
@@ -353,16 +370,26 @@ func (c Card) nothingTimed() bool {
 
 // manifest is the part of golang-anything.json a report needs.
 type manifest struct {
-	Unit     string `json:"unit"`
-	Crate    string `json:"crate"`
-	Language string `json:"language"`
-	EndState string `json:"end_state"`
-	JsOnly   []Kept `json:"js_only"`
-	Exports  []struct {
+	Unit           string   `json:"unit"`
+	Crate          string   `json:"crate"`
+	Language       string   `json:"language"`
+	EndState       string   `json:"end_state"`
+	Root           string   `json:"root"`
+	Kind           string   `json:"kind"`
+	Files          []string `json:"files"`
+	FloatTolerance *float64 `json:"float_tolerance"`
+	IgnoreKeyOrder bool     `json:"ignore_key_order"`
+	Messages       bool     `json:"messages"`
+	NoMessages     bool     `json:"no_messages"`
+	JsOnly         []Kept   `json:"js_only"`
+	Exports        []struct {
 		Name       string `json:"name"`
 		ThrowLines []int  `json:"throw_lines"`
 		Blocked    string `json:"blocked"`
 	} `json:"exports"`
+	Classes []struct {
+		Name string `json:"name"`
+	} `json:"classes"`
 }
 
 // FunctionNames lists the exports a reviewer sees on the card.
