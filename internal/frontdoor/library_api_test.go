@@ -323,3 +323,56 @@ func TestLibraryShadowForConcurrentWritersCreateOneShadow(t *testing.T) {
 		t.Fatalf("concurrent output = %q, %v", body, err)
 	}
 }
+
+func TestPublicAPIReadsPythonClassesAndLiteralAll(t *testing.T) {
+	root := t.TempDir()
+	writeLibrarySource(t, root, "pkg/util.py", `from functools import lru_cache
+
+__all__ = ["slug", "_kept", "Reader", "cached"]
+
+@lru_cache
+def cached(n: int) -> int:
+    return n
+
+def slug(text: str) -> str:
+    return text
+
+def hidden() -> None:
+    pass
+
+def _kept() -> None:
+    pass
+
+class Reader:
+    pass
+
+class Other:
+    pass
+`)
+	report := &analyze.Report{Language: "python", Units: []analyze.Unit{{
+		ID: "pkg/util.py", Status: "ready", Files: []string{"pkg/util.py"},
+		Exports: []analyze.Export{{Name: "slug"}},
+	}}}
+	got := PublicAPI(root, report)
+	want := []APIUnit{{Unit: "pkg/util.py", Module: "util", Exports: []string{"cached", "slug", "_kept", "Reader"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("public API:\n got %#v\nwant %#v", got, want)
+	}
+}
+
+func TestPublicAPIDecodesInvalidUTF8WithoutDroppingTheUnit(t *testing.T) {
+	root := t.TempDir()
+	writeLibrarySource(t, root, "src/text.ts", "")
+	raw := append([]byte("// bad byte: "), 0xff)
+	raw = append(raw, []byte("\nexport function twice(x: number) { return x * 2 }\n")...)
+	if err := os.WriteFile(filepath.Join(root, "src/text.ts"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := PublicAPI(root, &analyze.Report{Language: "typescript", Units: []analyze.Unit{{
+		ID: "src/text.ts", Status: "ready", Files: []string{"src/text.ts"},
+	}}})
+	want := []APIUnit{{Unit: "src/text.ts", Module: "text", Exports: []string{"twice"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("public API = %#v, want %#v", got, want)
+	}
+}

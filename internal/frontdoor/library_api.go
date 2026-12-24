@@ -1,6 +1,7 @@
 package frontdoor
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,48 +69,118 @@ func libraryModuleName(taken map[string]bool, stem string) string {
 	return module
 }
 
-// libraryExports reads TypeScript/JavaScript exports from all of a unit's
-// files. Other units carry the exports found by analyze on the unit itself.
+// libraryExports reads the exports of every source file in a unit. TypeScript
+// and JavaScript expose functions and classes; Python exposes top-level
+// functions and classes, honoring its literal __all__. Other languages carry
+// the exports analyze found on the unit itself. Files are decoded like the rest
+// of the analyzer: a BOM selects UTF-16, and invalid UTF-8 is replaced rather
+// than silently dropping the unit from the public API.
 func libraryExports(root, language string, unit analyze.Unit) []string {
-	script := scriptLanguage(language) || len(unit.Files) > 0
-	for _, file := range unit.Files {
-		if !scriptFile(file) {
-			script = false
-			break
-		}
-	}
-	if !script {
-		out := make([]string, 0, len(unit.Exports))
-		for _, export := range unit.Exports {
-			if export.Name != "" {
-				out = append(out, export.Name)
+	script := allScriptFiles(unit.Files) || (scriptLanguage(language) && len(unit.Files) == 0)
+	python := pythonLanguage(language) || allPythonFiles(unit.Files)
+	if script {
+		out := []string{}
+		for _, file := range unit.Files {
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+			if err != nil {
+				continue
+			}
+			text := decodeLibrarySource(raw)
+			for _, fn := range ts.ExportedFunctions(file, text) {
+				if fn.Name != "" {
+					out = append(out, fn.Name)
+				}
+			}
+			for _, class := range ts.ExportedClasses(file, text) {
+				if class.Name != "" {
+					out = append(out, class.Name)
+				}
 			}
 		}
 		return out
 	}
+	if python {
+		out := []string{}
+		readAny := false
+		for _, file := range unit.Files {
+			if !isPythonFile(file) {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+			if err != nil {
+				continue
+			}
+			readAny = true
+			out = append(out, ts.PythonExportNames(file, decodeLibrarySource(raw))...)
+		}
+		if readAny {
+			return out
+		}
+	}
 
-	out := []string{}
-	for _, file := range unit.Files {
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
-		if err != nil {
-			continue
-		}
-		text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw)
-		if err != nil {
-			continue
-		}
-		for _, fn := range ts.ExportedFunctions(file, string(text)) {
-			if fn.Name != "" {
-				out = append(out, fn.Name)
-			}
-		}
-		for _, class := range ts.ExportedClasses(file, string(text)) {
-			if class.Name != "" {
-				out = append(out, class.Name)
-			}
+	out := make([]string, 0, len(unit.Exports))
+	for _, export := range unit.Exports {
+		if export.Name != "" {
+			out = append(out, export.Name)
 		}
 	}
 	return out
+}
+
+// decodeLibrarySource reads a library source the way analyze does: a UTF-16
+// byte-order mark selects that encoding and invalid UTF-8 becomes U+FFFD.
+func decodeLibrarySource(raw []byte) string {
+	if bytes.HasPrefix(raw, []byte{0xff, 0xfe}) || bytes.HasPrefix(raw, []byte{0xfe, 0xff}) {
+		if text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw); err == nil {
+			return string(text)
+		}
+	}
+	text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw)
+	if err == nil {
+		return string(text)
+	}
+	return strings.ToValidUTF8(string(raw), "\uFFFD")
+}
+
+func allScriptFiles(files []string) bool {
+	if len(files) == 0 {
+		return false
+	}
+	for _, file := range files {
+		if !scriptFile(file) {
+			return false
+		}
+	}
+	return true
+}
+
+func pythonLanguage(language string) bool {
+	for _, part := range strings.Split(language, "+") {
+		if part == "python" {
+			return true
+		}
+	}
+	return false
+}
+
+func isPythonFile(file string) bool {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".py", ".pyi":
+		return true
+	}
+	return false
+}
+
+func allPythonFiles(files []string) bool {
+	if len(files) == 0 {
+		return false
+	}
+	for _, file := range files {
+		if !isPythonFile(file) {
+			return false
+		}
+	}
+	return true
 }
 
 func scriptLanguage(language string) bool {

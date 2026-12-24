@@ -89,6 +89,11 @@ func DeclaredFunctions(path, source string) []ExportedFn { return declaredFuncti
 // ExportedClasses returns runtime classes exported directly, by export list, or as default.
 func ExportedClasses(path, source string) []ExportedClass { return exportedClassesImpl(path, source) }
 
+// PythonExportNames returns the public top-level function names followed by
+// class names, honoring literal __all__ assignments. It is the reader a
+// library front door uses to list what each Python unit exports.
+func PythonExportNames(path, source string) []string { return pythonExportNamesImpl(path, source) }
+
 // Reexports finds top-level ESM re-exports in source, including imported names exported again.
 func Reexports(path, source string) []ReExport { return reexportsImpl(path, source) }
 

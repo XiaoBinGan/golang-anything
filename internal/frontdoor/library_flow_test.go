@@ -345,3 +345,112 @@ func TestReplayLibraryReportsUnitCasesSelectionAndAPIFallback(t *testing.T) {
 		t.Fatalf("fully wired fallback = %+v", failed.Fallback)
 	}
 }
+
+func TestWireLibraryCrateReadsKeptExportsAndNativeFeatureManifest(t *testing.T) {
+	repo := t.TempDir()
+	writeLibrarySource(t, repo, "src/text.py",
+		"def twice(x: int) -> int:\n    return x * 2\n\ndef render(x: str) -> str:\n    return x\n")
+	out, err := ScaffoldLibrary(LibraryFrontDoorOptions{Repo: repo, Name: "Text Kit"})
+	if err != nil {
+		t.Fatalf("ScaffoldLibrary: %v", err)
+	}
+	unitDir := filepath.Join(repo, "text-go")
+	if err := os.MkdirAll(unitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(unitDir, "Cargo.toml"), []byte(
+		"[package]\nname = \"text-go\"\nversion = \"0.1.0\"\n\n"+
+			"[features]\ndefault = [\"python-module\"]\npython-module = []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(unitDir, "golang-anything.json"), []byte(
+		"{\"unit\":\"src/text.py\",\"language\":\"python\",\"js_only\":[{\"name\":\"render\",\"reason\":\"uses the console\"}]}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unitID := "src/text.py"
+	wired, err := WireLibraryCrate(out.Dir, LibraryWireOptions{
+		Unit: unitID, Crate: "text-go", Path: "../text-go",
+	}, false)
+	if err != nil {
+		t.Fatalf("WireLibraryCrate: %v", err)
+	}
+	if want := []string{"render"}; !reflect.DeepEqual(wired.Kept, want) {
+		t.Fatalf("kept exports = %#v, want %#v", wired.Kept, want)
+	}
+	state, err := LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Units) != 1 || !reflect.DeepEqual(state.Units[0].Kept, []string{"render"}) {
+		t.Fatalf("saved unit = %+v", state.Units)
+	}
+	pending, err := PendingLibraryExports(state)
+	if err != nil || !reflect.DeepEqual(pending, []string{"src/text.py: render"}) {
+		t.Fatalf("pending exports = %v, %v", pending, err)
+	}
+	cargo, err := os.ReadFile(filepath.Join(out.Dir, "Cargo.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cargo), `"text-go" = { path = "../text-go", default-features = false }`) {
+		t.Fatalf("Cargo.toml did not disable the native module feature:\n%s", cargo)
+	}
+	config, err := os.ReadFile(filepath.Join(out.Dir, ".cargo", "config.toml"))
+	if err != nil || !strings.Contains(string(config), "dynamic_lookup") {
+		t.Fatalf("Python linker config = %q, %v", config, err)
+	}
+}
+
+func TestWireLibraryCrateRefusesAUnitManifestForAnotherUnit(t *testing.T) {
+	repo := t.TempDir()
+	writeLibrarySource(t, repo, "src/text.ts", "export function twice(x: number) { return x * 2 }\n")
+	out, err := ScaffoldLibrary(LibraryFrontDoorOptions{Repo: repo})
+	if err != nil {
+		t.Fatalf("ScaffoldLibrary: %v", err)
+	}
+	unitDir := filepath.Join(repo, "text-go")
+	if err := os.MkdirAll(unitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(unitDir, "golang-anything.json"),
+		[]byte("{\"unit\":\"src/other.ts\",\"language\":\"typescript\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stateBefore, _ := os.ReadFile(filepath.Join(out.Dir, StateFile))
+	cargoBefore, _ := os.ReadFile(filepath.Join(out.Dir, "Cargo.toml"))
+	libBefore, _ := os.ReadFile(filepath.Join(out.Dir, "src", "lib.rs"))
+	if _, err := WireLibraryCrate(out.Dir, LibraryWireOptions{
+		Unit: "src/text.ts", Crate: "text-go", Path: "../text-go",
+	}, false); err == nil || !strings.Contains(err.Error(), "ports \"src/other.ts\"") {
+		t.Fatalf("mismatched manifest error = %v", err)
+	}
+	stateAfter, _ := os.ReadFile(filepath.Join(out.Dir, StateFile))
+	cargoAfter, _ := os.ReadFile(filepath.Join(out.Dir, "Cargo.toml"))
+	libAfter, _ := os.ReadFile(filepath.Join(out.Dir, "src", "lib.rs"))
+	if string(stateBefore) != string(stateAfter) || string(cargoBefore) != string(cargoAfter) ||
+		string(libBefore) != string(libAfter) {
+		t.Fatal("a refused manifest wire modified the front door")
+	}
+}
+
+func TestCargoUnitCrateInfoReadsOnlyTheFeaturesTable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"python module", "[features]\ndefault = [\"python-module\"]\npython-module = []\n", true},
+		{"allocator", "[features]\n\"global-allocator\" = []\n", true},
+		{"other feature", "[features]\nnever = []\n", false},
+		{"feature outside table", "[dependencies]\npython-module = \"1\"\n", false},
+		{"crlf comment", "[features] # native entries\r\npython-module = []\r\n", true},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(tc.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := cargoUnitCrateInfo(dir); got != tc.want {
+			t.Errorf("%s: noDefaultFeatures = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

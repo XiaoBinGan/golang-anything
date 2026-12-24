@@ -165,6 +165,28 @@ func TestFrontDoorLibraryNewWireBuildAndReplayCLI(t *testing.T) {
 		t.Fatalf("app replay library fallback = %v", appReplay["fallback"])
 	}
 
+	out, errOut, err = runAppCaptured(t, "lift", repo)
+	if err != nil {
+		t.Fatalf("app lift library from repository root: %v stderr=%q", err, errOut)
+	}
+	if !strings.Contains(out, "Lifted:") {
+		t.Fatalf("app lift library stdout = %q", out)
+	}
+	state, err = frontdoor.LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.Lifted {
+		t.Fatal("app lift did not mark the library lifted")
+	}
+	lib, err = os.ReadFile(filepath.Join(dir, "src", "lib.rs"))
+	if err != nil || !strings.Contains(string(lib), "Written by `golang-anything front-door lift`") {
+		t.Fatalf("lifted library src/lib.rs = %q, %v", lib, err)
+	}
+	if _, errOut, err = runAppCaptured(t, "lift", repo); err != nil {
+		t.Fatalf("second app lift library: %v stderr=%q", err, errOut)
+	}
+
 	for _, tc := range []struct {
 		flags []string
 		want  string

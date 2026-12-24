@@ -135,6 +135,40 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 	if err != nil {
 		return LibraryWireOutcome{}, err
 	}
+	crateDir := resolveFrontDoorPath(dir, entry.Path)
+	manifest, hasManifest, err := libraryUnitInfo(crateDir)
+	if err != nil {
+		return LibraryWireOutcome{}, err
+	}
+	pythonModule := false
+	if hasManifest {
+		if manifest.Unit != "" {
+			wiredUnit := entry.Name
+			if entry.Unit != nil {
+				wiredUnit = *entry.Unit
+			}
+			if strings.TrimRight(manifest.Unit, "/") != strings.TrimRight(wiredUnit, "/") {
+				return LibraryWireOutcome{}, fmt.Errorf(
+					"library unit crate %s ports %q, not %q: wire the crate for %s",
+					crateDir, manifest.Unit, wiredUnit, manifest.Unit)
+			}
+		}
+		pythonModule = manifest.Language == "python"
+		// A bridge records the exports it deliberately kept in the original in
+		// js_only. They are not pending work, so a materialized wiring takes
+		// them unless the caller gave an explicit list.
+		if opts.Kept == nil && len(entry.Kept) == 0 {
+			if kept := libraryManifestKept(manifest); len(kept) > 0 {
+				entry.Kept = kept
+				for i := range state.Units {
+					if state.Units[i].Name == entry.Name {
+						state.Units[i].Kept = append([]string{}, kept...)
+						break
+					}
+				}
+			}
+		}
+	}
 
 	if entry.Shadow == nil && opts.Shadow == "" {
 		api, err := FindAPIUnit(state, opts.Unit)
@@ -179,7 +213,13 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 	if err != nil {
 		return LibraryWireOutcome{}, err
 	}
-	cargo := libraryCargoWithDependencies(string(rawCargo), state.Units)
+	noDefaultFeatures := map[string]bool{}
+	for _, unit := range state.Units {
+		if cargoUnitCrateInfo(resolveFrontDoorPath(dir, unit.Path)) {
+			noDefaultFeatures[unit.Crate] = true
+		}
+	}
+	cargo := libraryCargoWithUnitDependencies(string(rawCargo), state.Units, noDefaultFeatures)
 	if err := writeFileAtomic(cargoPath, []byte(cargo)); err != nil {
 		return LibraryWireOutcome{}, err
 	}
@@ -189,6 +229,11 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 	}
 	if err := writeFileAtomic(libPath, []byte(lib)); err != nil {
 		return LibraryWireOutcome{}, err
+	}
+	if pythonModule {
+		if err := AllowPythonSymbols(dir); err != nil {
+			return LibraryWireOutcome{}, err
+		}
 	}
 	if err := saveStateDir(dir, state); err != nil {
 		return LibraryWireOutcome{}, err
@@ -278,6 +323,14 @@ func resolveFrontDoorPath(dir, path string) string {
 // the [dependencies] section. Other dependencies, comments and sections stay
 // as the person wrote them.
 func libraryCargoWithDependencies(raw string, units []WiredUnit) string {
+	return libraryCargoWithUnitDependencies(raw, units, nil)
+}
+
+// libraryCargoWithUnitDependencies is libraryCargoWithDependencies with the
+// crates that must disable default features. Unit crates carrying a Python
+// module or a global allocator each define the same native entry point, so the
+// front door links them with default-features = false.
+func libraryCargoWithUnitDependencies(raw string, units []WiredUnit, noDefaultFeatures map[string]bool) string {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	start := -1
 	for i, line := range lines {
@@ -293,8 +346,11 @@ func libraryCargoWithDependencies(raw string, units []WiredUnit) string {
 			continue
 		}
 		crates[unit.Crate] = true
-		deps = append(deps, fmt.Sprintf("%s = { path = %s }",
-			tomlString(unit.Crate), tomlString(unit.Path)))
+		dependency := fmt.Sprintf("%s = { path = %s", tomlString(unit.Crate), tomlString(unit.Path))
+		if noDefaultFeatures[unit.Crate] {
+			dependency += ", default-features = false"
+		}
+		deps = append(deps, dependency+" }")
 	}
 	if start < 0 {
 		if len(deps) == 0 {

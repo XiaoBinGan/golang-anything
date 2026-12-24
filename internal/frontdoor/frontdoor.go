@@ -460,7 +460,7 @@ func wireGo(existing, key, handlerName, portModule, portFunc string) string {
 // be wired. An HTTP front door needs every wired unit to have left the
 // generated glue stub instead.
 func CanLift(frontDoor string) (bool, int, int, error) {
-	dir, err := filepath.Abs(frontDoor)
+	dir, err := libraryFrontDoorDir(frontDoor)
 	if err != nil {
 		return false, 0, 0, err
 	}
@@ -470,6 +470,9 @@ func CanLift(frontDoor string) (bool, int, int, error) {
 	}
 	if hasState && state.Kind == AppHTTP {
 		return canLiftHTTP(dir, state)
+	}
+	if hasState && state.Kind == AppLibrary {
+		return canLiftLibrary(state)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "commands.go"))
 	if err != nil {
@@ -490,7 +493,7 @@ func CanLift(frontDoor string) (bool, int, int, error) {
 
 // Lift removes the fallback: the front door stops carrying the original.
 func Lift(frontDoor string) (string, error) {
-	dir, err := filepath.Abs(frontDoor)
+	dir, err := libraryFrontDoorDir(frontDoor)
 	if err != nil {
 		return "", err
 	}
@@ -505,6 +508,9 @@ func Lift(frontDoor string) (string, error) {
 	}
 	if hasState && state.Kind == AppHTTP {
 		return liftHTTP(dir, state)
+	}
+	if hasState && state.Kind == AppLibrary {
+		return liftLibrary(dir, state)
 	}
 	ok, wired, total, err := CanLift(frontDoor)
 	if err != nil {
