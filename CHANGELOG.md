@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **test: use strict valid cases fixture in MCP command test**：MCP cases delegate 测试改用严格 cases JSON，避免已移除的 argv 字段触发 cases.Read 拒绝。
 - **test: update tab-language negative control**：negative control 8l 适配 enable 文档新增 Rust 后的完整 tab 语言列表。
 - **fix: update negative doccheck count control for 28 tools**：negative.sh 的 PARITY MCP 工具计数控制同步为 28。
 - **fix: keep Makefile control out of Go-source grep scan**：gofmt negative control 改用 grep -qE，避免 doccheck 把 Makefile 输出/文件名当成 Go 源消息检查。

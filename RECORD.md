@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（793 条）
+## 四、让检查本身可信（794 条）
 
+- **test: use strict valid cases fixture in MCP command test**
+  - 测试：MCP cases delegate 测试改用严格 cases JSON，避免已移除的 argv 字段触发 cases.Read 拒绝。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: update tab-language negative control**
   - 测试：negative control 8l 适配 enable 文档新增 Rust 后的完整 tab 语言列表。
   - 文档：CHANGELOG 新增 +1；站点重建。

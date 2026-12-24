@@ -67,10 +67,7 @@ func TestMCPCommandsDelegateDiagnosticsAndWriterTools(t *testing.T) {
 	}
 
 	crate := t.TempDir()
-	fixture, err := os.ReadFile(filepath.Join("testdata", "cli", "cases.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := []byte("{\"fn\":\"f\",\"args\":[1],\"ok\":2}\n")
 	if err := os.WriteFile(filepath.Join(crate, "cases.jsonl"), fixture, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +75,7 @@ func TestMCPCommandsDelegateDiagnosticsAndWriterTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cases: %v", err)
 	}
-	var summary []map[string]any
+	var summary map[string]any
 	if err := json.Unmarshal([]byte(out), &summary); err != nil {
 		t.Fatalf("cases did not answer JSON: %v\n%s", err, out)
 	}
