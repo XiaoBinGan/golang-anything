@@ -39,6 +39,9 @@ const (
 	// Inapplicable is the reason for arguments that do not fit the original's
 	// parameter types and therefore cannot be passed to it.
 	Inapplicable = "not recorded: the arguments do not fit the original's parameter types, so it cannot be called with them"
+	// TooLarge is the reason for an input whose result was not recorded because
+	// the line for it was over the per-case size limit.
+	TooLarge = "not recorded: its recorded line is over the size limit for one case (RUST_ANYTHING_CASE_MAX_BYTES, 64 MiB by default)"
 )
 
 // DroppedCase names an input a driver did not record. The input is a digest,
@@ -132,20 +135,35 @@ func jsonValuesEqual(a, b any) bool {
 // still exact and unnamed entries fill the remainder. This is the Go form of
 // upstream's account_for.
 func AccountFor(cases []map[string]any, written string, reached int, invalid []int) []DroppedCase {
+	skipped := make(map[int]string, len(invalid))
+	for _, index := range invalid {
+		skipped[index] = Inapplicable
+	}
+	return accountForSkipped(cases, written, reached, skipped)
+}
+
+// accountForSkipped is AccountFor with the reason each reached input has no
+// line. Upstream uses this form so a driver that marks an input invalid and one
+// that marks it too large keep distinct reasons in the dropped listing.
+func accountForSkipped(cases []map[string]any, written string, reached int, skipped map[int]string) []DroppedCase {
 	if reached < 0 {
 		reached = 0
 	}
 	if reached > len(cases) {
 		reached = len(cases)
 	}
-	invalidSet := make(map[int]bool, len(invalid))
-	for _, index := range invalid {
-		if index >= 0 && index < reached {
-			invalidSet[index] = true
+	reachedSkipped := make(map[int]string, len(skipped))
+	for index, kind := range skipped {
+		if index < 0 || index >= reached {
+			continue
 		}
+		if kind == "" {
+			kind = Inapplicable
+		}
+		reachedSkipped[index] = kind
 	}
-	sortedInvalid := make([]int, 0, len(invalidSet))
-	for index := range invalidSet {
+	sortedInvalid := make([]int, 0, len(reachedSkipped))
+	for index := range reachedSkipped {
 		sortedInvalid = append(sortedInvalid, index)
 	}
 	sort.Ints(sortedInvalid)
@@ -155,7 +173,7 @@ func AccountFor(cases []map[string]any, written string, reached int, invalid []i
 		dropped = append(dropped, DroppedCaseFor(NotRun, value))
 	}
 	for _, index := range sortedInvalid {
-		dropped = append(dropped, DroppedCaseFor(Inapplicable, cases[index]))
+		dropped = append(dropped, DroppedCaseFor(reachedSkipped[index], cases[index]))
 	}
 
 	lines := make([]string, 0)
@@ -165,7 +183,7 @@ func AccountFor(cases []map[string]any, written string, reached int, invalid []i
 		}
 	}
 	// A driver writes one line for each input it starts, except those it marked
-	// invalid.
+	// invalid or too large.
 	if len(lines)+len(sortedInvalid) >= reached {
 		return dropped
 	}
@@ -183,7 +201,7 @@ func AccountFor(cases []map[string]any, written string, reached int, invalid []i
 	found := make([]DroppedCase, 0)
 	at := 0
 	for index := 0; index < reached; index++ {
-		if invalidSet[index] {
+		if _, ok := reachedSkipped[index]; ok {
 			continue
 		}
 		var line map[string]any
@@ -197,7 +215,7 @@ func AccountFor(cases []map[string]any, written string, reached int, invalid []i
 		end := min(index+257, reached)
 		later := false
 		for next := index + 1; next < end; next++ {
-			if invalidSet[next] {
+			if _, ok := reachedSkipped[next]; ok {
 				continue
 			}
 			if lineIs(cases[next], line) {
