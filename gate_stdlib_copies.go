@@ -9,6 +9,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/langblank"
+	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
 // stdlibCopyRoutine is one row of the upstream stdlib_copies ROUTINES table: a routine the
@@ -214,13 +217,217 @@ func stdlibCopyPortFiles(crateDir string) []string {
 	return files
 }
 
+// manifestOriginalLanguage reads the manifest's language or infers it from the unit's file
+// extensions. Upstream serializes Lang in lowercase ("ts", "python", ...); older manifests have no
+// field at all, so the extension is the fallback.
+func manifestOriginalLanguage(crateDir string, files []string) langblank.Lang {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err == nil {
+		var m struct {
+			Language string `json:"language"`
+			Unit     string `json:"unit"`
+		}
+		if json.Unmarshal(raw, &m) == nil {
+			if lang, ok := langblank.FromName(m.Language); ok {
+				return lang
+			}
+			if m.Unit != "" {
+				if lang, ok := langblank.FromPath(m.Unit); ok {
+					return lang
+				}
+			}
+		}
+	}
+	for _, f := range files {
+		if lang, ok := langblank.FromPath(f); ok {
+			return lang
+		}
+	}
+	return langblank.TS
+}
+
+// splitInclusiveLines is Rust's str::split_inclusive('\n'): termination keeps the newline and a
+// trailing newline does not add an empty last line.
+func splitInclusiveLines(s string) []string {
+	var out []string
+	for len(s) > 0 {
+		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+			out = append(out, s[:nl+1])
+			s = s[nl+1:]
+			continue
+		}
+		out = append(out, s)
+		break
+	}
+	return out
+}
+
+// componentCode mirrors upstream's stdlib_copies::component_code: an Astro frontmatter block and
+// the script blocks of a Vue, Svelte or Astro file are code; the template text is not. Line
+// numbers stay those of the file.
+func componentCode(path, text string) string {
+	if strings.HasSuffix(path, ".astro") {
+		lines := splitInclusiveLines(text)
+		if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
+			start := len(lines[0])
+			end := start
+			for _, line := range lines[1:] {
+				if strings.TrimSpace(line) == "---" {
+					return "\n" + text[start:end] + ts.ScriptOf(path, text[end:])
+				}
+				end += len(line)
+			}
+		}
+	}
+	return ts.ScriptOf(path, text)
+}
+
+// importedStdlibNames finds local aliases for standard-library functions the original imports:
+// `import { extname as ext } from "path"` and `from os.path import splitext as sx`. A bare call is
+// only accepted when its name came from such an import.
+func importedStdlibNames(source string) map[string]string {
+	kept := make([]string, 0)
+	for _, line := range strings.Split(source, "\n") {
+		if !isStdlibCopyComment(line) {
+			kept = append(kept, line)
+		}
+	}
+	source = strings.Join(kept, "\n")
+	names := map[string]string{}
+	tsImport := regexp.MustCompile(`(?s)\bimport\s*\{([^}]*)\}\s*from\s*['"](?:node:)?path['"]`)
+	pythonImport := regexp.MustCompile(`(?m)^\s*from\s+(os\.path|urllib\.parse)\s+import\s+(\([^)]*\)|[^\n]+)`)
+	for _, match := range tsImport.FindAllStringSubmatch(source, -1) {
+		for _, item := range strings.Split(match[1], ",") {
+			if original, local, ok := importName(item); ok {
+				names["path:"+local] = original
+			}
+		}
+	}
+	for _, match := range pythonImport.FindAllStringSubmatch(source, -1) {
+		var lines []string
+		for _, line := range strings.Split(match[2], "\n") {
+			if hash := strings.IndexByte(line, '#'); hash >= 0 {
+				line = line[:hash]
+			}
+			lines = append(lines, line)
+		}
+		imports := strings.TrimSpace(strings.Join(lines, "\n"))
+		imports = strings.TrimPrefix(strings.TrimSuffix(imports, ")"), "(")
+		for _, item := range strings.Split(imports, ",") {
+			if original, local, ok := importName(item); ok {
+				names[match[1]+":"+local] = original
+			}
+		}
+	}
+	return names
+}
+
+// importName parses `name`, `name as local` or one invalid item the way upstream does.
+func importName(item string) (original, local string, ok bool) {
+	parts := strings.Fields(item)
+	if len(parts) == 0 {
+		return "", "", false
+	}
+	original = parts[0]
+	switch {
+	case len(parts) == 1:
+		local = original
+	case len(parts) == 3 && parts[1] == "as":
+		local = parts[2]
+	default:
+		return "", "", false
+	}
+	return original, local, original != "" && local != ""
+}
+
+// importedOriginalCall accepts a bare call only for the function names whose owning module the
+// original imports. The line is the blanked code, so a name inside a string is not a call.
+func importedOriginalCall(index int, names map[string]string, line string) (string, bool) {
+	allowed := []struct {
+		module    string
+		functions []string
+	}{}
+	switch index {
+	case 0:
+		allowed = []struct {
+			module    string
+			functions []string
+		}{{"path", []string{"extname"}}, {"os.path", []string{"splitext"}}}
+	case 1:
+		allowed = []struct {
+			module    string
+			functions []string
+		}{{"path", []string{"basename"}}, {"os.path", []string{"basename"}}}
+	case 2:
+		allowed = []struct {
+			module    string
+			functions []string
+		}{{"path", []string{"join"}}, {"os.path", []string{"join"}}}
+	case 5:
+		allowed = []struct {
+			module    string
+			functions []string
+		}{{"urllib.parse", []string{"quote", "quote_plus"}}}
+	}
+	keys := make([]string, 0, len(names))
+	for key := range names {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		original := names[key]
+		module, local, hasModule := strings.Cut(key, ":")
+		if !hasModule {
+			continue
+		}
+		permitted := false
+		for _, row := range allowed {
+			if row.module != module {
+				continue
+			}
+			for _, fn := range row.functions {
+				if fn == original {
+					permitted = true
+				}
+			}
+		}
+		if !permitted {
+			continue
+		}
+		for start := strings.Index(line, local); start >= 0; {
+			end := start + len(local)
+			before := byte(0)
+			if start > 0 {
+				before = line[start-1]
+			}
+			boundary := before == 0 || !(isWordByte(before) || before == '.')
+			if boundary && strings.HasPrefix(strings.TrimLeft(line[end:], " \t\r\n"), "(") {
+				return original, true
+			}
+			next := strings.Index(line[start+1:], local)
+			if next < 0 {
+				break
+			}
+			start += 1 + next
+		}
+	}
+	return "", false
+}
+
+// isWordByte matches the identifier bytes upstream treats as part of a name in the alias check.
+func isWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$'
+}
+
 // findStdlibCopies finds every hand-written copy in the port of a routine the original calls.
-// An original call is looked up once per routine; missing files are skipped like upstream.
+// An original call comes from executable code, not from a comment or a string; the reported
+// spelling is sliced from the raw line, so a literal argument stays in the message.
 func findStdlibCopies(crateDir string) []stdlibCopyFinding {
 	root, originalFiles := manifestOriginalSources(crateDir)
 	if root == "" {
 		return nil
 	}
+	lang := manifestOriginalLanguage(crateDir, originalFiles)
 	type originalCall struct {
 		at   string
 		call string
@@ -231,20 +438,46 @@ func findStdlibCopies(crateDir string) []stdlibCopyFinding {
 		if err != nil {
 			continue
 		}
-		for n, line := range strings.Split(string(raw), "\n") {
-			if isStdlibCopyComment(line) {
+		text := string(raw)
+		code := text
+		if lang == langblank.TS {
+			code = componentCode(filepath.ToSlash(rel), text)
+		}
+		imported := importedStdlibNames(code)
+		blanked := langblank.Blank(lang, code)
+		rawLines := strings.Split(code, "\n")
+		codeLines := strings.Split(blanked, "\n")
+		originalLines := strings.Split(text, "\n")
+		for n := 0; n < len(rawLines) && n < len(codeLines); n++ {
+			originalLine := rawLines[n]
+			if n < len(originalLines) {
+				originalLine = originalLines[n]
+			}
+			if isStdlibCopyComment(originalLine) {
 				continue
 			}
+			rawLine := rawLines[n]
+			blankLine := codeLines[n]
 			for i, routine := range stdlibCopyRoutines {
 				if calls[i] != nil {
 					continue
 				}
-				m := routine.original.FindString(line)
-				if m == "" {
+				loc := routine.original.FindStringIndex(blankLine)
+				var call string
+				if loc != nil {
+					start, end := loc[0], loc[1]
+					for start < end && rawLine[start] == '.' {
+						start++
+					}
+					for end > start && (rawLine[end-1] == '(' || rawLine[end-1] == ' ') {
+						end--
+					}
+					call = rawLine[start:end]
+				} else if bare, ok := importedOriginalCall(i, imported, blankLine); ok {
+					call = bare
+				} else {
 					continue
 				}
-				call := strings.TrimRight(m, "( ")
-				call = strings.TrimPrefix(call, ".")
 				calls[i] = &originalCall{at: filepath.ToSlash(rel) + ":" + strconv.Itoa(n+1), call: call}
 			}
 		}
