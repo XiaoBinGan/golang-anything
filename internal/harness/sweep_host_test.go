@@ -407,7 +407,7 @@ func TestGoSweepHostCheckLoaderUsesTheGeneratedBridgeOrOverride(t *testing.T) {
 	}
 }
 
-func TestGoSweepHostLockAndMissingTimingDriver(t *testing.T) {
+func TestGoSweepHostLock(t *testing.T) {
 	dir := t.TempDir()
 	host := NewGoSweepHost(SweepHostOptions{})
 	unlock, err := host.Lock(dir)
@@ -431,14 +431,6 @@ func TestGoSweepHostLockAndMissingTimingDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	unlock2()
-	manifest, err := host.Manifest(f.crate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.RunTimings(BenchOptions{CrateDir: f.crate, MinMS: 1}, manifest, SweepDriverConfig{}); err == nil ||
-		!strings.Contains(err.Error(), "needs a timing driver") {
-		t.Fatalf("missing driver err = %v", err)
-	}
 }
 
 func TestGoSweepHostOriginalDigestsCombinesMultipleFiles(t *testing.T) {

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,5 +271,18 @@ func TestAndroidProgressLabelsSkippedInputsAndHonorsSkip(t *testing.T) {
 	reached, skipped = androidProgress(text, 2)
 	if reached != 3 || skipped[0] != TooLarge || len(skipped) != 1 {
 		t.Fatalf("progress after skip = %d, %#v", reached, skipped)
+	}
+	reached, skipped = androidProgress("+3\n+3 invalid\n", 0)
+	if reached != 4 || skipped[3] != Inapplicable || len(skipped) != 1 {
+		t.Fatalf("plus-prefixed progress = %d, %#v", reached, skipped)
+	}
+	maxInt := int(^uint(0) >> 1)
+	reached, _ = androidProgress(fmt.Sprintf("%d\n", maxInt), 0)
+	if reached != maxInt {
+		t.Fatalf("largest progress index reached %d, want saturation at %d", reached, maxInt)
+	}
+	reached, _ = androidProgress(fmt.Sprintf("%d\n", maxInt), 2)
+	if reached != maxInt-2 {
+		t.Fatalf("largest progress index after skip = %d, want %d", reached, maxInt-2)
 	}
 }

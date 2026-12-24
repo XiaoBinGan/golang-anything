@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -109,7 +108,6 @@ func androidProgress(text string, skip int) (int, map[int]string) {
 	if skip < 0 {
 		skip = 0
 	}
-	maxInt := int(^uint(0) >> 1)
 	lastStarted := -1
 	skipped := map[int]string{}
 	for _, line := range rustLines(text) {
@@ -117,11 +115,10 @@ func androidProgress(text string, skip int) (int, map[int]string) {
 		if len(fields) == 0 {
 			continue
 		}
-		number, err := strconv.ParseUint(fields[0], 10, 64)
-		if err != nil || number >= uint64(maxInt) {
+		index, ok := parseUsize(fields[0])
+		if !ok {
 			continue
 		}
-		index := int(number)
 		if index > lastStarted {
 			lastStarted = index
 		}
@@ -140,6 +137,13 @@ func androidProgress(text string, skip int) (int, map[int]string) {
 	}
 	// upstream saturates after adding one, then subtracts skip, so a progress log
 	// that only mentions attempts before skip reaches zero.
+	maxInt := int(^uint(0) >> 1)
+	if lastStarted == maxInt {
+		if skip > maxInt {
+			skip = maxInt
+		}
+		return maxInt - skip, skipped
+	}
 	if lastStarted+1 <= skip {
 		return 0, skipped
 	}
@@ -147,24 +151,5 @@ func androidProgress(text string, skip int) (int, map[int]string) {
 }
 
 func androidDroppedRefusal(generated int, dropped []DroppedCase, crateDir string, hadPrevious bool) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d of %d generated inputs are not in the recording, so no port is ever checked against them:", len(dropped), generated)
-	for i, item := range dropped {
-		if i == 20 {
-			fmt.Fprintf(&b, "\n  ... and %d more", len(dropped)-20)
-			break
-		}
-		fmt.Fprintf(&b, "\n  - %s (input %s): %s", item.Function, item.Input, item.Kind)
-	}
-	display := crateDir
-	if absolute, err := filepath.Abs(crateDir); err == nil {
-		display = absolute
-	}
-	fmt.Fprintf(&b, "\nChange the original or the inputs so each one records. To accept the loss, run `golang-anything record %s --profile android --allow-dropped %d`. ", display, len(dropped))
-	if hadPrevious {
-		b.WriteString("The previous cases.jsonl was kept.")
-	} else {
-		b.WriteString("No cases.jsonl was written.")
-	}
-	return b.String()
+	return DroppedRefusal(generated, dropped, crateDir, hadPrevious, " --profile android")
 }

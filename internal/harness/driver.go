@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,11 @@ import (
 const workDir = ".golang-anything"
 
 var resultKeyFallback uint64
+
+// freshResultRun distinguishes result paths made in the same process. It is
+// not a security token; the path only keeps one run from reading another's
+// report.
+var freshResultRun atomic.Uint64
 
 // ResultKey returns a fresh key for one driver invocation. The driver receives
 // it in its input and seals its report with it, so a file left by an earlier
@@ -95,6 +101,38 @@ func ClearBenchTimings(out string) error {
 	default:
 		return fmt.Errorf("cannot remove the timings of an earlier run at %s: %w", out, err)
 	}
+}
+
+// FreshResult returns a path no earlier run used for this result stem. It also
+// removes the plain stem.json and stale stem-*.json files, so a driver that
+// ends the process before writing its verdict leaves no earlier report for
+// this run to accept. Results touched in the last ten minutes are kept: another
+// operation on the same crate may be writing them now.
+//
+// A missing work folder is created, and an unreadable one does not prevent a
+// fresh path from being returned. It is the Go form of upstream's fresh_result.
+func FreshResult(crateDir, stem string) (string, error) {
+	work := filepath.Join(crateDir, workDir)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return "", err
+	}
+	own := stem + ".json"
+	prefix := stem + "-"
+	if entries, err := os.ReadDir(work); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			old := false
+			if info, err := entry.Info(); err == nil {
+				old = time.Since(info.ModTime()) > 10*time.Minute
+			}
+			if name == own || old && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".json") {
+				_ = os.Remove(filepath.Join(work, name))
+			}
+		}
+	}
+	nanos := uint64(time.Now().UnixNano())
+	count := freshResultRun.Add(1)
+	return filepath.Join(work, fmt.Sprintf("%s-%x-%x-%d.json", stem, os.Getpid(), nanos, count)), nil
 }
 
 // ScratchCwd gives cmd an empty working directory when it has none and returns

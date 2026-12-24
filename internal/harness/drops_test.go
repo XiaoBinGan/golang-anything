@@ -32,6 +32,60 @@ func countDroppedKind(dropped []DroppedCase, kind string) int {
 	return n
 }
 
+func TestDroppedRefusalNamesTheCommandAndKeepsStatus(t *testing.T) {
+	dropped := []DroppedCase{
+		DroppedCaseFor("exit", map[string]any{"fn": "half", "args": []any{3}}),
+		DroppedCaseFor("exit", map[string]any{"fn": "half", "args": []any{4}}),
+	}
+	dir := "rust/calc-rs"
+	command := "`golang-anything record rust/calc-rs --allow-dropped 2`"
+	kept := DroppedRefusal(25, dropped, dir, true, "")
+	if !strings.Contains(kept, command) || !strings.HasSuffix(kept, "The previous cases.jsonl was kept.") {
+		t.Fatalf("kept refusal = %q", kept)
+	}
+	first := DroppedRefusal(25, dropped, dir, false, "")
+	if !strings.Contains(first, command) || strings.Contains(first, "previous") ||
+		!strings.HasSuffix(first, "No cases.jsonl was written.") {
+		t.Fatalf("first refusal = %q", first)
+	}
+	quoted := DroppedRefusal(25, dropped, "my crate", true, " --profile android")
+	if !strings.Contains(quoted, "`golang-anything record 'my crate' --profile android --allow-dropped 2`") {
+		t.Fatalf("quoted refusal = %q", quoted)
+	}
+}
+
+func TestDroppedMessageStopsListingAfterTwenty(t *testing.T) {
+	dropped := make([]DroppedCase, 23)
+	for i := range dropped {
+		dropped[i] = DroppedCase{Kind: "exit", Function: fmt.Sprintf("f%d", i), Input: "digest"}
+	}
+	message := DroppedMessage(30, dropped)
+	if !strings.HasPrefix(message, "23 of 30 generated inputs are not in the recording, so no port is ever checked against them:") {
+		t.Fatalf("message = %q", message)
+	}
+	if strings.Contains(message, "f20") || !strings.Contains(message, "  ... and 3 more") {
+		t.Fatalf("message did not stop its listing at twenty: %q", message)
+	}
+	if strings.Count(message, "\n  - ") != 20 {
+		t.Fatalf("listed %d drops, want 20: %q", strings.Count(message, "\n  - "), message)
+	}
+}
+
+func TestCaseDigestUsesTheUnescapedSeparatorsSerdeJSONWrites(t *testing.T) {
+	value := map[string]any{"args": []any{"\u2028", "\u2029"}}
+	raw, err := compactJSON(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\"args\":[\"\u2028\",\"\u2029\"]}"
+	if string(raw) != want {
+		t.Fatalf("compactJSON = %q, want %q", raw, want)
+	}
+	if got := caseDigest(value); got != "5e620cc0f7b28969" {
+		t.Fatalf("caseDigest = %q, want the FNV-1a digest of serde_json's spelling", got)
+	}
+}
+
 func TestMostlyThrewWarnsOnlyWhenMostCasesThrew(t *testing.T) {
 	warning := MostlyThrew(12, 11)
 	if !strings.HasPrefix(warning, "11 of 12 recorded cases threw") {

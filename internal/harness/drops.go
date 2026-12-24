@@ -91,7 +91,13 @@ func compactJSON(value any) ([]byte, error) {
 	if err := enc.Encode(value); err != nil {
 		return nil, err
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	raw := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	// encoding/json escapes U+2028 and U+2029 for JavaScript compatibility,
+	// while serde_json writes their UTF-8 bytes. A digest must use the same
+	// spelling on both sides, so put the characters back.
+	raw = bytes.ReplaceAll(raw, []byte(`\u2028`), []byte("\u2028"))
+	raw = bytes.ReplaceAll(raw, []byte(`\u2029`), []byte("\u2029"))
+	return raw, nil
 }
 
 // caseName is the name a case is listed under: fn, then class, else "?".
@@ -244,6 +250,40 @@ func accountForSkipped(cases []map[string]any, written string, reached int, skip
 		found = append(found, DroppedCase{Kind: NotEncoded, Function: "?", Input: ""})
 	}
 	return append(dropped, found...)
+}
+
+// DroppedMessage lists the generated inputs a recording lost by function and
+// digest. It shows the first 20 and summarises the rest, as upstream's
+// dropped_message does, so a refusal stays readable and never carries a value.
+func DroppedMessage(generated int, dropped []DroppedCase) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d of %d generated inputs are not in the recording, so no port is ever checked against them:", len(dropped), generated)
+	for i, item := range dropped {
+		if i == 20 {
+			fmt.Fprintf(&b, "\n  ... and %d more", len(dropped)-20)
+			break
+		}
+		fmt.Fprintf(&b, "\n  - %s (input %s): %s", item.Function, item.Input, item.Kind)
+	}
+	return b.String()
+}
+
+// DroppedRefusal explains a lost recording and gives the command that accepts
+// the loss. profile is the profile suffix, either empty or beginning with a
+// space (for example " --profile android"). hadPrevious says whether a clean
+// cases.jsonl was there before this run. The command's crate path is quoted
+// when needed, so the suggested command remains runnable from a folder with
+// spaces.
+func DroppedRefusal(generated int, dropped []DroppedCase, crateDir string, hadPrevious bool, profile string) string {
+	var b strings.Builder
+	b.WriteString(DroppedMessage(generated, dropped))
+	fmt.Fprintf(&b, "\nChange the original or the inputs so each one records. To accept the loss, run `golang-anything record %s%s --allow-dropped %d`. ", quoteArg(crateDir), profile, len(dropped))
+	if hadPrevious {
+		b.WriteString("The previous cases.jsonl was kept.")
+	} else {
+		b.WriteString("No cases.jsonl was written.")
+	}
+	return b.String()
 }
 
 // MostlyThrew returns an actionable warning when most of a recording's cases

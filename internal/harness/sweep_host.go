@@ -20,21 +20,20 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
-// This file adapts the Go crate layout to SweepHost. It covers the stages the
-// repository already owns: the manifest, the recording lock, contract and
-// source verification, the regular-file snapshot, the addon build and its
-// freshness check. Batch code generation and the JavaScript sweep driver are
-// not ported yet, so callers provide the driver (and, until the generated
-// batch loader exists, can override the loader check).
+// This file adapts the Go crate layout to SweepHost. It covers the manifest,
+// the recording lock, contract and source verification, the regular-file
+// snapshot, the addon build and its freshness check, and the JavaScript timing
+// driver. A caller can override the driver or loader check for experiments and
+// tests.
 
 // SweepTimingDriver is the part of SweepHost that runs the JavaScript sweep
 // driver and returns its JSON timings.
 type SweepTimingDriver func(opts BenchOptions, manifest SweepManifest, config SweepDriverConfig) ([]byte, error)
 
-// SweepHostOptions supplies the stages a Go crate cannot yet provide itself.
+// SweepHostOptions supplies optional stage overrides.
 // Nil hooks keep the repository's existing behaviour: a missing addon is
-// built with fastbridge and index.cjs is compared with bridge.IndexSource.
-// A timing driver has no default because the batch driver is not ported.
+// built with fastbridge, index.cjs is compared with bridge.IndexSource, and
+// RunTimings uses the embedded batch sweep JavaScript driver.
 type SweepHostOptions struct {
 	Timings     SweepTimingDriver
 	Build       func(crateDir string, manifest SweepManifest) error
@@ -518,13 +517,13 @@ func (h *GoSweepHost) Machine(manifest SweepManifest) Machine {
 	return machine
 }
 
-// RunTimings runs the supplied JavaScript timing driver. Without one the
-// sweep stops before Node is started.
+// RunTimings runs the supplied JavaScript timing driver, or the embedded
+// upstream batch-sweep driver when no override is set.
 func (h *GoSweepHost) RunTimings(opts BenchOptions, manifest SweepManifest, config SweepDriverConfig) ([]byte, error) {
-	if h.options.Timings == nil {
-		return nil, errors.New("batch sweep needs a timing driver: Go batch code generation and the JavaScript sweep driver are not ported yet")
+	if h.options.Timings != nil {
+		return h.options.Timings(opts, manifest, config)
 	}
-	return h.options.Timings(opts, manifest, config)
+	return runSweepTimings(opts, manifest, config)
 }
 
 func normalizeNewlines(text string) string {
