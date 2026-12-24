@@ -5,7 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/cache"
 )
 
 // Wanted is a Node version range declared by project metadata.
@@ -15,6 +18,9 @@ type Wanted struct {
 }
 
 func isAlias(rangeText string) bool {
+	if strings.Contains(rangeText, "||") {
+		return false
+	}
 	lower := strings.ToLower(strings.TrimSpace(rangeText))
 	if strings.HasPrefix(lower, "lts") {
 		return true
@@ -28,6 +34,162 @@ func isAlias(rangeText string) bool {
 
 func stripBOM(s string) string { return strings.TrimPrefix(s, "\ufeff") }
 
+// Requirement is one Node version pin found in a project file. Source is the
+// metadata kind (for example "engines.node" or ".tool-versions"), while File is
+// the file that supplied it.
+type Requirement struct {
+	File   string
+	Source string
+	Spec   string
+}
+
+// MetBy reports whether version is one the requirement accepts. ok is false
+// when the version or the declared range cannot be read.
+func (r Requirement) MetBy(version string) (bool, bool) {
+	v, ok := ParseVersion(version)
+	if !ok {
+		return false, false
+	}
+	if r.Source == ".tool-versions" {
+		return satisfiesToolVersions(v, r.Spec)
+	}
+	return Satisfies(v, r.Spec)
+}
+
+// Requirements reads the nearest pin of each kind from dir and its ancestors.
+// A file that exists without a Node version is skipped, so an outer pin still
+// applies; once a kind is found, an outer file of the same kind is ignored.
+func Requirements(dir string) []Requirement {
+	var out []Requirement
+	for folder := dir; ; folder = filepath.Dir(folder) {
+		for _, kind := range []struct{ source, name string }{
+			{"engines.node", "package.json"},
+			{".nvmrc", ".nvmrc"},
+			{".node-version", ".node-version"},
+			{"mise.toml", "mise.toml"},
+			{"mise.toml", ".mise.toml"},
+			{".tool-versions", ".tool-versions"},
+		} {
+			if requirementKnown(out, kind.source) {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(folder, kind.name))
+			if err != nil {
+				continue
+			}
+			text := string(raw)
+			var spec string
+			var ok bool
+			switch kind.source {
+			case "engines.node":
+				spec, ok = enginesNode(text)
+			case "mise.toml":
+				spec, ok = miseNode(text)
+			case ".tool-versions":
+				spec, ok = toolVersions(text)
+			default:
+				spec, ok = versionFile(text)
+			}
+			if ok {
+				out = append(out, Requirement{File: filepath.Join(folder, kind.name), Source: kind.source, Spec: spec})
+			}
+		}
+		parent := filepath.Dir(folder)
+		if parent == folder {
+			break
+		}
+	}
+	return out
+}
+
+func requirementKnown(found []Requirement, source string) bool {
+	for _, r := range found {
+		if r.Source == source {
+			return true
+		}
+	}
+	return false
+}
+
+func enginesNode(text string) (string, bool) {
+	var packageJSON struct {
+		Engines struct {
+			Node json.RawMessage `json:"node"`
+		} `json:"engines"`
+	}
+	if json.Unmarshal([]byte(stripBOM(text)), &packageJSON) != nil || len(packageJSON.Engines.Node) == 0 {
+		return "", false
+	}
+	var node *string
+	if json.Unmarshal(packageJSON.Engines.Node, &node) != nil || node == nil {
+		return "", false
+	}
+	return strings.TrimSpace(*node), true
+}
+
+func versionFile(text string) (string, bool) {
+	for _, line := range strings.Split(stripBOM(text), "\n") {
+		if k := strings.IndexByte(line, '#'); k >= 0 {
+			line = line[:k]
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			return line, true
+		}
+	}
+	return "", false
+}
+
+func toolVersions(text string) (string, bool) {
+	for _, line := range strings.Split(stripBOM(text), "\n") {
+		if k := strings.IndexByte(line, '#'); k >= 0 {
+			line = line[:k]
+		}
+		words := strings.Fields(line)
+		if len(words) == 0 || (words[0] != "nodejs" && words[0] != "node") {
+			continue
+		}
+		if len(words) == 1 {
+			continue
+		}
+		return strings.Join(words[1:], " || "), true
+	}
+	return "", false
+}
+
+func miseNode(text string) (string, bool) {
+	doc, err := cache.ParseTOMLDocument([]byte(stripBOM(text)))
+	if err != nil {
+		return "", false
+	}
+	tools, ok := doc.Values["tools"].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	node, ok := tools["node"]
+	if !ok {
+		return "", false
+	}
+	switch value := node.(type) {
+	case string:
+		return strings.TrimSpace(value), true
+	case []any:
+		if len(value) == 0 {
+			return "", false
+		}
+		switch first := value[0].(type) {
+		case string:
+			return strings.TrimSpace(first), true
+		case map[string]any:
+			version, ok := first["version"].(string)
+			return strings.TrimSpace(version), ok
+		}
+	case map[string]any:
+		version, ok := value["version"].(string)
+		return strings.TrimSpace(version), ok
+	}
+	return "", false
+}
+
 // WantedFor reads package.json engines.node, .nvmrc/.node-version, mise.toml and .tool-versions.
 func WantedFor(root string) []Wanted {
 	var out []Wanted
@@ -38,93 +200,30 @@ func WantedFor(root string) []Wanted {
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, "package.json")); err == nil {
-		var p struct {
-			Engines struct {
-				Node string `json:"node"`
-			} `json:"engines"`
-		}
-		if json.Unmarshal([]byte(stripBOM(string(raw))), &p) == nil {
-			add("package.json `engines.node`", p.Engines.Node)
+		if r, ok := enginesNode(string(raw)); ok {
+			add("package.json `engines.node`", r)
 		}
 	}
 	for _, file := range []string{".nvmrc", ".node-version"} {
 		if raw, err := os.ReadFile(filepath.Join(root, file)); err == nil {
-			for _, line := range strings.Split(stripBOM(string(raw)), "\n") {
-				if k := strings.IndexByte(line, '#'); k >= 0 {
-					line = line[:k]
-				}
-				if line = strings.TrimSpace(line); line != "" {
-					add("`"+file+"`", line)
-					break
-				}
+			if r, ok := versionFile(string(raw)); ok {
+				add("`"+file+"`", r)
 			}
 		}
 	}
 	for _, file := range []string{"mise.toml", ".mise.toml"} {
 		if raw, err := os.ReadFile(filepath.Join(root, file)); err == nil {
-			if v := miseNodeVersion(string(raw)); v != "" {
+			if v, ok := miseNode(string(raw)); ok {
 				add("`"+file+"` `tools.node`", v)
 			}
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, ".tool-versions")); err == nil {
-		for _, line := range strings.Split(stripBOM(string(raw)), "\n") {
-			if k := strings.IndexByte(line, '#'); k >= 0 {
-				line = line[:k]
-			}
-			words := strings.Fields(line)
-			if len(words) > 0 && (words[0] == "nodejs" || words[0] == "node") {
-				versions := words[1:]
-				hasSystem := false
-				for _, v := range versions {
-					if v == "system" {
-						hasSystem = true
-					}
-				}
-				if len(versions) > 0 && !hasSystem && (len(versions) > 1 || !isAlias(versions[0])) {
-					out = append(out, Wanted{"`.tool-versions`", strings.Join(versions, " || ")})
-				}
-				break
-			}
+		if versions, ok := toolVersions(string(raw)); ok {
+			add("`.tool-versions`", versions)
 		}
 	}
 	return out
-}
-
-func miseNodeVersion(text string) string {
-	// Minimal [tools] node parsing: string, array[0], or inline { version = "..." }.
-	section := ""
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			section = strings.Trim(line, "[]")
-			continue
-		}
-		if section != "tools" {
-			continue
-		}
-		key, val, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(key) != "node" {
-			continue
-		}
-		val = strings.TrimSpace(val)
-		if strings.HasPrefix(val, `"`) || strings.HasPrefix(val, `'`) {
-			return strings.Trim(val, `"'`)
-		}
-		if strings.HasPrefix(val, "[") {
-			var list []string
-			if json.Unmarshal([]byte(strings.ReplaceAll(val, "'", `"`)), &list) == nil && len(list) > 0 {
-				return list[0]
-			}
-		}
-		if strings.Contains(val, "version") {
-			if i := strings.Index(val, "="); i >= 0 {
-				v := strings.TrimSpace(val[i+1:])
-				return strings.Trim(v, `"'{},`)
-			}
-		}
-	}
-	return ""
 }
 
 // ParseVersion parses a three-component Node version (v prefix and prerelease/build suffix allowed).
@@ -152,6 +251,9 @@ func Satisfies(version [3]uint64, rangeText string) (bool, bool) {
 func satisfiesToolVersions(version [3]uint64, rangeText string) (bool, bool) {
 	allReadable := true
 	for _, alt := range strings.Split(rangeText, " || ") {
+		if alt == "system" {
+			return true, true
+		}
 		holds, ok := alternativeHolds(version, alt)
 		if !ok {
 			allReadable = false
@@ -164,38 +266,42 @@ func satisfiesToolVersions(version [3]uint64, rangeText string) (bool, bool) {
 	return false, allReadable
 }
 
-func hasPrerelease(s string) bool { return strings.ContainsAny(s, "-+") }
+func hasPrerelease(s string) bool {
+	core, _, _ := strings.Cut(s, "+")
+	return strings.Contains(core, "-")
+}
 
 func alternativeHolds(v [3]uint64, text string) (bool, bool) {
-	if low, high, ok := strings.Cut(text, " - "); ok {
-		lp, ok1 := partialVersion(strings.TrimSpace(low))
+	words := strings.Fields(text)
+	if len(words) == 3 && words[1] == "-" {
+		low, ok1 := partialVersion(words[0])
 		if !ok1 {
 			return false, false
 		}
-		hp, ok2 := partialVersion(strings.TrimSpace(high))
+		high, ok2 := partialVersion(words[2])
 		if !ok2 {
 			return false, false
 		}
-		if !versionGE(v, padVersion(lp)) {
-			return false, true
-		}
-		if len(hp) == 3 {
-			if hasPrerelease(strings.TrimSpace(high)) {
-				return versionLT(v, padVersion(hp)), true
+		holds := versionGE(v, padVersion(low))
+		switch len(high) {
+		case 0:
+			// Any upper endpoint accepts every version above the floor.
+		case 3:
+			if hasPrerelease(words[2]) {
+				holds = holds && versionLT(v, padVersion(high))
+			} else {
+				holds = holds && versionLE(v, padVersion(high))
 			}
-			return versionLE(v, padVersion(hp)), true
+		default:
+			if b, ok := bumpVersion(high); ok {
+				holds = holds && versionLT(v, b)
+			}
 		}
-		if len(hp) == 0 {
-			return true, true
-		}
-		if b, ok := bumpVersion(hp); ok {
-			return versionLT(v, b), true
-		}
-		return true, true
+		return holds, true
 	}
-	tokens := []string{}
+	var tokens []string
 	pending := ""
-	for _, word := range strings.Fields(text) {
+	for _, word := range words {
 		if onlyOps(word) {
 			pending += word
 			continue
@@ -235,6 +341,9 @@ func comparatorHolds(v [3]uint64, token string) (bool, bool) {
 		split++
 	}
 	op, rest := token[:split], token[split:]
+	if rest == "" {
+		return false, false
+	}
 	p, ok := partialVersion(rest)
 	if !ok {
 		return false, false
@@ -253,29 +362,38 @@ func comparatorHolds(v [3]uint64, token string) (bool, bool) {
 	case ">=":
 		return versionGE(v, low), true
 	case ">":
+		if len(p) == 0 {
+			return false, true
+		}
 		if len(p) == 3 {
 			return versionGT(v, low), true
 		}
-		return len(p) > 0 && func() bool { b, ok := bumpVersion(p); return ok && versionGE(v, b) }(), true
-	case "<":
-		return len(p) > 0 && versionLT(v, low), true
-	case "<=":
-		if len(p) == 3 {
-			return versionLE(v, low), true
+		if b, ok := bumpVersion(p); ok {
+			return versionGE(v, b), true
 		}
+		return false, true
+	case "<":
+		if len(p) == 0 {
+			return false, true
+		}
+		return versionLT(v, low), true
+	case "<=":
 		if len(p) == 0 {
 			return true, true
+		}
+		if len(p) == 3 {
+			return versionLE(v, low), true
 		}
 		if b, ok := bumpVersion(p); ok {
 			return versionLT(v, b), true
 		}
 		return true, true
 	case "", "=":
-		if len(p) == 3 {
-			return v == low, true
-		}
 		if len(p) == 0 {
 			return true, true
+		}
+		if len(p) == 3 {
+			return v == low, true
 		}
 		if b, ok := bumpVersion(p); ok {
 			return versionGE(v, low) && versionLT(v, b), true
@@ -321,28 +439,28 @@ func partialVersion(text string) ([]uint64, bool) {
 		text = text[:i]
 	}
 	if text == "" {
-		return nil, true
+		return nil, false
 	}
 	parts := strings.Split(text, ".")
 	if len(parts) > 3 {
 		return nil, false
 	}
 	var out []uint64
+	wildcard := false
 	for _, part := range parts {
 		if part == "x" || part == "X" || part == "*" {
-			break
+			wildcard = true
+			continue
 		}
-		var n uint64
-		if part == "" {
+		n, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
 			return nil, false
 		}
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				return nil, false
-			}
-			n = n*10 + uint64(r-'0')
+		// Components after a wildcard are still read and validated, but do
+		// not refine the lower bound (so 22.x.4 is the same range as 22.x).
+		if !wildcard {
+			out = append(out, n)
 		}
-		out = append(out, n)
 	}
 	return out, true
 }
