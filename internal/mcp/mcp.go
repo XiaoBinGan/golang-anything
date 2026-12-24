@@ -25,6 +25,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
+	"github.com/XiaoBinGan/golang-anything/internal/obligations"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 )
@@ -120,6 +121,7 @@ type toolMeta struct {
 // PORT-MAP.md, and enable only edits the original source without building it.
 var toolMetas = map[string]toolMeta{
 	"analyze":       {title: "Analyze repository", readOnly: true, idempotent: true},
+	"obligations":   {title: "List obligations of the original", readOnly: true, idempotent: true},
 	"map":           {title: "Map the port", idempotent: true},
 	"diff":          {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
 	"gate":          {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
@@ -180,6 +182,20 @@ func tools() []tool {
 				"detail": map[string]any{
 					"type": "string", "enum": []string{"auto", "summary", "complete"},
 					"description": "How much to give: auto returns the complete result when compact JSON fits the delivery budget, otherwise its summary and the id of the retained complete result; summary always summarizes; complete always returns everything",
+				},
+			}, "repo"),
+		},
+		{
+			Name: "obligations",
+			Description: "List what the original's source offers and a port must carry over or set aside: " +
+				"exports, commands, flags, routes and environment variables, grouped by family with " +
+				"completeness and unresolved sites. Answers JSON with `detail` selecting the complete " +
+				"ledger, a summary with the id of the retained complete ledger, or auto.",
+			InputSchema: obj(map[string]any{
+				"repo": str("repository root"),
+				"detail": map[string]any{
+					"type": "string", "enum": []string{"auto", "summary", "complete"},
+					"description": "How much to give: auto returns the complete ledger when compact JSON fits the delivery budget, otherwise its summary and the id of the retained complete ledger; summary always summarizes; complete always returns everything",
 				},
 			}, "repo"),
 		},
@@ -862,6 +878,29 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			rep.WholeApp = analyze.PlanWholeApp(repo, rep)
 		}
 		delivered, err := delivery.Deliver("analyze", rep, detail, delivery.BudgetFromEnv())
+		if err != nil {
+			return "", err
+		}
+		return jsonText(delivered)
+	case "obligations":
+		repo := get("repo")
+		if repo == "" {
+			return "", fmt.Errorf("obligations needs `repo`")
+		}
+		detail := delivery.DetailAuto
+		if rawDetail, present := args["detail"]; present {
+			text, _ := rawDetail.(string)
+			parsed, err := delivery.ParseDetail(text)
+			if err != nil {
+				return "", err
+			}
+			detail = parsed
+		}
+		ledger, err := obligations.Build(repo)
+		if err != nil {
+			return "", err
+		}
+		delivered, err := delivery.Deliver("obligations", ledger, detail, delivery.BudgetFromEnv())
 		if err != nil {
 			return "", err
 		}

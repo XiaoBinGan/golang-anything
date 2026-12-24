@@ -177,7 +177,7 @@ func TestAHugeRequestDoesNotEndTheStream(t *testing.T) {
 // tools may run without asking.
 func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 	wantNames := []string{
-		"analyze", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
+		"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
 		"shadow-report", "enable", "disable", "clean", "refresh", "profile", "result",
 	}
 	type behavior struct {
@@ -185,6 +185,7 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 	}
 	want := map[string]behavior{
 		"analyze":       {true, false, true, false},
+		"obligations":   {true, false, true, false},
 		"map":           {false, false, true, false},
 		"diff":          {false, false, true, true},
 		"gate":          {false, false, true, true},
@@ -244,8 +245,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
 	replies := run(t, frame(t, 1, "tools/list", map[string]any{}))
 	list := resultAt(t, replies, 0)["tools"].([]any)
-	if len(list) != 16 {
-		t.Fatalf("tools/list returned %d tools, want the existing 15 plus result", len(list))
+	if len(list) != 17 {
+		t.Fatalf("tools/list returned %d tools, want the 16 existing tools plus obligations", len(list))
 	}
 	byName := map[string]map[string]any{}
 	for _, entry := range list {
