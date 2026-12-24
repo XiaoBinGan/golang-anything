@@ -37,6 +37,10 @@ type Options struct {
 	Original string
 	Name     string
 	Out      string
+	// Library scaffolds a public-API crate instead of a CLI or server front door.
+	Library bool
+	// Check builds and replays the generated library crate after writing it.
+	Check bool
 }
 
 // Outcome lists what was written.
@@ -51,6 +55,12 @@ type Outcome struct {
 	Kind AppKind `json:"kind,omitempty"`
 	// Routes are the recorded server routes, as "METHOD /path".
 	Routes []string `json:"routes,omitempty"`
+	// API is the public surface of a library front door.
+	API []APIUnit `json:"api,omitempty"`
+	// Package is the generated Cargo package name of a library front door.
+	Package string `json:"package,omitempty"`
+	// Replay is present when a library scaffold was built and replayed.
+	Replay *LibraryReplayOutcome `json:"replay,omitempty"`
 }
 
 // Scaffold writes the front door and returns what it laid out.
@@ -58,6 +68,11 @@ func Scaffold(opts Options) (Outcome, error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
 		return Outcome{}, err
+	}
+	if opts.Library {
+		return ScaffoldLibrary(LibraryFrontDoorOptions{
+			Repo: repo, Name: opts.Name, Out: opts.Out, Check: opts.Check,
+		})
 	}
 	if out, isHTTP, err := recordedHTTPScaffold(repo, opts); isHTTP {
 		return out, err

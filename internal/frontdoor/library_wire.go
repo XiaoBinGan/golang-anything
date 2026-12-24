@@ -51,6 +51,20 @@ func WireLibrary(frontDoor string, opts LibraryWireOptions) (WiredUnit, error) {
 	if err != nil {
 		return WiredUnit{}, err
 	}
+	entry, err := wireLibraryState(dir, &state, opts)
+	if err != nil {
+		return WiredUnit{}, err
+	}
+	if err := saveStateDir(dir, state); err != nil {
+		return WiredUnit{}, err
+	}
+	return entry, nil
+}
+
+// wireLibraryState validates and applies one library wiring to state without
+// touching disk. Callers that also regenerate the crate hold the front-door
+// lock and save the state once, after the generated files are written.
+func wireLibraryState(dir string, state *State, opts LibraryWireOptions) (WiredUnit, error) {
 	if state.Kind != AppLibrary {
 		kind := state.Kind
 		if kind == "" {
@@ -58,14 +72,14 @@ func WireLibrary(frontDoor string, opts LibraryWireOptions) (WiredUnit, error) {
 		}
 		return WiredUnit{}, fmt.Errorf(
 			"the front door in %s is a %s app: library wire only wires library front doors",
-			frontDoor, kind)
+			dir, kind)
 	}
 	if state.Lifted {
 		return WiredUnit{}, fmt.Errorf(
-			"the front door in %s is lifted: there is no fallback left to wire around", frontDoor)
+			"the front door in %s is lifted: there is no fallback left to wire around", dir)
 	}
 
-	api, err := FindAPIUnit(state, opts.Unit)
+	api, err := FindAPIUnit(*state, opts.Unit)
 	if err != nil {
 		return WiredUnit{}, err
 	}
@@ -149,9 +163,6 @@ func WireLibrary(frontDoor string, opts LibraryWireOptions) (WiredUnit, error) {
 		state.Units[previousIndex] = entry
 	} else {
 		state.Units = append(state.Units, entry)
-	}
-	if err := saveStateDir(dir, state); err != nil {
-		return WiredUnit{}, err
 	}
 	return entry, nil
 }

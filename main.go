@@ -4142,6 +4142,17 @@ func isHTTPReplayRepo(repo string) bool {
 	return ok
 }
 
+// isLibraryReplayRepo reports whether app replay should use the library unit
+// bindings: the repository has a library front door and no CLI/HTTP recording
+// configuration. A config keeps the existing whole-app replay path.
+func isLibraryReplayRepo(repo string) bool {
+	if cfg, err := app.LoadConfig(repo); err != nil || cfg != nil {
+		return false
+	}
+	state, err := frontdoor.LoadState(repo)
+	return err == nil && state.Kind == frontdoor.AppLibrary
+}
+
 func runAppReplay(args []string) error {
 	fs := newAppFlagSet("replay")
 	command := fs.String("command", "", "the program to run")
@@ -4164,6 +4175,46 @@ func runAppReplay(args []string) error {
 	}
 	if *port < 0 || *port > 65535 {
 		return fmt.Errorf("app replay: --port must be between 1 and 65535 (0 picks a free port)")
+	}
+	if isLibraryReplayRepo(pos[0]) {
+		if appFlagWasSet(fs, "timeout") && timeout < time.Second {
+			return fmt.Errorf("app replay: --timeout must be at least 1 second")
+		}
+		state, err := frontdoor.LoadState(pos[0])
+		if err != nil {
+			return err
+		}
+		name := state.Name
+		refusal := fmt.Sprintf("%s is a library: its cases replay through each unit's bindings, so", name)
+		for _, flagName := range []string{"build", "command"} {
+			if appFlagWasSet(fs, flagName) {
+				return fmt.Errorf("%s --%s does not apply", refusal, flagName)
+			}
+		}
+		if appFlagWasSet(fs, "timeout") {
+			return fmt.Errorf("%s --timeout does not apply", refusal)
+		}
+		if appFlagWasSet(fs, "port") {
+			return fmt.Errorf("%s --port does not apply", refusal)
+		}
+		if appFlagWasSet(fs, "args") || *prefix != "" {
+			return fmt.Errorf("app replay: --args applies to recorded CLI cases, not library units")
+		}
+		res, err := frontdoor.ReplayLibrary(pos[0], frontdoor.LibraryReplayOptions{Unit: *caseName})
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			if err := printJSONResult(res); err != nil {
+				return err
+			}
+		} else {
+			fmt.Print(res.Markdown())
+		}
+		if len(res.Failures) > 0 {
+			return fmt.Errorf("app replay: %d failed of %d cases", len(res.Failures), res.Total)
+		}
+		return nil
 	}
 	if isHTTPReplayRepo(pos[0]) {
 		if *prefix != "" {
@@ -5077,13 +5128,15 @@ func mergeServers(path string, cfg map[string]any) error {
 // frontDoorUsage lists the entry-point commands. The top-level front-door spelling is
 // kept; `app front-door`/`wire`/`lift`/`drift` route to the same implementations.
 const frontDoorUsage = `usage:
-  golang-anything front-door new   [--original CMD] [--name NAME] [--out DIR] <repo>
-  golang-anything front-door wire  <dir> --command CMD --call FN [--port MODULE]
-  golang-anything front-door wire  <dir> --route ROUTE --call FN [--port MODULE]
-  golang-anything front-door wire  <dir> --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...]
-  golang-anything front-door lift  <dir>
-  golang-anything front-door drift <dir> [--binary FILE]
-  golang-anything front-door serve <dir> --command CMD [--listen 127.0.0.1:0] [-- original args...]
+  golang-anything front-door new    [--original CMD] [--name NAME] [--out DIR] [--library] [--check] <repo>
+  golang-anything front-door wire   <dir> --command CMD --call FN [--port MODULE]
+  golang-anything front-door wire   <dir> --route ROUTE --call FN [--port MODULE]
+  golang-anything front-door wire   <dir> --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--check]
+  golang-anything front-door build  <dir> [--target-dir DIR] [--json]
+  golang-anything front-door replay <dir> [--case UNIT] [--json]
+  golang-anything front-door lift   <dir>
+  golang-anything front-door drift  <dir> [--binary FILE]
+  golang-anything front-door serve  <dir> --command CMD [--listen 127.0.0.1:0] [-- original args...]
 `
 
 // newFrontDoorFlagSet gives one front-door subcommand its own flag set. A flag defined by a
@@ -5097,7 +5150,8 @@ func newFrontDoorFlagSet(name string) *flag.FlagSet {
 // frontDoorFlagOwners names the subcommand that defines each front-door flag, so a flag given to
 // the wrong subcommand is refused by name and points at the subcommand that owns it.
 var frontDoorFlagOwners = map[string]string{
-	"original": "new", "name": "new", "out": "new",
+	"original": "new", "name": "new", "out": "new", "library": "new",
+	"check": "new and wire", "target-dir": "build", "json": "build and replay", "case": "replay",
 	"command": "wire", "route": "wire", "port": "wire", "call": "wire",
 	"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire",
 	"binary": "drift",
@@ -5173,6 +5227,7 @@ func parseFrontDoorFlags(scope string, fs *flag.FlagSet, synopsis string, args [
 // only its own flags.
 func runFrontDoor(args []string) error {
 	if len(args) == 0 {
+		// Keep the legacy wording for callers that only know the original four.
 		return fmt.Errorf("front-door takes `new`, `wire`, `lift` or `drift`")
 	}
 	switch args[0] {
@@ -5183,6 +5238,10 @@ func runFrontDoor(args []string) error {
 		return runFrontDoorNew("front-door new", args[1:])
 	case "wire":
 		return runFrontDoorWire("front-door wire", args[1:])
+	case "build":
+		return runFrontDoorBuild("front-door build", args[1:])
+	case "replay":
+		return runFrontDoorReplay("front-door replay", args[1:])
 	case "lift":
 		return runFrontDoorLift("front-door lift", args[1:])
 	case "drift":
@@ -5190,7 +5249,7 @@ func runFrontDoor(args []string) error {
 	case "serve":
 		return runFrontDoorServe("front-door serve", args[1:])
 	}
-	return fmt.Errorf("front-door takes `new`, `wire`, `lift`, `drift` or `serve`, not %q", args[0])
+	return fmt.Errorf("front-door takes `new`, `wire`, `build`, `replay`, `lift`, `drift` or `serve`, not %q", args[0])
 }
 
 // runFrontDoorNew builds the takeover binary: Go for the recorded commands, the original program
@@ -5198,19 +5257,50 @@ func runFrontDoor(args []string) error {
 func runFrontDoorNew(scope string, args []string) error {
 	fs := newFrontDoorFlagSet(scope)
 	original := fs.String("original", "", "the program to fall back to; taken from the recording when empty")
-	name := fs.String("name", "", "binary name; defaults to the repository folder")
+	name := fs.String("name", "", "binary or library name; defaults to the repository folder")
 	out := fs.String("out", "", "output folder; defaults to <repo>/go-app")
-	if help, err := parseFrontDoorFlags(scope, fs, " [--original CMD] [--name NAME] [--out DIR] <repo>", args); err != nil || help {
+	library := fs.Bool("library", false, "scaffold a library crate from the repository's public API")
+	check := fs.Bool("check", false, "build and replay a generated library front door")
+	if help, err := parseFrontDoorFlags(scope, fs, " [--original CMD] [--name NAME] [--out DIR] [--library] [--check] <repo>", args); err != nil || help {
 		return err
 	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("%s takes one repository root", scope)
 	}
+	repo := fs.Arg(0)
+	makeLibrary := *library
+	if !makeLibrary && !appFlagWasSet(fs, "library") && !appFlagWasSet(fs, "original") {
+		makeLibrary = looksLikeLibrary(repo)
+	}
+	if makeLibrary && appFlagWasSet(fs, "original") {
+		return fmt.Errorf("%s: --original applies only to CLI front doors, not --library", scope)
+	}
+	if *check && !makeLibrary {
+		return fmt.Errorf("%s: --check applies only to --library front doors", scope)
+	}
 	res, err := frontdoor.Scaffold(frontdoor.Options{
-		Repo: fs.Arg(0), Original: *original, Name: *name, Out: *out,
+		Repo: repo, Original: *original, Name: *name, Out: *out,
+		Library: makeLibrary, Check: *check,
 	})
 	if err != nil {
 		return err
+	}
+	if res.Kind == frontdoor.AppLibrary {
+		display := *name
+		if display == "" {
+			display = filepath.Base(repo)
+		}
+		fmt.Printf("Library front door for `%s` in %s (%d public API units, crate %s):\n",
+			display, res.Dir, len(res.API), res.Package)
+		for _, f := range res.Files {
+			fmt.Printf("  %s\n", f)
+		}
+		if res.Replay != nil {
+			fmt.Print(res.Replay.Markdown())
+		}
+		fmt.Printf("Next: `golang-anything front-door wire %s --unit UNIT --crate CRATE --port PATH`, then `front-door build` and `front-door replay`.\n", res.Dir)
+		_ = audit.Append(repo, "front-door-new", "ok", res.Dir)
+		return nil
 	}
 	if res.Kind == frontdoor.AppHTTP {
 		fmt.Printf("HTTP front door for `%s` in %s (%d recorded routes):\n", res.Original, res.Dir, len(res.Routes))
@@ -5225,8 +5315,25 @@ func runFrontDoorNew(scope string, args []string) error {
 	} else {
 		fmt.Println("Next: `golang-anything front-door wire --command … --port … --call … <dir>`, then build it.")
 	}
-	_ = audit.Append(fs.Arg(0), "front-door-new", "ok", res.Dir)
+	_ = audit.Append(repo, "front-door-new", "ok", res.Dir)
 	return nil
+}
+
+// looksLikeLibrary is the auto-detection used when no --original or CLI
+// recording exists: only a repository the planner calls a library, with at
+// least one public export, takes the library path.
+func looksLikeLibrary(repo string) bool {
+	if cfg, err := app.LoadConfig(repo); err != nil || cfg != nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(app.CasesDir(repo), "cases.json")); err == nil {
+		return false
+	}
+	report, err := analyze.Run(repo)
+	if err != nil || analyze.PlanWholeApp(repo, report).Shape != analyze.WholeAppLibrary {
+		return false
+	}
+	return len(frontdoor.PublicAPI(repo, report)) > 0
 }
 
 // runFrontDoorWire sends one recorded command or HTTP route to a function in the port,
@@ -5243,7 +5350,8 @@ func runFrontDoorWire(scope string, args []string) error {
 	fs.Var(&keptValues, "keep", "for a library unit: an export that stays in the original language (repeatable)")
 	portModule := fs.String("port", "", "import path of the port crate or library unit")
 	portFunc := fs.String("call", "", "the port function that answers the command or route")
-	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE] | --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...]", args); err != nil || help {
+	check := fs.Bool("check", false, "for a materialized library front door: build it and replay after wiring")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE] | --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--check]", args); err != nil || help {
 		return err
 	}
 	commandSet := appFlagWasSet(fs, "command")
@@ -5272,9 +5380,27 @@ func runFrontDoorWire(scope string, args []string) error {
 		if err != nil {
 			return err
 		}
-		entry, err := frontdoor.WireLibrary(dir, opts)
-		if err != nil {
-			return err
+		var entry frontdoor.WiredUnit
+		var replay *frontdoor.LibraryReplayOutcome
+		_, cargoErr := os.Stat(filepath.Join(dir, "Cargo.toml"))
+		switch {
+		case cargoErr == nil:
+			outcome, err := frontdoor.WireLibraryCrate(dir, opts, *check)
+			if err != nil {
+				return err
+			}
+			entry, replay = outcome.WiredUnit, outcome.Replay
+		case !os.IsNotExist(cargoErr):
+			return cargoErr
+		case *check:
+			return fmt.Errorf("%s: --check needs a generated library crate with Cargo.toml in %s", scope, dir)
+		default:
+			// State-only repositories from before the crate flow keep their
+			// existing behavior: wire records the unit and writes nothing else.
+			entry, err = frontdoor.WireLibrary(dir, opts)
+			if err != nil {
+				return err
+			}
 		}
 		unitID := entry.Name
 		if entry.Unit != nil {
@@ -5285,6 +5411,12 @@ func runFrontDoorWire(scope string, args []string) error {
 		if entry.Shadow != nil {
 			fmt.Printf("Shadow: %s\n", *entry.Shadow)
 		}
+		if cargoErr == nil {
+			fmt.Println("Updated crate: Cargo.toml, src/lib.rs")
+		}
+		if replay != nil {
+			fmt.Print(replay.Markdown())
+		}
 		audit.Wired(auditRepoForFrontDoor(dir), audit.WireOutcome{
 			CrateDir: dir,
 			Unit:     entry.Name,
@@ -5292,7 +5424,7 @@ func runFrontDoorWire(scope string, args []string) error {
 		}, false)
 		return nil
 	}
-	for _, name := range []string{"crate", "shadow", "keep"} {
+	for _, name := range []string{"crate", "shadow", "keep", "check"} {
 		if appFlagWasSet(fs, name) {
 			return fmt.Errorf("%s: --%s applies only to --unit library wiring", scope, name)
 		}
@@ -5355,6 +5487,58 @@ func runFrontDoorWire(scope string, args []string) error {
 		CrateDir: fs.Arg(0),
 		Commands: []string{*key},
 	}, false)
+	return nil
+}
+
+// runFrontDoorBuild builds a generated library crate with cargo. The folder may
+// be the front door itself or its repository root.
+func runFrontDoorBuild(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
+	targetDir := fs.String("target-dir", "", "Cargo target directory; defaults to <front door>/target")
+	jsonOut := fs.Bool("json", false, "print the build outcome as JSON")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> [--target-dir DIR] [--json]", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%s takes one front door folder or repository", scope)
+	}
+	res, err := frontdoor.BuildLibrary(fs.Arg(0), *targetDir)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		return printJSONResult(res)
+	}
+	fmt.Printf("Built library front door `%s` in %s (target %s)\n", res.Package, res.Dir, res.Target)
+	return nil
+}
+
+// runFrontDoorReplay replays the wired unit bindings and reports how much of
+// the public API still falls back to the original.
+func runFrontDoorReplay(scope string, args []string) error {
+	fs := newFrontDoorFlagSet(scope)
+	caseName := fs.String("case", "", "replay only this wired library unit")
+	jsonOut := fs.Bool("json", false, "print the replay outcome as JSON")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> [--case UNIT] [--json]", args); err != nil || help {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%s takes one front door folder or repository", scope)
+	}
+	res, err := frontdoor.ReplayLibrary(fs.Arg(0), frontdoor.LibraryReplayOptions{Unit: *caseName})
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		if err := printJSONResult(res); err != nil {
+			return err
+		}
+	} else {
+		fmt.Print(res.Markdown())
+	}
+	if len(res.Failures) > 0 {
+		return fmt.Errorf("%s: %d failed of %d cases", scope, len(res.Failures), res.Total)
+	}
 	return nil
 }
 
