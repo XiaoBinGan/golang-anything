@@ -94,6 +94,7 @@ func TestKnownDiffsValidatesEachLine(t *testing.T) {
 		{`{"fn":"f","when":"int-beyond-i64","actual":1,"reason":"r"}`, []string{"`when`", "`actual`"}},
 		{`{"when":"int-beyond-i64","reason":"r"}`, []string{"`fn`"}},
 		{`{"fn":"f","when":"int-beyond-i64"}`, []string{"reason"}},
+		{`{"fn":"f","fn":"g","args":[1],"actual":2,"reason":"r"}`, []string{"not JSON", "duplicate JSON key"}},
 		{`{not json}`, []string{"not JSON"}},
 	}
 	for _, tc := range tests {

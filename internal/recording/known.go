@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // IntBeyondI64 is the one `when` class a known-difference entry may name: every mismatch whose
@@ -79,6 +81,12 @@ func KnownDiffs(crateDir string) ([]map[string]any, error) {
 func parseKnownDiff(line, path string, number int) (map[string]any, error) {
 	fail := func(format string, args ...any) (map[string]any, error) {
 		return nil, fmt.Errorf("%s:%d: %s", path, number, fmt.Sprintf(format, args...))
+	}
+	if err := replayjson.Validate([]byte(line)); err != nil {
+		if strings.Contains(err.Error(), "duplicate JSON key") {
+			return fail("not JSON: %v", err)
+		}
+		return fail("not JSON")
 	}
 	rawFields := map[string]json.RawMessage{}
 	if err := json.Unmarshal([]byte(line), &rawFields); err != nil && !json.Valid([]byte(line)) {

@@ -3,9 +3,7 @@ package recording
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,13 +27,8 @@ func SaveInvocation(crateDir string, args []string, cwd string) error {
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var saved any
-	if err := decoder.Decode(&saved); err != nil {
-		return fmt.Errorf("reading %s: %w", path, err)
-	}
-	if err := onlyWhitespace(decoder); err != nil {
+	saved, err := decodeJSONValue(data)
+	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 	manifest, ok := saved.(map[string]any)
@@ -89,16 +82,10 @@ func SavedInvocation(crateDir string) (Invocation, error) {
 	if err != nil {
 		return Invocation{}, unreadable()
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var saved any
-	if err := decoder.Decode(&saved); err != nil {
+	saved, err := decodeJSONValue(data)
+	if err != nil {
 		return Invocation{}, unreadable()
 	}
-	if err := onlyWhitespace(decoder); err != nil {
-		return Invocation{}, unreadable()
-	}
-
 	manifest, _ := saved.(map[string]any)
 	invocation, _ := manifest["invocation"].(map[string]any)
 	args, ok := stringArray(invocation["args"])
@@ -134,20 +121,6 @@ func stringArray(value any) ([]string, bool) {
 		out = append(out, text)
 	}
 	return out, true
-}
-
-// onlyWhitespace reports whether the decoder is at the end of its input. serde_json's from_str
-// rejects trailing text after the JSON value, so "{} x" is unreadable rather than an empty object.
-func onlyWhitespace(decoder *json.Decoder) error {
-	var extra any
-	err := decoder.Decode(&extra)
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
-	if err == nil {
-		return errors.New("trailing data after the JSON value")
-	}
-	return err
 }
 
 // folderFrom is upstream's folder_from: the folder `to` written relative to `base` when they share

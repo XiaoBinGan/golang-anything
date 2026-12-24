@@ -4,11 +4,12 @@ package cases
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // Case is one call of one function: the arguments in, the answer out.
@@ -47,7 +48,7 @@ func Read(path string) ([]Case, error) {
 		line, err := readLine(reader, maxLine)
 		if len(line) > 0 {
 			var c Case
-			if jsonErr := json.Unmarshal(line, &c); jsonErr != nil {
+			if jsonErr := replayjson.Unmarshal(line, &c); jsonErr != nil {
 				return nil, fmt.Errorf("%s:%d: %w", path, n, jsonErr)
 			}
 			out = append(out, c)
@@ -73,7 +74,7 @@ func Write(path string, list []Case) error {
 	defer f.Close()
 	w := bufio.NewWriter(f)
 	for _, c := range list {
-		b, err := json.Marshal(c)
+		b, err := replayjson.Marshal(c)
 		if err != nil {
 			return err
 		}

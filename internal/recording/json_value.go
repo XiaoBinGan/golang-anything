@@ -3,31 +3,19 @@ package recording
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // decodeJSONValue decodes one JSON value while keeping numbers as json.Number. Keeping the
 // spelling matters for languages that distinguish 1 from 1.0, and for values beyond int64.
 func decodeJSONValue(data []byte) (any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return nil, errors.New("more than one JSON value")
-		}
-		return nil, err
-	}
-	return value, nil
+	return replayjson.Parse(data)
 }
 
 // unwrapJSON decodes a json.RawMessage and leaves every other value unchanged.

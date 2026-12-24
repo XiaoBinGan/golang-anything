@@ -337,3 +337,24 @@ func TestParseTrustDigest(t *testing.T) {
 		}
 	}
 }
+
+// Trust digests must be computed from one unambiguous reading of the evidence. A duplicate member
+// in a case or manifest cannot be allowed to hash one value while another reader sees another.
+func TestTrustChangesRejectsDuplicateJSONKeys(t *testing.T) {
+	_, crate, base := newTrustRepo(t)
+
+	writeTrustFile(t, crate, "cases.jsonl", `{"fn":"f","args":[""],"ok":"","fn":"g"}
+`)
+	_, err := TrustChanges(crate, base, nil)
+	if err == nil || !strings.Contains(err.Error(), "duplicate JSON key") {
+		t.Fatalf("TrustChanges with duplicate case member error = %v, want duplicate JSON key", err)
+	}
+
+	writeTrustFile(t, crate, "cases.jsonl", trustTestCases)
+	writeTrustFile(t, crate, "golang-anything.json", `{"unit":"src/u.ts","unit":"src/u.ts"}
+`)
+	_, err = TrustChanges(crate, base, nil)
+	if err == nil || !strings.Contains(err.Error(), "duplicate JSON key") {
+		t.Fatalf("TrustChanges with duplicate manifest member error = %v, want duplicate JSON key", err)
+	}
+}

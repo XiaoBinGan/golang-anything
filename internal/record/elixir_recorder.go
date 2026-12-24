@@ -82,7 +82,7 @@ defmodule GACall do
   end
 end
 
-out = File.open!(System.argv() |> hd(), [:write])
+out = File.open!(System.argv() |> hd(), [:write, :utf8])
 `)
 	// Elixir's Code.require_file executes the unit at runtime; the unit may define modules.
 	if ebin == "" {

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
 )
 
 // trustSchema versions the digest a reviewer approves. It covers the crate path and the exact
@@ -288,14 +289,9 @@ func readTrustWorking(dir string) (trustSnapshot, error) {
 }
 
 func decodeTrustObject(raw []byte, what string) (map[string]any, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	v, err := replayjson.Parse(raw)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return nil, fmt.Errorf("%s: unexpected trailing data", what)
 	}
 	obj, ok := v.(map[string]any)
 	if !ok {
@@ -311,14 +307,9 @@ func parseTrustCases(raw []byte) ([]trustRow, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		dec := json.NewDecoder(strings.NewReader(line))
-		dec.UseNumber()
-		var v any
-		if err := dec.Decode(&v); err != nil {
+		v, err := replayjson.Parse([]byte(line))
+		if err != nil {
 			return nil, fmt.Errorf("cases.jsonl line %d is not a recorded case: %w", i+1, err)
-		}
-		if err := dec.Decode(&struct{}{}); err != io.EOF {
-			return nil, fmt.Errorf("cases.jsonl line %d is not a recorded case", i+1)
 		}
 		obj, ok := v.(map[string]any)
 		if !ok {
@@ -375,13 +366,11 @@ func writeCanonicalTrustJSON(b *bytes.Buffer, v any) error {
 			b.WriteString("false")
 		}
 	case string:
-		var q bytes.Buffer
-		enc := json.NewEncoder(&q)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(x); err != nil {
+		encoded, err := replayjson.Marshal(x)
+		if err != nil {
 			return err
 		}
-		b.Write(bytes.TrimRight(q.Bytes(), "\n"))
+		b.Write(encoded)
 	case json.Number:
 		b.WriteString(x.String())
 	case []any:

@@ -68,3 +68,56 @@ func TestReadKeepsALongLine(t *testing.T) {
 		t.Fatalf("a 200 KB case did not survive the round trip")
 	}
 }
+
+// Duplicate members are ambiguous evidence: encoding/json keeps the last, while another reader
+// may keep the first. The line must fail before a case is returned, including a duplicate hidden
+// behind a different escape of the same name.
+func TestReadRejectsDuplicateJSONKeys(t *testing.T) {
+	tests := []struct {
+		body string
+		line string
+	}{
+		{`{"fn":"first","args":[],"fn":"second"}` + "\n", ":1:"},
+		{"{\"fn\":\"ok\",\"args\":[]}\n{\"fn\":\"bad\",\"x\":[{\"a\":1,\"\\u0061\":2}]}\n", ":2:"},
+	}
+	for _, tc := range tests {
+		path := filepath.Join(t.TempDir(), "cases.jsonl")
+		if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Read(path)
+		if err == nil {
+			t.Fatalf("Read accepted %s", tc.body)
+		}
+		for _, want := range []string{tc.line, "duplicate JSON key"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error for %s = %q, missing %q", tc.body, err, want)
+			}
+		}
+	}
+}
+
+func TestWriteKeepsHTMLAndLineSeparatorsUnescaped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cases.jsonl")
+	want := "<tag>&\u2028\u2029"
+	if err := Write(path, []Case{{Fn: "html", Args: []any{want}, Ok: want}}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), want) {
+		t.Fatalf("written case escaped HTML or line separators: %q", raw)
+	}
+	if strings.Contains(string(raw), `\u003c`) || strings.Contains(string(raw), `\u2028`) {
+		t.Fatalf("written case used serde-incompatible escapes: %q", raw)
+	}
+	got, err := Read(path)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(got) != 1 || got[0].Args[0] != want || got[0].Ok != want {
+		t.Fatalf("round trip = %#v, want the original HTML and line separators", got)
+	}
+}
