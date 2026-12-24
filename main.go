@@ -2286,11 +2286,27 @@ func runSpec(args []string) error {
 }
 
 func runObligations(args []string) error {
-	fs := flag.NewFlagSet("obligations", flag.ExitOnError)
-	jsonOut := fs.Bool("json", false, "print the inventory as JSON")
-	write := fs.String("write", "", "write the JSON inventory to this file")
+	if len(args) > 0 {
+		switch args[0] {
+		case "waive":
+			return runObligationsWaive(args[1:])
+		case "attest":
+			return runObligationsAttest(args[1:])
+		case "fallbacks":
+			return runObligationsFallbacks(args[1:])
+		}
+	}
+	fs := flag.NewFlagSet("obligations", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	jsonOut := fs.Bool("json", false, "print the ledger as JSON")
+	write := fs.Bool("write", false, "write the ledger to rust/OBLIGATIONS.json")
+	check := fs.Bool("check", false, "say what blocks app lift and exit 1 when anything does")
+	evidence := fs.Bool("evidence", false, "link each obligation to the recorded cases that exercise it")
+	langText := fs.String("lang", "", "source language")
 	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	repo := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -2302,36 +2318,244 @@ func runObligations(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := obligations.List(repo)
-	if err != nil {
-		return err
-	}
-	if *write != "" {
-		if err := r.WriteFile(*write); err != nil {
+	var lang *obligations.Language
+	if *langText != "" {
+		parsed, err := parseObligationLanguage(*langText)
+		if err != nil {
 			return err
 		}
+		lang = &parsed
 	}
-	if *jsonOut {
-		if detail == delivery.DetailComplete {
-			raw, err := r.JSON()
+	if *check {
+		if lang != nil {
+			root, err := canonicalObligationRoot(repo)
+			if err != nil {
+				return err
+			}
+			declared, err := obligations.ReadSource(root)
+			if err != nil {
+				return err
+			}
+			if declared.Lang == nil || *declared.Lang != *lang {
+				return fmt.Errorf("`--check` reads the language from %s, as `app lift` does: write `lang = \"%s\"` there (and `entry = [\"path/to/script\"]` for an executable that is ignored or has no extension), then run `golang-anything obligations %s --check` again",
+					obligations.SourceFile, *lang, repo)
+			}
+		}
+		standing, err := obligations.CheckFor(repo)
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			delivered, err := delivery.Deliver("obligations_check", standing, detail, delivery.BudgetFromEnv())
+			if err != nil {
+				return err
+			}
+			raw, err := json.MarshalIndent(delivered, "", "  ")
 			if err != nil {
 				return err
 			}
 			fmt.Println(string(raw))
-			return nil
+		} else {
+			fmt.Print(obligations.StandingText(standing, repo))
 		}
-		payload, err := delivery.Deliver("obligations", r, detail, delivery.BudgetFromEnv())
+		if standing.Blocks() {
+			return fmt.Errorf("obligations: %d block `app lift`", standing.BlockingCount())
+		}
+		return nil
+	}
+	ledger, err := obligations.BuildFor(repo, lang)
+	if err != nil {
+		return err
+	}
+	if *evidence {
+		found, err := obligations.EvidenceFor(repo, ledger)
 		if err != nil {
 			return err
 		}
-		raw, err := json.MarshalIndent(payload, "", "  ")
+		if *write {
+			path, err := obligations.WriteLedger(repo, ledger)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Wrote %s\n", path)
+			path, err = obligations.WriteEvidence(repo, &found)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Wrote %s\n", path)
+		} else if *jsonOut {
+			delivered, err := delivery.Deliver("obligations", found, detail, delivery.BudgetFromEnv())
+			if err != nil {
+				return err
+			}
+			raw, err := json.MarshalIndent(delivered, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+		} else {
+			fmt.Print(obligations.EvidenceTextFor(found, repo, lang))
+		}
+		return nil
+	}
+	if *jsonOut {
+		delivered, err := deliverObligations(ledger, detail)
+		if err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(delivered, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Println(string(raw))
 		return nil
 	}
-	fmt.Print(r.Text())
+	if *write {
+		path, err := obligations.WriteLedger(repo, ledger)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Wrote %s\n", path)
+		return nil
+	}
+	if len(ledger.Obligations) == 0 && len(ledger.Unresolved) == 0 {
+		fmt.Printf("No obligations were listed under `%s`; nothing is recorded\n", repo)
+		return nil
+	}
+	fmt.Print(obligations.Text(ledger))
+	return nil
+}
+
+// deliverObligations keeps the legacy summary schema name for the older delivery contract while
+// the complete JSON is the upstream obligations ledger. The units compatibility view stays
+// addressable for `result --pointer /units`.
+func deliverObligations(payload any, detail delivery.Detail) (any, error) {
+	if detail == delivery.DetailComplete {
+		return delivery.Deliver("obligations", payload, detail, delivery.BudgetFromEnv())
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var view map[string]any
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return nil, err
+	}
+	delete(view, "schema")
+	return delivery.Deliver("obligations", view, detail, delivery.BudgetFromEnv())
+}
+
+// parseObligationLanguage reads the names upstream's --lang value enum accepts.
+func parseObligationLanguage(text string) (obligations.Language, error) {
+	name := strings.ToLower(strings.TrimSpace(text))
+	switch name {
+	case "ts", "typescript", "javascript", "js":
+		return obligations.LangTS, nil
+	case "python", "py":
+		return obligations.LangPython, nil
+	case "c", "go", "ruby", "java", "kotlin", "php", "csharp", "powershell", "swift":
+		return obligations.Language(name), nil
+	}
+	return "", fmt.Errorf("unknown language `%s` (one of ts, python, c, go, ruby, java, kotlin, php, csharp, powershell, swift)", text)
+}
+
+// canonicalObligationRoot resolves a repository path the way the obligations reader does.
+func canonicalObligationRoot(repo string) (string, error) {
+	root, err := filepath.Abs(repo)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		return resolved, nil
+	}
+	return root, nil
+}
+
+func runObligationsWaive(args []string) error {
+	fs := flag.NewFlagSet("obligations waive", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	reason := fs.String("reason", "", "why these obligations need no recorded case")
+	repo := fs.String("repo", ".", "repository root")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return fmt.Errorf("nothing to waive: name at least one obligation")
+	}
+	if !strings.Contains(strings.Join(args, " "), "--reason") && *reason == "" {
+		return fmt.Errorf("`--reason` is required: say why these obligations need no recorded case")
+	}
+	done, err := obligations.WaiveObligations(*repo, fs.Args(), *reason)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Waived %d under %s, written in %s and %s:\n", len(done.Items), done.ADR, obligations.ADRFile, obligations.DecisionFile)
+	for _, id := range done.Items {
+		fmt.Printf("  %s\n", id)
+	}
+	return nil
+}
+
+func runObligationsAttest(args []string) error {
+	fs := flag.NewFlagSet("obligations attest", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	reason := fs.String("reason", "", "why a person vouches for the listed families")
+	repo := fs.String("repo", ".", "repository root")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return fmt.Errorf("nothing to attest: name at least one family")
+	}
+	if !strings.Contains(strings.Join(args, " "), "--reason") && *reason == "" {
+		return fmt.Errorf("`--reason` is required: say why a person vouches for the listed families")
+	}
+	families := make([]obligations.Family, 0, fs.NArg())
+	for _, name := range fs.Args() {
+		family, err := obligations.ParseFamily(name)
+		if err != nil {
+			return err
+		}
+		families = append(families, family)
+	}
+	done, err := obligations.AttestObligations(*repo, families, *reason)
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(done.Families))
+	for _, family := range done.Families {
+		names = append(names, family.Label())
+	}
+	fmt.Printf("Attested %s under %s, written in %s and %s.\n", strings.Join(names, ", "), done.ADR, obligations.ADRFile, obligations.DecisionFile)
+	return nil
+}
+
+func runObligationsFallbacks(args []string) error {
+	fs := flag.NewFlagSet("obligations fallbacks", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	repo := fs.String("repo", ".", "repository root")
+	write := fs.Bool("write", false, "store the entries outside the registry")
+	inputs := fs.String("inputs", "", "write app record --inputs lines to this file")
+	jsonOut := fs.Bool("json", false, "print the machine-readable report")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return fmt.Errorf("nothing to read: name at least one journal")
+	}
+	report, err := obligations.RunFallbacks(*repo, fs.Args(), *write, *inputs)
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		raw, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(raw))
+		return nil
+	}
+	fmt.Print(report.Text())
 	return nil
 }
 

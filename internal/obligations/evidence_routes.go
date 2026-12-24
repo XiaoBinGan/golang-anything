@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/app"
 )
 
 // evidenceRoutesAllMethods is upstream ALL_METHODS: route methods that fit every request.
@@ -95,11 +97,21 @@ type evidenceRouteIndex struct {
 	// closed is why the registry does not allow explaining a request that has no case;
 	// empty when it allows it.
 	closed string
+	// portErr is why an HTTP record does not prove that PORT chose the listening port.
+	// It is empty when the recorded start takes a free port and the command does not
+	// receive it through `{port}`.
+	portErr string
 }
 
 // newEvidenceRouteIndex builds the index from a ledger and already-read HTTP cases. It is the
 // rule half of upstream routes::Index::new; the config-dependent port facts are not included.
 func newEvidenceRouteIndex(ledger Ledger, requests []evidenceHTTPCase) evidenceRouteIndex {
+	return newEvidenceRouteIndexWithConfig(ledger, requests, nil)
+}
+
+// newEvidenceRouteIndexWithConfig is Index::new with the application config that decides
+// whether an HTTP record proves PORT. A nil config leaves the port unproven.
+func newEvidenceRouteIndexWithConfig(ledger Ledger, requests []evidenceHTTPCase, config *app.Config) evidenceRouteIndex {
 	routes := make([]evidenceRoute, 0)
 	for _, o := range ledger.Obligations {
 		if o.Family == FamilyRoute {
@@ -112,12 +124,16 @@ func newEvidenceRouteIndex(ledger Ledger, requests []evidenceHTTPCase) evidenceR
 			unread++
 		}
 	}
-	index := newEvidenceRouteIndexFromRoutes(routes, unread, requests)
+	index := newEvidenceRouteIndexFromRoutesWithConfig(routes, unread, requests, config)
 	index.closed = evidenceRouteClosedReason(ledger, unread)
 	return index
 }
 
 func newEvidenceRouteIndexFromRoutes(routes []evidenceRoute, unread int, requests []evidenceHTTPCase) evidenceRouteIndex {
+	return newEvidenceRouteIndexFromRoutesWithConfig(routes, unread, requests, nil)
+}
+
+func newEvidenceRouteIndexFromRoutesWithConfig(routes []evidenceRoute, unread int, requests []evidenceHTTPCase, config *app.Config) evidenceRouteIndex {
 	links := map[string]map[string]bool{}
 	ambiguous := map[string]map[string]bool{}
 	blocked := map[string]map[string]bool{}
@@ -150,7 +166,83 @@ func newEvidenceRouteIndexFromRoutes(routes []evidenceRoute, unread int, request
 		blocked:   sortedEvidenceRouteCases(blocked),
 		discarded: sortedEvidenceRouteCases(discarded),
 		requests:  names,
+		portErr:   evidencePortFacts(requests, config),
 	}
+}
+
+// evidencePortFacts is upstream port_facts: the port is chosen by PORT when HTTP cases exist,
+// the start takes a free port (`http.port` absent) and the command does not receive it through
+// `{port}`.
+func evidencePortFacts(requests []evidenceHTTPCase, config *app.Config) string {
+	if len(requests) == 0 {
+		return "no recorded HTTP case"
+	}
+	if config == nil {
+		return "no readable rust/app-cases/rust-anything.json"
+	}
+	var http struct {
+		Port *int     `json:"port"`
+		Args []string `json:"args"`
+	}
+	if len(config.HTTP) == 0 || string(config.HTTP) == "null" {
+		return "the recording has no `http` section"
+	}
+	if err := json.Unmarshal(config.HTTP, &http); err != nil {
+		return "no readable rust/app-cases/rust-anything.json"
+	}
+	if http.Port != nil {
+		return "the recording fixes the port (`http.port`), so PORT does not choose it"
+	}
+	for _, word := range append(append([]string{}, config.Run...), http.Args...) {
+		if strings.Contains(word, "{port}") {
+			return "the command receives the port as `{port}`, not through PORT"
+		}
+	}
+	return ""
+}
+
+// route is upstream Index::route for one route obligation.
+func (i evidenceRouteIndex) route(o Obligation) evidenceCLIVerdict {
+	candidate := evidenceRouteCandidate(o)
+	for _, route := range i.routes {
+		if route.id != o.ID {
+			continue
+		}
+		if route.unlinkable != "" {
+			return evidenceCLIVerdict{Note: route.unlinkable + ": bind a case", Candidate: candidate}
+		}
+		if cases := i.links[route.id]; len(cases) > 0 {
+			return evidenceCLIVerdict{Rule: "http-route", Cases: cases}
+		}
+		note := ""
+		switch {
+		case len(i.requests) == 0:
+			note = "no recorded HTTP case"
+		case len(i.blocked[route.id]) > 0:
+			note = fmt.Sprintf("%d route sites were not read; one of them may answer this request (%s): bind the case explicitly",
+				i.unread, evidenceCLICite(i.blocked[route.id]))
+		case len(i.ambiguous[route.id]) > 0:
+			note = fmt.Sprintf("%s also fit another route (or one the rule cannot evaluate): bind a case",
+				evidenceCLICite(i.ambiguous[route.id]))
+		case len(i.discarded[route.id]) > 0:
+			note = fmt.Sprintf("no recorded request answered by `%s` with a 2xx response; not counted for their status: %s",
+				o.Name, evidenceCLICite(i.discarded[route.id]))
+		default:
+			note = fmt.Sprintf("no recorded request answered by `%s` with a 2xx response", o.Name)
+		}
+		return evidenceCLIVerdict{Note: note, Candidate: candidate}
+	}
+	return evidenceCLIVerdict{Note: "not a route the ledger lists", Candidate: candidate}
+}
+
+// port is upstream Index::port: env:PORT is proven when every recorded HTTP case exists, the
+// start takes a free port and the command does not receive it through `{port}`.
+func (i evidenceRouteIndex) port(o Obligation) evidenceCLIVerdict {
+	candidate := `{"method":"GET","path":"/"}`
+	if i.portErr == "" {
+		return evidenceCLIVerdict{Rule: "http-port", Cases: append([]string(nil), i.requests...)}
+	}
+	return evidenceCLIVerdict{Note: o.Name + ": " + i.portErr, Candidate: candidate}
 }
 
 func addEvidenceRouteCases(into map[string]map[string]bool, ids []string, reference string) {

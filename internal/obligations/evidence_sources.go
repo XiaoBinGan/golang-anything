@@ -171,8 +171,9 @@ func parseEvidenceUnitCases(text string) []evidenceUnitCase {
 
 // evidenceUnitCrate holds the folder and cases read for one unit crate.
 type evidenceUnitCrate struct {
-	Folder string
-	Cases  []evidenceUnitCase
+	Folder   string
+	Manifest evidenceUnitManifest
+	Cases    []evidenceUnitCase
 }
 
 // evidenceReadUnitCases reads folder/cases.jsonl under the canonical root. A missing cases file

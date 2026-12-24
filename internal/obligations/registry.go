@@ -188,6 +188,10 @@ type Ledger struct {
 	Families    []FamilyReport `json:"families"`
 	Obligations []Obligation   `json:"obligations"`
 	Unresolved  []Unresolved   `json:"unresolved"`
+	// Units preserves the older list report's per-unit exports alongside the ledger. It is a
+	// compatibility view for consumers that still page /units; the ledger itself does not
+	// depend on it.
+	Units []Unit `json:"units,omitempty"`
 }
 
 // Draft is an obligation together with the numeric position used to sort and deduplicate it.
