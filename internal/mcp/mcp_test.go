@@ -307,7 +307,11 @@ func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
 // A client validates the tool list against the schema it advertises. "required": null came back from a
 // nil slice in the one tool that takes no arguments, and the official SDK rejected the whole list.
 func TestEveryToolSchemaIsWhatAClientExpects(t *testing.T) {
-	for _, tool := range tools() {
+	list := tools()
+	if len(list) == 0 {
+		t.Fatal("no tools to inspect; the schema loop would pass on nothing")
+	}
+	for _, tool := range list {
 		if tool.Name == "" || tool.Description == "" {
 			t.Errorf("a tool has no name or no description: %+v", tool)
 		}

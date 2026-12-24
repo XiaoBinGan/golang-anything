@@ -7,7 +7,13 @@ import (
 )
 
 func TestRunAllTrue(t *testing.T) {
-	for _, r := range Run() {
+	results := Run()
+	// An empty run reports "all true" without checking anything; the other half of this test deliberately
+	// breaks TMPDIR and requires a failure, so zero results would make the passing case meaningless.
+	if len(results) == 0 {
+		t.Fatal("selftest returned no results")
+	}
+	for _, r := range results {
 		if !r.OK {
 			t.Fatalf("selftest failed: %+v", r)
 		}

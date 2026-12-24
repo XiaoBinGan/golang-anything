@@ -34,15 +34,21 @@ func runWith(t *testing.T, args ...string) (string, string) {
 		errOut, _ := io.ReadAll(errR)
 		done <- [2]string{string(out), string(errOut)}
 	}()
+	var panicValue any
 	func() {
 		defer func() {
 			outW.Close()
 			errW.Close()
-			_ = recover() // a path that calls os.Exit would end the test; none of these do
+			panicValue = recover() // a path that calls os.Exit would end the test; none of these do
 		}()
 		realMain()
 	}()
 	got := <-done
+	// A recovered panic used to disappear. Tests that only look at stderr then passed on a command that
+	// never ran, so the harness itself has to fail when the command unwinds instead of returning.
+	if panicValue != nil {
+		t.Fatalf("runWith(%q) panicked: %v\nstdout: %s\nstderr: %s", args, panicValue, got[0], got[1])
+	}
 	return got[0], got[1]
 }
 

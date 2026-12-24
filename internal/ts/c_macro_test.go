@@ -25,9 +25,21 @@ func TestCRealParseErrorStillBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The error makes the parser drop `bad` entirely; that is fine, exporting it is not. Track the whole
+	// contract so an empty Fns slice (or a vanished `good`) cannot make this test pass on nothing.
+	seenGood := false
 	for _, fn := range file.Fns {
+		if fn.Name == "good" {
+			seenGood = true
+			if fn.Blocked != "" {
+				t.Errorf("the intact function was blocked by its neighbour's parse error: %+v", fn)
+			}
+		}
 		if fn.Name == "bad" && fn.Blocked == "" {
 			t.Errorf("bad should remain blocked: %+v", fn)
 		}
+	}
+	if !seenGood {
+		t.Fatalf("good not found in %+v; the parse dropped the entire file", file.Fns)
 	}
 }

@@ -111,8 +111,14 @@ func TestAnalyzeStaysQuietWhenRunningNodeMatchesProjectRequirement(t *testing.T)
 	writeNodeProjectFile(t, filepath.Join(root, "unit.ts"), "export function add(a: number, b: number): number { return a + b }\n")
 	installFakeNodeVersion(t, "v24.16.0")
 
-	_, errOut := runWith(t, "analyze", "--json", root)
+	out, errOut := runWith(t, "analyze", "--json", root)
 	if strings.TrimSpace(errOut) != "" {
 		t.Fatalf("analyze stderr = %q, want no warning for a matching Node", errOut)
+	}
+	// An empty stderr is also what a command that failed before printing anything looks like. Read the
+	// JSON so the quiet case proves the analysis ran, not just that it stayed silent.
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("analyze --json output is not JSON: %v\n%s", err, out)
 	}
 }

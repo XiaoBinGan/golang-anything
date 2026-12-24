@@ -1981,6 +1981,41 @@ expect_fail "doccheck notices a fourteen-language claim changed to thirteen" $?
 grep -q 'ROADMAP.md: 十三种 language(s) with a block, the code has 14' ${NEG}/negative-lang.txt ||
   { printf 'FAIL  doccheck did not report the changed takeover count: %s\n' "$(grep -m1 FAIL ${NEG}/negative-lang.txt)"; failures=$((failures + 1)); }
 cp ${NEG}/negative-roadmap-lang.md ROADMAP.md
+# 107. the Go unit tests are checks too: breaking sizeText must make its named test fail. Without this,
+#      `go test ./...` could stop running an assertion (or a test could stop asserting) and every gate here
+#      would stay green. One fast test is the canary for the target; the guard proves it passes when whole.
+cp main.go "$NEG/negative-main.go"
+python3 - main.go <<'PYGOFMT'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = 'return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))'
+new = 'return "0 KB"'
+if old not in s:
+    sys.exit("sizeText body changed; update negative control 106")
+open(p, "w").write(s.replace(old, new, 1))
+PYGOFMT
+[ $? -eq 0 ] || { printf 'FAIL  negative control 106 did not apply its break to sizeText\n'; failures=$((failures + 1)); }
+CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' . >"$NEG/negative-gotest.out" 2>&1
+expect_fail "go test notices a broken sizeText" $?
+grep -q 'TestSizeTextKeepsTwoSignificantDigits' "$NEG/negative-gotest.out" ||
+  { printf 'FAIL  go test failed without naming its test: %s\n' "$(tail -1 "$NEG/negative-gotest.out")"; failures=$((failures + 1)); }
+cp "$NEG/negative-main.go" main.go
+CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' . >/dev/null 2>&1 ||
+  { printf 'FAIL  go test does not pass again after restoring sizeText\n'; failures=$((failures + 1)); }
+
+# 108. the formatting gate in `make vet` is a check with no other control: an unformatted Go file must be
+#      named and must make the target exit non-zero. `make vet` is the one home of the gofmt rule, so this
+#      breaks the file and lets the real target report it, then puts the file back and proves recovery.
+cp internal/version/version.go "$NEG/negative-version.go"
+printf '\nfunc gofmtProbe( ){ }\n' >> internal/version/version.go
+make vet >"$NEG/negative-gofmt.out" 2>&1
+expect_fail "make vet rejects an unformatted Go file" $?
+grep -q 'gofmt wants to change' "$NEG/negative-gofmt.out" && grep -q 'internal/version/version.go' "$NEG/negative-gofmt.out" ||
+  { printf 'FAIL  make vet did not name the unformatted file: %s\n' "$(tail -1 "$NEG/negative-gofmt.out")"; failures=$((failures + 1)); }
+cp "$NEG/negative-version.go" internal/version/version.go
+make vet >/dev/null 2>&1 ||
+  { printf 'FAIL  make vet does not pass again after restoring version.go\n'; failures=$((failures + 1)); }
 
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite

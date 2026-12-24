@@ -482,18 +482,24 @@ func TestKotlinCompanionJvmStaticIsAnExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := map[string]Fn{}
 	for _, fn := range file.Fns {
-		switch fn.Name {
-		case "twice":
-			if fn.Blocked != "" || fn.Receiver != "Timer" || len(fn.Params) != 1 {
-				t.Errorf("twice: blocked=%q receiver=%q params=%d, want an export of Timer with one parameter",
-					fn.Blocked, fn.Receiver, len(fn.Params))
-			}
-		case "thrice":
-			if fn.Blocked == "" {
-				t.Errorf("thrice is offered without @JvmStatic")
-			}
-		}
+		got[fn.Name] = fn
+	}
+	twice, ok := got["twice"]
+	if !ok {
+		t.Fatalf("twice not found in %+v; @JvmStatic must make it an export", file.Fns)
+	}
+	if twice.Blocked != "" || twice.Receiver != "Timer" || len(twice.Params) != 1 {
+		t.Errorf("twice: blocked=%q receiver=%q params=%d, want an export of Timer with one parameter",
+			twice.Blocked, twice.Receiver, len(twice.Params))
+	}
+	thrice, ok := got["thrice"]
+	if !ok {
+		t.Fatalf("thrice not found in %+v; it must be blocked, not dropped", file.Fns)
+	}
+	if thrice.Blocked == "" {
+		t.Errorf("thrice is offered without @JvmStatic")
 	}
 }
 

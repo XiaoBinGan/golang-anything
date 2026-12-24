@@ -21,12 +21,20 @@ func TestJavaCharLiteralForABackslash(t *testing.T) {
 
 func TestBooleanDialectsSplitNullableAndNonNull(t *testing.T) {
 	nonNull := LiteralValues("boolean")
+	// Without the size check an empty table passes the loop below: the rule is "every value is non-nil",
+	// and zero values satisfy it. The table has to carry both booleans for the control to mean anything.
+	if len(nonNull) != 2 {
+		t.Fatalf("boolean table = %v, want true and false", nonNull)
+	}
 	for _, v := range nonNull {
 		if v == nil {
 			t.Fatalf("boolean table must not contain nil: %v", nonNull)
 		}
 	}
 	nullable := LiteralValues("boolean?")
+	if len(nullable) != 3 {
+		t.Fatalf("boolean? table = %v, want true, false and nil", nullable)
+	}
 	hasNil := false
 	for _, v := range nullable {
 		if v == nil {
@@ -74,7 +82,11 @@ func TestKotlinIntegerLiteralsCarryTheWidth(t *testing.T) {
 }
 
 func TestByteTableStaysInOneByte(t *testing.T) {
-	for _, v := range LiteralValues("byte") {
+	values := LiteralValues("byte")
+	if len(values) == 0 {
+		t.Fatal("byte table is empty; the range check below would pass on nothing")
+	}
+	for _, v := range values {
 		n, ok := v.(int64)
 		if !ok || n < 0 || n > 255 {
 			t.Errorf("byte table has %v, want 0..255", v)
@@ -83,7 +95,11 @@ func TestByteTableStaysInOneByte(t *testing.T) {
 }
 
 func TestUshortTableFitsSixteenBits(t *testing.T) {
-	for _, v := range LiteralValues("ushort") {
+	values := LiteralValues("ushort")
+	if len(values) == 0 {
+		t.Fatal("ushort table is empty; the range check below would pass on nothing")
+	}
+	for _, v := range values {
 		n, ok := v.(int64)
 		if !ok || n < 0 || n > 65535 {
 			t.Errorf("ushort table has %v, want 0..65535", v)
