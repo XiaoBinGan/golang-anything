@@ -107,7 +107,11 @@ func RunAndroid(opts AndroidOptions) (Summary, error) {
 		if err := os.WriteFile(recorder, []byte(src), 0o644); err != nil {
 			return Summary{}, err
 		}
-		args := []string{"-d", classes}
+		// Match the diff driver's Java 8 class files: d8 in current and older
+		// Android build-tools rejects class files from a newer host JDK. UTF-8
+		// is explicit because the generated recorder carries string literals
+		// from the source and a Windows host's default encoding is not UTF-8.
+		args := []string{"-encoding", "UTF-8", "-source", "8", "-target", "8", "-d", classes}
 		if sourceRoot := javaSourceRoot(unitPath); sourceRoot != "" {
 			args = append(args, "-sourcepath", sourceRoot)
 		}
@@ -134,7 +138,14 @@ func RunAndroid(opts AndroidOptions) (Summary, error) {
 		jar := filepath.Join(work, "recorder.jar")
 		buildKt := func(sources []string) error {
 			_ = os.Remove(jar)
-			build := exec.CommandContext(ctx, "kotlinc", append(sources, "-include-runtime", "-d", jar)...)
+			args := append([]string{}, sources...)
+			// javac reads CLASSPATH from the environment, kotlinc does not. Use
+			// the same project dependencies the original unit compiles against.
+			if classpath := os.Getenv("CLASSPATH"); classpath != "" {
+				args = append(args, "-cp", classpath)
+			}
+			args = append(args, "-include-runtime", "-d", jar)
+			build := exec.CommandContext(ctx, "kotlinc", args...)
 			build.Stderr = os.Stderr
 			return build.Run()
 		}

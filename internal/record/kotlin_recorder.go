@@ -25,8 +25,9 @@ func kotlinRecorder(plan map[string]planEntry, className, ktPackage string, only
 	b.WriteString("}\n\n")
 	b.WriteString("fun fail(fn: String, args: String, t: Throwable) {\n")
 	b.WriteString("    val msg = (t::class.simpleName ?: \"Error\") + \": \" + (t.message ?: \"\")\n")
-	b.WriteString("    val escaped = msg.replace(\"\\\\\\\\\", \"\\\\\\\\\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\").replace(\"\\n\", \"\\\\n\")\n")
-	b.WriteString("    println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + args + \",\\\"error\\\":\\\"\" + escaped + \"\\\"}\")\n")
+	// quote handles every control character, not just a newline; a tab or
+	// carriage return in an exception message must not split or invalidate JSONL.
+	b.WriteString("    println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + args + \",\\\"error\\\":\" + quote(msg) + \"}\")\n")
 	b.WriteString("}\n\n")
 	b.WriteString(`fun json(v: Any?): String = when (v) {
     null -> "null"
@@ -41,7 +42,12 @@ func kotlinRecorder(plan map[string]planEntry, className, ktPackage string, only
     }
     is Float -> json(v.toDouble())
     is Number, is Boolean -> v.toString()
-    else -> quote(v.toString())
+    is Map<*, *> -> v.entries.joinToString(separator = ",", prefix = "{", postfix = "}") { quote(it.key.toString()) + ":" + json(it.value) }
+    is Iterable<*> -> v.joinToString(separator = ",", prefix = "[", postfix = "]") { json(it) }
+    else -> if (v.javaClass.isArray) {
+        val n = java.lang.reflect.Array.getLength(v)
+        (0 until n).joinToString(separator = ",", prefix = "[", postfix = "]") { json(java.lang.reflect.Array.get(v, it)) }
+    } else quote(v.toString())
 }
 
 fun quote(s: String): String {

@@ -27,8 +27,10 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	b.WriteString("\t}\n")
 	b.WriteString("\tstatic void fail(String fn, String argsJson, Throwable t) {\n")
 	b.WriteString("\t\tString msg = t.getClass().getSimpleName() + \": \" + String.valueOf(t.getMessage());\n")
-	b.WriteString("\t\tmsg = msg.replace(\"\\\\\", \"\\\\\\\\\").replace(\"\\\"\", \"\\\\\\\"\").replace(\"\\n\", \"\\\\n\");\n")
-	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"error\\\":\\\"\" + msg + \"\\\"}\");\n")
+	// Use the same JSON quoting as successful values. The old field-specific
+	// replace left tabs, carriage returns and other control bytes raw, so an
+	// exception message could make the whole recording invalid JSONL.
+	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"error\\\":\" + quote(msg) + \"}\");\n")
 	b.WriteString("\t}\n")
 	b.WriteString("\tstatic String json(Object v) {\n")
 	b.WriteString("\t\tif (v == null) return \"null\";\n")
@@ -44,8 +46,38 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	b.WriteString("\t\t}\n")
 	b.WriteString("\t\tif (v instanceof Float) return json(((Float) v).doubleValue());\n")
 	b.WriteString("\t\tif (v instanceof Number || v instanceof Boolean) return String.valueOf(v);\n")
-	b.WriteString("\t\treturn quote(String.valueOf(v));\n")
-	b.WriteString("\t}\n")
+	b.WriteString(`		if (v instanceof java.util.Map) {
+			StringBuilder out = new StringBuilder("{");
+			boolean first = true;
+			for (java.util.Map.Entry<?, ?> entry : ((java.util.Map<?, ?>) v).entrySet()) {
+				if (!first) out.append(',');
+				first = false;
+				out.append(quote(String.valueOf(entry.getKey()))).append(':').append(json(entry.getValue()));
+			}
+			return out.append('}').toString();
+		}
+		if (v instanceof Iterable) {
+			StringBuilder out = new StringBuilder("[");
+			boolean first = true;
+			for (Object item : (Iterable<?>) v) {
+				if (!first) out.append(',');
+				first = false;
+				out.append(json(item));
+			}
+			return out.append(']').toString();
+		}
+		if (v.getClass().isArray()) {
+			int n = java.lang.reflect.Array.getLength(v);
+			StringBuilder out = new StringBuilder("[");
+			for (int i = 0; i < n; i++) {
+				if (i > 0) out.append(',');
+				out.append(json(java.lang.reflect.Array.get(v, i)));
+			}
+			return out.append(']').toString();
+		}
+		return quote(String.valueOf(v));
+	}
+`)
 	b.WriteString("\tstatic String quote(String s) {\n")
 	b.WriteString("\t\tStringBuilder o = new StringBuilder(\"\\\"\");\n")
 	b.WriteString("\t\tfor (char c : s.toCharArray()) {\n")
