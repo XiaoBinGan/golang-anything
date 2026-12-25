@@ -61,6 +61,8 @@ type Outcome struct {
 	Package string `json:"package,omitempty"`
 	// Replay is present when a library scaffold was built and replayed.
 	Replay *LibraryReplayOutcome `json:"replay,omitempty"`
+	// Check is present when a CLI or HTTP scaffold was built and replayed.
+	Check *CheckOutcome `json:"check,omitempty"`
 }
 
 // Scaffold writes the front door and returns what it laid out.
@@ -171,7 +173,15 @@ func Scaffold(opts Options) (Outcome, error) {
 	}
 	written = append(written, StateFile)
 	sort.Strings(written)
-	return Outcome{Dir: out, Module: module, Original: original, Commands: commands, Files: written}, nil
+	outcome := Outcome{Dir: out, Module: module, Original: original, Commands: commands, Files: written}
+	if opts.Check {
+		checked, err := CheckFrontDoor(repo, out)
+		if err != nil {
+			return Outcome{}, err
+		}
+		outcome.Check = &checked
+	}
+	return outcome, nil
 }
 
 // mainGo is the dispatcher: a wired command runs the port, anything else runs the original.

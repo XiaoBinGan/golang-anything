@@ -72,13 +72,11 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if len(opts.Command) == 0 || opts.Command[0] == "" {
-		return nil, errors.New("front door: serve needs an original command")
-	}
 	if opts.Drain < 0 {
 		return nil, errors.New("front door: HTTP drain must not be negative")
 	}
 	routes := opts.Routes
+	liftedOnly := false
 	if opts.FrontDoor != "" {
 		info, err := os.Stat(opts.FrontDoor)
 		if err != nil {
@@ -93,9 +91,23 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 		}
 		if hasState {
 			if state.Lifted {
-				return nil, fmt.Errorf("the front door in %s is lifted: it no longer carries an original server to proxy to", opts.FrontDoor)
+				if state.Kind == AppHTTP && len(routes) > 0 {
+					// A lifted front door has no original to proxy to. Supplied
+					// handlers may still serve its wired routes alone; every
+					// wired route needs one and there is no fallback.
+					if !stateHasWiredRoutes(state) {
+						return nil, fmt.Errorf("the front door in %s has no wired routes: wire a route before supplying its handler", opts.FrontDoor)
+					}
+					routes, err = bindStateHTTPRoutes(opts.FrontDoor, state, routes)
+					if err != nil {
+						return nil, err
+					}
+					liftedOnly = true
+				} else {
+					return nil, fmt.Errorf("the front door in %s is lifted: it no longer carries an original server to proxy to", opts.FrontDoor)
+				}
 			}
-			if state.Kind == AppHTTP && stateHasWiredRoutes(state) {
+			if !liftedOnly && state.Kind == AppHTTP && stateHasWiredRoutes(state) {
 				if len(routes) == 0 {
 					// Keep the legacy serve refusal when no handlers are supplied.
 					return nil, fmt.Errorf("the front door in %s has wired units: front-door serve only proxies the original and does not run unit handlers", opts.FrontDoor)
@@ -104,7 +116,7 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 				if err != nil {
 					return nil, err
 				}
-			} else if len(routes) > 0 {
+			} else if !liftedOnly && len(routes) > 0 {
 				if state.Kind != AppHTTP {
 					kind := state.Kind
 					if kind == "" {
@@ -113,10 +125,13 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 					return nil, fmt.Errorf("the front door in %s is a %s app: HTTP routes apply only to http front doors", opts.FrontDoor, kind)
 				}
 				return nil, fmt.Errorf("the front door in %s has no wired routes: wire a route before supplying its handler", opts.FrontDoor)
-			} else if len(state.Units) > 0 {
+			} else if !liftedOnly && len(state.Units) > 0 {
 				return nil, fmt.Errorf("the front door in %s has wired units: front-door serve only proxies the original and does not run unit handlers", opts.FrontDoor)
 			}
 		}
+	}
+	if !liftedOnly && (len(opts.Command) == 0 || opts.Command[0] == "") {
+		return nil, errors.New("front door: serve needs an original command")
 	}
 	if len(routes) > 0 {
 		// Compile the registrations before binding a listener or starting the
@@ -138,40 +153,51 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 		return nil, fmt.Errorf("front door: listening on %s: %w", listen, err)
 	}
 
-	process, err := StartOriginalProcess(ctx, OriginalProcessOptions{
-		Command:      opts.Command,
-		Dir:          opts.Dir,
-		Env:          opts.Env,
-		ReadyRequest: opts.ReadyRequest,
-		ReadyTimeout: opts.ReadyTimeout,
-		ProbeTimeout: opts.ProbeTimeout,
-		PollInterval: opts.PollInterval,
-		Stdin:        opts.Stdin,
-		Stdout:       opts.Stdout,
-		Stderr:       opts.Stderr,
-	})
-	if err != nil {
-		_ = listener.Close()
-		return nil, err
-	}
-
-	proxy := NewHTTPProxy(process.URL())
-	if opts.JournalPath != "" {
-		proxy.JournalPath = opts.JournalPath
-	}
-	if opts.FallbackLogPath != "" {
-		proxy.FallbackLogPath = opts.FallbackLogPath
-	}
-	proxy.MaxBodyBytes = opts.MaxBodyBytes
-	var handler http.Handler = proxy
-	if len(routes) > 0 {
-		mux, err := NewHTTPMux(routes, proxy)
+	var process *OriginalProcess
+	var handler http.Handler
+	if liftedOnly {
+		mux, err := NewHTTPMux(routes, http.NotFoundHandler())
 		if err != nil {
-			process.Stop()
 			_ = listener.Close()
 			return nil, err
 		}
 		handler = mux
+	} else {
+		process, err = StartOriginalProcess(ctx, OriginalProcessOptions{
+			Command:      opts.Command,
+			Dir:          opts.Dir,
+			Env:          opts.Env,
+			ReadyRequest: opts.ReadyRequest,
+			ReadyTimeout: opts.ReadyTimeout,
+			ProbeTimeout: opts.ProbeTimeout,
+			PollInterval: opts.PollInterval,
+			Stdin:        opts.Stdin,
+			Stdout:       opts.Stdout,
+			Stderr:       opts.Stderr,
+		})
+		if err != nil {
+			_ = listener.Close()
+			return nil, err
+		}
+
+		proxy := NewHTTPProxy(process.URL())
+		if opts.JournalPath != "" {
+			proxy.JournalPath = opts.JournalPath
+		}
+		if opts.FallbackLogPath != "" {
+			proxy.FallbackLogPath = opts.FallbackLogPath
+		}
+		proxy.MaxBodyBytes = opts.MaxBodyBytes
+		handler = proxy
+		if len(routes) > 0 {
+			mux, err := NewHTTPMux(routes, proxy)
+			if err != nil {
+				process.Stop()
+				_ = listener.Close()
+				return nil, err
+			}
+			handler = mux
+		}
 	}
 
 	serveCtx, cancel := context.WithCancel(ctx)
@@ -183,7 +209,9 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 	}
 	go func() {
 		err := ServeHTTP(serveCtx, listener, handler, opts.Drain)
-		process.Stop()
+		if process != nil {
+			process.Stop()
+		}
 		server.mu.Lock()
 		server.err = err
 		server.mu.Unlock()

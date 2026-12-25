@@ -462,11 +462,6 @@ func appFrontDoorTool(args map[string]any) (string, error) {
 		library = defaultLibraryFrontDoor(repo)
 	}
 	check := argBool(args, "check", true)
-	checked := check
-	if check && !library {
-		// The Go front door builder has no CLI/server check yet; the files are still written.
-		checked = false
-	}
 	for _, command := range argStrings(args, "commands") {
 		if strings.TrimSpace(command) == "" || len(strings.Fields(command)) != 1 {
 			return "", fmt.Errorf("invalid arguments: `commands` must name one subcommand per entry, not %q", command)
@@ -475,12 +470,9 @@ func appFrontDoorTool(args map[string]any) (string, error) {
 	if library && len(argStrings(args, "commands")) > 0 {
 		return "", fmt.Errorf("invalid arguments: `commands` does not apply to a library front door")
 	}
-	out, err := frontdoor.Scaffold(frontdoor.Options{Repo: repo, Library: library, Check: checked})
+	out, err := frontdoor.Scaffold(frontdoor.Options{Repo: repo, Library: library, Check: check})
 	if err != nil {
 		return "", err
-	}
-	if check && !library {
-		out.Notes = append(out.Notes, "the Go front door was written; build it with `golang-anything front-door build` and replay with `front-door replay`")
 	}
 	if commands := argStrings(args, "commands"); len(commands) > 0 {
 		out.Notes = append(out.Notes, "explicit commands were not filtered; the Go scaffold uses the recorded commands")
@@ -516,7 +508,7 @@ func appWireTool(args map[string]any) (string, error) {
 	dir := filepath.Join(repo, frontdoor.Dir)
 	check := argBool(args, "check", true)
 	if state.Kind == frontdoor.AppLibrary {
-		options := frontdoor.LibraryWireOptions{Unit: unit}
+		options := frontdoor.LibraryWireOptions{Unit: unit, SkipGate: argBool(args, "skip_gate", false)}
 		if check {
 			if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err == nil {
 				out, err := frontdoor.WireLibraryCrate(dir, options, true)

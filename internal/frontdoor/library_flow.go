@@ -111,6 +111,9 @@ type LibraryWireOutcome struct {
 	Files  []string              `json:"files"`
 	Glue   string                `json:"glue"`
 	Replay *LibraryReplayOutcome `json:"replay,omitempty"`
+	// Gate is true when the unit gate ran and passed; absent when it was skipped
+	// or the crate has no recorded cases to gate.
+	Gate *bool `json:"gate,omitempty"`
 }
 
 // WireLibraryCrate wires one API unit and regenerates the front door's
@@ -153,6 +156,10 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 					crateDir, manifest.Unit, wiredUnit, manifest.Unit)
 			}
 		}
+		if advice := UnsupportedShadowAdvice(crateDir, manifest); advice != "" {
+			return LibraryWireOutcome{}, fmt.Errorf(
+				"`front-door wire` cannot wire a %s library unit yet: %s", manifest.Language, advice)
+		}
 		pythonModule = manifest.Language == "python"
 		// A bridge records the exports it deliberately kept in the original in
 		// js_only. They are not pending work, so a materialized wiring takes
@@ -170,11 +177,29 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 		}
 	}
 
-	if entry.Shadow == nil && opts.Shadow == "" {
-		api, err := FindAPIUnit(state, opts.Unit)
+	apiForGate, err := FindAPIUnit(state, opts.Unit)
+	if err != nil {
+		return LibraryWireOutcome{}, err
+	}
+	if err := ValidateLibraryCrate(crateDir, entry.Crate); err != nil {
+		return LibraryWireOutcome{}, err
+	}
+	var gate *bool
+	_, casesErr := os.Stat(filepath.Join(crateDir, "cases.jsonl"))
+	if hasManifest || casesErr == nil {
+		exports := apiForGate.Exports
+		if !hasManifest {
+			// A hand-wired crate without a bridge manifest has no recorded
+			// obligation ledger; its case gate still checks the cases it has.
+			exports = nil
+		}
+		gate, err = checkLibraryUnitGate(crateDir, entry.Crate, exports, entry.Kept, opts.SkipGate)
 		if err != nil {
 			return LibraryWireOutcome{}, err
 		}
+	}
+	if entry.Shadow == nil && opts.Shadow == "" {
+		api := apiForGate
 		crateDir := resolveFrontDoorPath(dir, entry.Path)
 		if scriptFile(api.Unit) {
 			if _, statErr := os.Stat(filepath.Join(crateDir, "index.cjs")); statErr == nil {
@@ -242,6 +267,7 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 		WiredUnit: entry,
 		Files:     []string{"Cargo.toml", "src/lib.rs"},
 		Glue:      libPath,
+		Gate:      gate,
 	}
 	if check {
 		if _, err := BuildLibrary(dir, ""); err != nil {

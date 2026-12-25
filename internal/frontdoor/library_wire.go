@@ -26,6 +26,9 @@ type LibraryWireOptions struct {
 	// Kept lists exports that stay in the original language. A nil slice
 	// preserves the existing list on a rewire; a non-nil empty slice clears it.
 	Kept []string
+	// SkipGate wires the unit without running the bounded unit gate first. It
+	// is meant for a crate whose gate just passed.
+	SkipGate bool
 }
 
 // WireLibrary records one public API unit as a wired unit in a library front

@@ -6002,7 +6002,7 @@ const frontDoorUsage = `usage:
   golang-anything front-door new    [--original CMD] [--name NAME] [--out DIR] [--library] [--check] <repo>
   golang-anything front-door wire   <dir> --command CMD --call FN [--port MODULE]
   golang-anything front-door wire   <dir> --route ROUTE --call FN [--port MODULE]
-  golang-anything front-door wire   <dir> --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--check]
+  golang-anything front-door wire   <dir> --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--skip-gate] [--check]
   golang-anything front-door build  <dir> [--target-dir DIR] [--json]
   golang-anything front-door replay <dir> [--case UNIT] [--json]
   golang-anything front-door lift   <dir>
@@ -6024,7 +6024,7 @@ var frontDoorFlagOwners = map[string]string{
 	"original": "new", "name": "new", "out": "new", "library": "new",
 	"check": "new and wire", "target-dir": "build", "json": "build and replay", "case": "replay",
 	"command": "wire", "route": "wire", "port": "wire", "call": "wire",
-	"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire",
+	"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire", "skip-gate": "wire",
 	"binary": "drift",
 	"listen": "serve", "workdir": "serve", "ready-request": "serve",
 	"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
@@ -6131,7 +6131,7 @@ func runFrontDoorNew(scope string, args []string) error {
 	name := fs.String("name", "", "binary or library name; defaults to the repository folder")
 	out := fs.String("out", "", "output folder; defaults to <repo>/go-app")
 	library := fs.Bool("library", false, "scaffold a library crate from the repository's public API")
-	check := fs.Bool("check", false, "build and replay a generated library front door")
+	check := fs.Bool("check", false, "build and replay the generated front door")
 	if help, err := parseFrontDoorFlags(scope, fs, " [--original CMD] [--name NAME] [--out DIR] [--library] [--check] <repo>", args); err != nil || help {
 		return err
 	}
@@ -6145,9 +6145,6 @@ func runFrontDoorNew(scope string, args []string) error {
 	}
 	if makeLibrary && appFlagWasSet(fs, "original") {
 		return fmt.Errorf("%s: --original applies only to CLI front doors, not --library", scope)
-	}
-	if *check && !makeLibrary {
-		return fmt.Errorf("%s: --check applies only to --library front doors", scope)
 	}
 	res, err := frontdoor.Scaffold(frontdoor.Options{
 		Repo: repo, Original: *original, Name: *name, Out: *out,
@@ -6180,6 +6177,15 @@ func runFrontDoorNew(scope string, args []string) error {
 	}
 	for _, f := range res.Files {
 		fmt.Printf("  %s\n", f)
+	}
+	if res.Check != nil {
+		fmt.Printf("Replayed %d of %d cases against %s.\n", res.Check.Passed, res.Check.Cases, res.Check.Binary)
+	}
+	if res.Check != nil && len(res.Check.Failed) > 0 {
+		for _, failed := range res.Check.Failed {
+			fmt.Printf("  %s\n", failed)
+		}
+		return fmt.Errorf("%s: %d of %d cases failed", scope, len(res.Check.Failed), res.Check.Cases)
 	}
 	if res.Kind == frontdoor.AppHTTP {
 		fmt.Println("Next: `golang-anything front-door wire --route … --port … --call … <dir>`, edit the unit glue it creates, then build it.")
@@ -6222,7 +6228,8 @@ func runFrontDoorWire(scope string, args []string) error {
 	portModule := fs.String("port", "", "import path of the port crate or library unit")
 	portFunc := fs.String("call", "", "the port function that answers the command or route")
 	check := fs.Bool("check", false, "for a materialized library front door: build it and replay after wiring")
-	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE] | --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--check]", args); err != nil || help {
+	skipGate := fs.Bool("skip-gate", false, "for a library unit: wire without running the unit gate first")
+	if help, err := parseFrontDoorFlags(scope, fs, " <dir> (--command CMD | --route ROUTE) --call FN [--port MODULE] | --unit UNIT [--crate CRATE] [--port PATH] [--shadow PATH] [--keep EXPORT ...] [--skip-gate] [--check]", args); err != nil || help {
 		return err
 	}
 	commandSet := appFlagWasSet(fs, "command")
@@ -6239,10 +6246,11 @@ func runFrontDoorWire(scope string, args []string) error {
 			return fmt.Errorf("%s --unit takes no --call: a library unit answers its exports", scope)
 		}
 		opts := frontdoor.LibraryWireOptions{
-			Unit:   *unit,
-			Crate:  *crate,
-			Path:   *portModule,
-			Shadow: *shadow,
+			Unit:     *unit,
+			Crate:    *crate,
+			Path:     *portModule,
+			Shadow:   *shadow,
+			SkipGate: *skipGate,
 		}
 		if appFlagWasSet(fs, "keep") {
 			opts.Kept = append([]string{}, keptValues...)
@@ -6295,7 +6303,7 @@ func runFrontDoorWire(scope string, args []string) error {
 		}, false)
 		return nil
 	}
-	for _, name := range []string{"crate", "shadow", "keep", "check"} {
+	for _, name := range []string{"crate", "shadow", "keep", "check", "skip-gate"} {
 		if appFlagWasSet(fs, name) {
 			return fmt.Errorf("%s: --%s applies only to --unit library wiring", scope, name)
 		}

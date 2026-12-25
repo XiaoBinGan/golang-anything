@@ -15,6 +15,7 @@ import (
 type libraryUnitManifest struct {
 	Unit     string `json:"unit"`
 	Language string `json:"language"`
+	Crate    string `json:"crate_name"`
 	JsOnly   []struct {
 		Name string `json:"name"`
 	} `json:"js_only"`

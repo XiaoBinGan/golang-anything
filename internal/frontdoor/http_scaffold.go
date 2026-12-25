@@ -229,6 +229,13 @@ func recordedHTTPScaffold(repo string, opts Options) (Outcome, bool, error) {
 		httpOpts.Routes = routes
 	}
 	out, err := ScaffoldHTTP(httpOpts)
+	if err == nil && opts.Check {
+		checked, checkErr := CheckFrontDoor(repo, out.Dir)
+		if checkErr != nil {
+			return Outcome{}, true, checkErr
+		}
+		out.Check = &checked
+	}
 	return out, true, err
 }
 
