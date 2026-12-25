@@ -4,12 +4,14 @@
 package obligations
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // FallbacksSchema is the version of the fallbacks report format.
@@ -105,6 +107,17 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 	if err != nil {
 		return nil, err
 	}
+	// Upstream holds the repository decision lock for the whole read-classify-store run: a
+	// concurrent `--write` must not merge into a stored file this run already read, or one of
+	// the two adds is lost. The lock comes before anything is read, as upstream's guard does.
+	if write {
+		locked, release, lockErr := lockDecisions(root)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		defer func() { _ = release() }()
+		root = locked
+	}
 	kind, err := fallbackAppKind(root)
 	if err != nil {
 		return nil, err
@@ -157,6 +170,19 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 			faults = append(faults, fmt.Sprintf("%s: more than the %d MiB that are read", journal, maxFallbackJournal>>20))
 			continue
 		}
+		if !utf8.Valid(raw) {
+			faults = append(faults, fmt.Sprintf("%s: not UTF-8 text", journal))
+			continue
+		}
+		// The front door stops appending at FallbackMaxFile. A journal that reached that size may
+		// be missing later fallbacks, so the reader warns and records one unreadable entry for the
+		// missing tail; it blocks until waived, like upstream's synthetic Truncated entry.
+		reached := info.Size() >= int64(FallbackMaxFile)
+		if reached {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s reached %d MiB: later fallbacks were not written, so this is not all of them",
+				journal, FallbackMaxFile>>20))
+		}
 		read := ReadFallbackJournal(string(raw), journal, kind)
 		faults = append(faults, read.Faults...)
 		skipped += read.Skipped
@@ -165,6 +191,11 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 				lines++
 			}
 			foundEntries = append(foundEntries, line.Entry)
+		}
+		if reached {
+			foundEntries = append(foundEntries, FallbackEntry{Identity: FallbackIdentity{
+				Kind: "truncated", Bytes: uint64(len(raw)), FNV: Fingerprint(raw),
+			}})
 		}
 	}
 	distinct := MergeFallbacks(foundEntries)
@@ -223,6 +254,7 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 	}
 	sort.Slice(wanted, func(i, j int) bool { return wanted[i].ID < wanted[j].ID })
 	var inputsOut *FallbackInputsOut
+	inputText := ""
 	if inputs != "" {
 		out := &FallbackInputsOut{ByHand: []FallbackByHand{}, NotWritten: []FallbackNotWritten{}}
 		var text strings.Builder
@@ -238,7 +270,7 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 				if args == nil {
 					args = []string{}
 				}
-				line, _ := json.Marshal(struct {
+				line, _ := marshalJSONNoEscape(struct {
 					Name string   `json:"name"`
 					Args []string `json:"args"`
 				}{j.CaseName(), args})
@@ -249,7 +281,7 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 					out.ByHand = append(out.ByHand, FallbackByHand{ID: j.ID, Todo: fmt.Sprintf("add its stdin (%d bytes) by hand", id.Stdin.Bytes)})
 				}
 			case "http":
-				line, _ := json.Marshal(struct {
+				line, _ := marshalJSONNoEscape(struct {
 					Name   string `json:"name"`
 					Method string `json:"method"`
 					Path   string `json:"path"`
@@ -264,26 +296,16 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 				out.NotWritten = append(out.NotWritten, FallbackNotWritten{ID: j.ID, Why: "nothing is known of it but its size, so no line can be written: run again with a fresh journal, or waive it"})
 			}
 		}
-		if out.Written > 0 {
-			file, err := os.OpenFile(inputs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-			if err != nil {
-				return nil, fmt.Errorf("could not create %s: %w", inputs, err)
-			}
-			if _, err := file.WriteString(text.String()); err != nil {
-				file.Close()
-				return nil, err
-			}
-			if err := file.Close(); err != nil {
-				return nil, err
-			}
-			path := inputs
-			out.Path = &path
-		}
 		inputsOut = out
+		inputText = text.String()
 	}
-	report.Inputs = inputsOut
 
-	wrote := inputsOut != nil && inputsOut.Written > 0
+	// Everything is read and classified before anything is written. Upstream computes the stored
+	// file first (so a corrupt stored file refuses the run before the inputs file exists), checks
+	// that the composed text reads back as written, and only then writes inputs and then the
+	// stored file.
+	var storedText string
+	var storedOut *FallbackStoredOut
 	if write {
 		existing, err := readStoredFallbacks(root)
 		if err != nil {
@@ -311,16 +333,38 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 			stored.WriteString(entry.StoredLine())
 			stored.WriteByte('\n')
 		}
-		if added > 0 {
+		back := ReadFallbackStored(stored.String(), FallbackStoredFile, kind)
+		if len(back.Faults) > 0 || len(back.Entries) != len(merged) {
+			return nil, fmt.Errorf("the composed %s would not be read back as written: %s; nothing was written", FallbackStoredFile, strings.Join(back.Faults, "; "))
+		}
+		storedText = stored.String()
+		storedOut = &FallbackStoredOut{Path: FallbackStoredFile, Total: len(merged), Added: added}
+	}
+
+	wrote := false
+	if inputsOut != nil {
+		if inputsOut.Written > 0 {
+			if err := createFallbackInputs(inputs, inputText); err != nil {
+				return nil, err
+			}
+			path := inputs
+			inputsOut.Path = &path
+			wrote = true
+		}
+	}
+	report.Inputs = inputsOut
+
+	if storedOut != nil {
+		if storedOut.Added > 0 {
 			if err := checkDecisionTarget(root, FallbackStoredFile); err != nil {
 				return nil, err
 			}
-			if err := writeDecisionAtomic(root, FallbackStoredFile, stored.String(), defaultDecisionTempNames); err != nil {
+			if err := writeDecisionAtomic(root, FallbackStoredFile, storedText, defaultDecisionTempNames); err != nil {
 				return nil, err
 			}
 			wrote = true
 		}
-		report.Stored = &FallbackStoredOut{Path: FallbackStoredFile, Total: len(merged), Added: added}
+		report.Stored = storedOut
 	}
 	if wrote {
 		report.Warnings = append(report.Warnings, "these files hold command lines and query strings as typed: review them before committing")
@@ -328,7 +372,51 @@ func RunFallbacks(repo string, journals []string, write bool, inputs string) (*F
 	return report, nil
 }
 
-// Text is the human report of the fallbacks.
+// createFallbackInputs creates the inputs file only when it does not exist, never follows a
+// link, never creates a missing folder, and removes a half-written file. It is upstream's
+// create_new_file after check_new_target.
+func createFallbackInputs(path, text string) error {
+	base := filepath.Base(path)
+	if path == "" || base == "." || base == string(os.PathSeparator) || strings.HasSuffix(path, string(os.PathSeparator)) {
+		return fmt.Errorf("%s names no file", path)
+	}
+	if dir := filepath.Dir(path); dir != "." && dir != "" {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return fmt.Errorf("the folder %s does not exist: create it first, nothing is created for you", dir)
+		}
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s already exists: remove it or name another file", path)
+		}
+		return fmt.Errorf("could not create %s: %w", path, err)
+	}
+	if _, err := file.WriteString(text); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return nil
+}
+
+// fallbackEntriesNoun is upstream's entries(n): a count of one says "entry" and every
+// other count says "entries".
+func fallbackEntriesNoun(n int) string {
+	if n == 1 {
+		return "entry"
+	}
+	return "entries"
+}
+
+// Text is the human report of the fallbacks, rendered as upstream's
+// src/obligations/standing/fallbacks/mod.rs::render does. It names the flag that writes, the
+// command that records what --inputs wrote, and what a stored file still blocks.
 func (r FallbackReport) Text() string {
 	const shown = 50
 	var out strings.Builder
@@ -347,38 +435,51 @@ func (r FallbackReport) Text() string {
 			if i >= shown {
 				break
 			}
-			fmt.Fprintf(&out, "  %s  %s\n      covers: %s\n", c.ID, c.Entry, strings.Join(c.Covers, ", "))
+			fmt.Fprintf(&out, "  %s  %s\n", c.ID, c.Entry)
+			fmt.Fprintf(&out, "      covers: %s\n", strings.Join(c.Covers, ", "))
 		}
 		moreLine(&out, len(r.Candidates), shown)
 	}
 	if len(r.Outside) > 0 {
-		fmt.Fprintf(&out, "\nOutside the registry: %d\n", len(r.Outside))
+		fmt.Fprintf(&out, "\nOutside the registry (served by the original or unreadable, recorded nowhere, explained by nothing): %d\n", len(r.Outside))
 		for i, o := range r.Outside {
 			if i >= shown {
 				break
 			}
-			fmt.Fprintf(&out, "  %s  %s\n      %s\n", o.ID, o.Entry, o.Note)
-			if o.Waived != nil {
-				fmt.Fprintf(&out, "      waived under %s\n", *o.Waived)
+			status := ""
+			if o.Status != nil {
+				status = fmt.Sprintf(" -> %d", *o.Status)
 			}
+			waived := ""
+			if o.Waived != nil {
+				waived = fmt.Sprintf(" (waived, %s)", *o.Waived)
+			}
+			fmt.Fprintf(&out, "  %s  %s%s%s\n", o.ID, o.Entry, status, waived)
+			fmt.Fprintf(&out, "      %s\n", o.Note)
 		}
 		moreLine(&out, len(r.Outside), shown)
 	}
 	if r.Inputs != nil {
-		if r.Inputs.Path != nil {
-			fmt.Fprintf(&out, "\nWrote %d input line(s) to %s.\n", r.Inputs.Written, *r.Inputs.Path)
+		if r.Inputs.Path != nil && r.Inputs.Written > 0 {
+			fmt.Fprintf(&out, "\nWrote %d line(s) to %s: record them with `rust-anything app record --inputs %s`.\n", r.Inputs.Written, *r.Inputs.Path, *r.Inputs.Path)
+		} else {
+			fmt.Fprintf(&out, "\nNo inputs to write: no file was created.\n")
 		}
 		for _, byHand := range r.Inputs.ByHand {
-			fmt.Fprintf(&out, "  %s: %s\n", byHand.ID, byHand.Todo)
+			fmt.Fprintf(&out, "  %s  %s\n", byHand.ID, byHand.Todo)
 		}
 		for _, missing := range r.Inputs.NotWritten {
-			fmt.Fprintf(&out, "  %s: not written: %s\n", missing.ID, missing.Why)
+			fmt.Fprintf(&out, "  %s  not written: %s\n", missing.ID, missing.Why)
 		}
 	}
 	if r.Stored != nil {
-		fmt.Fprintf(&out, "%s holds %d entries (%d added).\n", r.Stored.Path, r.Stored.Total, r.Stored.Added)
+		if r.Stored.Added == 0 {
+			fmt.Fprintf(&out, "\nNothing new to store: %s holds %d %s already.\n", r.Stored.Path, r.Stored.Total, fallbackEntriesNoun(r.Stored.Total))
+		} else {
+			fmt.Fprintf(&out, "\nStored %d new %s in %s (%d in all): `app lift` stops on each until it is recorded or waived.\n", r.Stored.Added, fallbackEntriesNoun(r.Stored.Added), r.Stored.Path, r.Stored.Total)
+		}
+	} else if len(r.Outside) > 0 {
+		fmt.Fprintf(&out, "\n`--write` stores the entries outside the registry in %s, where `app lift` stops on them.\n", FallbackStoredFile)
 	}
 	return out.String()
 }
-
-var _ = filepath.Join
