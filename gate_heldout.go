@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 )
@@ -78,6 +80,15 @@ func heldOutUnsupportedCheck(crateDir string) audit.GateCheck {
 // heldOutNoComparisonCheck is a draw with no comparable input. The original answered none of
 // the fresh calls, so this is not a port failure; upstream reports it as not run.
 func heldOutNoComparisonCheck(s heldOutSummary) audit.GateCheck {
+	if s.Prepared {
+		return audit.GateCheck{
+			Name: "held-out", Passed: true, Skipped: true,
+			Detail: fmt.Sprintf(
+				"nothing new to try: no fresh, explored or perturbed input received answers on both sides (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked",
+				s.Skipped, s.Nondeterministic, s.Dropped,
+			),
+		}
+	}
 	return audit.GateCheck{
 		Name: "held-out", Passed: true, Skipped: true,
 		Detail: fmt.Sprintf(
@@ -87,11 +98,10 @@ func heldOutNoComparisonCheck(s heldOutSummary) audit.GateCheck {
 	}
 }
 
-// heldOutSummary is the Go form of the parts of upstream gate.rs's held-out outcome the Go fuzz
-// runner can distinguish. The Go runner generates fresh calls only: it has no explored or
-// perturbed classes, and it does not accept differences through known-diffs.jsonl, so those
-// counts stay zero. Keeping the classification explicit stops a matching call from being
-// recorded as an accepted known difference.
+// heldOutSummary is the Go form of upstream gate.rs's held-out outcome. Prepared draws
+// separate fresh, explored and perturbed inputs, and count mismatches explained by
+// known-diffs.json instead of recording them as failures. The legacy summarizer below keeps
+// the old fresh-only shape for callers that only have fuzz.Result.
 type heldOutSummary struct {
 	Requested        int
 	Seed             int64
@@ -101,6 +111,16 @@ type heldOutSummary struct {
 	Skipped          int
 	Nondeterministic int
 	Dropped          int
+	Fresh            int
+	FreshFailed      int
+	Explored         int
+	ExploredFailed   int
+	Perturbed        int
+	PerturbedFailed  int
+	Accepted         int
+	IllTyped         int
+	Mismatches       []diff.Mismatch
+	Prepared         bool
 }
 
 // summarizeHeldOut separates the calls that received answers on both sides from those the
@@ -142,6 +162,50 @@ func summarizeHeldOut(requested int, res fuzz.Result) heldOutSummary {
 		Skipped:          skipped,
 		Nondeterministic: nondeterministic,
 		Dropped:          dropped,
+		Fresh:            compared,
+		FreshFailed:      compared - matched,
+		Mismatches:       append([]diff.Mismatch(nil), res.Mismatch...),
+	}
+}
+
+// summarizeHeldOutRun accounts for a prepared held-out draw. A call accepted through
+// known-diffs.json is neither a match by computation nor a failure: it is named separately,
+// exactly as upstream's HeldOutOutcome does. Only inputs with two stable original answers
+// enter the compared totals.
+func summarizeHeldOutRun(requested int, res fuzz.Result) heldOutSummary {
+	if res.HeldOut == nil {
+		return summarizeHeldOut(requested, res)
+	}
+	if requested < 0 {
+		requested = 0
+	}
+	counts := res.HeldOut
+	fresh, explored, perturbed := max(counts.Fresh, 0), max(counts.Explored, 0), max(counts.Perturbed, 0)
+	freshFailed := min(max(counts.FreshFailed, 0), fresh)
+	exploredFailed := min(max(counts.ExploredFailed, 0), explored)
+	perturbedFailed := min(max(counts.PerturbedFailed, 0), perturbed)
+	compared := fresh + explored + perturbed
+	failed := freshFailed + exploredFailed + perturbedFailed
+	accepted := min(max(counts.Accepted, 0), compared-failed)
+	matched := compared - failed - accepted
+	return heldOutSummary{
+		Requested:        requested,
+		Seed:             res.Seed,
+		Compared:         compared,
+		Matched:          matched,
+		Failed:           failed,
+		Skipped:          max(res.Skipped, 0),
+		Nondeterministic: max(res.Nondeterministic, 0),
+		Dropped:          max(res.Dropped, 0),
+		Fresh:            fresh,
+		FreshFailed:      freshFailed,
+		Explored:         explored,
+		ExploredFailed:   exploredFailed,
+		Perturbed:        perturbed,
+		PerturbedFailed:  perturbedFailed,
+		Accepted:         accepted,
+		Mismatches:       append([]diff.Mismatch(nil), res.Mismatch...),
+		Prepared:         true,
 	}
 }
 
@@ -165,23 +229,119 @@ func (s heldOutSummary) auditCounts() *audit.HeldOutCounts {
 	return &audit.HeldOutCounts{
 		Requested:        s.Requested,
 		Seed:             seed,
-		Fresh:            s.Compared,
-		Accepted:         0,
+		Fresh:            s.Fresh,
+		Explored:         s.Explored,
+		Perturbed:        s.Perturbed,
+		Accepted:         s.Accepted,
 		Failed:           s.Failed,
+		IllTyped:         max(s.IllTyped, 0),
 		Nondeterministic: nondeterministic,
 		Unanswered:       unanswered,
 	}
 }
 
-// detail reports the compared calls the way gate prints them: matches against all fresh calls
-// that received answers on both sides.
+// kinds names the input classes that actually ran. Explored is omitted at zero, matching
+// upstream's wording for a unit whose classes the explorer does not cover.
+func (s heldOutSummary) kinds(fresh, explored, perturbed string) string {
+	if s.Explored == 0 {
+		return fmt.Sprintf("%s fresh and %s perturbed", fresh, perturbed)
+	}
+	return fmt.Sprintf("%s fresh, %s explored and %s perturbed", fresh, explored, perturbed)
+}
+
+func heldOutMismatchLine(m diff.Mismatch) string {
+	args, _ := json.Marshal(m.Args)
+	text := string(args)
+	text = strings.TrimPrefix(text, "[")
+	text = strings.TrimSuffix(text, "]")
+	return fmt.Sprintf("%s(%s): expected %s, got %s", m.Fn, text, m.Expected, m.Got)
+}
+
+// detail reports a prepared draw the way upstream gate.rs does: matches by class, accepted
+// known differences separately, and for failures the shortest differing input plus per-class
+// counts. The fresh-only legacy form stays unchanged for existing callers.
 func (s heldOutSummary) detail() string {
-	return fmt.Sprintf("%d/%d fresh calls match (seed %d)", s.Matched, s.Compared, s.Seed)
+	if !s.Prepared {
+		return fmt.Sprintf("%d/%d fresh calls match (seed %d)", s.Matched, s.Compared, s.Seed)
+	}
+	leftOut := ""
+	if s.IllTyped > 0 {
+		word := "inputs"
+		if s.IllTyped == 1 {
+			word = "input"
+		}
+		leftOut = fmt.Sprintf("; %d generated %s outside the declared parameter types left out", s.IllTyped, word)
+	}
+	explained := ""
+	if s.Accepted > 0 {
+		explained = fmt.Sprintf(", %d accepted as known differences in known-diffs.json", s.Accepted)
+	}
+	if s.Failed == 0 {
+		inputs := s.kinds(fmt.Sprint(s.Fresh), fmt.Sprint(s.Explored), fmt.Sprint(s.Perturbed))
+		if s.Accepted == 0 {
+			return fmt.Sprintf("%s inputs match the original (seed %d)%s", inputs, s.Seed, leftOut)
+		}
+		return fmt.Sprintf("%s inputs, %d match the original%s (seed %d)%s",
+			inputs, s.Matched, explained, s.Seed, leftOut)
+	}
+	mismatches := append([]diff.Mismatch(nil), s.Mismatches...)
+	sort.SliceStable(mismatches, func(i, j int) bool {
+		a, _ := json.Marshal(mismatches[i].Args)
+		b, _ := json.Marshal(mismatches[j].Args)
+		return len(a) < len(b)
+	})
+	detail := fmt.Sprintf("%d of %d inputs the recording does not hold differ from the original", s.Failed, s.Compared)
+	if len(mismatches) > 0 {
+		detail += "; shortest: " + heldOutMismatchLine(mismatches[0])
+	}
+	inputs := s.kinds(
+		fmt.Sprintf("%d of %d", s.FreshFailed, s.Fresh),
+		fmt.Sprintf("%d of %d", s.ExploredFailed, s.Explored),
+		fmt.Sprintf("%d of %d", s.PerturbedFailed, s.Perturbed),
+	)
+	detail += fmt.Sprintf("\n%s inputs differ%s (seed %d)%s", inputs, explained, s.Seed, leftOut)
+	for i := 1; i < len(mismatches) && i < 5; i++ {
+		detail += "\nalso: " + heldOutMismatchLine(mismatches[i])
+	}
+	return detail
 }
 
 // heldOutCounts turns the Go fuzz run into the counts the audit's held-out field carries.
 func heldOutCounts(requested int, res fuzz.Result) *audit.HeldOutCounts {
 	return summarizeHeldOut(requested, res).auditCounts()
+}
+
+// heldOutGateRun prepares and runs one reviewed held-out draw while the caller holds the
+// recording lock. Known-diffs entries are passed into the runner, so a difference the owner
+// already accepted is counted as accepted rather than rediscovered as a new failure. The
+// returned identities are the entries that explained a held-out call and must not be stale.
+func heldOutGateRun(crate string, requested int, seed int64, tolerance float64, shown int, known map[string]string) (heldOutSummary, []string, error) {
+	plan, err := fuzz.PlanHeldOut(crate, requested, seed)
+	if err != nil {
+		return heldOutSummary{}, nil, err
+	}
+	summary := summarizeHeldOutRun(requested, fuzz.Result{Seed: plan.Seed})
+	summary.IllTyped = plan.IllTyped
+	if len(plan.Calls) == 0 {
+		return summary, nil, nil
+	}
+	if shown < 5 {
+		shown = 5
+	}
+	accept := make(map[string]bool, len(known))
+	for key := range known {
+		accept[key] = true
+	}
+	res, err := fuzz.RunHoldingLock(fuzz.Options{
+		CrateDir: crate, Calls: plan.Calls, CaseKinds: plan.Kinds, AcceptKnown: accept,
+		Seed: plan.Seed, Tolerance: tolerance, Shown: shown,
+	})
+	if err != nil {
+		return heldOutSummary{}, nil, err
+	}
+	summary = summarizeHeldOutRun(requested, res)
+	summary.IllTyped = plan.IllTyped
+	return summary, res.UsedKnown, nil
 }
 
 // heldOutKnownFailureCheck is the Go form of upstream gate.rs's

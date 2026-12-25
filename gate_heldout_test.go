@@ -183,8 +183,8 @@ func TestGateUsesUpstreamHeldOutDefaultAndAcceptsSeedAlone(t *testing.T) {
 	if result.HeldOut.Requested != heldOutCasesDefault || heldOutCasesDefault != 50 {
 		t.Fatalf("default held-out request = %d (constant %d), want upstream's 50", result.HeldOut.Requested, heldOutCasesDefault)
 	}
-	if result.HeldOut.Seed != 7 || result.HeldOut.Fresh == 0 || result.HeldOut.Failed != 0 {
-		t.Fatalf("held-out evidence = %+v, want seed 7 with fresh comparisons and no failure", result.HeldOut)
+	if result.HeldOut.Seed != 7 || result.HeldOut.Fresh == 0 || result.HeldOut.Perturbed == 0 || result.HeldOut.Failed != 0 {
+		t.Fatalf("held-out evidence = %+v, want seed 7 with fresh and perturbed comparisons and no failure", result.HeldOut)
 	}
 	found := false
 	for _, check := range result.Checks {
@@ -192,8 +192,10 @@ func TestGateUsesUpstreamHeldOutDefaultAndAcceptsSeedAlone(t *testing.T) {
 			continue
 		}
 		found = true
-		if !check.Passed || check.Skipped || !strings.Contains(check.Detail, "fresh calls match (seed 7)") {
-			t.Fatalf("held-out check = %+v, want a passed fresh-call comparison", check)
+		if !check.Passed || check.Skipped ||
+			!strings.Contains(check.Detail, "fresh and") ||
+			!strings.Contains(check.Detail, "perturbed inputs match the original (seed 7)") {
+			t.Fatalf("held-out check = %+v, want a passed fresh and perturbed comparison", check)
 		}
 	}
 	if !found {
@@ -309,5 +311,279 @@ func TestGateJSONAndJUnitKeepAllApplicableChecksAfterLiteralsFailure(t *testing.
 	}
 	if string(written) != xml {
 		t.Fatalf("--junit-out and --junit-from disagree:\nfile=%s\nconverted=%s", written, xml)
+	}
+}
+
+// TestGateHeldOutAcceptsKnownDifferenceAndKeepsItFromGoingStale proves the held-out draw uses
+// known-diffs.json as upstream does: an already reviewed difference is accepted evidence, not a
+// new failure, and an entry used only by the draw is not stale.
+func TestGateHeldOutAcceptsKnownDifferenceAndKeepsItFromGoingStale(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	plan, err := fuzz.PlanHeldOut(crate, 50, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target any
+	for _, call := range plan.Calls {
+		if call.Fn == "count" && plan.Kinds[diff.CallKey(call.Fn, call.Args)] == fuzz.HeldOutPerturbed {
+			target = call.Args[0]
+			break
+		}
+	}
+	if target == nil {
+		t.Fatal("held-out plan produced no perturbed count input")
+	}
+	portPath := filepath.Join(crate, "port.go")
+	port, err := os.ReadFile(portPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const countHead = "func count(text string) (float64, error) {\n"
+	if !strings.Contains(string(port), countHead) {
+		t.Fatal("sample count function changed; update the held-out fixture")
+	}
+	bug := fmt.Sprintf("%s\tif text == %q {\n\t\treturn 777, nil\n\t}\n", countHead, target)
+	if err := os.WriteFile(portPath, []byte(strings.Replace(string(port), countHead, bug, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Negative control: the fresh comparison discovers the deliberately wrong input.
+	if out, runErr := captureGateStdout(t, []string{"--json", "--held-out-seed", "7", "--held-out-cases", "50", crate}); runErr == nil {
+		t.Fatalf("gate with a held-out-only bug passed:\n%s", out)
+	} else if !strings.Contains(runErr.Error(), "gate: held-out check:") {
+		t.Fatalf("held-out-only bug failed for the wrong reason: %v\n%s", runErr, out)
+	}
+
+	entry, err := json.Marshal([]map[string]any{{
+		"fn": "count", "args": []any{target}, "why": "the reviewed sample perturbation",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "known-diffs.json"), entry, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{
+		"--json", "--held-out-seed", "7", "--held-out-cases", "50", "--accept-known-diffs", "1", crate,
+	})
+	if runErr != nil {
+		t.Fatalf("gate with a reviewed held-out difference: %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode gate JSON: %v\n%s", err, out)
+	}
+	if !result.Passed || result.HeldOut == nil || result.HeldOut.Accepted != 1 || result.HeldOut.Failed != 0 {
+		t.Fatalf("held-out accepted result = %+v, want one accepted difference and no failure", result.HeldOut)
+	}
+	for _, check := range result.Checks {
+		if check.Name == "held-out" {
+			if !check.Passed || !strings.Contains(check.Detail, "accepted as known differences in known-diffs.json") {
+				t.Fatalf("held-out check = %+v, want the accepted difference named", check)
+			}
+		}
+		if check.Name == "known diffs" && !check.Passed {
+			t.Fatalf("known diffs check reported an entry used by held-out as stale: %+v", check)
+		}
+	}
+	kept, err := os.ReadFile(filepath.Join(crate, "known-diffs.json"))
+	if err != nil || !strings.Contains(string(kept), "count") {
+		t.Fatalf("known-diffs.json was lost after the accepted draw: %v %q", err, kept)
+	}
+}
+
+// TestGatePreflightAggregatesAllFailuresIntoVerdict checks that a stale recording and stale
+// cases both reach the saved verdict, and that no replay runs after the preflight failed.
+func TestGatePreflightAggregatesAllFailuresIntoVerdict(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	repo := filepath.Dir(filepath.Dir(filepath.Dir(crate)))
+	unitPath := filepath.Join(repo, "testdata", "sample", "src", "text.ts")
+	unit, err := os.ReadFile(unitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unitPath, append(unit, []byte("// stale recording\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	casesPath := filepath.Join(crate, "cases.jsonl")
+	rawCases, err := os.ReadFile(casesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(casesPath, append(rawCases, []byte(`{"fn":"count","args":["tampered"],"ok":0}`+"\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-cases", "0", crate})
+	if runErr == nil || !strings.Contains(runErr.Error(), "gate: recording:") {
+		t.Fatalf("stale preflight gate = %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("preflight gate did not print one JSON verdict: %v\n%s", err, out)
+	}
+	if result.Passed {
+		t.Fatalf("preflight failures passed: %+v", result)
+	}
+	var recording, behavior *lastGateCheck
+	for i := range result.Checks {
+		switch result.Checks[i].Name {
+		case "recording":
+			recording = &result.Checks[i]
+		case "behavior":
+			behavior = &result.Checks[i]
+		}
+	}
+	if recording == nil || recording.Passed {
+		t.Fatalf("preflight verdict has no failed recording check: %+v", result.Checks)
+	}
+	for _, want := range []string{"stale recording", "stale cases"} {
+		if !strings.Contains(recording.Detail, want) {
+			t.Fatalf("aggregated preflight detail = %q, want %q", recording.Detail, want)
+		}
+	}
+	if behavior == nil || behavior.Passed || !strings.Contains(behavior.Detail, "not run") {
+		t.Fatalf("preflight behavior check = %+v, want an explicit not-run failure", behavior)
+	}
+	if len(result.Failed) != 2 {
+		t.Fatalf("failed checks = %v, want recording and behavior", result.Failed)
+	}
+}
+
+// TestHeldOutSummaryCountsExploredAndAcceptedDifferences covers the upstream classes the Go
+// manifest cannot yet generate: explored inputs still count in the compared total and their
+// own failure column, and accepted differences stay separate from exact matches.
+func TestHeldOutSummaryCountsExploredAndAcceptedDifferences(t *testing.T) {
+	res := fuzz.Result{
+		Seed: 5, Skipped: 1, Nondeterministic: 2, Dropped: 1,
+		HeldOut: &fuzz.HeldOutRunCounts{
+			Fresh: 3, Explored: 2, ExploredFailed: 1, Perturbed: 4, Accepted: 2,
+		},
+		Mismatch: []diff.Mismatch{{Fn: "f", Args: []any{"x"}, Expected: "1", Got: "2"}},
+	}
+	got := summarizeHeldOutRun(10, res)
+	if !got.Prepared || got.Compared != 9 || got.Failed != 1 || got.Accepted != 2 || got.Matched != 6 {
+		t.Fatalf("summary = %+v, want 9 compared, 6 matched, 1 failed and 2 accepted", got)
+	}
+	for _, want := range []string{
+		"1 of 9 inputs the recording does not hold differ from the original",
+		"0 of 3 fresh, 1 of 2 explored and 0 of 4 perturbed inputs differ",
+		"2 accepted as known differences in known-diffs.json",
+	} {
+		if !strings.Contains(got.detail(), want) {
+			t.Fatalf("detail = %q, want %q", got.detail(), want)
+		}
+	}
+	got.IllTyped = 3
+	counts := got.auditCounts()
+	if counts.Fresh != 3 || counts.Explored != 2 || counts.Perturbed != 4 ||
+		counts.Accepted != 2 || counts.Failed != 1 || counts.IllTyped != 3 {
+		t.Fatalf("audit counts = %+v, want every upstream held-out class", counts)
+	}
+	if counts.Nondeterministic != 2 || counts.Unanswered != 2 {
+		t.Fatalf("unanswered audit counts = %+v, want nondeterminism and skipped+dropped", counts)
+	}
+}
+
+// TestGateHeldOutStillRejectsAnUnusedKnownDifference is the negative control for the stale
+// pruning above: only entries that explained a draw are spared; an unused entry still fails.
+func TestGateHeldOutStillRejectsAnUnusedKnownDifference(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	entry, err := json.Marshal([]map[string]any{{
+		"fn": "count", "args": []any{"this call is never drawn"}, "why": "unused fixture permission",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "known-diffs.json"), entry, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{
+		"--json", "--held-out-seed", "7", "--held-out-cases", "50", "--accept-known-diffs", "1", crate,
+	})
+	if runErr == nil || !strings.Contains(runErr.Error(), "stale known-diff") {
+		t.Fatalf("unused known difference = %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode gate JSON: %v\n%s", err, out)
+	}
+	if result.Passed {
+		t.Fatalf("unused known difference passed: %+v", result)
+	}
+	failed := false
+	for _, name := range result.Failed {
+		if name == "known diffs" {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Fatalf("failed checks = %v, want known diffs", result.Failed)
+	}
+}
+
+// TestGatePreflightAlsoCarriesKnownDiffAndMissingCaseErrors covers the two errors discovered
+// before the freshness loop: a malformed known-diffs file and a crate with no cases.
+func TestGatePreflightAlsoCarriesKnownDiffAndMissingCaseErrors(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	if err := os.Remove(filepath.Join(crate, "cases.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "known-diffs.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-cases", "0", crate})
+	if runErr == nil || !strings.Contains(runErr.Error(), "gate: recording:") {
+		t.Fatalf("malformed preflight gate = %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode preflight JSON: %v\n%s", err, out)
+	}
+	if result.Passed {
+		t.Fatalf("malformed preflight passed: %+v", result)
+	}
+	found := false
+	for _, check := range result.Checks {
+		if check.Name != "recording" {
+			continue
+		}
+		found = true
+		for _, want := range []string{"known-diffs.json", "no recorded cases"} {
+			if !strings.Contains(check.Detail, want) {
+				t.Fatalf("preflight detail = %q, want %q", check.Detail, want)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("preflight verdict omitted its recording check: %+v", result.Checks)
+	}
+}
+
+// TestGateReplayFailureStillPrintsVerdict covers a port that cannot be replayed: the command
+// fails, but JSON and the saved receipt still carry a failed behavior check.
+func TestGateReplayFailureStillPrintsVerdict(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	if err := os.Remove(filepath.Join(crate, "answer.go")); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-cases", "0", crate})
+	if runErr == nil || !strings.Contains(runErr.Error(), "gate: behavior:") {
+		t.Fatalf("missing-answer gate = %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("replay failure did not print a JSON verdict: %v\n%s", err, out)
+	}
+	if result.Passed {
+		t.Fatalf("replay failure passed: %+v", result)
+	}
+	found := false
+	for _, check := range result.Checks {
+		if check.Name == "behavior" {
+			found = !check.Passed && check.Outcome == "failed"
+		}
+	}
+	if !found {
+		t.Fatalf("replay failure checks = %+v, want a failed behavior check", result.Checks)
 	}
 }

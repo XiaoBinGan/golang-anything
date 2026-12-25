@@ -47,6 +47,16 @@ type Options struct {
 	// runs twice through the original and is compared only when both answers agree. It cannot be
 	// combined with Generator, Seed or TimeBudget.
 	Journal string
+	// Calls replaces the built-in generator with an already prepared held-out draw. Gate uses it
+	// to combine fresh and perturbed calls in one pass. It cannot be combined with Journal,
+	// Generator or TimeBudget.
+	Calls []cases.Case
+	// CaseKinds names each prepared call ("fresh", "explored" or "perturbed"), keyed by
+	// diff.CallKey. Run fills HeldOut with per-kind totals and failures for gate.
+	CaseKinds map[string]string
+	// AcceptKnown holds call identities that known-diffs.json accepts. A mismatch whose call is
+	// in this set counts as matched and accepted instead of failing the held-out check.
+	AcceptKnown map[string]bool
 }
 
 // Result is what a run found.
@@ -69,6 +79,65 @@ type Result struct {
 	// Journal is present only for a journal replay: what the file held, by what became of each call.
 	Journal   *JournalCounts `json:"journal,omitempty"`
 	Untouched []string       `json:"untouched"`
+	// HeldOut is the per-kind accounting gate needs for a prepared held-out draw. It is not
+	// part of fuzz's JSON contract.
+	HeldOut *HeldOutRunCounts `json:"-"`
+	// UsedKnown lists the known-diffs identities that explained a held-out mismatch. Gate keeps
+	// those entries from being reported as stale.
+	UsedKnown []string `json:"-"`
+}
+
+// HeldOutRunCounts separates the three held-out classes and counts which ones differed. Only
+// inputs that received comparable answers are counted; skipped calls had no answer to compare.
+type HeldOutRunCounts struct {
+	Fresh           int
+	FreshFailed     int
+	Explored        int
+	ExploredFailed  int
+	Perturbed       int
+	PerturbedFailed int
+	Accepted        int
+}
+
+// Total is the number of comparable held-out inputs.
+func (h *HeldOutRunCounts) Total() int {
+	if h == nil {
+		return 0
+	}
+	return h.Fresh + h.Explored + h.Perturbed
+}
+
+// Failed is the number of held-out inputs whose answers differed.
+func (h *HeldOutRunCounts) Failed() int {
+	if h == nil {
+		return 0
+	}
+	return h.FreshFailed + h.ExploredFailed + h.PerturbedFailed
+}
+
+// addTotal records one comparable input in its class. A prepared draw always carries a kind;
+// an unclassified call is the built-in fresh generator's default.
+func (h *HeldOutRunCounts) addTotal(kind string) {
+	switch kind {
+	case HeldOutExplored:
+		h.Explored++
+	case HeldOutPerturbed:
+		h.Perturbed++
+	default:
+		h.Fresh++
+	}
+}
+
+// addFailure records a differing input in the same class its total was counted under.
+func (h *HeldOutRunCounts) addFailure(kind string) {
+	switch kind {
+	case HeldOutExplored:
+		h.ExploredFailed++
+	case HeldOutPerturbed:
+		h.PerturbedFailed++
+	default:
+		h.FreshFailed++
+	}
 }
 
 // originalScript answers a list of calls on the original: the same wire markers the recorder uses.
@@ -289,6 +358,9 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 	if opts.Journal != "" && (len(opts.Generator) > 0 || opts.Seed != 0 || opts.TimeBudget > 0) {
 		return Result{}, fmt.Errorf("`--journal` replays the calls a shadow journaled: it takes no `--generator`, `--seed` or `--time`")
 	}
+	if len(opts.Calls) > 0 && (opts.Journal != "" || len(opts.Generator) > 0 || opts.TimeBudget > 0) {
+		return Result{}, fmt.Errorf("prepared held-out calls take no `--journal`, `--generator` or `--time`")
+	}
 	if opts.Count <= 0 {
 		opts.Count = 50
 	}
@@ -340,6 +412,19 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 		out.Nondeterministic += res.Nondeterministic
 		out.Dropped += res.Dropped
 		out.Kept += res.Kept
+		if res.HeldOut != nil {
+			if out.HeldOut == nil {
+				out.HeldOut = &HeldOutRunCounts{}
+			}
+			out.HeldOut.Fresh += res.HeldOut.Fresh
+			out.HeldOut.FreshFailed += res.HeldOut.FreshFailed
+			out.HeldOut.Explored += res.HeldOut.Explored
+			out.HeldOut.ExploredFailed += res.HeldOut.ExploredFailed
+			out.HeldOut.Perturbed += res.HeldOut.Perturbed
+			out.HeldOut.PerturbedFailed += res.HeldOut.PerturbedFailed
+			out.HeldOut.Accepted += res.HeldOut.Accepted
+		}
+		out.UsedKnown = append(out.UsedKnown, res.UsedKnown...)
 		if room := shown - len(out.Mismatch); room > 0 {
 			if len(res.Mismatch) > room {
 				res.Mismatch = res.Mismatch[:room]
@@ -403,25 +488,11 @@ func runRound(opts roundOptions) (result Result, err error) {
 	if seed == 0 && opts.Journal == "" {
 		seed = rand.Int63()
 	}
-	gen := newSource(seed)
 	calls := make([]cases.Case, 0, count*len(m.Exports))
-	// Typed sources carry their own spellings (&str, bool, i64, char, int ...): the recorder's dialect mapping
-	// is the one that knows them. For the dynamic languages dialectType below is that same mapping.
-	typeOf := dialectType
-	typed := false
-	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".ps1", ".psm1", ".swift"} {
-		if strings.HasSuffix(m.Unit, ext) {
-			typed = true
-			break
-		}
-	}
-	unitLower := strings.ToLower(m.Unit)
-	python := strings.HasSuffix(unitLower, ".py") || strings.HasSuffix(unitLower, ".pyi")
-	if typed {
-		typeOf = record.DialectType
-	}
 	var journal *JournalCounts
-	if opts.Journal != "" {
+	if len(opts.Calls) > 0 {
+		calls = append(calls, opts.Calls...)
+	} else if opts.Journal != "" {
 		exports := make(map[string]bool, len(m.Exports))
 		for _, e := range m.Exports {
 			exports[e.Name] = true
@@ -441,36 +512,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 			return Result{}, err
 		}
 	} else {
-		for _, e := range m.Exports {
-			if e.Blocked != "" {
-				continue
-			}
-			types := make([]string, len(e.Params))
-			for i, t := range e.Params {
-				types[i] = typeOf(t)
-			}
-			for i := 0; i < count; i++ {
-				args := make([]any, len(types))
-				for j, t := range types {
-					args[j] = valueOf(gen, t)
-					if typed {
-						args[j] = rustFuzzArg(args[j], t)
-					}
-				}
-				if python {
-					pythonNumberArgs(types, args, i)
-				}
-				// The path is how the runner reaches the function; it is the export name for a free function
-				// and Owner.name for a module or class method.
-				path := e.Name
-				if e.Receiver != "" {
-					path = e.Receiver + "." + e.Name
-				}
-				c := cases.Case{Fn: e.Name, Args: args}
-				c.Path = path
-				calls = append(calls, c)
-			}
-		}
+		calls = generateBuiltInCalls(m, count, seed)
 	}
 	// A generator may print calls the recording already holds: they are not fresh, and asking
 	// both sides about them again proves nothing new. The built-in single-round path keeps its
@@ -1023,25 +1065,49 @@ func runRound(opts roundOptions) (result Result, err error) {
 		shown = 10
 	}
 	out := Result{Seed: seed, Calls: len(want), Nondeterministic: nondeterministic, Dropped: dropped, Journal: journal}
+	if opts.CaseKinds != nil {
+		out.HeldOut = &HeldOutRunCounts{}
+		for _, w := range want {
+			if w.Skip != "" {
+				continue
+			}
+			out.HeldOut.addTotal(opts.CaseKinds[diff.CallKey(w.Fn, w.Args)])
+		}
+	}
 	var keepList []cases.Case
 	for _, w := range want {
+		key := diff.CallKey(w.Fn, w.Args)
 		if w.Skip != "" {
 			// The original declined this call, so neither side is asked: comparing an answer against a
 			// skip reported a mismatch for every enormous input.
 			out.Skipped++
 			continue
 		}
-		got, ok := byCall[diff.CallKey(w.Fn, w.Args)]
+		got, ok := byCall[key]
 		if !ok {
 			got = cases.Case{Fn: w.Fn, Args: w.Args, Err: "the port did not answer"}
 		}
 		if why := diff.Compare(w, got, tol); why == "" {
 			out.Matched++
 			continue
-		} else if len(out.Mismatch) < shown {
-			out.Mismatch = append(out.Mismatch, diff.Mismatch{
-				Fn: w.Fn, Args: w.Args, Expected: show(w), Got: show(got), Why: why,
-			})
+		} else if opts.AcceptKnown[key] {
+			// The owner already reviewed this exact call in known-diffs.json. A held-out draw
+			// rediscovers the same difference; it is accepted evidence, not a new failure.
+			out.Matched++
+			out.UsedKnown = append(out.UsedKnown, key)
+			if out.HeldOut != nil {
+				out.HeldOut.Accepted++
+			}
+			continue
+		} else {
+			if out.HeldOut != nil {
+				out.HeldOut.addFailure(opts.CaseKinds[key])
+			}
+			if len(out.Mismatch) < shown {
+				out.Mismatch = append(out.Mismatch, diff.Mismatch{
+					Fn: w.Fn, Args: w.Args, Expected: show(w), Got: show(got), Why: why,
+				})
+			}
 		}
 		keepList = append(keepList, w)
 	}
@@ -1076,6 +1142,59 @@ func runRound(opts roundOptions) (result Result, err error) {
 		}
 	}
 	return out, nil
+}
+
+// generateBuiltInCalls is the seeded generator shared by `fuzz` and gate's held-out draw.
+func generateBuiltInCalls(m manifest, count int, seed int64) []cases.Case {
+	gen := newSource(seed)
+	// Typed sources carry their own spellings (&str, bool, i64, char, int ...): the recorder's
+	// dialect mapping is the one that knows them. For the dynamic languages dialectType is
+	// that same mapping.
+	typeOf := dialectType
+	typed := false
+	for _, ext := range []string{".rs", ".java", ".cs", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".ps1", ".psm1", ".swift"} {
+		if strings.HasSuffix(m.Unit, ext) {
+			typed = true
+			break
+		}
+	}
+	unitLower := strings.ToLower(m.Unit)
+	python := strings.HasSuffix(unitLower, ".py") || strings.HasSuffix(unitLower, ".pyi")
+	if typed {
+		typeOf = record.DialectType
+	}
+	calls := make([]cases.Case, 0, count*len(m.Exports))
+	for _, e := range m.Exports {
+		if e.Blocked != "" {
+			continue
+		}
+		types := make([]string, len(e.Params))
+		for i, t := range e.Params {
+			types[i] = typeOf(t)
+		}
+		for i := 0; i < count; i++ {
+			args := make([]any, len(types))
+			for j, t := range types {
+				args[j] = valueOf(gen, t)
+				if typed {
+					args[j] = rustFuzzArg(args[j], t)
+				}
+			}
+			if python {
+				pythonNumberArgs(types, args, i)
+			}
+			// The path is how the runner reaches the function; it is the export name for a free
+			// function and Owner.name for a module or class method.
+			path := e.Name
+			if e.Receiver != "" {
+				path = e.Receiver + "." + e.Name
+			}
+			c := cases.Case{Fn: e.Name, Args: args}
+			c.Path = path
+			calls = append(calls, c)
+		}
+	}
+	return calls
 }
 
 // manifest is the part of golang-anything.json fuzz needs: where the unit is and what each export takes.

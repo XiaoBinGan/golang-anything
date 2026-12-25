@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -794,6 +796,188 @@ func perturbedCases(
 				continue
 			}
 			c := cases.Case{Fn: f.Name, Args: changed, Kwargs: kwargs, Path: base.Path}
+			id := heldOutCaseID(c)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, c)
+			made++
+		}
+	}
+	return out
+}
+
+// The names gate uses to account for each held-out class.
+const (
+	HeldOutFresh     = "fresh"
+	HeldOutExplored  = "explored"
+	HeldOutPerturbed = "perturbed"
+)
+
+// HeldOutBounds is upstream explore::Bounds: the state and call-depth limits a held-out draw
+// passes to the class explorer. They are kept with the plan even while the Go manifest has no
+// classes; creating explored scenarios without the same boundaries would not be the same check.
+type HeldOutBounds struct {
+	States int
+	Depth  int
+}
+
+// DefaultHeldOutBounds is upstream explore::Bounds::default().
+func DefaultHeldOutBounds() HeldOutBounds { return HeldOutBounds{States: 100, Depth: 8} }
+
+// HeldOutPlan is one prepared held-out draw. Calls combines fresh inputs from the seeded
+// generator with recorded arguments changed by one type-preserving perturbation. Kinds names
+// each call's class and IllTyped counts generated inputs left out because they do not fit a
+// declared signature. Explored inputs require the class-state explorer; the Go manifest has no
+// classes yet, so that class contributes zero and the accounting still supports it.
+type HeldOutPlan struct {
+	Seed      int64
+	Requested int
+	Bounds    HeldOutBounds
+	Calls     []cases.Case
+	Kinds     map[string]string
+	IllTyped  int
+}
+
+// PlanHeldOut builds the calls an upstream held-out gate runs: fresh generated calls followed by
+// recorded calls with one value perturbed. It neither runs a driver nor changes the recording.
+// A zero seed is chosen from the clock and returned, so a gate can print and replay the exact
+// draw. Calls already in the recording, or repeated within this draw, are left out.
+func PlanHeldOut(crateDir string, perFunction int, seed int64) (HeldOutPlan, error) {
+	if perFunction < 1 {
+		return HeldOutPlan{}, fmt.Errorf("held-out cases must be at least 1")
+	}
+	dir, err := filepath.Abs(crateDir)
+	if err != nil {
+		return HeldOutPlan{}, err
+	}
+	if seed == 0 {
+		seed = rand.Int63()
+		if seed == 0 {
+			seed = 1
+		}
+	}
+	m, err := readManifest(dir)
+	if err != nil {
+		return HeldOutPlan{}, err
+	}
+	recorded, err := cases.Read(filepath.Join(dir, "cases.jsonl"))
+	if err != nil && !os.IsNotExist(err) {
+		return HeldOutPlan{}, err
+	}
+	seen := make(map[string]bool, len(recorded))
+	for _, c := range recorded {
+		seen[heldOutCaseID(c)] = true
+	}
+	plan := HeldOutPlan{Seed: seed, Requested: perFunction, Bounds: DefaultHeldOutBounds(), Kinds: map[string]string{}}
+	add := func(c cases.Case, kind string) {
+		id := heldOutCaseID(c)
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		plan.Calls = append(plan.Calls, c)
+		plan.Kinds[diff.CallKey(c.Fn, c.Args)] = kind
+	}
+	for _, c := range generateBuiltInCalls(m, perFunction, seed) {
+		add(c, HeldOutFresh)
+	}
+	// The perturbation helper records its own produced identities in seen, so these calls
+	// must be appended directly rather than passed back through add's seen check.
+	for _, c := range perturbedRecordedByTypes(recorded, m, perFunction, uint64(seed), seen) {
+		plan.Calls = append(plan.Calls, c)
+		plan.Kinds[diff.CallKey(c.Fn, c.Args)] = HeldOutPerturbed
+	}
+	return plan, nil
+}
+
+// plainHeldOutValue reports whether v contains only ordinary JSON values. Recorded wire markers
+// (maps with a $-prefixed key) need language-specific decoding; perturbed calls keep every
+// unperturbed binding, so a marker in any position would compare two different decodings rather
+// than the port's arithmetic.
+func plainHeldOutValue(v any) bool {
+	switch value := v.(type) {
+	case []any:
+		for _, item := range value {
+			if !plainHeldOutValue(item) {
+				return false
+			}
+		}
+	case map[string]any:
+		for key, item := range value {
+			if strings.HasPrefix(key, "$") || !plainHeldOutValue(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// perturbedRecordedByTypes is the manifest-ready form of perturbedCases. The Go recorder keeps
+// parameter spellings rather than TypeScript parameter objects, so positional arguments are
+// perturbed by their declared type; keyword-only calls are left to the typed manifest path.
+// Other bindings stay as recorded, and every produced call is new to seen.
+func perturbedRecordedByTypes(recorded []cases.Case, m manifest, perFunction int, seed uint64, seen map[string]bool) []cases.Case {
+	if perFunction <= 0 {
+		return nil
+	}
+	if seen == nil {
+		seen = map[string]bool{}
+	}
+	p := pick(splitmix(seed ^ 0x005EED0FC0DE))
+	var out []cases.Case
+	for _, e := range m.Exports {
+		if e.Blocked != "" || len(e.Params) == 0 {
+			continue
+		}
+		var calls []cases.Case
+		for _, c := range recorded {
+			if c.Fn != e.Name || len(c.Args) == 0 || len(c.Kwargs) > 0 || len(c.Args) > len(e.Params) {
+				continue
+			}
+			plain := true
+			for _, arg := range c.Args {
+				if !plainHeldOutValue(arg) {
+					plain = false
+					break
+				}
+			}
+			if !plain {
+				// The JS and Go runners decode wire markers differently, so a call holding an
+				// unperturbed {"$number":"-0"} or {"$undefined":true} is not a portable probe.
+				continue
+			}
+			calls = append(calls, c)
+		}
+		if len(calls) == 0 {
+			continue
+		}
+		path := e.Name
+		if e.Receiver != "" {
+			path = e.Receiver + "." + e.Name
+		}
+		made := 0
+		for attempt := 0; attempt < perFunction*8 && made < perFunction; attempt++ {
+			base := calls[p.below(len(calls))]
+			args := append([]any(nil), base.Args...)
+			changed := false
+			start := p.below(len(args))
+			for k := 0; k < len(args); k++ {
+				i := (start + k) % len(args)
+				ty := typeFromTS(e.Params[i])
+				value, ok := perturbValue(args[i], ty, &p)
+				if !ok {
+					continue
+				}
+				args[i] = value
+				changed = true
+				break
+			}
+			if !changed {
+				continue
+			}
+			c := cases.Case{Fn: e.Name, Args: args, Path: path}
 			id := heldOutCaseID(c)
 			if seen[id] {
 				continue

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -189,5 +190,72 @@ func TestPerturbedRecordedReadsTheManifestAndSkipsRecordedInputs(t *testing.T) {
 	}
 	if got[0].Fn != "f" || got[0].Ok != nil || got[0].Err != "" {
 		t.Fatalf("perturbed case kept recorded fields: %#v", got[0])
+	}
+}
+
+func TestPlanHeldOutCombinesFreshAndPerturbedWithoutRecorded(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"unit":"src/a.ts","exports":[{"name":"count","params":["string","number"]}]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recorded := []cases.Case{
+		{Fn: "count", Args: []any{"abc", 2.0}},
+		{Fn: "count", Args: []any{"", -1.0}},
+	}
+	if err := cases.Write(filepath.Join(dir, "cases.jsonl"), recorded); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanHeldOut(dir, 3, 99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seenRecorded := map[string]bool{}
+	for _, c := range recorded {
+		seenRecorded[heldOutCaseID(c)] = true
+	}
+	seenDraw := map[string]bool{}
+	fresh, perturbed := 0, 0
+	for _, c := range plan.Calls {
+		id := heldOutCaseID(c)
+		if seenRecorded[id] || seenDraw[id] {
+			t.Fatalf("plan repeated a recorded or earlier input: %#v", c)
+		}
+		seenDraw[id] = true
+		if c.Ok != nil || c.Err != "" || c.Panic != "" || c.Skip != "" {
+			t.Fatalf("planned call kept a recorded answer: %#v", c)
+		}
+		if len(c.Args) != 2 {
+			t.Fatalf("planned call dropped an argument: %#v", c)
+		}
+		switch plan.Kinds[diff.CallKey(c.Fn, c.Args)] {
+		case HeldOutFresh:
+			fresh++
+		case HeldOutPerturbed:
+			perturbed++
+		default:
+			t.Fatalf("planned call has no class: %#v", c)
+		}
+	}
+	if fresh == 0 || perturbed == 0 {
+		t.Fatalf("plan = %d fresh, %d perturbed; want both", fresh, perturbed)
+	}
+	if plan.Requested != 3 || plan.Seed != 99 {
+		t.Fatalf("plan metadata = requested %d seed %d", plan.Requested, plan.Seed)
+	}
+	if plan.Bounds != (HeldOutBounds{States: 100, Depth: 8}) || plan.Bounds != DefaultHeldOutBounds() {
+		t.Fatalf("explorer bounds = %+v, want upstream default 100 states and depth 8", plan.Bounds)
+	}
+	if _, err := PlanHeldOut(dir, 0, 99); err == nil {
+		t.Fatal("zero held-out cases was accepted")
+	}
+}
+
+func TestPlanHeldOutLeavesMarkerBindingsAlone(t *testing.T) {
+	if plainHeldOutValue(map[string]any{"$number": "-0"}) {
+		t.Fatal("a wire marker was treated as a plain value")
+	}
+	if !plainHeldOutValue([]any{"text", 2.0, map[string]any{"nested": true}}) {
+		t.Fatal("a plain nested value was rejected")
 	}
 }

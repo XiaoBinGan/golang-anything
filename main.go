@@ -1064,13 +1064,29 @@ func runDiff(args []string, gate bool) error {
 		// each check and the complete result as JSON lines.
 		*asJSON = true
 	}
+	// Gate collects every pre-replay problem so one failed verdict can name all of them.
+	// Diff keeps its previous fail-fast behavior.
+	var preflightProblems []error
+	preflight := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if !gate {
+			return err
+		}
+		preflightProblems = append(preflightProblems, err)
+		return nil
+	}
 	var known map[string]string
 	var knownIDs []string
 	var err error
 	if gate {
 		known, knownIDs, err = loadKnownDiffState(crate)
 		if err != nil {
-			return err
+			if preflightErr := preflight(err); preflightErr != nil {
+				return preflightErr
+			}
+			known, knownIDs = nil, nil
 		}
 	}
 	runShown := *shown
@@ -1080,86 +1096,92 @@ func runDiff(args []string, gate bool) error {
 	if *profile == "host" {
 		if _, err := os.Stat(filepath.Join(crate, "cases.jsonl")); err == nil {
 			if _, metaErr := os.Stat(filepath.Join(crate, "recorded-from.json")); metaErr != nil {
-				return fmt.Errorf("gate: missing recorded-from.json — run record before gate")
+				if err := preflight(fmt.Errorf("missing recorded-from.json — run record before gate")); err != nil {
+					return err
+				}
+			}
+		} else if gate {
+			if err := preflight(fmt.Errorf("no recorded cases: run `golang-anything record` first")); err != nil {
+				return err
 			}
 		}
 	}
-	if err := checkRecordingFresh(crate); err != nil {
+	if err := preflight(checkRecordingFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkCasesFresh(crate); err != nil {
+	if err := preflight(checkCasesFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkManifestFresh(crate); err != nil {
+	if err := preflight(checkManifestFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkDriverFresh(crate); err != nil {
+	if err := preflight(checkDriverFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkAnswerFresh(crate); err != nil {
+	if err := preflight(checkAnswerFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkWireFresh(crate); err != nil {
+	if err := preflight(checkWireFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkControlFresh(crate); err != nil {
+	if err := preflight(checkControlFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkWasmSupportFresh(crate); err != nil {
+	if err := preflight(checkWasmSupportFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkWasmMainFresh(crate); err != nil {
+	if err := preflight(checkWasmMainFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkWasmWrapperFresh(crate); err != nil {
+	if err := preflight(checkWasmWrapperFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkIndexFresh(crate); err != nil {
+	if err := preflight(checkIndexFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkPythonFresh(crate); err != nil {
+	if err := preflight(checkPythonFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkRubyFresh(crate); err != nil {
+	if err := preflight(checkRubyFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkBashFresh(crate); err != nil {
+	if err := preflight(checkBashFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkLuaFresh(crate); err != nil {
+	if err := preflight(checkLuaFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkPHPFresh(crate); err != nil {
+	if err := preflight(checkPHPFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkCSharpFresh(crate); err != nil {
+	if err := preflight(checkCSharpFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkJavaFresh(crate); err != nil {
+	if err := preflight(checkJavaFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkKotlinFresh(crate); err != nil {
+	if err := preflight(checkKotlinFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkPowerShellFresh(crate); err != nil {
+	if err := preflight(checkPowerShellFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkSwiftFresh(crate); err != nil {
+	if err := preflight(checkSwiftFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkElixirBridgeFresh(crate); err != nil {
+	if err := preflight(checkElixirBridgeFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkScalaBridgeFresh(crate); err != nil {
+	if err := preflight(checkScalaBridgeFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkGobenchFresh(crate); err != nil {
+	if err := preflight(checkGobenchFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkPortlibFresh(crate); err != nil {
+	if err := preflight(checkPortlibFresh(crate)); err != nil {
 		return err
 	}
-	if err := checkAddonFresh(crate); err != nil {
+	if err := preflight(checkAddonFresh(crate)); err != nil {
 		return err
 	}
 	// A modern recording (fingerprint, file digests and case hash) is checked by the same
@@ -1177,11 +1199,18 @@ func runDiff(args []string, gate bool) error {
 		var modernErr error
 		modernVerification, hasModernRecording, modernErr = verifyModernRecordingWith(crate, true, acceptDroppedCount)
 		if modernErr != nil {
-			return fmt.Errorf("gate: recording: %w", modernErr)
+			if err := preflight(fmt.Errorf("recording: %w", modernErr)); err != nil {
+				return err
+			}
 		}
-		if hasModernRecording && !modernVerification.OK() {
-			return fmt.Errorf("gate: recording: %s", modernVerification.Refusal())
+		if hasModernRecording && modernVerification != nil && !modernVerification.OK() {
+			if err := preflight(fmt.Errorf("recording: %s", modernVerification.Refusal())); err != nil {
+				return err
+			}
 		}
+	}
+	if gate && len(preflightProblems) > 0 {
+		return gatePreflightFailure(crate, preflightProblems, *junitOut, *asJSON, jsonEventsMode)
 	}
 	var out diff.Outcome
 	if *profile == "android" {
@@ -1193,6 +1222,9 @@ func runDiff(args []string, gate bool) error {
 		out, err = diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
 	}
 	if err != nil {
+		if gate {
+			return gateReplayFailure(crate, err, *junitOut, *asJSON, jsonEventsMode)
+		}
 		return err
 	}
 	if *writeKnown {
@@ -1333,10 +1365,6 @@ func runDiff(args []string, gate bool) error {
 		}
 		audit.Gate(crate, outcome)
 	}
-	if len(staleKnown) > 0 {
-		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
-			strings.Join(staleKnown, "; ")))
-	}
 	if !gate {
 		if *asJSON {
 			return printDiffJSON(out)
@@ -1445,7 +1473,8 @@ func runDiff(args []string, gate bool) error {
 			}
 		}
 	}
-	emitChecks()
+	// Known diffs is held back until held-out settles which entries it used, so a check
+	// streamed as failed cannot later become passed in the final result.
 	// Only an export that really stays behind gets that line: the map now names every export, portable
 	// ones with an empty reason.
 	if !*asJSON {
@@ -1574,7 +1603,6 @@ func runDiff(args []string, gate bool) error {
 		sort.Strings(allError)
 		fmt.Printf("note: every recorded case for %s raised, so the port only has to repeat that answer — see `cases.jsonl`\n", strings.Join(allError, ", "))
 	}
-	emitChecks()
 	// Held-out check: recorded cases prove what was recorded; this asks the original and the port fresh calls
 	// from a new seed. A port that memorised the table fails here — and a language with no fresh-input runner
 	// says it was skipped rather than claiming it ran.
@@ -1609,8 +1637,7 @@ func runDiff(args []string, gate bool) error {
 				fmt.Printf("held-out: %s\n", auditChecks[len(auditChecks)-1].Detail)
 			}
 		} else {
-			res, err := fuzz.RunHoldingLock(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
-				Tolerance: *tolerance, Shown: *shown})
+			summary, usedKnown, err := heldOutGateRun(crate, *heldout, *heldoutSeed, *tolerance, *shown, known)
 			if err != nil {
 				if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
 					strings.Contains(err.Error(), "nothing to fuzz") {
@@ -1628,7 +1655,21 @@ func runDiff(args []string, gate bool) error {
 					failGate(fmt.Errorf("gate: held-out check: %w", err))
 				}
 			} else {
-				summary := summarizeHeldOut(*heldout, res)
+				// An entry used by this draw is not stale. Remove it before the known-diffs
+				// check is reported, as upstream does with d.stale_known.
+				if len(usedKnown) > 0 {
+					used := make(map[string]bool, len(usedKnown))
+					for _, key := range usedKnown {
+						used[key] = true
+					}
+					kept := staleKnown[:0]
+					for _, key := range staleKnown {
+						if !used[key] {
+							kept = append(kept, key)
+						}
+					}
+					staleKnown = kept
+				}
 				auditHeldOut = summary.auditCounts()
 				if summary.Compared == 0 {
 					// Upstream treats a draw with no comparable inputs as not run, not as a port
@@ -1641,8 +1682,8 @@ func runDiff(args []string, gate bool) error {
 					heldOutCheck := audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0, Detail: summary.detail()}
 					if summary.Failed > 0 {
 						heldOutCheck.Fix = fmt.Sprintf(
-							"make the port match these fresh inputs; replay this draw with `golang-anything fuzz --seed %d %s`",
-							summary.Seed, crate,
+							"make the port match these fresh inputs; replay this draw with `golang-anything gate %s --held-out-seed %d --held-out-cases %d`",
+							app.CLIPath(crate), summary.Seed, *heldout,
 						)
 					}
 					auditChecks = append(auditChecks, heldOutCheck)
@@ -1650,13 +1691,19 @@ func runDiff(args []string, gate bool) error {
 						fmt.Printf("held-out: %s\n", summary.detail())
 					}
 					if summary.Failed > 0 {
-						failGate(fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
-							summary.Failed, summary.Compared, summary.Seed, summary.Seed, crate))
+						failGate(fmt.Errorf("gate: held-out check: %d of %d inputs differ (seed %d) — run `golang-anything gate %s --held-out-seed %d --held-out-cases %d`",
+							summary.Failed, summary.Compared, summary.Seed, app.CLIPath(crate), summary.Seed, *heldout))
 					}
 				}
 			}
 		}
 	}
+	if len(staleKnown) > 0 {
+		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
+			strings.Join(staleKnown, "; ")))
+	}
+	setGateCheck(gateBaseChecks(out, len(staleKnown))[1])
+	emitChecks()
 	if hasModernRecording {
 		for _, note := range modernVerification.Notes {
 			auditNotes = append(auditNotes, note)
