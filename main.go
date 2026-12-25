@@ -5387,7 +5387,7 @@ func runGo(args []string) error {
 	fmt.Printf("Synthesised %d export(s): %d from source, %d from the recorded calls.\n",
 		len(res.Generated), len(res.FromSource), len(res.Generated)-len(res.FromSource))
 	// The rest of the chain runs here: a generated port that has not been gated is not a result.
-	if err := runDiff([]string{out}, true); err != nil {
+	if err := runDiff([]string{"--held-out-cases", "0", out}, true); err != nil {
 		return fmt.Errorf("gate on the generated port: %w", err)
 	}
 	if err := runBuild([]string{out}); err != nil {

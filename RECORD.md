@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（806 条）
+## 四、让检查本身可信（807 条）
 
+- **fix: align held-out default fixtures and smoke command**
+  - 修复：生成端口 smoke gate 显式关闭 held-out；负向 held-out 夹具按新默认加 --held-out-cases 0，并将全 skipped 视为上游 skip。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: reject fractional truncate limits in strings-py port**
   - 修复：strings-py 的 truncate 对非整数 limit 返回 Python slice TypeError，新增 math 判断与 held-out fixture 修正。
   - 文档：CHANGELOG 新增 +1；站点重建。

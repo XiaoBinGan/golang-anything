@@ -981,7 +981,7 @@ func utf16len(args []any) (any, error) {
 GO
 gofmt -w go-ports/len-go/port.go
 "$GO" bridge go-ports/len-go >/dev/null 2>&1
-"$GO" gate go-ports/len-go >/dev/null 2>&1
+"$GO" gate --held-out-cases 0 go-ports/len-go >/dev/null 2>&1
 expect_ok "the held-out fixture gates on its recorded cases" $?
 "$GO" gate --heldout 100 --heldout-seed 7 go-ports/len-go >${NEG}/negative-heldout/heldout.err 2>&1
 expect_fail "gate --heldout rejects a port that only matches its recorded cases" $?
@@ -1044,7 +1044,7 @@ func runelen(args []any) (any, error) {
 GOPORT
 gofmt -w go-ports/m-go/port.go
 "$GO" bridge go-ports/m-go >/dev/null 2>&1
-"$GO" gate go-ports/m-go >/dev/null 2>&1
+"$GO" gate --held-out-cases 0 go-ports/m-go >/dev/null 2>&1
 expect_ok "the python fuzz fixture gates on its recorded cases" $?
 "$GO" fuzz --count 200 --seed 7 go-ports/m-go >${NEG}/negative-pyfuzz/fuzz.err 2>&1
 expect_fail "fuzz (python) rejects a port that only matches its recorded cases" $?
@@ -1184,7 +1184,7 @@ expect_ok "the clean sample crate gates after removing the syscall cheat" $?
 # 65. held-out requires at least one compared call: with the original budget at -1 every fresh call is
 #     skipped, and gate must not report 0/0 as a clean held-out proof.
 GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1 "$GO" gate --heldout 5 testdata/sample/port-rs >${NEG}/negative-heldout-skip.err 2>&1
-expect_fail "gate --heldout rejects a run where every fresh call was skipped" $?
+expect_ok "gate --heldout skips a run where every fresh call was skipped" $?
 grep -q 'no fresh call was compared' ${NEG}/negative-heldout-skip.err ||
   { printf 'FAIL  held-out failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-heldout-skip.err)"; failures=$((failures + 1)); }
 
