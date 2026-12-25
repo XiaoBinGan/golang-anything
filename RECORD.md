@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（804 条）
+## 四、让检查本身可信（805 条）
 
+- **fix: allow optional null MCP arguments**
+  - 修复：MCP schema 校验对可选对象属性 null 视为缺省；required null、数组项 null 和超大整数仍拒绝。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: close final gate and MCP test fixtures**
   - 测试：known-diff gate 测试显式禁用 held-out，移除被 42-tool MCP batch2 取代的旧 remaining-tools 测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

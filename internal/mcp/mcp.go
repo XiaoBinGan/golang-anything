@@ -1216,6 +1216,9 @@ func validateSchemaValue(name, path string, value any, schema map[string]any, to
 		sort.Strings(keys)
 		for _, key := range keys {
 			raw := object[key]
+			if raw == nil {
+				continue
+			}
 			if property, ok := properties[key].(map[string]any); ok {
 				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
 					return err
