@@ -272,11 +272,11 @@ func TestGateReportsStdlibCopiesAndFailsWhenBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runDiff([]string{crate}, true); err != nil {
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err != nil {
 		t.Fatalf("gate without block_stdlib_copies: %v", err)
 	}
 	writeGateSettings(t, crate, `{"block_stdlib_copies":true}`)
-	err = runDiff([]string{crate}, true)
+	err = runDiff([]string{"--held-out-cases", "0", crate}, true)
 	if err == nil {
 		t.Fatal("gate passed with block_stdlib_copies and a hand-written copy")
 	}

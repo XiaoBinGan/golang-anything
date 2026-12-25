@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/junit"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
@@ -16,6 +17,19 @@ import (
 // gateJUnitLimit mirrors upstream gate_junit's bound on a saved report. Refusing an oversized
 // input before decoding keeps a corrupt or hostile file from becoming an unbounded CI artifact.
 const gateJUnitLimit = 8 << 20
+
+// gateJUnitForChecks renders the same one-testcase-per-check report as `gate --junit-from`,
+// straight from the verdict this run just assembled. Writing the checks rather than only the
+// recorded function names keeps `--junit-out` complete even when an early check failed.
+func gateJUnitForChecks(checks []audit.GateCheck) []byte {
+	converted := make([]junit.GateCheck, 0, len(checks))
+	for _, check := range checks {
+		converted = append(converted, junit.GateCheck{
+			Name: check.Name, Passed: check.Passed, Detail: check.Detail, Fix: check.Fix,
+		})
+	}
+	return junit.FromGateChecks(converted)
+}
 
 // gateJUnitFromJSON accepts the complete `gate --json` verdict and, for compatibility with
 // saved diff output and earlier Go versions, a diff Outcome. A gate verdict is validated as a

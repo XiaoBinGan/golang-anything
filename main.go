@@ -46,7 +46,6 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
-	"github.com/XiaoBinGan/golang-anything/internal/junit"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
 	"github.com/XiaoBinGan/golang-anything/internal/mcp"
@@ -926,13 +925,13 @@ func runDiff(args []string, gate bool) error {
 		jsonEvents             *bool
 	)
 	if gate {
-		heldout = fs.Int("heldout", 0, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
+		heldout = fs.Int("heldout", heldOutCasesDefault, "fresh calls per export, generated from a new seed and answered on both sides after the recorded cases match")
 		heldoutSeed = fs.Int64("heldout-seed", 0, "seed for the held-out calls; 0 picks a fresh one")
-		heldoutCasesAlias = fs.Int("held-out-cases", -1, "upstream spelling of --heldout; 0 turns the held-out check off")
+		heldoutCasesAlias = fs.Int("held-out-cases", heldOutCasesDefault, "upstream spelling of --heldout; 0 turns the held-out check off")
 		heldoutSeedAlias = fs.Int64("held-out-seed", -1, "upstream spelling of --heldout-seed")
 		jsonEvents = fs.Bool("json-events", false, "print each check as one JSON line as soon as it is known, then a result line")
 		junitFrom = fs.String("junit-from", "", "read a saved diff/gate JSON file and write its JUnit XML to stdout")
-		junitOut = fs.String("junit-out", "", "write a JUnit XML report for this run's recorded-case results")
+		junitOut = fs.String("junit-out", "", "write a JUnit XML report with this run's gate checks")
 		acceptKnownDiffs = fs.Int("accept-known-diffs", 0, "number of known-diffs.json entries reviewed as intended; more than a tenth of the recorded cases needs this")
 		acceptKnownFailures = fs.Int("accept-known-failures", 0, "number of entries added to known-failures.txt since the last passing gate; every added case needs this")
 		acceptDropped = fs.Int64("accept-dropped", 0, "number of generated inputs `record` left out that the owner has reviewed")
@@ -948,6 +947,7 @@ func runDiff(args []string, gate bool) error {
 	if gate && visited["heldout-seed"] && visited["held-out-seed"] {
 		return fmt.Errorf("gate: --heldout-seed and --held-out-seed name the same option; use one")
 	}
+	heldoutExplicit := gate && (visited["heldout"] || visited["held-out-cases"])
 	if gate && visited["held-out-cases"] {
 		*heldout = *heldoutCasesAlias
 	}
@@ -1275,6 +1275,12 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	var auditHeldOut *audit.HeldOutCounts
+	var gateFailure error
+	failGate := func(err error) {
+		if gateFailure == nil && err != nil {
+			gateFailure = err
+		}
+	}
 	sentEvents := 0
 	emitChecks := func() {
 		if !jsonEventsMode {
@@ -1284,7 +1290,18 @@ func runDiff(args []string, gate bool) error {
 			_ = printGateCheckEvent(auditChecks[sentEvents])
 		}
 	}
-	recordGate := func(passed bool) {
+	// A later phase may settle a check an earlier phase only provisionally reported (notably the
+	// recording and shrink checks). Replace it in place so the verdict never names one check twice.
+	setGateCheck := func(check audit.GateCheck) {
+		for i := range auditChecks {
+			if auditChecks[i].Name == check.Name {
+				auditChecks[i] = check
+				return
+			}
+		}
+		auditChecks = append(auditChecks, check)
+	}
+	finalizeGate := func(passed bool) {
 		if !gate {
 			return
 		}
@@ -1317,9 +1334,8 @@ func runDiff(args []string, gate bool) error {
 		audit.Gate(crate, outcome)
 	}
 	if len(staleKnown) > 0 {
-		recordGate(false)
-		return fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
-			strings.Join(staleKnown, "; "))
+		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
+			strings.Join(staleKnown, "; ")))
 	}
 	if !gate {
 		if *asJSON {
@@ -1328,14 +1344,8 @@ func runDiff(args []string, gate bool) error {
 		return nil
 	}
 	if len(out.Fixed) > 0 {
-		recordGate(false)
 		warn := (knownfailures.Progress{Fixed: out.Fixed}).FixedLines()
-		return fmt.Errorf("gate: %s", strings.Join(warn, "; "))
-	}
-	if *junitOut != "" {
-		if err := junit.Write(*junitOut, out); err != nil {
-			return err
-		}
+		failGate(fmt.Errorf("gate: %s", strings.Join(warn, "; ")))
 	}
 	throws, blocked, err := manifestChecks(crate)
 	if err != nil {
@@ -1345,11 +1355,12 @@ func runDiff(args []string, gate bool) error {
 	// Custom <Fn>Index implementations are not exercised by per-item diff. When the
 	// crate declares a batch and defines one, check it against the recording. A crate
 	// with neither keeps the exact gate output it had before.
+	batchOK := true
 	if batchChecks := runGateBatchIndex(crate, *tolerance, *asJSON); len(batchChecks) > 0 {
 		auditChecks = append(auditChecks, batchChecks...)
 		if !batchChecks[0].Passed {
-			recordGate(false)
-			return fmt.Errorf("gate: batch index: %s", batchChecks[0].Detail)
+			batchOK = false
+			failGate(fmt.Errorf("gate: batch index: %s", batchChecks[0].Detail))
 		}
 	}
 	apiCheck := audit.GateCheck{Name: "api", Passed: len(checks.Missing) == 0, Detail: "every export is in the port"}
@@ -1404,11 +1415,20 @@ func runDiff(args []string, gate bool) error {
 	// A newly listed known failure is a regression unless the owner explicitly counts it. The
 	// baseline records identities, so swapping one listed case for another is still an addition.
 	failureIDs, err := knownFailureIDs(crate)
+	var knownFailuresReview *knownFailureReview
 	if err != nil {
-		recordGate(false)
-		return fmt.Errorf("gate: known failures: %w", err)
+		for i := range auditChecks {
+			if auditChecks[i].Name == "known failures" {
+				auditChecks[i].Passed = false
+				auditChecks[i].Detail = err.Error()
+				auditChecks[i].Fix = "restore known-failures.txt as `record` or `diff --write-known-failures` wrote it"
+				auditChecks[i].OwnerOptions = ""
+			}
+		}
+		failGate(fmt.Errorf("gate: known failures: %w", err))
+	} else {
+		knownFailuresReview = checkKnownFailures(crate, failureIDs, out.KnownFailing, out.Cases, *acceptKnownFailures)
 	}
-	knownFailuresReview := checkKnownFailures(crate, failureIDs, out.KnownFailing, out.Cases, *acceptKnownFailures)
 	if knownFailuresReview != nil {
 		for i := range auditChecks {
 			if auditChecks[i].Name == "known failures" {
@@ -1446,8 +1466,7 @@ func runDiff(args []string, gate bool) error {
 		reasons = append(reasons, "static panics: "+staticPanics.Detail)
 	}
 	if len(reasons) > 0 {
-		recordGate(false)
-		return fmt.Errorf("gate: %s", strings.Join(reasons, "; "))
+		failGate(fmt.Errorf("gate: %s", strings.Join(reasons, "; ")))
 	}
 	// Cheat guard: a port that runs the original or reads cases.jsonl at run time answers without computing,
 	// so the recorded cases prove nothing. Reads of the recording inside the generated driver are fine.
@@ -1459,8 +1478,7 @@ func runDiff(args []string, gate bool) error {
 	}
 	auditChecks = append(auditChecks, spawnCheck)
 	if len(problems) > 0 {
-		recordGate(false)
-		return fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; "))
+		failGate(fmt.Errorf("gate: cheat guard: %s", strings.Join(problems, "; ")))
 	}
 	// Cheat guard, second half: hard-coded recorded results are a lookup table even when no
 	// recording file is opened. Values the original never spells out, and three or more values
@@ -1472,8 +1490,7 @@ func runDiff(args []string, gate bool) error {
 	}
 	auditChecks = append(auditChecks, literalCheck)
 	if !literals.Passed {
-		recordGate(false)
-		return fmt.Errorf("gate: literals: %s", literals.Detail)
+		failGate(fmt.Errorf("gate: literals: %s", literals.Detail))
 	}
 	if literals.Checked && !*asJSON {
 		fmt.Printf("literals: %s\n", literals.Detail)
@@ -1499,8 +1516,7 @@ func runDiff(args []string, gate bool) error {
 		}
 		auditChecks = append(auditChecks, budgetCheck)
 		if !budgetReview.Passed {
-			recordGate(false)
-			return fmt.Errorf("gate: budgets: %s", budgetReview.failureLine())
+			failGate(fmt.Errorf("gate: budgets: %s", budgetReview.failureLine()))
 		}
 		if !*asJSON {
 			fmt.Printf("budgets: %s\n", budgetReview.Detail)
@@ -1513,8 +1529,7 @@ func runDiff(args []string, gate bool) error {
 		auditChecks = append(auditChecks, audit.GateCheck{
 			Name: "stdlib copies", Passed: false, Detail: stdlibReview.Detail, Fix: stdlibReview.Fix,
 		})
-		recordGate(false)
-		return fmt.Errorf("gate: stdlib copies: %s", stdlibReview.failureLine())
+		failGate(fmt.Errorf("gate: stdlib copies: %s", stdlibReview.failureLine()))
 	}
 	if stdlibReview != nil {
 		for _, finding := range stdlibReview.Findings {
@@ -1535,8 +1550,7 @@ func runDiff(args []string, gate bool) error {
 		}
 		auditChecks = append(auditChecks, annealCheck)
 		if !annealReview.Passed {
-			recordGate(false)
-			return fmt.Errorf("gate: anneal: %s", annealReview.failureLine())
+			failGate(fmt.Errorf("gate: anneal: %s", annealReview.failureLine()))
 		}
 		if !*asJSON {
 			fmt.Printf("anneal: %s\n", annealReview.Detail)
@@ -1564,7 +1578,9 @@ func runDiff(args []string, gate bool) error {
 	// Held-out check: recorded cases prove what was recorded; this asks the original and the port fresh calls
 	// from a new seed. A port that memorised the table fails here — and a language with no fresh-input runner
 	// says it was skipped rather than claiming it ran.
-	if *heldout > 0 {
+	behaviorClean := out.Cases > 0 && out.Matched+out.KnownFailing == out.Cases &&
+		len(checks.Missing) == 0 && batchOK
+	if behaviorClean {
 		// A listed failure would be found again by fresh inputs, so held-out inputs wait until
 		// the list is empty. An explicit-seed replay is still a request to compare those inputs:
 		// skipping it would claim evidence the run never gathered.
@@ -1573,11 +1589,24 @@ func runDiff(args []string, gate bool) error {
 				Name: "held-out", Passed: skip.Passed, Skipped: skip.Skipped, Detail: skip.Detail, Fix: skip.Fix,
 			})
 			if !skip.Passed {
-				recordGate(false)
-				return fmt.Errorf("gate: held-out: %s", skip.Detail)
+				failGate(fmt.Errorf("gate: held-out: %s", skip.Detail))
 			}
 			if !*asJSON {
 				fmt.Printf("held-out: %s\n", skip.Detail)
+			}
+		} else if *heldout == 0 {
+			// Upstream still reports the check when held-out inputs are explicitly turned off:
+			// an absent check would make the JSON and JUnit verdict silent about what was skipped.
+			auditChecks = append(auditChecks, heldOutOffCheck())
+			if !*asJSON {
+				fmt.Printf("held-out: %s\n", auditChecks[len(auditChecks)-1].Detail)
+			}
+		} else if !heldoutExplicit && !heldOutAutoSupported(crate) {
+			// Keep the upstream default without starting a toolchain the gate has not tested for
+			// this unit kind. An explicit count still uses every runner Go's fuzz command has.
+			auditChecks = append(auditChecks, heldOutUnsupportedCheck(crate))
+			if !*asJSON {
+				fmt.Printf("held-out: %s\n", auditChecks[len(auditChecks)-1].Detail)
 			}
 		} else {
 			res, err := fuzz.RunHoldingLock(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
@@ -1596,41 +1625,34 @@ func runDiff(args []string, gate bool) error {
 						Name: "held-out", Passed: false, Detail: err.Error(),
 						Fix: "fix the held-out runner error, then gate again",
 					})
-					recordGate(false)
-					return fmt.Errorf("gate: held-out check: %w", err)
+					failGate(fmt.Errorf("gate: held-out check: %w", err))
 				}
 			} else {
 				summary := summarizeHeldOut(*heldout, res)
 				auditHeldOut = summary.auditCounts()
 				if summary.Compared == 0 {
-					detail := fmt.Sprintf("no fresh call was compared (%d skipped) — the original gave no answer; raise the budget or check the unit",
-						summary.Skipped)
-					if summary.Nondeterministic > 0 || summary.Dropped > 0 {
-						detail = fmt.Sprintf("no fresh call was compared (%d nondeterministic, %d dropped by the original)",
-							summary.Nondeterministic, summary.Dropped)
+					// Upstream treats a draw with no comparable inputs as not run, not as a port
+					// failure: the original, not the port, answered none of the fresh calls.
+					auditChecks = append(auditChecks, heldOutNoComparisonCheck(summary))
+					if !*asJSON {
+						fmt.Printf("held-out: %s\n", auditChecks[len(auditChecks)-1].Detail)
 					}
-					auditChecks = append(auditChecks, audit.GateCheck{
-						Name: "held-out", Passed: false, Detail: detail,
-						Fix: "raise the held-out budget or check that the unit makes fresh calls answerable",
-					})
-					recordGate(false)
-					return fmt.Errorf("gate: held-out check: %s", detail)
-				}
-				heldOutCheck := audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0, Detail: summary.detail()}
-				if summary.Failed > 0 {
-					heldOutCheck.Fix = fmt.Sprintf(
-						"make the port match these fresh inputs; replay this draw with `golang-anything fuzz --seed %d %s`",
-						summary.Seed, crate,
-					)
-				}
-				auditChecks = append(auditChecks, heldOutCheck)
-				if !*asJSON {
-					fmt.Printf("held-out: %s\n", summary.detail())
-				}
-				if summary.Failed > 0 {
-					recordGate(false)
-					return fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
-						summary.Failed, summary.Compared, summary.Seed, summary.Seed, crate)
+				} else {
+					heldOutCheck := audit.GateCheck{Name: "held-out", Passed: summary.Failed == 0, Detail: summary.detail()}
+					if summary.Failed > 0 {
+						heldOutCheck.Fix = fmt.Sprintf(
+							"make the port match these fresh inputs; replay this draw with `golang-anything fuzz --seed %d %s`",
+							summary.Seed, crate,
+						)
+					}
+					auditChecks = append(auditChecks, heldOutCheck)
+					if !*asJSON {
+						fmt.Printf("held-out: %s\n", summary.detail())
+					}
+					if summary.Failed > 0 {
+						failGate(fmt.Errorf("gate: held-out check: %d of %d fresh calls differ (seed %d) — run `golang-anything fuzz --seed %d %s`",
+							summary.Failed, summary.Compared, summary.Seed, summary.Seed, crate))
+					}
 				}
 			}
 		}
@@ -1658,12 +1680,11 @@ func runDiff(args []string, gate bool) error {
 		auditChecks = append(auditChecks, audit.GateCheck{Name: "recording", Passed: true})
 	}
 	if err := checkCoverageFresh(crate); err != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{
+		setGateCheck(audit.GateCheck{
 			Name: "recording", Passed: false, Detail: err.Error(),
 			Fix: "restore the recording files as `record` wrote them, then gate again",
 		})
-		recordGate(false)
-		return err
+		failGate(err)
 	}
 	if cov, ok := readCoverage(crate); ok && !*asJSON {
 		fmt.Printf("original coverage: %.1f%% (%d/%d non-blank lines)\n", cov.Percent, cov.Covered, cov.Total)
@@ -1684,14 +1705,7 @@ func runDiff(args []string, gate bool) error {
 		}
 		if hasModernRecording {
 			if !shrinkReview.Passed {
-				for i := range auditChecks {
-					if auditChecks[i].Name == "recording" {
-						auditChecks[i].Passed = false
-						auditChecks[i].Detail = shrinkCheck.Detail
-						auditChecks[i].Fix = shrinkCheck.Fix
-						auditChecks[i].OwnerOptions = shrinkCheck.OwnerOptions
-					}
-				}
+				setGateCheck(shrinkCheck)
 			}
 		} else {
 			auditChecks = append(auditChecks, shrinkCheck)
@@ -1704,8 +1718,7 @@ func runDiff(args []string, gate bool) error {
 				}
 			}
 		} else {
-			recordGate(false)
-			return fmt.Errorf("gate: recording: %s", shrinkReview.failureLine())
+			failGate(fmt.Errorf("gate: recording: %s", shrinkReview.failureLine()))
 		}
 	}
 	// A baseline deleted after a passing gate is not a fresh clone: without this check the tests
@@ -1717,8 +1730,7 @@ func runDiff(args []string, gate bool) error {
 				Name: "tests baseline", Passed: false, Detail: missingReview.Detail,
 				Fix: missingReview.Fix, OwnerOptions: missingReview.OwnerOptions,
 			})
-			recordGate(false)
-			return fmt.Errorf("gate: tests baseline: %s", missingReview.failureLine())
+			failGate(fmt.Errorf("gate: tests baseline: %s", missingReview.failureLine()))
 		}
 		auditNotes = append(auditNotes, missingReview.Note)
 		if !*asJSON {
@@ -1734,8 +1746,7 @@ func runDiff(args []string, gate bool) error {
 	}
 	auditChecks = append(auditChecks, testsCheck)
 	if !testsReview.Passed {
-		recordGate(false)
-		return fmt.Errorf("gate: tests: %s", testsReview.Detail)
+		failGate(fmt.Errorf("gate: tests: %s", testsReview.Detail))
 	}
 	emitChecks()
 	// Counting tests catches a deleted test; it says nothing about the tests that remain. Run
@@ -1745,25 +1756,56 @@ func runDiff(args []string, gate bool) error {
 		Name: "go test", Passed: goTestReview.Passed, Detail: goTestReview.Detail, Fix: goTestReview.Fix,
 	})
 	if !goTestReview.Passed {
-		recordGate(false)
-		return fmt.Errorf("gate: go test: %s", goTestReview.failureLine())
+		failGate(fmt.Errorf("gate: go test: %s", goTestReview.failureLine()))
 	}
 	if !*asJSON {
 		fmt.Printf("go test: %s\n", goTestReview.Detail)
 	}
-	if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
-		auditChecks = append(auditChecks, audit.GateCheck{
-			Name: "tests baseline", Passed: false, Detail: err.Error(),
-			Fix: "rerun gate after the known-diffs.json and known-failures.txt changes settle",
-		})
-		recordGate(false)
-		return fmt.Errorf("gate: tests baseline: %w", err)
+	passed := gateFailure == nil
+	for _, check := range auditChecks {
+		if !check.Passed {
+			passed = false
+			break
+		}
 	}
-	if !*asJSON {
+	if *junitOut != "" {
+		if err := os.WriteFile(*junitOut, gateJUnitForChecks(auditChecks), 0o644); err != nil {
+			setGateCheck(audit.GateCheck{
+				Name: "junit", Passed: false, Detail: err.Error(),
+				Fix: "make the JUnit output path writable, then gate again",
+			})
+			failGate(err)
+			passed = false
+		}
+	}
+	if passed {
+		if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
+			baselineCheck := audit.GateCheck{
+				Name: "tests baseline", Passed: false, Detail: err.Error(),
+				Fix: "rerun gate after the known-diffs.json and known-failures.txt changes settle",
+			}
+			setGateCheck(baselineCheck)
+			failGate(fmt.Errorf("gate: tests baseline: %w", err))
+			passed = false
+		}
+	}
+	if passed && !*asJSON {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
 	}
-	recordGate(true)
-	return nil
+	finalizeGate(passed)
+	if passed {
+		return nil
+	}
+	if gateFailure != nil {
+		return gateFailure
+	}
+	var failed []string
+	for _, check := range auditChecks {
+		if !check.Passed {
+			failed = append(failed, check.Name)
+		}
+	}
+	return fmt.Errorf("gate: %s", strings.Join(failed, "; "))
 }
 
 // printDiffJSON writes the complete diff/gate outcome as indented JSON on stdout.

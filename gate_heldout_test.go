@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,5 +149,165 @@ func TestGateHeldOutSkipsListedKnownFailuresUntilSeedReplay(t *testing.T) {
 	failed := gateAuditEntryForTest(t, crate)
 	if failed.Gate == nil || failed.Gate.Passed || !containsAuditName(failed.Gate.Failed, "held-out") {
 		t.Fatalf("failed gate audit = %+v, want held-out in failed checks", failed.Gate)
+	}
+}
+
+// heldOutGateFixture copies the recorded sample without changing it. Tests that exercise the
+// default held-out draw use a fresh seed and a copy so the fixture and its valid recording stay
+// untouched.
+func heldOutGateFixture(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	crate := filepath.Join(repo, "testdata", "sample", "port-rs")
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "port-rs"), crate)
+	copyFixtureTree(t, filepath.Join("testdata", "sample", "src", "text.ts"), filepath.Join(repo, "testdata", "sample", "src", "text.ts"))
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module github.com/XiaoBinGan/golang-anything\n\ngo 1.26\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return crate
+}
+
+func TestGateUsesUpstreamHeldOutDefaultAndAcceptsSeedAlone(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	out, runErr := captureGateStdout(t, []string{"--json", "--heldout-seed", "7", crate})
+	if runErr != nil {
+		t.Fatalf("gate with the default held-out count and an explicit seed: %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode gate JSON: %v\n%s", err, out)
+	}
+	if !result.Passed || result.HeldOut == nil {
+		t.Fatalf("default gate result = %+v, want a passed gate with held-out evidence", result)
+	}
+	if result.HeldOut.Requested != heldOutCasesDefault || heldOutCasesDefault != 50 {
+		t.Fatalf("default held-out request = %d (constant %d), want upstream's 50", result.HeldOut.Requested, heldOutCasesDefault)
+	}
+	if result.HeldOut.Seed != 7 || result.HeldOut.Fresh == 0 || result.HeldOut.Failed != 0 {
+		t.Fatalf("held-out evidence = %+v, want seed 7 with fresh comparisons and no failure", result.HeldOut)
+	}
+	found := false
+	for _, check := range result.Checks {
+		if check.Name != "held-out" {
+			continue
+		}
+		found = true
+		if !check.Passed || check.Skipped || !strings.Contains(check.Detail, "fresh calls match (seed 7)") {
+			t.Fatalf("held-out check = %+v, want a passed fresh-call comparison", check)
+		}
+	}
+	if !found {
+		t.Fatalf("default gate JSON omitted held-out: %+v", result.Checks)
+	}
+}
+
+func TestGateReportsHeldOutOffAsSkippedWithoutEvidence(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-cases", "0", crate})
+	if runErr != nil {
+		t.Fatalf("gate with held-out turned off: %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode gate JSON: %v\n%s", err, out)
+	}
+	if !result.Passed || result.HeldOut != nil {
+		t.Fatalf("held-out-off result = %+v, want pass with no held-out evidence", result)
+	}
+	for _, check := range result.Checks {
+		if check.Name == "held-out" {
+			if !check.Passed || !check.Skipped || !strings.HasPrefix(check.Detail, "off (--held-out-cases 0):") {
+				t.Fatalf("disabled held-out check = %+v", check)
+			}
+			return
+		}
+	}
+	t.Fatalf("disabled held-out check disappeared from the verdict: %+v", result.Checks)
+}
+
+func TestHeldOutUnsupportedDefaultAndNoComparisonStaySkipped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(`{"unit":"src/u.rb"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if heldOutAutoSupported(dir) {
+		t.Fatal("Ruby unit was treated as a default-supported held-out fixture")
+	}
+	unsupported := heldOutUnsupportedCheck(dir)
+	if !unsupported.Passed || !unsupported.Skipped || !strings.Contains(unsupported.Detail, "src/u.rb") {
+		t.Fatalf("unsupported held-out check = %+v", unsupported)
+	}
+	if heldOutAutoSupported(heldOutGateFixture(t)) != true {
+		t.Fatal("TypeScript sample is not default-supported")
+	}
+
+	empty := heldOutNoComparisonCheck(heldOutSummary{Skipped: 3, Nondeterministic: 1, Dropped: 2})
+	if !empty.Passed || !empty.Skipped || !strings.Contains(empty.Detail, "nothing new to try") {
+		t.Fatalf("no-comparison held-out check = %+v", empty)
+	}
+	for _, want := range []string{"3 skipped", "1 nondeterministic", "2 dropped"} {
+		if !strings.Contains(empty.Detail, want) {
+			t.Fatalf("no-comparison detail = %q, want %q", empty.Detail, want)
+		}
+	}
+}
+
+func TestGateJSONAndJUnitKeepAllApplicableChecksAfterLiteralsFailure(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	portPath := filepath.Join(crate, "port.go")
+	port, err := os.ReadFile(portPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := "\nvar recordedArgTable = []string{\"$5 apple\", \"naïve café\", \"cmd --flag | tee\"}\n"
+	if err := os.WriteFile(portPath, append(port, []byte(table)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	junitPath := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(crate))), "gate-junit.xml")
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-cases", "0", "--junit-out", junitPath, crate})
+	if runErr == nil || !strings.Contains(runErr.Error(), "gate: literals:") {
+		t.Fatalf("gate with a recorded-literal table = %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode gate JSON: %v\n%s", err, out)
+	}
+	if result.Passed || len(result.Failed) != 1 || result.Failed[0] != "literals" {
+		t.Fatalf("failed checks = %v, passed=%v; want only literals", result.Failed, result.Passed)
+	}
+	names := map[string]bool{}
+	for _, check := range result.Checks {
+		if names[check.Name] {
+			t.Fatalf("gate JSON repeated check %q: %+v", check.Name, result.Checks)
+		}
+		names[check.Name] = true
+	}
+	for _, want := range []string{"behavior", "literals", "held-out", "tests", "go test"} {
+		if !names[want] {
+			t.Fatalf("gate JSON after literals failure omitted %q: %+v", want, result.Checks)
+		}
+	}
+
+	xmlReport, complete, err := gateJUnitFromJSON([]byte(out))
+	if err != nil || !complete {
+		t.Fatalf("JUnit from complete failed-gate JSON = complete %v, err %v", complete, err)
+	}
+	xml := string(xmlReport)
+	if !strings.Contains(xml, fmt.Sprintf(`tests="%d"`, len(result.Checks))) ||
+		!strings.Contains(xml, fmt.Sprintf(`failures="%d"`, len(result.Failed))) {
+		t.Fatalf("JUnit counts do not cover every applicable check:\n%s", xml)
+	}
+	for _, want := range []string{"behavior", "literals", "held-out", "tests", "go test"} {
+		if !strings.Contains(xml, fmt.Sprintf(`name="%s"`, want)) {
+			t.Fatalf("JUnit after literals failure omitted %q:\n%s", want, xml)
+		}
+	}
+	written, err := os.ReadFile(junitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(written) != xml {
+		t.Fatalf("--junit-out and --junit-from disagree:\nfile=%s\nconverted=%s", written, xml)
 	}
 }

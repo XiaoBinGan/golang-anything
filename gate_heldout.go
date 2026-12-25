@@ -1,12 +1,91 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 )
+
+// heldOutCasesDefault is upstream gate.rs's HELD_OUT_CASES: every gate asks for fresh
+// inputs per export unless the caller turns that off. Existing fixtures whose original is not
+// one of the languages the upstream gate exercises are reported as not run, so adopting the
+// upstream default does not make unsupported crates fail or start an unexpected toolchain.
+const heldOutCasesDefault = 50
+
+// heldOutAutoSupported reports whether the default held-out check has a tested original-side
+// runner for this unit. An explicit --heldout/--held-out-cases still runs the Go fuzz runner
+// for other languages; this guard only keeps the new upstream default compatible with existing
+// fixtures. TypeScript/JavaScript and Python are the two unit families upstream v6.3.0 tests.
+func heldOutAutoSupported(crateDir string) bool {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return false
+	}
+	var manifest struct {
+		Unit string `json:"unit"`
+	}
+	if json.Unmarshal(raw, &manifest) != nil {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(manifest.Unit)) {
+	case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py", ".pyi":
+		return true
+	default:
+		return false
+	}
+}
+
+// heldOutNotRunDetail names the missing runner instead of pretending the unit had no fresh
+// inputs. This mirrors upstream fuzz::unsupported, where the gate skips rather than fails.
+func heldOutNotRunDetail(crateDir string) string {
+	unit := "the unit"
+	if raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json")); err == nil {
+		var manifest struct {
+			Unit string `json:"unit"`
+		}
+		if json.Unmarshal(raw, &manifest) == nil && manifest.Unit != "" {
+			unit = filepath.ToSlash(manifest.Unit)
+		}
+	}
+	return fmt.Sprintf(
+		"skipped: held-out inputs are only tested by default for TypeScript/JavaScript and Python units, and this one is %s; the recorded cases are the only inputs checked",
+		unit,
+	)
+}
+
+// heldOutOffCheck keeps an explicitly disabled held-out check visible in the verdict. Upstream
+// gate.rs reports it even when --held-out-cases 0 is used; omitting it would make JUnit silent.
+func heldOutOffCheck() audit.GateCheck {
+	return audit.GateCheck{
+		Name: "held-out", Passed: true, Skipped: true,
+		Detail: "off (--held-out-cases 0): only the recorded cases were checked, and a port that matches them but not other inputs passes",
+	}
+}
+
+// heldOutUnsupportedCheck is the default-safe skip for a unit whose original-side runner the
+// gate does not exercise. It passes, as upstream's unsupported held-out result does, but records
+// that no fresh calls were compared.
+func heldOutUnsupportedCheck(crateDir string) audit.GateCheck {
+	return audit.GateCheck{Name: "held-out", Passed: true, Skipped: true, Detail: heldOutNotRunDetail(crateDir)}
+}
+
+// heldOutNoComparisonCheck is a draw with no comparable input. The original answered none of
+// the fresh calls, so this is not a port failure; upstream reports it as not run.
+func heldOutNoComparisonCheck(s heldOutSummary) audit.GateCheck {
+	return audit.GateCheck{
+		Name: "held-out", Passed: true, Skipped: true,
+		Detail: fmt.Sprintf(
+			"nothing new to try: no fresh call was compared (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked",
+			s.Skipped, s.Nondeterministic, s.Dropped,
+		),
+	}
+}
 
 // heldOutSummary is the Go form of the parts of upstream gate.rs's held-out outcome the Go fuzz
 // runner can distinguish. The Go runner generates fresh calls only: it has no explored or
