@@ -507,8 +507,47 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（808 条）
+## 四、让检查本身可信（821 条）
 
+- **feat: audit inputs and carry evidence through next steps**
+  - 源码级迁移：coverage/confidence/next/explore：input audit、replay/gate/mutation 证据链、interval next 建议、录制 class state machine 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **fix: apply known-diffs and watch per-case timeouts**
+  - 源码级迁移：diff/record：known-diffs.jsonl 接受/stale 检查、每 case timeout/progress watchdog、生成 driver 进度与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): name Node child process wait sites**
+  - 源码级迁移：profile Node：child_process literal program/site/行号提取、V8 file URL/hitCount 修正与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **shadow: add Python driver and mirror parity; doctor: expand checks**
+  - 源码级迁移：shadow/doctor：Python driver、JS mirror/sample/until/side-effects、doctor 运行时/工具链/MCP 检查与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **lang(java,kotlin): block exports that read machine or app state**
+  - 源码级迁移：Java/Kotlin 语言：clock/default locale/app state/singleton call 检测与 blocked 原因、测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **cli: align help, folder defaults and verdict exits with upstream**
+  - 源码级迁移：CLI：stdout help、-V、未知命令/flag 退出码、缺省目录、diff/mutate verdict 退出与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app: record HTTP servers with launch config and flows**
+  - 源码级迁移：app record HTTP：服务启动/端口/args/fresh/ready/effects/两轮记录/staging、curl inputs、traps/flow 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **gate: review held-out differences and aggregate preflight**
+  - 源码级迁移：gate：held-out explored/perturbed/known-diff 接受、preflight 聚合/早退回执、全 verdict/JSON/JUnit 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: close fallbacks run/report parity and add ledger**
+  - 源码级迁移：obligations：fallback journal/truncated/UTF-8/锁/原子输入/报告文本、PARITY-LEDGER 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **frontdoor: close final library and serve gaps**
+  - 源码级迁移：frontdoor：library gate/skip-gate/unsupported shadow/lift 校验、StartServer wired routes、CLI --check 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **android: harden recorder output and exercise real JVM paths**
+  - 源码级迁移：Android：generated Recorder JSON 容器/异常转义、JNI/Java/Kotlin host 端到端、编码与 CLASSPATH 测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(profile): measure Python waits and child-process sites**
+  - 源码级迁移：profile Python：sleep/lock/blocked read、child-process wait graph、Pool 不确定性、profile_separately 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **mcp: close upstream v6.3.0 schema and delegation gaps**
+  - 源码级迁移：MCP：补齐 38 共享工具 schema/参数/委派、options/verdict 结果与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: keep Swift sample workload visible**
   - 测试：smoke Swift profile 样例外循环增至 1000，避免 sample 附加前进程结束导致间歇性失败。
   - 文档：CHANGELOG 新增 +1；站点重建。

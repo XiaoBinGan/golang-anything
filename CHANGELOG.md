@@ -7,6 +7,19 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat: audit inputs and carry evidence through next steps**：coverage/confidence/next/explore：input audit、replay/gate/mutation 证据链、interval next 建议、录制 class state machine 与测试。
+- **fix: apply known-diffs and watch per-case timeouts**：diff/record：known-diffs.jsonl 接受/stale 检查、每 case timeout/progress watchdog、生成 driver 进度与测试。
+- **feat(profile): name Node child process wait sites**：profile Node：child_process literal program/site/行号提取、V8 file URL/hitCount 修正与测试。
+- **shadow: add Python driver and mirror parity; doctor: expand checks**：shadow/doctor：Python driver、JS mirror/sample/until/side-effects、doctor 运行时/工具链/MCP 检查与测试。
+- **lang(java,kotlin): block exports that read machine or app state**：Java/Kotlin 语言：clock/default locale/app state/singleton call 检测与 blocked 原因、测试。
+- **cli: align help, folder defaults and verdict exits with upstream**：CLI：stdout help、-V、未知命令/flag 退出码、缺省目录、diff/mutate verdict 退出与测试。
+- **app: record HTTP servers with launch config and flows**：app record HTTP：服务启动/端口/args/fresh/ready/effects/两轮记录/staging、curl inputs、traps/flow 与测试。
+- **gate: review held-out differences and aggregate preflight**：gate：held-out explored/perturbed/known-diff 接受、preflight 聚合/早退回执、全 verdict/JSON/JUnit 与测试。
+- **obligations: close fallbacks run/report parity and add ledger**：obligations：fallback journal/truncated/UTF-8/锁/原子输入/报告文本、PARITY-LEDGER 与测试。
+- **frontdoor: close final library and serve gaps**：frontdoor：library gate/skip-gate/unsupported shadow/lift 校验、StartServer wired routes、CLI --check 与测试。
+- **android: harden recorder output and exercise real JVM paths**：Android：generated Recorder JSON 容器/异常转义、JNI/Java/Kotlin host 端到端、编码与 CLASSPATH 测试。
+- **feat(profile): measure Python waits and child-process sites**：profile Python：sleep/lock/blocked read、child-process wait graph、Pool 不确定性、profile_separately 与测试。
+- **mcp: close upstream v6.3.0 schema and delegation gaps**：MCP：补齐 38 共享工具 schema/参数/委派、options/verdict 结果与测试。
 - **test: keep Swift sample workload visible**：smoke Swift profile 样例外循环增至 1000，避免 sample 附加前进程结束导致间歇性失败。
 - **fix: align held-out default fixtures and smoke command**：生成端口 smoke gate 显式关闭 held-out；负向 held-out 夹具按新默认加 --held-out-cases 0，并将全 skipped 视为上游 skip。
 - **fix: reject fractional truncate limits in strings-py port**：strings-py 的 truncate 对非整数 limit 返回 Python slice TypeError，新增 math 判断与 held-out fixture 修正。
