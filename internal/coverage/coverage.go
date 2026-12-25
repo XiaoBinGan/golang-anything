@@ -33,6 +33,9 @@ type Report struct {
 	Lines     Line       `json:"lines"`
 	Functions []Function `json:"functions"`
 	Intervals []Interval `json:"intervals,omitempty"`
+	// InputAudit is the recorded-input shape/range audit. It is additive: callers that only
+	// need the original line and case summary keep the Lines, Functions and Intervals fields.
+	InputAudit *AuditReport `json:"input_audit,omitempty"`
 }
 
 // Validate checks that a recorded line report is internally consistent. A percent
@@ -74,13 +77,15 @@ func load(crateDir string) (Report, error) {
 	} else if !os.IsNotExist(err) {
 		return r, err
 	}
-	list, err := cases.Read(filepath.Join(crateDir, "cases.jsonl"))
+	list, err := cases.ReadRecorded(crateDir)
 	if err != nil {
 		return r, err
 	}
 	counts := map[string]int{}
-	for _, c := range list {
-		counts[c.Fn]++
+	for _, raw := range list {
+		if fn, ok := map[string]any(raw)["fn"].(string); ok {
+			counts[fn]++
+		}
 	}
 	for name, n := range counts {
 		r.Functions = append(r.Functions, Function{Name: name, Cases: n})

@@ -20,7 +20,28 @@ func copyDiffTimeoutCrate(t *testing.T, looping bool) string {
 	if err := os.MkdirAll(filepath.Join(repo, "testdata", "sample", "src"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(crate, os.DirFS(filepath.Join("testdata", "sample", "port-rs"))); err != nil {
+	src := filepath.Join("testdata", "sample", "port-rs")
+	if err := filepath.WalkDir(src, func(path string, info os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(crate, rel)
+		if info.IsDir() {
+			if info.Name() == ".golang-anything" || info.Name() == "work" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(dst, 0o755)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, raw, 0o644)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	unit, err := os.ReadFile(filepath.Join("testdata", "sample", "src", "text.ts"))

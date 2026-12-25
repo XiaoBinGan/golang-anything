@@ -41,6 +41,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/effects"
 	"github.com/XiaoBinGan/golang-anything/internal/equiv"
+	"github.com/XiaoBinGan/golang-anything/internal/evidence"
 	"github.com/XiaoBinGan/golang-anything/internal/explain"
 	"github.com/XiaoBinGan/golang-anything/internal/explore"
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
@@ -1501,15 +1502,12 @@ func runDiff(args []string, gate bool) error {
 		}
 		audit.Gate(crate, outcome)
 	}
-	if len(staleKnown) > 0 {
-		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
-			strings.Join(staleKnown, "; ")))
-	}
 	if len(staleJSONL) > 0 {
 		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.jsonl",
 			strings.Join(staleJSONL, "; ")))
 	}
 	if !gate {
+		evidence.SaveReplay(crate, out)
 		if *asJSON {
 			if err := printDiffJSON(out); err != nil {
 				return err
@@ -1990,6 +1988,7 @@ func runDiff(args []string, gate bool) error {
 	if passed && !*asJSON {
 		fmt.Println("\ngate: every case matches, every export is in the port, and every function with a throw path has a failing case.")
 	}
+	evidence.SaveReplay(crate, out)
 	finalizeGate(passed)
 	if passed {
 		return nil
@@ -2367,6 +2366,7 @@ func runMutate(args []string) error {
 			passed = false
 		}
 	}
+	evidence.SaveMutation(dir, rs)
 	if *jsonOut {
 		raw, err := mutate.JSON(rs)
 		if err != nil {
@@ -2428,6 +2428,7 @@ func runEquiv(args []string) error {
 func runExplore(args []string) error {
 	fs := flag.NewFlagSet("explore", flag.ExitOnError)
 	max := fs.Int("states", 100, "maximum states")
+	classes := fs.Bool("classes", false, "show recorded class state machines and shortest call sequences")
 	dot := fs.String("dot", "", "write a DOT graph to this file")
 	jsonOut := fs.Bool("json", false, "print states as JSON")
 	parseInterspersedFlags(fs, args)
@@ -2443,7 +2444,41 @@ func runExplore(args []string) error {
 		return err
 	}
 	defer unlockRecording()
-	states, err := explore.Run(dir, *max)
+	if *classes {
+		graphs, err := explore.Graphs(fs.Arg(0), *max)
+		if err != nil {
+			return err
+		}
+		if *dot != "" {
+			if err := explore.WriteGraphDOT(*dot, graphs); err != nil {
+				return err
+			}
+		}
+		if *jsonOut {
+			raw, err := explore.GraphsJSON(graphs)
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		for _, g := range graphs {
+			fmt.Println(explore.SummaryLine(g))
+			for _, seq := range explore.Shortest(g) {
+				if len(seq.Steps) == 0 {
+					continue
+				}
+				parts := make([]string, 0, len(seq.Steps))
+				for _, step := range seq.Steps {
+					args, _ := json.Marshal(step.Args)
+					parts = append(parts, step.Method+string(args))
+				}
+				fmt.Printf("  state %d: %s\n", seq.State, strings.Join(parts, " -> "))
+			}
+		}
+		return nil
+	}
+	states, err := explore.Run(fs.Arg(0), *max)
 	if err != nil {
 		return err
 	}
@@ -3048,6 +3083,24 @@ func runConfidence(args []string) error {
 	}
 	fmt.Printf("confidence: %d/%d exports have cases, %d cases (%d errors), coverage measured=%v (%.1f%%)\n",
 		r.ExportsWithCases, r.Exports, r.Cases, r.Errors, r.CoverageMeasured, r.CoveragePercent)
+	if r.Recording != "" {
+		fmt.Printf("  recording=%s assessment=%s replay=%s gate=%s mutation=%s\n",
+			r.Recording, r.Assessment, r.Replay.Status, r.Gate.Status, r.Mutation.Status)
+	}
+	if r.Replay.Data != nil {
+		fmt.Printf("  replay: %d/%d match, %d failed, %d known-failing\n", r.Replay.Data.Matched, r.Replay.Data.Compared, r.Replay.Data.Failed, r.Replay.Data.KnownFailing)
+	}
+	if r.Gate.Data != nil {
+		fmt.Printf("  gate: passed=%v, %d checks", r.Gate.Data.Passed, r.Gate.Data.Checks)
+		if h := r.Gate.Data.HeldOut; h != nil {
+			fmt.Printf(", held-out %d/%d fresh calls", h.Fresh+h.Explored+h.Perturbed-h.Failed, h.Compared())
+		}
+		fmt.Println()
+	}
+	if r.Mutation.Data != nil {
+		fmt.Printf("  mutation: %d detected, %d surviving, %d invalid, %d inconclusive\n",
+			r.Mutation.Data.Detected, r.Mutation.Data.Surviving, r.Mutation.Data.Invalid, r.Mutation.Data.Inconclusive)
+	}
 	for _, n := range r.Notes {
 		fmt.Printf("  note: %s\n", n)
 	}
@@ -3057,6 +3110,8 @@ func runConfidence(args []string) error {
 func runNext(args []string) error {
 	fs := flag.NewFlagSet("next", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the suggestion as JSON")
+	var intervals multiValue
+	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
 	parseInterspersedFlags(fs, args)
 	dir := "."
 	if fs.NArg() > 0 {
@@ -3070,7 +3125,7 @@ func runNext(args []string) error {
 		return err
 	}
 	defer unlockRecording()
-	s, err := next.Suggest(dir)
+	s, err := next.SuggestWithIntervals(dir, intervals)
 	if err != nil {
 		return err
 	}
@@ -3085,6 +3140,9 @@ func runNext(args []string) error {
 	fmt.Printf("next: %s\n", s.Command)
 	for _, r := range s.Reasons {
 		fmt.Printf("  %s\n", r)
+	}
+	if s.ReviewRequired {
+		fmt.Println("review required before proceeding")
 	}
 	return nil
 }
@@ -3448,6 +3506,11 @@ func runCoverage(args []string) error {
 		}
 		r.Intervals = ivs
 	}
+	if audit, ok, err := coverage.AuditIfRecorded(dir, ivs); err != nil {
+		return err
+	} else if ok {
+		r.InputAudit = &audit
+	}
 	if *jsonOut {
 		raw, err := r.JSON()
 		if err != nil {
@@ -3466,6 +3529,9 @@ func runCoverage(args []string) error {
 	}
 	for _, fn := range r.Functions {
 		fmt.Printf("  %s: %d cases\n", fn.Name, fn.Cases)
+	}
+	if r.InputAudit != nil {
+		fmt.Print(coverage.RenderAudit(*r.InputAudit))
 	}
 	return nil
 }

@@ -2,13 +2,10 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -19,6 +16,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
+	"github.com/XiaoBinGan/golang-anything/internal/evidence"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
 )
 
@@ -253,64 +251,7 @@ func saveBenchResults(crateDir string, stamp state.Stamp, rows []bench.Row) erro
 // portVersion stamps the Go port's content before a bench run. It covers hand-written Go source
 // plus the module files, and leaves out tests and generated bridge/driver files. Any change makes
 // an earlier bench stale, so gate asks for another bench instead of comparing different code.
-func portVersion(crateDir string) string {
-	type source struct {
-		rel  string
-		data []byte
-	}
-	var files []source
-	hasPort := false
-	_ = filepath.WalkDir(crateDir, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		if entry.IsDir() {
-			if path == crateDir {
-				return nil
-			}
-			name := entry.Name()
-			if strings.HasPrefix(name, ".") || name == "work" || name == "vendor" || name == "testdata" || name == "cmd" {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(crateDir, path)
-		if err != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "go.mod" || rel == "go.sum" {
-			if data, err := os.ReadFile(path); err == nil {
-				files = append(files, source{rel: rel, data: data})
-			}
-			return nil
-		}
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
-			rel == "answer.go" || rel == "wire.go" || rel == "wasm_support.go" {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		hasPort = true
-		files = append(files, source{rel: rel, data: data})
-		return nil
-	})
-	if !hasPort {
-		return ""
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
-	digest := sha256.New()
-	for _, file := range files {
-		digest.Write([]byte(file.rel))
-		digest.Write([]byte{0})
-		digest.Write(file.data)
-		digest.Write([]byte{0})
-	}
-	return hex.EncodeToString(digest.Sum(nil))
-}
+func portVersion(crateDir string) string { return evidence.PortVersion(crateDir) }
 
 // loadSavedGateBench reads the last bench for the budgets check. A missing file is no bench; an
 // unreadable, non-UTF-8 or malformed file is an error, because treating it as absent would let a

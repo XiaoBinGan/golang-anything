@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/evidence"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
@@ -138,6 +142,13 @@ func saveLastGateOutcome(crateDir string, outcome audit.GateOutcome, progress ..
 		p = progress[0]
 	}
 	result := lastGateResultFor(crateDir, outcome, p)
+	if result.GateInputID == "" {
+		if _, statErr := os.Stat(filepath.Join(crateDir, "golang-anything.json")); statErr == nil {
+			if id, err := evidence.InputID(crateDir); err == nil {
+				result.GateInputID = id
+			}
+		}
+	}
 	// Upstream saves the outcome even when the write fails; state.Save reports that failure as a
 	// warning without turning the verdict already reached into a different result.
 	state.Save(crateDir, state.LastGate, result)

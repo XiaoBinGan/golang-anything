@@ -29,15 +29,15 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything docs brief <crate>                    one-screen brief: exports, recording, last diff
   golang-anything docs explain [topic] [language]      docs topic; types/status take a language
   golang-anything docs explain rust [code-or-topic] [--domain D]  offline Rust migration and caller checks
-  golang-anything next [--json] [crate]                 suggest the next migration step
-  golang-anything confidence [--json] [crate]           summarize recorded evidence coverage
+  golang-anything next [--json] [--interval SPEC] [crate] suggest the next migration step
+  golang-anything confidence [--json] [crate]           summarize recorded evidence and replay/gate/mutation chains
   golang-anything new <dir> [--name NAME] [--json]      create a Go app skeleton with spec/
   golang-anything worth-it <repo> [--target N] -- <workload>  profile and recommend a portable hot unit
   golang-anything obligations [--json] [--write FILE] [repo]  list source exports as obligations
   golang-anything spec approve|check [dir] [--case NAME]      approve/check spec cases
   golang-anything selftest [--json]                      run built-in evidence self checks
   golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]  read a saved JSON result
-  golang-anything explore [--states N] [--dot FILE] [--json] [crate]  summarize distinct recorded states
+  golang-anything explore [--states N] [--classes] [--dot FILE] [--json] [crate]  summarize distinct recorded states
   golang-anything equiv [crate] --reference FILE [--json]  compare current and reference ports on cases
   golang-anything mutate [crate] [--limit N] [--variant FILE] [--json]  mutate port.go and check cases kill it
   golang-anything map      [root] [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
