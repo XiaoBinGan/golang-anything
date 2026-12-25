@@ -1185,7 +1185,7 @@ expect_ok "the clean sample crate gates after removing the syscall cheat" $?
 #     skipped, and gate must not report 0/0 as a clean held-out proof.
 GOLANG_ANYTHING_FUZZ_BUDGET_MS=-1 "$GO" gate --heldout 5 testdata/sample/port-rs >${NEG}/negative-heldout-skip.err 2>&1
 expect_ok "gate --heldout skips a run where every fresh call was skipped" $?
-grep -q 'no fresh call was compared' ${NEG}/negative-heldout-skip.err ||
+grep -q 'no fresh, explored or perturbed input received answers on both sides' ${NEG}/negative-heldout-skip.err ||
   { printf 'FAIL  held-out failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-heldout-skip.err)"; failures=$((failures + 1)); }
 
 # 66. generated files are template-checked before cheat guard: answer.go/wire.go/wasm_support.go edits
@@ -1794,7 +1794,7 @@ grep -q 'reference port differs' "$NEG/qa-equiv-diff.err" ||
 
 # 100. mutate: a missing --variant file and a folder without port.go are errors.
 "$GO" mutate --limit 1 "$crate" >/dev/null 2>&1
-expect_ok "guard: mutate runs one variant" $?
+expect_fail "guard: mutate reports a surviving variant" $?
 "$GO" mutate --variant "$NEG/qa-missing-variant.go" "$crate" >"$NEG/qa-mutate-variant.err" 2>&1
 expect_fail "mutate rejects a missing --variant file" $?
 "$GO" mutate "$NEG/qa-no-crate" >"$NEG/qa-mutate-crate.err" 2>&1
