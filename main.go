@@ -92,6 +92,103 @@ func sizeText(n int64) string {
 
 func main() { realMain() }
 
+// errVerdictFailed is a command that ran to completion and reported a failing verdict, such as
+// `diff` when a case differs or `mutate` when a change survives. Upstream prints the report and
+// exits 1 without an extra error line; `gate` keeps its error return so callers can read why.
+var errVerdictFailed = errors.New("verdict failed")
+
+// usageError is a bad combination or value of flags. clap reports those on stderr with exit 2;
+// ordinary runtime errors keep their existing exit status so command verdicts stay chained.
+type usageError struct{ error }
+
+func usageErrorf(format string, args ...any) error {
+	return usageError{fmt.Errorf(format, args...)}
+}
+
+// commandHelp extracts the usage lines for one command from the single help constant. The CLI has
+// one help text, not a second set of per-command strings that could drift from it.
+func commandHelp(command string) string {
+	prefix := "  golang-anything " + command
+	var lines []string
+	for _, line := range strings.Split(usage.Text, "\n") {
+		if line == prefix || strings.HasPrefix(line, prefix+" ") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return usage.Text
+	}
+	// Upstream clap prints a command's usage on stdout and exits 0. The global list remains the
+	// source of truth, so this is the same text a person sees in `--help`.
+	return "Usage:\n" + strings.Join(lines, "\n") + "\n\nRun `golang-anything --help` for every command and `golang-anything <command> --help` for its flags.\n"
+}
+
+// knownCommands are the entries the dispatcher below serves. Only these answer command help;
+// `nonsense --help` is still an unknown subcommand, as it is in clap.
+var knownCommands = map[string]bool{
+	"analyze": true, "record": true, "scaffold": true, "synth": true, "diff": true, "gate": true,
+	"build": true, "bridge": true, "bench": true, "cases": true, "projects": true, "coverage": true,
+	"log": true, "rules": true, "contract": true, "docs": true, "next": true, "confidence": true,
+	"new": true, "worth-it": true, "obligations": true, "spec": true, "selftest": true, "result": true,
+	"explore": true, "equiv": true, "mutate": true, "map": true, "clean": true, "doctor": true,
+	"fast": true, "wasm": true, "check": true, "promote": true, "enable": true, "disable": true,
+	"shadow": true, "shadow-report": true, "fuzz": true, "refresh": true, "report": true,
+	"package": true, "app": true, "front-door": true, "profile": true, "go": true, "mcp": true,
+	"setup": true,
+}
+
+var knownAppCommands = map[string]bool{
+	"record": true, "replay": true, "capture": true, "inspect": true, "shadow-replay": true,
+	"client-check": true, "shadow": true, "front-door": true, "wire": true, "lift": true, "drift": true,
+}
+
+// requestedCommandHelp recognizes `cmd --help`, `cmd -h`, `help cmd`, and `app sub --help`.
+// A --help after the standalone -- separator belongs to a workload, not to this tool.
+func requestedCommandHelp(args []string) (string, bool) {
+	if len(args) == 0 {
+		return "", false
+	}
+	if args[0] == "help" {
+		if len(args) == 1 {
+			return usage.Text, true
+		}
+		name := args[1]
+		if !knownCommands[name] {
+			return "", false
+		}
+		if name == "app" && len(args) > 2 && knownAppCommands[args[2]] {
+			name += " " + args[2]
+		}
+		return commandHelp(name), true
+	}
+	name := args[0]
+	if !knownCommands[name] {
+		return "", false
+	}
+	// These commands print their own, richer help (topic list, agent list, per-subcommand flags)
+	// on stdout. Leave that path alone; the global usage is still their fallback for `help <cmd>`.
+	if name == "docs" || name == "setup" || name == "front-door" {
+		return "", false
+	}
+	start := 1
+	if name == "app" && len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+		if !knownAppCommands[args[1]] {
+			return "", false
+		}
+		name += " " + args[1]
+		start = 2
+	}
+	for _, arg := range args[start:] {
+		if arg == "--" {
+			break
+		}
+		if arg == "-h" || arg == "--help" {
+			return commandHelp(name), true
+		}
+	}
+	return "", false
+}
+
 // realMain is the dispatch, split out so a test can call it with arguments of its own.
 func realMain() {
 	// A cgo build of this tool answers parse requests itself: that is what makes the fast build's
@@ -107,13 +204,17 @@ func realMain() {
 	// A tool that cannot say what version it is makes every bug report a guess. `--version` and
 	// `version` both answer, and neither needs the parser.
 	switch os.Args[1] {
-	case "--version", "-version", "version":
+	case "--version", "-V", "-version", "version":
 		fmt.Println(version.String())
 		return
-	case "--help", "-h", "help":
+	case "--help", "-h":
 		// WriteString, not Fprint: the fmt printer lazily builds its own state on first use, and that
 		// one-time cost (tens of microseconds) is most of what --help spends inside main.
 		os.Stdout.WriteString(usage.Text)
+		return
+	}
+	if text, ok := requestedCommandHelp(os.Args[1:]); ok {
+		os.Stdout.WriteString(text)
 		return
 	}
 	var err error
@@ -218,13 +319,20 @@ func realMain() {
 		os.Stdout.WriteString(usage.Text)
 		return
 	default:
-		err = fmt.Errorf("unknown command %q\n\n%s", os.Args[1], usage.Text)
+		// clap reports an unknown subcommand as a usage error, on stderr, with exit status 2.
+		fmt.Fprintf(os.Stderr, "error: unrecognized subcommand %q\n\n%s", os.Args[1], usage.Text)
+		os.Exit(2)
 	}
 	if err != nil {
 		// app capture reports incomplete captures through its exit status, after printing the
 		// outcome. Keep that failure silent instead of adding a second error line.
-		if errors.Is(err, errIncompleteCapture) {
+		if errors.Is(err, errIncompleteCapture) || errors.Is(err, errVerdictFailed) {
 			os.Exit(1)
+		}
+		var usage usageError
+		if errors.As(err, &usage) {
+			fmt.Fprintln(os.Stderr, "golang-anything:", usage.Error())
+			os.Exit(2)
 		}
 		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
@@ -232,7 +340,7 @@ func realMain() {
 			fmt.Fprintf(os.Stderr, "golang-anything: %v\n", err)
 			// No invented command line here: `record --only <crate>` would look like advice and be wrong (it also needs --unit). The flag, the command and where to read the rest is enough.
 			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go before the paths — see `golang-anything %s --help`\n", bad, os.Args[1])
-			os.Exit(1)
+			os.Exit(2)
 		}
 		fmt.Fprintln(os.Stderr, "golang-anything:", err)
 		os.Exit(1)
@@ -338,14 +446,28 @@ func runAnalyze(args []string) error {
 	wholeApp := fs.Bool("whole-app", false, "also plan entry points, port pieces and decisions for the whole app")
 	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("analyze takes one repository root")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("analyze takes at most one repository root")
+	}
+	detailSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "detail" {
+			detailSet = true
+		}
+	})
+	// Upstream's --detail requires --json: a summary of a Markdown plan would be meaningless.
+	if detailSet && !*asJSON {
+		return usageErrorf("analyze: --detail requires --json")
 	}
 	detail, err := delivery.ParseDetail(*detailText)
 	if err != nil {
 		return err
 	}
-	rep, err := analyze.Run(fs.Arg(0))
+	root := "."
+	if fs.NArg() == 1 {
+		root = fs.Arg(0)
+	}
+	rep, err := analyze.Run(root)
 	if err != nil {
 		return err
 	}
@@ -353,7 +475,7 @@ func runAnalyze(args []string) error {
 		fmt.Fprintln(os.Stderr, "warning: "+warning)
 	}
 	if *wholeApp {
-		rep.WholeApp = analyze.PlanWholeApp(fs.Arg(0), rep)
+		rep.WholeApp = analyze.PlanWholeApp(root, rep)
 	}
 	var buf bytes.Buffer
 	if *asJSON {
@@ -881,6 +1003,7 @@ func runDiff(args []string, gate bool) error {
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	floatTolerance := fs.Float64("float-tolerance", 0, "upstream alias for --tolerance")
 	shown := fs.Int("shown", 20, "mismatches to print")
+	all := fs.Bool("all", false, "list every mismatch, not only the first 20")
 	asJSON := fs.Bool("json", false, "print the outcome as JSON")
 	messages := fs.Bool("messages", false, "compare full error messages, not just the error class")
 	writeKnown := fs.Bool("write-known-failures", false, "replace known-failures.txt with every case that fails now")
@@ -991,7 +1114,10 @@ func runDiff(args []string, gate bool) error {
 		return fmt.Errorf("gate: --heldout-seed needs a seed of 0 or more")
 	}
 	if gate && *jsonEvents && *asJSON {
-		return fmt.Errorf("gate: --json and --json-events cannot be combined")
+		return usageErrorf("gate: --json and --json-events cannot be combined")
+	}
+	if gate && *jsonEvents && *historyOut {
+		return usageErrorf("gate: --history and --json-events cannot be combined")
 	}
 	if gate && *heldout == 0 && (visited["heldout-seed"] || visited["held-out-seed"]) {
 		return fmt.Errorf("gate: --heldout-seed replays held-out inputs, and a zero held-out count turns them off: drop one")
@@ -1030,8 +1156,8 @@ func runDiff(args []string, gate bool) error {
 		_, err = os.Stdout.Write(xmlReport)
 		return err
 	}
-	if fs.NArg() > 1 || (fs.NArg() == 0 && !gate) {
-		return fmt.Errorf("%s takes one crate folder", name)
+	if fs.NArg() > 1 {
+		return fmt.Errorf("%s takes at most one crate folder", name)
 	}
 	crate := "."
 	if fs.NArg() == 1 {
@@ -1090,7 +1216,7 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	runShown := *shown
-	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown {
+	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown || *all {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs, or to save a complete JUnit source
 	}
 	if *profile == "host" {
@@ -1367,7 +1493,14 @@ func runDiff(args []string, gate bool) error {
 	}
 	if !gate {
 		if *asJSON {
-			return printDiffJSON(out)
+			if err := printDiffJSON(out); err != nil {
+				return err
+			}
+		}
+		// Upstream prints the diff and exits 1 when a case differs; it does not add an error
+		// line for a verdict a person already sees in the report.
+		if !out.Passed() {
+			return errVerdictFailed
 		}
 		return nil
 	}
@@ -1935,10 +2068,13 @@ func runBuild(args []string) error {
 	ndk := fs.String("ndk", "", "Android NDK root")
 	jniLibs := fs.String("jni-libs", "", "Android JNI library output directory")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("build takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("build takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	if *profile != "host" && *profile != "android" {
 		return fmt.Errorf("build: unknown --profile %q (host or android)", *profile)
 	}
@@ -2096,10 +2232,13 @@ func runBench(args []string) error {
 		}
 		return nil
 	}
-	if fs.NArg() != 1 {
-		return fmt.Errorf("bench takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("bench takes at most one crate folder")
 	}
-	crateDir := fs.Arg(0)
+	crateDir := "."
+	if fs.NArg() == 1 {
+		crateDir = fs.Arg(0)
+	}
 	// A bench reads the recording and the port several times; a fuzz round's
 	// temporary cases would make the timing report describe inputs that are not
 	// in the recording. Hold the lock and recover a killed round first.
@@ -2140,8 +2279,12 @@ func runMap(args []string) error {
 	check := fs.Bool("check", false, "fail if PORT-MAP.md differs from the generated document")
 	plan := fs.Bool("plan", false, "render lifecycle stages, next steps and progress from saved receipts")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("map takes one repository root")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("map takes at most one repository root")
+	}
+	root := "."
+	if fs.NArg() == 1 {
+		root = fs.Arg(0)
 	}
 	if *dry && *check {
 		return fmt.Errorf("map: --dry-run and --check cannot be combined")
@@ -2149,9 +2292,9 @@ func runMap(args []string) error {
 	var text string
 	var err error
 	if *plan {
-		text, err = mapdoc.RenderPlan(fs.Arg(0))
+		text, err = mapdoc.RenderPlan(root)
 	} else {
-		text, err = mapdoc.Render(fs.Arg(0))
+		text, err = mapdoc.Render(root)
 	}
 	if err != nil {
 		return err
@@ -2163,7 +2306,7 @@ func runMap(args []string) error {
 		return nil
 	}
 	if *check {
-		existing, err := os.ReadFile(filepath.Join(fs.Arg(0), "PORT-MAP.md"))
+		existing, err := os.ReadFile(filepath.Join(root, "PORT-MAP.md"))
 		if err != nil {
 			return fmt.Errorf("map --check: %w", err)
 		}
@@ -2173,7 +2316,7 @@ func runMap(args []string) error {
 		fmt.Println("PORT-MAP.md is current.")
 		return nil
 	}
-	if err := mapdoc.Write(fs.Arg(0), text); err != nil {
+	if err := mapdoc.Write(root, text); err != nil {
 		return err
 	}
 	fmt.Print(text)
@@ -2189,12 +2332,22 @@ func runMutate(args []string) error {
 	fs.Var(&variants, "variant", "whole port.go variant (repeatable)")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("mutate takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("mutate takes at most one crate folder")
 	}
-	rs, err := mutate.Run(fs.Arg(0), *limit, variants)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	rs, err := mutate.Run(dir, *limit, variants)
 	if err != nil {
 		return err
+	}
+	passed := true
+	for _, r := range rs {
+		if !r.Killed {
+			passed = false
+		}
 	}
 	if *jsonOut {
 		raw, err := mutate.JSON(rs)
@@ -2202,6 +2355,9 @@ func runMutate(args []string) error {
 			return err
 		}
 		fmt.Println(string(raw))
+		if !passed {
+			return errVerdictFailed
+		}
 		return nil
 	}
 	for _, r := range rs {
@@ -2214,6 +2370,9 @@ func runMutate(args []string) error {
 		}
 		fmt.Printf("%s\t%s\tmismatches=%d\n", r.Variant, state, r.Mismatches)
 	}
+	if !passed {
+		return errVerdictFailed
+	}
 	return nil
 }
 
@@ -2222,10 +2381,14 @@ func runEquiv(args []string) error {
 	reference := fs.String("reference", "", "reference port.go")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("equiv takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("equiv takes at most one crate folder")
 	}
-	r, err := equiv.Run(fs.Arg(0), *reference)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	r, err := equiv.Run(dir, *reference)
 	if err != nil {
 		return err
 	}
@@ -2250,15 +2413,19 @@ func runExplore(args []string) error {
 	dot := fs.String("dot", "", "write a DOT graph to this file")
 	jsonOut := fs.Bool("json", false, "print states as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("explore takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("explore takes at most one crate folder")
 	}
-	unlockRecording, err := restore.TakeRecovered(fs.Arg(0))
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	unlockRecording, err := restore.TakeRecovered(dir)
 	if err != nil {
 		return err
 	}
 	defer unlockRecording()
-	states, err := explore.Run(fs.Arg(0), *max)
+	states, err := explore.Run(dir, *max)
 	if err != nil {
 		return err
 	}
@@ -3198,10 +3365,14 @@ func runLog(args []string) error {
 	fs := flag.NewFlagSet("log", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print entries as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("log takes one repository root or crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("log takes at most one repository root or crate folder")
 	}
-	entries, err := audit.Read(fs.Arg(0))
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	entries, err := audit.Read(dir)
 	if err != nil {
 		return err
 	}
@@ -3235,15 +3406,18 @@ func runCoverage(args []string) error {
 	var intervals multiValue
 	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("coverage takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("coverage takes at most one crate folder")
 	}
-	unlockRecording, err := restore.TakeRecovered(fs.Arg(0))
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
+	unlockRecording, err := restore.TakeRecovered(dir)
 	if err != nil {
 		return err
 	}
 	defer unlockRecording()
-	dir := fs.Arg(0)
 	r, err := coverage.Load(dir)
 	if err != nil {
 		return err
@@ -3422,10 +3596,13 @@ func runClean(args []string) error {
 	dry := fs.Bool("dry-run", false, "only say what would go")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("clean takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("clean takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	var total int64
 	removed := 0
 	var items []string
@@ -4183,10 +4360,13 @@ func runEnable(args []string) error {
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("enable takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("enable takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	// Switching on replays the recording and edits the original. Hold the
 	// recording lock across that work, and recover a fuzz round that was killed.
 	unlockRecording, err := restore.TakeRecovered(dir)
@@ -4264,10 +4444,13 @@ func runDisable(args []string) error {
 	fs := flag.NewFlagSet("disable", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("disable takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("disable takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	m, err := readManifest(dir)
 	if err != nil {
 		return err
@@ -4302,10 +4485,13 @@ func runDisable(args []string) error {
 func runShadow(args []string, reportOnly bool) error {
 	fs := flag.NewFlagSet("shadow", flag.ExitOnError)
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("shadow takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("shadow takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	if reportOnly {
 		rep, err := shadow.ReadReport(dir)
 		if err != nil {
@@ -4348,15 +4534,15 @@ func runFuzz(args []string) error {
 	if *cases > 0 {
 		*count = *cases
 	}
-	if fs.NArg() != 1 {
-		// Go's flag package stops at the first non-flag, so `fuzz <crate> -count 40` leaves the flag in the arguments and reads as two of them. Say which order works.
-		if fs.NArg() > 1 {
-			return fmt.Errorf("fuzz takes one crate folder, and its flags come before it: `fuzz -count 40 <crate>` (got %d argument(s): %s)", fs.NArg(), strings.Join(fs.Args(), " "))
-		}
-		return fmt.Errorf("fuzz takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("fuzz takes at most one crate folder: `fuzz -count 40 <crate>` (got %d argument(s): %s)", fs.NArg(), strings.Join(fs.Args(), " "))
+	}
+	crateDir := "."
+	if fs.NArg() == 1 {
+		crateDir = fs.Arg(0)
 	}
 	res, err := fuzz.Run(fuzz.Options{
-		CrateDir: fs.Arg(0), Count: *count, Seed: *seed, TimeBudget: budget, Keep: *keep, Tolerance: *tolerance,
+		CrateDir: crateDir, Count: *count, Seed: *seed, TimeBudget: budget, Keep: *keep, Tolerance: *tolerance,
 		Generator: strings.Fields(*generator), Journal: *journal,
 	})
 	if err != nil {
@@ -4447,10 +4633,13 @@ func fuzzNoComparisonError(res fuzz.Result) error {
 func runRefresh(args []string) error {
 	fs := flag.NewFlagSet("refresh", flag.ExitOnError)
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("refresh takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("refresh takes at most one crate folder")
 	}
-	dir := fs.Arg(0)
+	dir := "."
+	if fs.NArg() == 1 {
+		dir = fs.Arg(0)
+	}
 	m, err := readManifest(dir)
 	if err != nil {
 		return err
@@ -4519,15 +4708,19 @@ func runReport(args []string) error {
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
 	jsonOut := fs.Bool("json", false, "print the report card as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("report takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("report takes at most one crate folder")
+	}
+	crateDir := "."
+	if fs.NArg() == 1 {
+		crateDir = fs.Arg(0)
 	}
 	outDir := *out
 	if outDir == "" {
 		outDir = *shortOut
 	}
 	card, err := report.Run(report.Options{
-		CrateDir: fs.Arg(0), Out: outDir, MinMS: *minMS, SkipBench: *skip,
+		CrateDir: crateDir, Out: outDir, MinMS: *minMS, SkipBench: *skip,
 	})
 	if err != nil {
 		return err
@@ -4557,15 +4750,19 @@ func runPackage(args []string) error {
 	dryRun := fs.Bool("dry-run", false, "list files that would be written without touching disk")
 	jsonOut := fs.Bool("json", false, "print the package outcome as JSON")
 	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("package takes one crate folder")
+	if fs.NArg() > 1 {
+		return fmt.Errorf("package takes at most one crate folder")
+	}
+	crateDir := "."
+	if fs.NArg() == 1 {
+		crateDir = fs.Arg(0)
 	}
 	outDir := *out
 	if outDir == "" {
 		outDir = *short
 	}
 	res, err := pkg.Run(pkg.Options{
-		CrateDir: fs.Arg(0), Out: outDir, Name: *name, Version: *version,
+		CrateDir: crateDir, Out: outDir, Name: *name, Version: *version,
 		Shape: *shape, Original: *original, DryRun: *dryRun,
 	})
 	if err != nil {
@@ -4702,8 +4899,12 @@ func runAppRecord(args []string) error {
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
 	}
-	if len(pos) != 1 {
-		return fmt.Errorf("app record takes one repository root")
+	if len(pos) > 1 {
+		return fmt.Errorf("app record takes at most one repository root")
+	}
+	repo := "."
+	if len(pos) == 1 {
+		repo = pos[0]
 	}
 	if appFlagWasSet(fs, "timeout") && timeout == 0 {
 		return fmt.Errorf("app record: --timeout must be at least 1 second")
@@ -4718,7 +4919,7 @@ func runAppRecord(args []string) error {
 	if appFlagWasSet(fs, "db-dump") {
 		dumpArg = dbDump
 	}
-	effectConfig, err := effects.FromArgsWithResponses([]string(effectKinds), []string(effectEnv), []string(effectResponses), pos[0], resetArg, dumpArg)
+	effectConfig, err := effects.FromArgsWithResponses([]string(effectKinds), []string(effectEnv), []string(effectResponses), repo, resetArg, dumpArg)
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
 	}
@@ -4758,7 +4959,7 @@ func runAppRecord(args []string) error {
 		}
 	}
 	res, err := app.Record(app.Options{
-		Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
+		Repo: repo, Command: *command, Args: argv, Inputs: *inputs,
 		Runs: *runs, Timeout: timeout, Effects: effectConfig, HTTP: httpFlags,
 	})
 	if err != nil {
@@ -4810,8 +5011,12 @@ func runAppReplay(args []string) error {
 	if err != nil {
 		return fmt.Errorf("app replay: %w", err)
 	}
-	if len(pos) != 1 {
-		return fmt.Errorf("app replay takes one repository root")
+	if len(pos) > 1 {
+		return fmt.Errorf("app replay takes at most one repository root")
+	}
+	repo := "."
+	if len(pos) == 1 {
+		repo = pos[0]
 	}
 	if *command != "" && *build != "" {
 		return fmt.Errorf("app replay accepts --command or --build, not both")
@@ -4819,11 +5024,11 @@ func runAppReplay(args []string) error {
 	if *port < 0 || *port > 65535 {
 		return fmt.Errorf("app replay: --port must be between 1 and 65535 (0 picks a free port)")
 	}
-	if isLibraryReplayRepo(pos[0]) {
+	if isLibraryReplayRepo(repo) {
 		if appFlagWasSet(fs, "timeout") && timeout < time.Second {
 			return fmt.Errorf("app replay: --timeout must be at least 1 second")
 		}
-		state, err := frontdoor.LoadState(pos[0])
+		state, err := frontdoor.LoadState(repo)
 		if err != nil {
 			return err
 		}
@@ -4843,7 +5048,7 @@ func runAppReplay(args []string) error {
 		if appFlagWasSet(fs, "args") || *prefix != "" {
 			return fmt.Errorf("app replay: --args applies to recorded CLI cases, not library units")
 		}
-		res, err := frontdoor.ReplayLibrary(pos[0], frontdoor.LibraryReplayOptions{Unit: *caseName})
+		res, err := frontdoor.ReplayLibrary(repo, frontdoor.LibraryReplayOptions{Unit: *caseName})
 		if err != nil {
 			return err
 		}
@@ -4859,7 +5064,7 @@ func runAppReplay(args []string) error {
 		}
 		return nil
 	}
-	if isHTTPReplayRepo(pos[0]) {
+	if isHTTPReplayRepo(repo) {
 		if *prefix != "" {
 			return fmt.Errorf("app replay: --args applies to recorded CLI cases, not HTTP captures")
 		}
@@ -4867,7 +5072,7 @@ func runAppReplay(args []string) error {
 		if b == "" {
 			b = *command
 		}
-		res, err := app.ReplayHTTP(pos[0], app.HTTPReplayOptions{
+		res, err := app.ReplayHTTP(repo, app.HTTPReplayOptions{
 			Build: b, Timeout: timeout, Port: uint16(*port), Case: *caseName,
 		})
 		if err != nil {
@@ -4893,7 +5098,7 @@ func runAppReplay(args []string) error {
 		argv = strings.Split(*prefix, ",")
 	}
 	res, err := app.Replay(app.Options{
-		Repo: pos[0], Command: *command, Args: argv, Timeout: timeout, Case: *caseName,
+		Repo: repo, Command: *command, Args: argv, Timeout: timeout, Case: *caseName,
 	})
 	if err != nil {
 		return err

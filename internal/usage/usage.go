@@ -7,24 +7,24 @@ package usage
 
 const Text = `golang-anything: port a codebase into Go, one unit at a time.
 
-  golang-anything analyze  [--json] [--whole-app] <root>  what would have to be ported, and in what order
+  golang-anything analyze  [--json] [--detail complete|summary|auto] [--whole-app] [root]  what would have to be ported, and in what order
   golang-anything record   [--unit <id>] [crate]     run the original, store the answers as cases.jsonl
   golang-anything scaffold --unit <id> <crate>       write port.go stubs, the driver and the manifest
   golang-anything synth    <crate>                   write port.go from the recorded cases: a decision table
-  golang-anything diff     [--json] <crate>           compare the port against the recorded cases
-  golang-anything gate     [--json] [--junit-out FILE] [--json-events] [--accept-known-diffs N] [--accept-known-failures N] [--accept-dropped N] [--held-out-cases N] [--accept-smaller-recording] <crate>
+  golang-anything diff     [--json] [--all] [crate]    compare the port against the recorded cases
+  golang-anything gate     [--json] [--junit-out FILE] [--json-events] [--accept-known-diffs N] [--accept-known-failures N] [--accept-dropped N] [--held-out-cases N] [--accept-smaller-recording] [crate]
                                                      diff, plus the checks that stop a half-done port
   golang-anything gate     --junit-from FILE         convert saved diff/gate JSON to JUnit XML on stdout
-  golang-anything build    <crate>                   build the port and the stdio bridge into one binary
+  golang-anything build    [crate]                   build the port and the stdio bridge into one binary
   golang-anything fast     <crate>                   build only the in-process bridge (the same as build --fast)
   golang-anything bridge   <crate>                   write the host wrappers (index.cjs, port.py)
-  golang-anything bench    [--json] <crate>           time the cases on the original and on the port
+  golang-anything bench    [--json] [crate]           time the cases on the original and on the port
   golang-anything bench    --compare BEFORE --compare AFTER [--json]  compare two saved bench JSON files
-  golang-anything cases    <crate>                   summarize cases, errors and argument/result kinds
+  golang-anything cases    [crate]                   summarize cases, errors and argument/result kinds
   golang-anything projects <folder>... [--depth N] [--json]  list discovered projects and unit counts
-  golang-anything coverage <crate> [--json]            show recorded line coverage and per-function cases
-  golang-anything log <repo> [--json]                  show audit entries from enable/disable/gate
-  golang-anything rules <root> [--add TEXT] [--json]  list or append port rules
+  golang-anything coverage [crate] [--json]            show recorded line coverage and per-function cases
+  golang-anything log [repo] [--json]                  show audit entries from enable/disable/gate
+  golang-anything rules [root] [--add TEXT] [--json]  list or append port rules
   golang-anything contract [--check SHA] [--json] [crate]  verify recording integrity and print its digest
   golang-anything docs brief <crate>                    one-screen brief: exports, recording, last diff
   golang-anything docs explain [topic] [language]      docs topic; types/status take a language
@@ -38,26 +38,26 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything selftest [--json]                      run built-in evidence self checks
   golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]  read a saved JSON result
   golang-anything explore [--states N] [--dot FILE] [--json] [crate]  summarize distinct recorded states
-  golang-anything equiv <crate> --reference FILE [--json]  compare current and reference ports on cases
-  golang-anything mutate <crate> [--limit N] [--variant FILE] [--json]  mutate port.go and check cases kill it
-  golang-anything map      <root> [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
-  golang-anything clean    <crate>                   remove what this tool and go build left behind
+  golang-anything equiv [crate] --reference FILE [--json]  compare current and reference ports on cases
+  golang-anything mutate [crate] [--limit N] [--variant FILE] [--json]  mutate port.go and check cases kill it
+  golang-anything map      [root] [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
+  golang-anything clean    [crate]                   remove what this tool and go build left behind
   golang-anything doctor                             check the runtimes a port needs
   golang-anything build --fast <crate>               also build the in-process bridge (c-shared + N-API)
   golang-anything wasm     <crate>                   build the port as WebAssembly and call it in-process
   golang-anything check    <crate>                   replay the cases through the host wrapper (addon or stdio)
-  golang-anything enable   <crate> [--only a,b] [--async]   make the original call the port
-  golang-anything disable  <crate>                   take that block out again, byte for byte
+  golang-anything enable   [crate] [--only a,b] [--async]   make the original call the port
+  golang-anything disable  [crate]                   take that block out again, byte for byte
   golang-anything promote  <crate> [--unit f] [--revert]   a state-free instance method as a callable entry point (5 languages)
-  golang-anything shadow   <crate>                   write shadow.cjs: original and port side by side
-  golang-anything shadow-report <crate>              summarize what shadow.cjs has seen
-  golang-anything fuzz     <crate> [--count N] [--seed S] [--keep]   fresh inputs from a new seed, both sides
-  golang-anything refresh  <crate>                   regenerate the binding files from port.go
-  golang-anything report   <crate> [--out DIR]       write REPORT.md and card.svg for a PR or a README
-  golang-anything package  <crate> [--shape library|cli|service]   lay out what users install + CI
+  golang-anything shadow   [crate]                   write shadow.cjs: original and port side by side
+  golang-anything shadow-report [crate]              summarize what shadow.cjs has seen
+  golang-anything fuzz     [crate] [--count N] [--seed S] [--keep]   fresh inputs from a new seed, both sides
+  golang-anything refresh  [crate]                   regenerate the binding files from port.go
+  golang-anything report   [crate] [--out DIR]       write REPORT.md and card.svg for a PR or a README
+  golang-anything package  [crate] [--shape library|cli|service]   lay out what users install + CI
   golang-anything front-door drift <dir> [--binary FILE] check whether built front door is stale
-  golang-anything app record <repo> --command CMD    run a whole program on its cases and keep them
-  golang-anything app replay <repo> --build CMD      replay CLI cases or captured HTTP fixtures
+  golang-anything app record [repo] --command CMD    run a whole program on its cases and keep them
+  golang-anything app replay [repo] --build CMD      replay CLI cases or captured HTTP fixtures
   golang-anything app capture --upstream ADDR --out DIR [--listen PORT] [--requests N] [--timeout D] [--save-cases] [--json]
                                                      capture HTTP traffic through a loopback proxy
   golang-anything app capture [record flags] <repo> --command CMD  legacy CLI recording, same flags as app record
@@ -87,4 +87,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything setup    [--agent A]... [--print] [--remove] [--dry-run] [--no-backup] [--json]  register this tool with coding agents
 
 A crate is a folder this tool made. It holds golang-anything.json, cases.jsonl, port.go and cmd/godriver.
+A crate, repository, app or front-door folder may be left out where the command allows it: the current
+folder is used, as in upstream rust-anything. Run 'golang-anything <command> --help' or
+'golang-anything help <command>' for that command's usage; 'app record --help' names an app subcommand.
 `
