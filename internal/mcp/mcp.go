@@ -120,34 +120,42 @@ type toolMeta struct {
 // Go implementation, not upstream: clean removes generated build output, map writes
 // PORT-MAP.md, and enable only edits the original source without building it.
 var toolMetas = map[string]toolMeta{
-	"analyze":       {title: "Analyze repository", readOnly: true, idempotent: true},
-	"obligations":   {title: "List obligations of the original", readOnly: true, idempotent: true},
-	"map":           {title: "Map the port", idempotent: true},
-	"diff":          {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
-	"gate":          {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
-	"record":        {title: "Record original behavior", openWorld: true},
-	"fuzz":          {title: "Fuzz port against original", openWorld: true},
-	"doctor":        {title: "Check installed toolchains", readOnly: true, idempotent: true, openWorld: true, openWorldNote: "Runs installed toolchains to check them"},
-	"check":         {title: "Check through the real wrapper", idempotent: true, openWorld: true, openWorldNote: "Runs the built port through its wrapper"},
-	"bench":         {title: "Benchmark port", idempotent: true, openWorld: true, openWorldNote: "Times the original and the built port"},
-	"shadow-report": {title: "Read the shadow report", readOnly: true, idempotent: true},
-	"enable":        {title: "Switch a unit on", destructive: true, idempotent: true},
-	"disable":       {title: "Switch a unit off", destructive: true, idempotent: true},
-	"clean":         {title: "Clean generated build output", destructive: true, idempotent: true},
-	"refresh":       {title: "Regenerate bindings", idempotent: true},
-	"profile":       {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
-	"result":        {title: "Read a kept result", readOnly: true, idempotent: true},
-	"cases":         {title: "Summarize the recording", readOnly: true, idempotent: true},
-	"coverage":      {title: "Find recorded input gaps", idempotent: true},
-	"confidence":    {title: "Inspect migration evidence", idempotent: true},
-	"next":          {title: "Diagnose the next migration step", idempotent: true},
-	"rules":         {title: "Port rules", idempotent: true},
-	"log":           {title: "Read the audit log", readOnly: true, idempotent: true},
-	"report":        {title: "Write a report card", idempotent: true, openWorld: true, openWorldNote: "Runs the built port and benchmark"},
-	"package":       {title: "Lay out packages", idempotent: true},
-	"mutate":        {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
-	"new":           {title: "Start a new Go app"},
-	"explore":       {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
+	"analyze":               {title: "Analyze repository", readOnly: true, idempotent: true},
+	"obligations":           {title: "List obligations of the original", readOnly: true, idempotent: true},
+	"map":                   {title: "Map the port", idempotent: true},
+	"diff":                  {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+	"gate":                  {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+	"record":                {title: "Record original behavior", openWorld: true},
+	"fuzz":                  {title: "Fuzz port against original", openWorld: true},
+	"doctor":                {title: "Check installed toolchains", readOnly: true, idempotent: true, openWorld: true, openWorldNote: "Runs installed toolchains to check them"},
+	"check":                 {title: "Check through the real wrapper", idempotent: true, openWorld: true, openWorldNote: "Runs the built port through its wrapper"},
+	"bench":                 {title: "Benchmark port", idempotent: true, openWorld: true, openWorldNote: "Times the original and the built port"},
+	"shadow-report":         {title: "Read the shadow report", readOnly: true, idempotent: true},
+	"enable":                {title: "Switch a unit on", destructive: true, idempotent: true},
+	"disable":               {title: "Switch a unit off", destructive: true, idempotent: true},
+	"clean":                 {title: "Clean generated build output", destructive: true, idempotent: true},
+	"refresh":               {title: "Regenerate bindings", idempotent: true},
+	"profile":               {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
+	"result":                {title: "Read a kept result", readOnly: true, idempotent: true},
+	"cases":                 {title: "Summarize the recording", readOnly: true, idempotent: true},
+	"coverage":              {title: "Find recorded input gaps", idempotent: true},
+	"confidence":            {title: "Inspect migration evidence", idempotent: true},
+	"next":                  {title: "Diagnose the next migration step", idempotent: true},
+	"rules":                 {title: "Port rules", idempotent: true},
+	"log":                   {title: "Read the audit log", readOnly: true, idempotent: true},
+	"report":                {title: "Write a report card", idempotent: true, openWorld: true, openWorldNote: "Runs the built port and benchmark"},
+	"package":               {title: "Lay out packages", idempotent: true},
+	"mutate":                {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
+	"new":                   {title: "Start a new Go app"},
+	"explore":               {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
+	"bridge":                {title: "Generate Go bridge"},
+	"build":                 {title: "Build Go port", idempotent: true, openWorld: true, openWorldNote: "Runs go build and builds the generated driver"},
+	"go":                    {title: "Port the hot path end to end", destructive: true, openWorld: true, openWorldNote: "Profiles the workload and builds the generated port"},
+	"shadow":                {title: "Generate shadow module"},
+	"selftest":              {title: "Run internal selftests", idempotent: true},
+	"spec_check":            {title: "Check app against spec", idempotent: true, openWorld: true, openWorldNote: "Runs the app against approved spec cases"},
+	"obligations_check":     {title: "Check what blocks the lift", readOnly: true, idempotent: true},
+	"obligations_fallbacks": {title: "Sort the front door's fallbacks"},
 }
 
 // annotateTools adds the title and behavior hints to the tool list in place. A tool missing
@@ -460,6 +468,103 @@ func tools() []tool {
 				"dot":    str("write the state graph to this new Graphviz DOT file"),
 			}, "crate"),
 		},
+		{
+			Name: "bridge",
+			Description: "Generate the Go bridge for a crate made by scaffold: the stdio driver that calls " +
+				"the port, the host wrappers callers use, and answer.go. Reads the crate manifest; does not " +
+				"build. Answers the command's report of the files it wrote.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold, holding golang-anything.json"),
+			}, "crate"),
+		},
+		{
+			Name: "build",
+			Description: "Build a scaffolded crate with go build: portctl for host use and the driver `diff` runs. " +
+				"`profile: \"android\"` builds the c-shared JNI libraries for the requested ABIs instead; `fast` " +
+				"also builds the c-shared bridge and N-API addon. Answers the command's build report.",
+			InputSchema: obj(map[string]any{
+				"crate":        str("crate folder made by scaffold"),
+				"fast":         boolean("also build the in-process bridge (c-shared library and N-API addon)"),
+				"node_include": str("folder holding node_api.h (found automatically when omitted)"),
+				"profile":      map[string]any{"type": "string", "enum": []string{"host", "android"}, "description": "build profile: this machine or Android JNI libraries"},
+				"abi": map[string]any{
+					"type": "array", "items": map[string]any{"type": "string", "enum": []string{"arm64-v8a", "armeabi-v7a", "x86_64", "x86"}},
+					"description": "Android ABIs to build; defaults to arm64-v8a, armeabi-v7a and x86_64",
+				},
+				"api":      integer("Android API level; 0 uses the default 26, which is the minimum"),
+				"ndk":      str("Android NDK root; found from ANDROID_NDK_HOME or the SDK when omitted"),
+				"jni_libs": str("Android JNI library output folder; defaults to <crate>/jniLibs"),
+			}, "crate"),
+		},
+		{
+			Name: "go",
+			Description: "Run the Go end-to-end migration path: profile the workload, pick a portable unit (or " +
+				"use `unit`), scaffold, record, synthesize, bridge, gate, build, check and report. Stops when a " +
+				"step fails and answers the command's text. The profile command is required unless `unit` names " +
+				"the unit to port directly.",
+			InputSchema: obj(map[string]any{
+				"root":    str("repository root"),
+				"command": map[string]any{"type": "array", "items": str("one workload argv element"), "description": "workload command run in root, e.g. [\"go\", \"test\", \"./...\"]"},
+				"unit":    str("unit id to port instead of the hottest portable unit"),
+				"crate":   str("crate folder to create; defaults to <root>/go-ports/<unit>-go"),
+			}, "root"),
+		},
+		{
+			Name: "shadow",
+			Description: "Generate shadow.cjs for a crate: the drop-in module runs the original and the Go port " +
+				"on the same calls, returns the original's value and appends mismatches to shadow.jsonl. " +
+				"Answers the command's report. The generated driver covers TS/JS crates; Python units stop with a diagnostic.",
+			InputSchema: obj(map[string]any{
+				"crate": str("crate folder made by scaffold"),
+			}, "crate"),
+		},
+		{
+			Name: "selftest",
+			Description: "Run the built-in deterministic selftests of the migration evidence and fixture helpers. " +
+				"Answers JSON with one row per check and whether all of them passed; a failed check sets isError " +
+				"and verdict: \"fail\".",
+			InputSchema: obj(map[string]any{}),
+		},
+		{
+			Name: "spec_check",
+			Description: "Check an app made by new against its approved spec cases: verify every case is approved " +
+				"and unchanged, then run `go run .` for the selected approved cases and compare stdout. Answers JSON " +
+				"with done, check and run; not done sets isError and verdict: \"fail\".",
+			InputSchema: obj(map[string]any{
+				"dir":  str("the app's folder"),
+				"case": str("run only this approved case"),
+			}, "dir"),
+		},
+		{
+			Name: "obligations_check",
+			Description: "Check what currently blocks app lift from the repository's obligations: obligations no " +
+				"recorded case exercises, incomplete or unattested families, wildcards and fallbacks no case or " +
+				"registry entry explains. Read-only; answers the standing as JSON, with the id of a retained " +
+				"complete result when the answer is over the delivery budget.",
+			InputSchema: obj(map[string]any{
+				"repo": str("repository root"),
+				"detail": map[string]any{
+					"type": "string", "enum": []string{"auto", "summary", "complete"},
+					"description": "auto returns the complete standing when compact JSON fits the delivery budget, otherwise a summary and the id of the retained complete result; summary always summarizes; complete always returns everything",
+				},
+			}, "repo"),
+		},
+		{
+			Name: "obligations_fallbacks",
+			Description: "Read front-door fallback journals and sort each distinct command line or request into " +
+				"refused, already recorded, explained by the registry or outside the registry. With write, store " +
+				"the unexplained entries in rust/obligations-fallbacks.jsonl; with inputs, create a new app_record " +
+				"inputs file. Without either it only reads. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"repo": str("repository root"),
+				"journals": map[string]any{
+					"type": "array", "minItems": 1, "items": str("journal file (JSON lines)"),
+					"description": "journal files to read: absolute, or relative to the server's working directory",
+				},
+				"write":  boolean("store the entries outside the registry in rust/obligations-fallbacks.jsonl"),
+				"inputs": str("new file to fill with app_record inputs lines for the entries a case would cover; must not exist"),
+			}, "repo", "journals"),
+		},
 	})
 }
 
@@ -763,6 +868,18 @@ func verdictFailed(name string, object map[string]any) (failed, hasVerdict bool)
 		}
 		mismatches, _ := raw.([]any)
 		return len(mismatches) > 0, true
+	case "selftest":
+		passed, ok := object["passed"].(bool)
+		if !ok {
+			return false, false
+		}
+		return !passed, true
+	case "spec_check":
+		done, ok := object["done"].(bool)
+		if !ok {
+			return false, false
+		}
+		return !done, true
 	}
 	return false, false
 }
@@ -860,7 +977,7 @@ func isInvalidArguments(text string) bool {
 			return true
 		}
 	}
-	for _, name := range []string{"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench", "enable", "disable", "clean", "refresh", "profile", "result"} {
+	for _, name := range []string{"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench", "enable", "disable", "clean", "refresh", "profile", "result", "go"} {
 		if strings.HasPrefix(text, name+" needs `") {
 			return true
 		}

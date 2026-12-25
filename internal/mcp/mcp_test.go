@@ -180,52 +180,64 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
 		"shadow-report", "enable", "disable", "clean", "refresh", "profile", "result",
 		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
+		"bridge", "build", "go", "shadow", "selftest", "spec_check", "obligations_check", "obligations_fallbacks",
 	}
 	type behavior struct {
 		readOnly, destructive, idempotent, openWorld bool
 	}
 	want := map[string]behavior{
-		"analyze":       {true, false, true, false},
-		"obligations":   {true, false, true, false},
-		"map":           {false, false, true, false},
-		"diff":          {false, false, true, true},
-		"gate":          {false, false, true, true},
-		"record":        {false, false, false, true},
-		"fuzz":          {false, false, false, true},
-		"doctor":        {true, false, true, true},
-		"check":         {false, false, true, true},
-		"bench":         {false, false, true, true},
-		"shadow-report": {true, false, true, false},
-		"enable":        {false, true, true, false},
-		"disable":       {false, true, true, false},
-		"clean":         {false, true, true, false},
-		"refresh":       {false, false, true, false},
-		"profile":       {false, false, true, true},
-		"result":        {true, false, true, false},
-		"cases":         {true, false, true, false},
-		"coverage":      {false, false, true, false},
-		"confidence":    {false, false, true, false},
-		"next":          {false, false, true, false},
-		"rules":         {false, false, true, false},
-		"log":           {true, false, true, false},
-		"report":        {false, false, true, true},
-		"package":       {false, false, true, false},
-		"mutate":        {false, false, false, true},
-		"new":           {false, false, false, false},
-		"explore":       {false, false, true, true},
+		"analyze":               {true, false, true, false},
+		"obligations":           {true, false, true, false},
+		"map":                   {false, false, true, false},
+		"diff":                  {false, false, true, true},
+		"gate":                  {false, false, true, true},
+		"record":                {false, false, false, true},
+		"fuzz":                  {false, false, false, true},
+		"doctor":                {true, false, true, true},
+		"check":                 {false, false, true, true},
+		"bench":                 {false, false, true, true},
+		"shadow-report":         {true, false, true, false},
+		"enable":                {false, true, true, false},
+		"disable":               {false, true, true, false},
+		"clean":                 {false, true, true, false},
+		"refresh":               {false, false, true, false},
+		"profile":               {false, false, true, true},
+		"result":                {true, false, true, false},
+		"cases":                 {true, false, true, false},
+		"coverage":              {false, false, true, false},
+		"confidence":            {false, false, true, false},
+		"next":                  {false, false, true, false},
+		"rules":                 {false, false, true, false},
+		"log":                   {true, false, true, false},
+		"report":                {false, false, true, true},
+		"package":               {false, false, true, false},
+		"mutate":                {false, false, false, true},
+		"new":                   {false, false, false, false},
+		"explore":               {false, false, true, true},
+		"bridge":                {false, false, false, false},
+		"build":                 {false, false, true, true},
+		"go":                    {false, true, false, true},
+		"shadow":                {false, false, false, false},
+		"selftest":              {false, false, true, false},
+		"spec_check":            {false, false, true, true},
+		"obligations_check":     {true, false, true, false},
+		"obligations_fallbacks": {false, false, false, false},
 	}
 	notes := map[string]string{
-		"diff":    "Runs the built port against recorded cases",
-		"gate":    "Runs the built port against recorded cases",
-		"record":  "Runs the original's code or commands",
-		"fuzz":    "Runs the original's code or commands",
-		"doctor":  "Runs installed toolchains to check them",
-		"check":   "Runs the built port through its wrapper",
-		"bench":   "Times the original and the built port",
-		"profile": "Runs the workload command",
-		"report":  "Runs the built port and benchmark",
-		"mutate":  "Builds and runs the port against private mutations",
-		"explore": "Runs the original's code or commands",
+		"diff":       "Runs the built port against recorded cases",
+		"gate":       "Runs the built port against recorded cases",
+		"record":     "Runs the original's code or commands",
+		"fuzz":       "Runs the original's code or commands",
+		"doctor":     "Runs installed toolchains to check them",
+		"check":      "Runs the built port through its wrapper",
+		"bench":      "Times the original and the built port",
+		"profile":    "Runs the workload command",
+		"report":     "Runs the built port and benchmark",
+		"mutate":     "Builds and runs the port against private mutations",
+		"explore":    "Runs the original's code or commands",
+		"build":      "Runs go build and builds the generated driver",
+		"go":         "Profiles the workload and builds the generated port",
+		"spec_check": "Runs the app against approved spec cases",
 	}
 	if len(toolMetas) != len(wantNames) {
 		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas), len(wantNames))
@@ -260,8 +272,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
 	replies := run(t, frame(t, 1, "tools/list", map[string]any{}))
 	list := resultAt(t, replies, 0)["tools"].([]any)
-	if len(list) != 28 {
-		t.Fatalf("tools/list returned %d tools, want the original 17 plus 11 diagnostic tools", len(list))
+	if len(list) != 36 {
+		t.Fatalf("tools/list returned %d tools, want the original 17 plus 11 diagnostic tools plus 8 remaining upstream tools", len(list))
 	}
 	byName := map[string]map[string]any{}
 	for _, entry := range list {
@@ -346,6 +358,7 @@ func TestTheDelegatedToolsAreTheCommands(t *testing.T) {
 	for _, want := range []string{
 		"check", "doctor", "bench", "shadow-report", "enable", "disable", "clean", "refresh",
 		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
+		"bridge", "build", "go", "shadow", "selftest", "spec_check", "obligations_check", "obligations_fallbacks",
 	} {
 		if !names[want] {
 			t.Errorf("%s is a command but not a tool", want)

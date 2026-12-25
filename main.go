@@ -5490,6 +5490,119 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 		"refresh": func(a map[string]any) (string, error) {
 			return captured(func() error { return runRefresh([]string{str(a, "crate")}) })
 		},
+		"bridge": func(a map[string]any) (string, error) {
+			return captured(func() error { return runBridge([]string{str(a, "crate")}) })
+		},
+		"build": func(a map[string]any) (string, error) {
+			args := []string{}
+			if value, _ := a["fast"].(bool); value {
+				args = append(args, "--fast")
+			}
+			if include := str(a, "node_include"); include != "" {
+				args = append(args, "--node-include", include)
+			}
+			if profile := str(a, "profile"); profile != "" {
+				args = append(args, "--profile", profile)
+			}
+			for _, abi := range stringList(a, "abi") {
+				args = append(args, "--abi", abi)
+			}
+			if _, present := a["api"]; present {
+				args = append(args, "--api", fmt.Sprint(number(a, "api", 0)))
+			}
+			if ndk := str(a, "ndk"); ndk != "" {
+				args = append(args, "--ndk", ndk)
+			}
+			if libs := str(a, "jni_libs"); libs != "" {
+				args = append(args, "--jni-libs", libs)
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runBuild(args) })
+		},
+		"go": func(a map[string]any) (string, error) {
+			command := stringList(a, "command")
+			unit := str(a, "unit")
+			if len(command) == 0 && unit == "" {
+				return "", fmt.Errorf("go needs `command` unless `unit` is given")
+			}
+			args := []string{}
+			if root := str(a, "root"); root != "" {
+				args = append(args, "--root", root)
+			}
+			if unit != "" {
+				args = append(args, "--unit", unit)
+			}
+			if crate := str(a, "crate"); crate != "" {
+				args = append(args, "--crate", crate)
+			}
+			if len(command) > 0 {
+				args = append(args, "--")
+				args = append(args, command...)
+			}
+			return captured(func() error { return runGo(args) })
+		},
+		"shadow": func(a map[string]any) (string, error) {
+			return captured(func() error { return runShadow([]string{str(a, "crate")}, false) })
+		},
+		"selftest": func(a map[string]any) (string, error) {
+			results := selftest.Run()
+			passed := true
+			for _, result := range results {
+				if !result.OK {
+					passed = false
+				}
+			}
+			raw, err := json.MarshalIndent(map[string]any{"checks": results, "passed": passed}, "", "  ")
+			return string(raw), err
+		},
+		"spec_check": func(a map[string]any) (string, error) {
+			only := []string{}
+			if name := str(a, "case"); name != "" {
+				only = append(only, name)
+			}
+			result, err := spec.CheckWithRun(str(a, "dir"), only, true)
+			if err != nil {
+				return "", err
+			}
+			out := map[string]any{"done": result.OK(), "check": result.Check}
+			if result.Run != nil {
+				out["run"] = *result.Run
+			}
+			raw, err := json.MarshalIndent(out, "", "  ")
+			return string(raw), err
+		},
+		"obligations_check": func(a map[string]any) (string, error) {
+			detail := delivery.DetailAuto
+			if rawDetail, present := a["detail"]; present {
+				text, _ := rawDetail.(string)
+				parsed, err := delivery.ParseDetail(text)
+				if err != nil {
+					return "", err
+				}
+				detail = parsed
+			}
+			standing, err := obligations.CheckFor(str(a, "repo"))
+			if err != nil {
+				return "", err
+			}
+			delivered, err := delivery.Deliver("obligations_check", standing, detail, delivery.BudgetFromEnv())
+			if err != nil {
+				return "", err
+			}
+			raw, err := json.MarshalIndent(delivered, "", "  ")
+			return string(raw), err
+		},
+		"obligations_fallbacks": func(a map[string]any) (string, error) {
+			args := []string{"--json", "--repo", str(a, "repo")}
+			if value, _ := a["write"].(bool); value {
+				args = append(args, "--write")
+			}
+			if inputs := str(a, "inputs"); inputs != "" {
+				args = append(args, "--inputs", inputs)
+			}
+			args = append(args, stringList(a, "journals")...)
+			return captured(func() error { return runObligationsFallbacks(args) })
+		},
 	}
 }
 
