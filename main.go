@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -3667,31 +3668,17 @@ func runDoctor(args []string) error {
 	parseInterspersedFlags(fs, args)
 	type check = doctorCheck
 	var checks []check
-	probe := func(name, binary string, required bool, fix string) string {
-		c := check{Name: name, OK: true}
-		path, err := exec.LookPath(binary)
-		if err != nil {
-			c.OK = false
-			c.Note = "not found on PATH"
-			c.Fix = fix
-			if !required {
-				c.Note += " (optional)"
-			}
-			checks = append(checks, c)
-			return ""
+	// Every runtime is probed with the arguments it accepts, and a banner that runs but cannot be
+	// read against a minimum is not a pass. Language toolchains are optional; Go, Node and cc are
+	// required. This is the Go port's subset of upstream doctor's RUNTIMES.
+	nodeVersion := ""
+	for _, spec := range doctorRuntimes() {
+		check, banner := probeDoctorRuntime(spec)
+		checks = append(checks, check)
+		if spec.Name == "node" {
+			nodeVersion = banner
 		}
-		out, _ := exec.Command(path, "--version").Output()
-		c.Version = strings.TrimSpace(firstLine(string(out)))
-		checks = append(checks, c)
-		return c.Version
 	}
-	probe("go", "go", true, "install Go 1.24+: https://go.dev/dl/")
-	nodeVersion := probe("node", "node", true, "install Node 22.18+ (types strip without a flag)")
-	probe("python3", "python3", false, "only needed for the Python wrapper")
-	// bench times a C or C++ unit by compiling it, so the compiler belongs in the list: without it the run
-	// ends at `compiling the unit and the timing harness: exec: "clang": executable file not found in $PATH`,
-	// which names the gap only after the user has already asked for a number.
-	probe("clang (bench)", "clang", false, "xcode-select --install, or install LLVM: only needed to bench C and C++ units")
 	// Node has to strip types by itself, or record needs the flag.
 	if out, err := exec.Command("node", "-e", "process.stdout.write(process.versions.node)").Output(); err == nil {
 		major, minor := 0, 0
@@ -3774,15 +3761,19 @@ func runDoctor(args []string) error {
 	// with the nearest pins the project declares.
 	if dir, err := os.Getwd(); err == nil {
 		if projectNode, ok := nodeProjectCheck(dir, nodeVersion); ok {
+			projectNode.Optional = true
 			checks = append(checks, projectNode)
 		}
 	}
-	failed := 0
-	for _, c := range checks {
-		if !c.OK {
-			failed++
+	checks = append(checks, doctorTestEnvironment(os.Getenv, os.Geteuid() == 0, runtime.GOOS))
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
 		}
+		checks = append(checks, doctorPathCheck(exe, os.Getenv("PATH"), "golang-anything"))
+		checks = append(checks, doctorMCPCheck(exe))
 	}
+	failed := doctorFailed(checks)
 	if *asJSON {
 		b, _ := json.MarshalIndent(checks, "", "  ")
 		fmt.Println(string(b))
@@ -4484,6 +4475,10 @@ func runDisable(args []string) error {
 // runShadow writes the shadow module, or summarizes what it has seen.
 func runShadow(args []string, reportOnly bool) error {
 	fs := flag.NewFlagSet("shadow", flag.ExitOnError)
+	out := fs.String("out", "", "write the shadow to this path instead of the driver's default")
+	sample := fs.Float64("sample", 0, "compare this share of calls (above 0 and at most 1; default every call)")
+	until := fs.String("until", "", "compare until the end of this UTC day (YYYY-MM-DD)")
+	sideEffects := fs.String("side-effects", "", "comma-separated exports the original runs alone; the port is never called")
 	parseInterspersedFlags(fs, args)
 	if fs.NArg() > 1 {
 		return fmt.Errorf("shadow takes at most one crate folder")
@@ -4507,7 +4502,20 @@ func runShadow(args []string, reportOnly bool) error {
 	if err != nil {
 		return err
 	}
-	path, err := shadow.Run(shadow.Options{CrateDir: dir, Unit: m.Unit, Exports: m.Names()})
+	var effects []string
+	for _, name := range strings.Split(*sideEffects, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			effects = append(effects, name)
+		}
+	}
+	params := make(map[string][]string, len(m.Exports))
+	for _, e := range m.Exports {
+		params[e.Name] = e.Params
+	}
+	path, err := shadow.Run(shadow.Options{
+		CrateDir: dir, Unit: m.Unit, Exports: m.Names(), Out: *out,
+		Sample: *sample, Until: *until, SideEffects: effects, Params: params,
+	})
 	if err != nil {
 		return err
 	}

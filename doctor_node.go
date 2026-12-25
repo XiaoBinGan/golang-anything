@@ -10,12 +10,14 @@ import (
 
 // doctorCheck is one line of doctor's report. It stays here so the project Node
 // check can be tested directly, and runDoctor keeps the same JSON field names.
+// Optional failures are reported but do not fail doctor, as upstream's optional checks do.
 type doctorCheck struct {
-	Name    string `json:"name"`
-	OK      bool   `json:"ok"`
-	Version string `json:"version,omitempty"`
-	Note    string `json:"note,omitempty"`
-	Fix     string `json:"fix,omitempty"`
+	Name     string `json:"name"`
+	OK       bool   `json:"ok"`
+	Optional bool   `json:"optional,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Fix      string `json:"fix,omitempty"`
 }
 
 func requirementParts(results []ts.RequirementResult) (met, missed, unread []string) {
