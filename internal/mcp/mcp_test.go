@@ -180,7 +180,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench",
 		"shadow-report", "enable", "disable", "clean", "refresh", "profile", "result",
 		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
-		"bridge", "build", "go", "shadow", "selftest", "spec_check", "obligations_check", "obligations_fallbacks",
+		"bridge", "build", "go", "shadow", "selftest", "app_record", "app_replay", "app_front_door", "app_wire",
+		"obligations_check", "obligations_fallbacks", "app_lift", "app_drift", "spec_check",
 	}
 	type behavior struct {
 		readOnly, destructive, idempotent, openWorld bool
@@ -214,30 +215,45 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"mutate":                {false, false, false, true},
 		"new":                   {false, false, false, false},
 		"explore":               {false, false, true, true},
-		"bridge":                {false, false, false, false},
+		"bridge":                {false, false, false, true},
 		"build":                 {false, false, true, true},
 		"go":                    {false, true, false, true},
-		"shadow":                {false, false, false, false},
-		"selftest":              {false, false, true, false},
-		"spec_check":            {false, false, true, true},
+		"shadow":                {false, false, false, true},
+		"selftest":              {false, false, true, true},
+		"app_record":            {false, false, false, true},
+		"app_replay":            {false, false, true, true},
+		"app_front_door":        {false, false, false, true},
+		"app_wire":              {false, false, true, true},
 		"obligations_check":     {true, false, true, false},
 		"obligations_fallbacks": {false, false, false, false},
+		"app_lift":              {false, true, false, true},
+		"app_drift":             {false, false, true, true},
+		"spec_check":            {false, false, true, true},
 	}
 	notes := map[string]string{
-		"diff":       "Runs the built port against recorded cases",
-		"gate":       "Runs the built port against recorded cases",
-		"record":     "Runs the original's code or commands",
-		"fuzz":       "Runs the original's code or commands",
-		"doctor":     "Runs installed toolchains to check them",
-		"check":      "Runs the built port through its wrapper",
-		"bench":      "Times the original and the built port",
-		"profile":    "Runs the workload command",
-		"report":     "Runs the built port and benchmark",
-		"mutate":     "Builds and runs the port against private mutations",
-		"explore":    "Runs the original's code or commands",
-		"build":      "Runs go build and builds the generated driver",
-		"go":         "Profiles the workload and builds the generated port",
-		"spec_check": "Runs the app against approved spec cases",
+		"diff":           "Runs the built port against recorded cases",
+		"gate":           "Runs the built port against recorded cases",
+		"record":         "Runs the original's code or commands",
+		"fuzz":           "Runs the original's code or commands",
+		"doctor":         "Runs installed toolchains to check them",
+		"check":          "Runs the built port through its wrapper",
+		"bench":          "Times the original and the built port",
+		"profile":        "Runs the workload command",
+		"report":         "Runs the built port and benchmark",
+		"mutate":         "Builds and runs the port against private mutations",
+		"explore":        "Runs the original's code or commands",
+		"bridge":         "Runs gofmt on the generated code",
+		"build":          "Runs go build",
+		"go":             "Runs the original's code or commands",
+		"shadow":         "Runs gofmt for generated Go modules",
+		"selftest":       "Runs the original's code or commands",
+		"app_record":     "Runs the original's code or commands",
+		"app_replay":     "Runs the original's code or commands",
+		"app_front_door": "Runs the original's code or commands",
+		"app_wire":       "Runs the original's code or commands",
+		"app_lift":       "Runs the original's code or commands",
+		"app_drift":      "Runs the original's code or commands",
+		"spec_check":     "Runs go build and the app against spec cases",
 	}
 	if len(toolMetas) != len(wantNames) {
 		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas), len(wantNames))
@@ -272,8 +288,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 func TestToolsListCarriesTheAnnotationsOnTheWire(t *testing.T) {
 	replies := run(t, frame(t, 1, "tools/list", map[string]any{}))
 	list := resultAt(t, replies, 0)["tools"].([]any)
-	if len(list) != 36 {
-		t.Fatalf("tools/list returned %d tools, want the original 17 plus 11 diagnostic tools plus 8 remaining upstream tools", len(list))
+	if len(list) != 42 {
+		t.Fatalf("tools/list returned %d tools, want the 28 original tools plus 14 remaining workflow tools", len(list))
 	}
 	byName := map[string]map[string]any{}
 	for _, entry := range list {
@@ -358,7 +374,8 @@ func TestTheDelegatedToolsAreTheCommands(t *testing.T) {
 	for _, want := range []string{
 		"check", "doctor", "bench", "shadow-report", "enable", "disable", "clean", "refresh",
 		"cases", "coverage", "confidence", "next", "rules", "log", "report", "package", "mutate", "new", "explore",
-		"bridge", "build", "go", "shadow", "selftest", "spec_check", "obligations_check", "obligations_fallbacks",
+		"bridge", "build", "go", "shadow", "selftest", "app_record", "app_replay", "app_front_door", "app_wire",
+		"obligations_check", "obligations_fallbacks", "app_lift", "app_drift", "spec_check",
 	} {
 		if !names[want] {
 			t.Errorf("%s is a command but not a tool", want)

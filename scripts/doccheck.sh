@@ -77,7 +77,7 @@ fi
 
 # 4. every MCP tool is named in README.md
 missing_tool=""
-for tool in $(sed -n 's/.*Name: "\([a-z-]*\)".*/\1/p' internal/mcp/mcp.go | sort -u); do
+for tool in $(sed -n 's/.*Name: *"\([a-z_-]*\)".*/\1/p' internal/mcp/mcp.go | sort -u); do
   grep -q "\`$tool\`" README.md || missing_tool="$missing_tool $tool"
 done
 if [ -z "$missing_tool" ]; then
@@ -88,7 +88,7 @@ fi
 
 # 5. the counts PARITY states have to be the counts the code has: the tool list grew from seven to
 #    fifteen in round 48 and the document said seven for nine rounds.
-tools=$(sed -n 's/.*Name: *"\([a-z-]*\)".*/\1/p' internal/mcp/mcp.go | sort -u | wc -l | tr -d ' ')
+tools=$(sed -n 's/.*Name: *"\([a-z_-]*\)".*/\1/p' internal/mcp/mcp.go | sort -u | wc -l | tr -d ' ')
 stated_tools=$(grep -o '\*\*[0-9]* 个工具\*\*' PARITY.md | grep -o '[0-9]*' | head -1)
 if [ -z "$stated_tools" ]; then
   fail "PARITY.md does not state how many MCP tools there are"

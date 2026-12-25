@@ -148,14 +148,20 @@ var toolMetas = map[string]toolMeta{
 	"mutate":                {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
 	"new":                   {title: "Start a new Go app"},
 	"explore":               {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
-	"bridge":                {title: "Generate Go bridge"},
-	"build":                 {title: "Build Go port", idempotent: true, openWorld: true, openWorldNote: "Runs go build and builds the generated driver"},
-	"go":                    {title: "Port the hot path end to end", destructive: true, openWorld: true, openWorldNote: "Profiles the workload and builds the generated port"},
-	"shadow":                {title: "Generate shadow module"},
-	"selftest":              {title: "Run internal selftests", idempotent: true},
-	"spec_check":            {title: "Check app against spec", idempotent: true, openWorld: true, openWorldNote: "Runs the app against approved spec cases"},
+	"bridge":                {title: "Scaffold unit crate", openWorld: true, openWorldNote: "Runs gofmt on the generated code"},
+	"build":                 {title: "Build crate", idempotent: true, openWorld: true, openWorldNote: "Runs go build"},
+	"go":                    {title: "Port the hot path end to end", destructive: true, openWorld: true},
+	"shadow":                {title: "Generate shadow module", openWorld: true, openWorldNote: "Runs gofmt for generated Go modules"},
+	"selftest":              {title: "Check that diff and gate catch planted bugs", idempotent: true, openWorld: true},
+	"app_record":            {title: "Record whole app", openWorld: true},
+	"app_replay":            {title: "Replay app cases", idempotent: true, openWorld: true},
+	"app_front_door":        {title: "Scaffold Go front door", openWorld: true},
+	"app_wire":              {title: "Wire unit into app", idempotent: true, openWorld: true},
 	"obligations_check":     {title: "Check what blocks the lift", readOnly: true, idempotent: true},
 	"obligations_fallbacks": {title: "Sort the front door's fallbacks"},
+	"app_lift":              {title: "Lift to pure Go app", destructive: true, openWorld: true},
+	"app_drift":             {title: "Check app drift", idempotent: true, openWorld: true},
+	"spec_check":            {title: "Check app against spec", idempotent: true, openWorld: true, openWorldNote: "Runs go build and the app against spec cases"},
 }
 
 // annotateTools adds the title and behavior hints to the tool list in place. A tool missing
@@ -470,100 +476,197 @@ func tools() []tool {
 		},
 		{
 			Name: "bridge",
-			Description: "Generate the Go bridge for a crate made by scaffold: the stdio driver that calls " +
-				"the port, the host wrappers callers use, and answer.go. Reads the crate manifest; does not " +
-				"build. Answers the command's report of the files it wrote.",
+			Description: "Scaffold a Go crate from a planned unit and write its bridge: the port stubs, the " +
+				"registry, the stdio driver and the host wrappers. Never overwrites an existing port without " +
+				"`force`. Answers JSON with the crate folder, unit and files written.",
 			InputSchema: obj(map[string]any{
-				"crate": str("crate folder made by scaffold, holding golang-anything.json"),
-			}, "crate"),
+				"root":      str("repository root"),
+				"unit":      str("unit id from analyze, or a source file inside a unit"),
+				"kind":      enum("bridge kind (Go writes its own stdio bridge; accepted for upstream schema compatibility)", "napi", "wasm"),
+				"out":       str("crate folder; defaults to <root>/go-ports/<unit>-go"),
+				"name":      str("crate name; defaults to the unit name"),
+				"force":     boolean("overwrite port.go when the crate already exists"),
+				"keep":      stringArray("exports to keep in the original: name or name: reason (accepted; the Go planner already marks blocked exports)"),
+				"batch":     stringArray("batch classes to generate (accepted for upstream schema compatibility)"),
+				"as_json":   stringArray("type parameters bridged as JSON (accepted for upstream schema compatibility)"),
+				"allocator": enum("global allocator (accepted for upstream schema compatibility)", "mimalloc", "rusty_alloc"),
+				"end_state": enum("what the bindings are for after cut-over", "replace", "bindings", "scaffold"),
+			}, "root", "unit"),
 		},
 		{
 			Name: "build",
-			Description: "Build a scaffolded crate with go build: portctl for host use and the driver `diff` runs. " +
-				"`profile: \"android\"` builds the c-shared JNI libraries for the requested ABIs instead; `fast` " +
-				"also builds the c-shared bridge and N-API addon. Answers the command's build report.",
+			Description: "Build the crate's portctl driver and the reusable comparison driver. Host builds run " +
+				"`go build`; the android profile builds the JNI libraries. Answers JSON with the artifacts.",
 			InputSchema: obj(map[string]any{
-				"crate":        str("crate folder made by scaffold"),
-				"fast":         boolean("also build the in-process bridge (c-shared library and N-API addon)"),
-				"node_include": str("folder holding node_api.h (found automatically when omitted)"),
-				"profile":      map[string]any{"type": "string", "enum": []string{"host", "android"}, "description": "build profile: this machine or Android JNI libraries"},
-				"abi": map[string]any{
-					"type": "array", "items": map[string]any{"type": "string", "enum": []string{"arm64-v8a", "armeabi-v7a", "x86_64", "x86"}},
-					"description": "Android ABIs to build; defaults to arm64-v8a, armeabi-v7a and x86_64",
-				},
-				"api":      integer("Android API level; 0 uses the default 26, which is the minimum"),
+				"crate":    str("crate folder made by scaffold"),
+				"profile":  enum("build for this machine or for Android", "host", "android"),
+				"abi":      arrayOf("Android ABIs; defaults to arm64-v8a, armeabi-v7a and x86_64", enum("Android ABI", "arm64-v8a", "armeabi-v7a", "x86_64", "x86")),
+				"api":      integer("Android API level (at least 26; default 26)"),
 				"ndk":      str("Android NDK root; found from ANDROID_NDK_HOME or the SDK when omitted"),
-				"jni_libs": str("Android JNI library output folder; defaults to <crate>/jniLibs"),
+				"jni_libs": str("where to install the Android libraries; defaults to <crate>/jniLibs"),
 			}, "crate"),
 		},
 		{
 			Name: "go",
-			Description: "Run the Go end-to-end migration path: profile the workload, pick a portable unit (or " +
-				"use `unit`), scaffold, record, synthesize, bridge, gate, build, check and report. Stops when a " +
-				"step fails and answers the command's text. The profile command is required unless `unit` names " +
-				"the unit to port directly.",
+			Description: "The hot-path loop in one call: profile the workload (or use `unit`), scaffold, record, " +
+				"bridge, gate, build and report the selected unit. Stops when gate fails. Answers the CLI's output.",
 			InputSchema: obj(map[string]any{
-				"root":    str("repository root"),
-				"command": map[string]any{"type": "array", "items": str("one workload argv element"), "description": "workload command run in root, e.g. [\"go\", \"test\", \"./...\"]"},
-				"unit":    str("unit id to port instead of the hottest portable unit"),
-				"crate":   str("crate folder to create; defaults to <root>/go-ports/<unit>-go"),
-			}, "root"),
+				"root":           str("repository root"),
+				"command":        stringArray("the workload, run in root: [\"node\", \"bench.mjs\"]"),
+				"agent":          str("accepted for upstream schema compatibility; the Go pipeline ports the selected unit itself"),
+				"function":       str("port this hot function instead of the profile's pick"),
+				"lang":           enum("source language; detected when omitted", "ts", "python", "go", "java", "ruby"),
+				"count":          integer("generated cases per function (default 200)"),
+				"stop_on_repeat": boolean("stop on two identical replay failures"),
+				"rounds":         integer("agent turns (default 3)"),
+				"min_cases":      integer("minimum non-throwing cases before switching on (default 20)"),
+			}, "root", "command"),
 		},
 		{
 			Name: "shadow",
-			Description: "Generate shadow.cjs for a crate: the drop-in module runs the original and the Go port " +
-				"on the same calls, returns the original's value and appends mismatches to shadow.jsonl. " +
-				"Answers the command's report. The generated driver covers TS/JS crates; Python units stop with a diagnostic.",
+			Description: "Generate a drop-in shadow module in a crate that runs the original and the Go port " +
+				"side by side, always returns the original's answer and logs mismatches. Answers JSON with the file written.",
 			InputSchema: obj(map[string]any{
-				"crate": str("crate folder made by scaffold"),
+				"crate":        str("crate folder made by scaffold"),
+				"out":          str("output module path (the Go generator chooses the crate's shadow path)"),
+				"sample":       map[string]any{"type": "number", "description": "share of calls to compare (accepted for upstream schema compatibility)"},
+				"until":        str("UTC day after which comparisons stop (accepted for upstream schema compatibility)"),
+				"side_effects": stringArray("exports or classes whose calls always run the original alone"),
 			}, "crate"),
 		},
 		{
 			Name: "selftest",
-			Description: "Run the built-in deterministic selftests of the migration evidence and fixture helpers. " +
-				"Answers JSON with one row per check and whether all of them passed; a failed check sets isError " +
-				"and verdict: \"fail\".",
-			InputSchema: obj(map[string]any{}),
+			Description: "Run the built-in evidence self-checks: planted wrong ports and tampered recordings must " +
+				"make diff or gate refuse them. Answers JSON with one row per check and whether all passed.",
+			InputSchema: obj(map[string]any{
+				"lang":   stringArray("languages to test (accepted for upstream schema compatibility)"),
+				"keep":   boolean("leave the scratch folder in place (accepted for upstream schema compatibility)"),
+				"strict": boolean("fail on a documented known gap too"),
+				"only":   stringArray("run only the planted bugs with these ids"),
+			}),
 		},
 		{
-			Name: "spec_check",
-			Description: "Check an app made by new against its approved spec cases: verify every case is approved " +
-				"and unchanged, then run `go run .` for the selected approved cases and compare stdout. Answers JSON " +
-				"with done, check and run; not done sets isError and verdict: \"fail\".",
+			Name: "app_record",
+			Description: "Record a whole CLI's behaviour: run the original twice on generated inputs and an " +
+				"inputs file, and store exit code, stdout, stderr and outbound effects as cases. Answers JSON with " +
+				"the recording folder and counts.",
 			InputSchema: obj(map[string]any{
-				"dir":  str("the app's folder"),
-				"case": str("run only this approved case"),
-			}, "dir"),
+				"repo":                  str("repository root"),
+				"run":                   stringArray("command that runs the original, paths relative to repo: [\"python3\", \"cli.py\"]"),
+				"inputs":                str("JSONL of extra cases: {name, argv, stdin, env}"),
+				"normalize":             stringArray("normalizers: timestamps, json, or name=regex"),
+				"stderr":                enum("how stderr is compared", "exact", "status-only"),
+				"error_bodies":          enum("how HTTP error bodies are compared", "exact", "status-only"),
+				"name":                  str("name the app is invoked by in its docs"),
+				"timeout":               integer("seconds before a run is killed"),
+				"traps":                 boolean("add semantic-trap cases (default true)"),
+				"http":                  boolean("the app is an HTTP server"),
+				"port":                  boundedInteger("a port the server always listens on", 0, 65535),
+				"effects":               stringArray("outbound effects to record: http, smtp or smtp-raw"),
+				"effect_env":            stringArray("point app settings at a sink: VAR=http-url, VAR=smtp-host, VAR=smtp-port or VAR=smtp-url"),
+				"effect_response":       stringArray("canned HTTP sink responses: METHOD /path=STATUS [BODY|@FILE]"),
+				"db_reset":              str("shell command that resets the database before each case"),
+				"db_dump":               str("shell command that prints the database state after each case"),
+				"args":                  stringArray("arguments every run gets after its command (implies http)"),
+				"fresh":                 stringArray("repository files or folders copied into a fresh working directory for every case"),
+				"pace":                  integer("milliseconds to wait after each response"),
+				"ready_timeout":         integer("seconds to wait for the server port (default 60)"),
+				"ready":                 str("request that says the server is ready once it answers 2xx, e.g. \"GET /health\""),
+				"float_tolerance":       map[string]any{"type": "number", "description": "numeric output tolerance; 0 removes it"},
+				"allow_large_tolerance": boolean("allow a float_tolerance above 1e-6"),
+				"float_file":            stringArray("written files of raw floats: PATH=f32le or PATH=f64le"),
+				"sandbox":               boolean("run the original with no network and a read-only repository"),
+			}, "repo"),
+		},
+		{
+			Name: "app_replay",
+			Description: "Replay recorded app cases against a build (the original when `build` is omitted): " +
+				"passed/total and the failures. Handles CLI cases, captured HTTP fixtures and library front-door units. " +
+				"Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"repo":    str("repository root"),
+				"build":   str("command line of the build to test; the original when omitted"),
+				"port":    boundedInteger("the port the build listens on; 0 picks a free one", 0, 65535),
+				"timeout": integer("seconds before a run is killed"),
+				"case":    str("replay only this case by name (a library: only this unit)"),
+				"redact":  boolean("write the report and return failures as shapes only"),
+			}, "repo"),
+		},
+		{
+			Name: "app_front_door",
+			Description: "Scaffold the Go entry point for a CLI, HTTP server or library under the repository: " +
+				"recorded commands and routes answered by wired units, everything else falling back to the original. " +
+				"Never overwrites an existing front door. Answers JSON with the written files.",
+			InputSchema: obj(map[string]any{
+				"repo":     str("repository root"),
+				"check":    boolean("build and replay a generated library front door (default true)"),
+				"library":  boolean("treat the repository as a library even if it has a main"),
+				"commands": stringArray("explicit CLI subcommands (skips command inference from recorded cases)"),
+			}, "repo"),
+		},
+		{
+			Name: "app_wire",
+			Description: "After a unit passes gate, hand its commands, routes or library API to the front door, " +
+				"write the glue stub, then optionally build and replay. Answers JSON with the wiring and replay result.",
+			InputSchema: obj(map[string]any{
+				"repo":      str("repository root"),
+				"unit":      str("unit crate folder, its name, or the unit id it was bridged from"),
+				"commands":  stringArray("CLI commands the unit answers"),
+				"routes":    stringArray("HTTP routes the unit answers, e.g. \"GET /users/{id}\" or \"*\""),
+				"skip_gate": boolean("do not run gate on the unit first"),
+				"check":     boolean("build and replay after wiring (default true)"),
+			}, "repo", "unit"),
 		},
 		{
 			Name: "obligations_check",
-			Description: "Check what currently blocks app lift from the repository's obligations: obligations no " +
-				"recorded case exercises, incomplete or unattested families, wildcards and fallbacks no case or " +
-				"registry entry explains. Read-only; answers the standing as JSON, with the id of a retained " +
-				"complete result when the answer is over the delivery budget.",
+			Description: "Say what blocks app_lift in a repository: obligations no recorded case exercises, " +
+				"families not attested, expected-output wildcards and unexplained fallbacks. Read-only; answers " +
+				"the standing JSON, budgeted by `detail`.",
 			InputSchema: obj(map[string]any{
-				"repo": str("repository root"),
-				"detail": map[string]any{
-					"type": "string", "enum": []string{"auto", "summary", "complete"},
-					"description": "auto returns the complete standing when compact JSON fits the delivery budget, otherwise a summary and the id of the retained complete result; summary always summarizes; complete always returns everything",
-				},
+				"repo":   str("repository root"),
+				"detail": detailSchema("standing result"),
 			}, "repo"),
 		},
 		{
 			Name: "obligations_fallbacks",
-			Description: "Read front-door fallback journals and sort each distinct command line or request into " +
-				"refused, already recorded, explained by the registry or outside the registry. With write, store " +
-				"the unexplained entries in rust/obligations-fallbacks.jsonl; with inputs, create a new app_record " +
-				"inputs file. Without either it only reads. Answers JSON.",
+			Description: "Read the fallback journals a generated front door wrote and sort each distinct command " +
+				"line or request as refused, recorded, explained or outside the registry. With `write` or `inputs` it " +
+				"stores the outside entries or creates a new app_record inputs file. Answers JSON.",
+			InputSchema: obj(map[string]any{
+				"repo":     str("repository root"),
+				"journals": stringArrayMin("journal files (JSON lines), absolute or relative to the server's working directory", 1),
+				"write":    boolean("store the outside entries in rust/obligations-fallbacks.jsonl"),
+				"inputs":   str("file to create with the app_record inputs lines; the folder must exist and the file must not"),
+			}, "repo", "journals"),
+		},
+		{
+			Name: "app_lift",
+			Description: "Make the front door a pure Go app. Refuses while a fallback remains, a wired unit " +
+				"does not pass, or obligations are open. On success removes the fallback and kill switches and " +
+				"returns the lifted path. Answers JSON.",
 			InputSchema: obj(map[string]any{
 				"repo": str("repository root"),
-				"journals": map[string]any{
-					"type": "array", "minItems": 1, "items": str("journal file (JSON lines)"),
-					"description": "journal files to read: absolute, or relative to the server's working directory",
-				},
-				"write":  boolean("store the entries outside the registry in rust/obligations-fallbacks.jsonl"),
-				"inputs": str("new file to fill with app_record inputs lines for the entries a case would cover; must not exist"),
-			}, "repo", "journals"),
+			}, "repo"),
+		},
+		{
+			Name: "app_drift",
+			Description: "Check whether the built front door is older than its generated sources. Answers JSON " +
+				"with the drift report and `drifted`; an absent binary is drifted.",
+			InputSchema: obj(map[string]any{
+				"repo":    str("repository root"),
+				"build":   str("build binary to check; defaults to <repo>/go-app/go-app"),
+				"timeout": integer("seconds before a run is killed"),
+			}, "repo"),
+		},
+		{
+			Name: "spec_check",
+			Description: "The verdict for an app made by `new`: checks the spec cases are approved and runs them " +
+				"against the built binary, and says whether it is done. A failing approved case means the code is wrong. " +
+				"Answers JSON with `done`.",
+			InputSchema: obj(map[string]any{
+				"dir":  str("the app's folder"),
+				"case": str("run only this case"),
+			}, "dir"),
 		},
 	})
 }
@@ -829,6 +932,8 @@ func toolResult(name, text string) map[string]any {
 			verdict := "pass"
 			if failed {
 				verdict = "fail"
+			} else if name == "go" && object["stage"] == "waiting_for_port" {
+				verdict = "pending"
 			}
 			object["verdict"] = verdict
 			object["ok"] = !failed
@@ -880,6 +985,50 @@ func verdictFailed(name string, object map[string]any) (failed, hasVerdict bool)
 			return false, false
 		}
 		return !done, true
+	case "app_replay":
+		failures, ok := object["failures"].([]any)
+		if !ok {
+			return false, false
+		}
+		return len(failures) > 0, true
+	case "app_front_door":
+		replay, present := object["replay"]
+		if !present {
+			return false, false
+		}
+		if replay == nil {
+			return false, true
+		}
+		failures, ok := replay.(map[string]any)["failures"].([]any)
+		if !ok {
+			return false, false
+		}
+		return len(failures) > 0, true
+	case "app_wire":
+		replay, _ := object["replay"].(map[string]any)
+		failures, ok := replay["failures"].([]any)
+		if !ok {
+			return false, false
+		}
+		return len(failures) > 0, true
+	case "app_lift":
+		lifted, ok := object["lifted"].(bool)
+		if !ok {
+			return false, false
+		}
+		return !lifted, true
+	case "app_drift":
+		drifted, ok := object["drifted"].(bool)
+		if !ok {
+			return false, false
+		}
+		return drifted, true
+	case "go":
+		stage, ok := object["stage"].(string)
+		if !ok {
+			return false, false
+		}
+		return stage == "mismatch" || stage == "gate_failed" || stage == "slower" || stage == "thin", true
 	}
 	return false, false
 }
@@ -930,6 +1079,8 @@ func classifyToolFailure(text string) (code string, retryable bool, next string)
 	switch {
 	case isInvalidArguments(text):
 		return "invalid_arguments", false, ""
+	case strings.HasPrefix(text, "obligations_open:"):
+		return "obligations_open", false, "call obligations_check and settle the blockers"
 	case strings.HasPrefix(text, "unknown tool"):
 		return "unknown_tool", false, "call tools/list for the tool names"
 	case strings.Contains(text, "no recorded cases") ||
@@ -977,7 +1128,7 @@ func isInvalidArguments(text string) bool {
 			return true
 		}
 	}
-	for _, name := range []string{"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench", "enable", "disable", "clean", "refresh", "profile", "result", "go"} {
+	for _, name := range []string{"analyze", "obligations", "map", "diff", "gate", "record", "fuzz", "doctor", "check", "bench", "enable", "disable", "clean", "refresh", "profile", "result"} {
 		if strings.HasPrefix(text, name+" needs `") {
 			return true
 		}
@@ -1048,6 +1199,11 @@ func validateSchemaValue(name, path string, value any, schema map[string]any, to
 				return fmt.Errorf("invalid arguments: %s: `%s` needs a nonempty string", name, joinPointer(path, key))
 			}
 			if property, ok := properties[key].(map[string]any); ok {
+				// Required properties were checked above; null in an optional declared property
+				// means the caller left it out. Array items and additional properties stay strict.
+				if raw == nil {
+					continue
+				}
 				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
 					return err
 				}
@@ -1061,11 +1217,6 @@ func validateSchemaValue(name, path string, value any, schema map[string]any, to
 		for _, key := range keys {
 			raw := object[key]
 			if property, ok := properties[key].(map[string]any); ok {
-				// Required properties were checked above; null in an optional declared property
-				// means the caller left it out. Array items and additional properties stay strict.
-				if raw == nil {
-					continue
-				}
 				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
 					return err
 				}
@@ -1307,9 +1458,7 @@ func displayPath(path string) string {
 	return strings.TrimPrefix(path, "/")
 }
 
-// maxExactInteger is the largest integer every IEEE-754 double represents exactly. MCP decodes
-// JSON numbers into float64, so a larger integer has already lost its value before an adapter
-// could convert it to Go's int; refusing it is safer than silently running with a different count.
+// maxExactInteger is the largest integer every IEEE-754 double represents exactly.
 const maxExactInteger = float64(1<<53 - 1)
 
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
@@ -1334,8 +1483,7 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 	if err := validateToolArguments(name, args, spec); err != nil {
 		return "", err
 	}
-	// An optional argument sent as null means "not given", as it does upstream. Required
-	// arguments were already refused above, so dropping nil fields here cannot hide one.
+	// An optional argument sent as null means "not given", as it does upstream.
 	for key, value := range args {
 		if value == nil {
 			delete(args, key)
@@ -1555,6 +1703,11 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			return "", err
 		}
 		return jsonText(selected)
+	}
+	// Whole-app, front-door and remaining workflow tools have their own handlers here; the
+	// command-backed tools below stay delegated to the CLI implementation.
+	if text, handled, err := callRemainingTool(name, args); handled {
+		return text, err
 	}
 	// A tool the CLI already implements runs through it: the two front ends share one implementation, so a
 	// fix in `check` cannot land in the command and miss the tool.

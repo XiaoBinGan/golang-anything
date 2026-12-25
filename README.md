@@ -82,6 +82,7 @@ golang-anything doctor     # checks the runtimes the original needs, with the fi
 ```
 
 Installing, the nine `doctor` checks, agent setup, removal and upgrade: [docs/install.md](docs/install.md).
+The MCP server also exposes the whole-app and remaining workflow tools: `bridge`, `build`, `go`, `shadow`, `selftest`, `app_record`, `app_replay`, `app_front_door`, `app_wire`, `obligations_check`, `obligations_fallbacks`, `app_lift`, `app_drift` and `spec_check`.
 **Every command, its arguments and the traps: [docs/manual.md](docs/manual.md).**
 
 ## Try it
