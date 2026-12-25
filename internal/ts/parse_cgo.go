@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
 
 	sitter "github.com/smacker/go-tree-sitter"
 	"github.com/smacker/go-tree-sitter/bash"
@@ -628,6 +629,71 @@ func blockUnsupportedTypes(fn *Fn) {
 	}
 }
 
+// javaCalls lists the calls a Java method body makes, as upstream java::calls does: a
+// method_invocation with an identifier or field_access receiver becomes `Owner.name`, a bare call
+// becomes `Class.name`; other receivers (`f().g()`) are skipped, their inner calls still visited.
+// Only AST nodes count, so a clock name inside a comment or string is not a call.
+func javaCalls(body *sitter.Node, text func(*sitter.Node) string, class string) []string {
+	var out []string
+	var walk func(*sitter.Node)
+	walk = func(n *sitter.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type() == "method_invocation" {
+			if name := text(n.ChildByFieldName("name")); name != "" {
+				call := ""
+				object := n.ChildByFieldName("object")
+				if object == nil {
+					call = class + "." + name
+				} else if object.Type() == "identifier" || object.Type() == "field_access" {
+					owner := strings.Join(strings.Fields(text(object)), "")
+					call = owner + "." + name
+				}
+				if call != "" && !containsString(out, call) {
+					out = append(out, call)
+				}
+			}
+		}
+		for i := 0; i < int(n.NamedChildCount()); i++ {
+			walk(n.NamedChild(i))
+		}
+	}
+	walk(body)
+	return out
+}
+
+// kotlinCalls lists the calls a Kotlin declaration makes, as upstream kotlin::calls does: the
+// callee text of every call_expression, whitespace removed, kept only while it spells a dotted
+// name (a chained `getInstance().language` is skipped; the inner call is still recorded).
+func kotlinCalls(n *sitter.Node, text func(*sitter.Node) string) []string {
+	var out []string
+	var walk func(*sitter.Node)
+	walk = func(node *sitter.Node) {
+		if node == nil {
+			return
+		}
+		if node.Type() == "call_expression" && node.NamedChildCount() > 0 {
+			call := strings.Join(strings.Fields(text(node.NamedChild(0))), "")
+			valid := call != ""
+			for _, r := range call {
+				if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.') {
+					valid = false
+					break
+				}
+			}
+			if valid && !containsString(out, call) {
+				out = append(out, call)
+			}
+		}
+		for i := 0; i < int(node.NamedChildCount()); i++ {
+			walk(node.NamedChild(i))
+		}
+	}
+	walk(n)
+	return out
+}
+
 func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, int, []Promotable) {
 	var out []Fn
 	// Java is the language where a library is a set of classes full of instance methods (jadx is one), and the plan
@@ -696,6 +762,9 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 				}
 				walkRaises(child, func(line int) { fn.ThrowLines = append(fn.ThrowLines, line) })
 				blockUnsupportedTypes(&fn)
+				// A port would read the machine it runs on, not the one the original ran on: a method
+				// that reads the clock, the default locale or a singleton stays in the original.
+				blockOnMachineState(&fn, javaCalls(child.ChildByFieldName("body"), text, className))
 				out = append(out, fn)
 			}
 		}
@@ -1230,6 +1299,9 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 					fn.Blocked = "is external: its implementation is not in this file, so there is nothing to record"
 				}
 				blockUnsupportedTypes(&fn)
+				// As in Java: a function that reads the clock, the default locale or a singleton
+				// answers from the machine it runs on, so a port would disagree with the original.
+				blockOnMachineState(&fn, kotlinCalls(child, text))
 				out = append(out, fn)
 				if className != "" && countInstances {
 					instances++
