@@ -3,6 +3,7 @@ package profile
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -216,5 +217,97 @@ func TestNodeCallGraphReportsChildWaitSites(t *testing.T) {
 	rep := Report{ChildPct: reportPct, ChildProcesses: sites}
 	if got, want := rep.ChildSummary(), "60% of the run waits on child processes (from `runAll` at `lib.js:3`)."; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
+	}
+}
+
+func TestNodeCallGraphNamesChildProcessCallSite(t *testing.T) {
+	root := t.TempDir()
+	writeProfileFixture(t, filepath.Join(root, "lib.js"), `import { execSync } from "node:child_process";
+export function runAll(xs) {
+  return xs.map((x) => execSync(`+"`sleep ${x}`"+`));
+}
+`)
+	file := "file://" + filepath.ToSlash(filepath.Join(root, "lib.js"))
+	cp := "node:child_process"
+	nodes := []map[string]any{
+		nodeFrameJSON(1, "(root)", "", 1, 0, 2),
+		nodeFrameJSON(2, "runAll", file, 2, 0, 3),
+		nodeFrameJSON(3, "", file, 3, 0, 4),
+		nodeFrameJSON(4, "execSync", cp, 1, 0, 5),
+		nodeFrameJSON(5, "spawnSync", cp, 2, 8),
+	}
+	samples := []int{5, 5, 5, 5, 5, 5, 5, 5, 5, 5}
+	_, _, _, reportPct, sites := summariseMappedDetails(nodeProfileFromJSON(t, nodes, samples, 10), root)
+	if !near(reportPct, 80) || len(sites) != 1 {
+		t.Fatalf("child pct/sites = %v / %+v", reportPct, sites)
+	}
+	site := sites[0]
+	if site.Function != "runAll" || site.File != "lib.js" || site.Line != 3 || site.Command != "sleep" ||
+		!near(site.MS, 8) || !near(site.Share, 80) {
+		t.Fatalf("child site = %+v", site)
+	}
+	rep := Report{ChildPct: reportPct, ChildProcesses: sites}
+	if got, want := rep.ChildSummary(), "80% of the run waits on child processes (`sleep` from `lib.js:3`)."; got != want {
+		t.Fatalf("summary = %q, want %q", got, want)
+	}
+}
+
+func TestNodeCallGraphFallsBackToFunctionLineForMixedPrograms(t *testing.T) {
+	root := t.TempDir()
+	writeProfileFixture(t, filepath.Join(root, "lib.js"), `export function mixed() {
+  execSync("make");
+  execSync("git status");
+}
+`)
+	file := "file://" + filepath.ToSlash(filepath.Join(root, "lib.js"))
+	cp := "node:child_process"
+	nodes := []map[string]any{
+		nodeFrameJSON(1, "(root)", "", 1, 0, 2),
+		nodeFrameJSON(2, "mixed", file, 1, 0, 3, 5),
+		nodeFrameJSON(3, "execSync", cp, 1, 0, 4),
+		nodeFrameJSON(4, "spawnSync", cp, 2, 3),
+		nodeFrameJSON(5, "execSync", cp, 1, 0, 6),
+		nodeFrameJSON(6, "spawnSync", cp, 2, 3),
+	}
+	samples := []int{4, 4, 4, 6, 6, 6, 2, 2, 2, 2}
+	_, _, _, reportPct, sites := summariseMappedDetails(nodeProfileFromJSON(t, nodes, samples, 10), root)
+	if !near(reportPct, 60) || len(sites) != 1 {
+		t.Fatalf("child pct/sites = %v / %+v", reportPct, sites)
+	}
+	site := sites[0]
+	if site.Function != "mixed" || site.Line != 1 || site.Command != "" {
+		t.Fatalf("mixed-program site = %+v; different programs must keep the function line and no command", site)
+	}
+}
+
+func TestNodeCallGraphDecodesEncodedFileURLs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture uses POSIX file URLs")
+	}
+	root := t.TempDir()
+	relative := "work area/step#one%.mjs"
+	writeProfileFixture(t, filepath.Join(root, filepath.FromSlash(relative)), "export function hot() {}\n")
+	encoded := (&url.URL{Scheme: "file", Path: filepath.Join(root, filepath.FromSlash(relative))}).String()
+	nodes := []map[string]any{nodeFrameJSON(1, "hot", encoded, 1, 1)}
+	hot, total, _, _ := summariseMappedDetail(nodeProfileFromJSON(t, nodes, []int{1}, 1), root)
+	if total != 1 || len(hot) != 1 || hot[0].Function != "hot" || hot[0].File != relative || hot[0].Line != 1 {
+		t.Fatalf("hot = %+v, total = %d; encoded local file URL was not decoded", hot, total)
+	}
+}
+
+func TestNodeCallGraphUsesHitCountsWhenSamplesAreAbsent(t *testing.T) {
+	root := t.TempDir()
+	nodes := []map[string]any{
+		nodeFrameJSON(1, "(root)", "", 1, 0, 2),
+		nodeFrameJSON(2, "hot", filepath.ToSlash(filepath.Join(root, "src", "hot.ts")), 1, 4),
+	}
+	hot, total, _, childPct := summariseMappedDetail(nodeProfileFromJSON(t, nodes, nil, 10), root)
+	if total != 1 || childPct != 0 || len(hot) != 1 {
+		t.Fatalf("hot/total/childPct = %+v/%d/%v", hot, total, childPct)
+	}
+	// With no samples, upstream treats the profile as one sampling unit: hitCount 4 over a 10 ms
+	// run is 40 ms, exactly as merge_cpuprofile_mapped computes it.
+	if !near(hot[0].SelfMS, 40) || !near(hot[0].TotalMS, 40) || !near(hot[0].TotalPct, 400) {
+		t.Fatalf("hit-only hot row = %+v", hot[0])
 	}
 }

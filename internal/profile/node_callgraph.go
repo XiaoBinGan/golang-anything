@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/walk"
 )
 
 // nodeSpawns are the node:child_process functions that block until the child exits. async
@@ -83,7 +85,9 @@ func summariseMappedDetail(prof nodeCPUProfile, repo string) ([]Hot, int, []Scri
 func summariseMappedDetails(prof nodeCPUProfile, repo string) ([]Hot, int, []ScriptMap, float64, []ChildProcess) {
 	total := len(prof.Samples)
 	if total == 0 {
-		return nil, 0, nil, 0, nil
+		// V8 profiles from some producers omit samples but keep hitCount. Upstream counts such a
+		// profile as one sampling unit so hitCount still becomes time instead of an empty report.
+		total = 1
 	}
 	durationMS := 0.0
 	if prof.EndTime > prof.StartTime {
@@ -115,8 +119,18 @@ func summariseMappedDetails(prof nodeCPUProfile, repo string) ([]Hot, int, []Scr
 		// The frame is kept even without a key so its children still sit under the nearest
 		// repository caller: library, runtime and ignored source-map frames are transparent.
 		frames[n.ID] = frame
-		if strings.HasPrefix(url, "file://") {
-			url = strings.TrimPrefix(url, "file://")
+		if walk.IsFileURL(url) {
+			// V8 reports file URLs, not filesystem paths, and percent-encodes spaces, # and %.
+			// Without decoding, a perfectly local source frame looks like <outside> and its time
+			// disappears from the report. Remote file URLs are installed code, not this repo.
+			if !walk.IsLocalFileURL(url) {
+				continue
+			}
+			decoded, ok := walk.FileURLPath(url, repo)
+			if !ok {
+				continue
+			}
+			url = decoded
 		}
 		if url == "" || strings.HasPrefix(url, "node:") || strings.HasPrefix(name, "wasm-function") ||
 			strings.Contains(url, "/node_modules/") {
@@ -288,6 +302,22 @@ func summariseMappedDetails(prof nodeCPUProfile, repo string) ([]Hot, int, []Scr
 			MS:       a.spawnMS,
 			Share:    math.Min(100, 100*a.spawnMS/durationMS),
 		})
+	}
+	// A child-process wait belongs to the call site, not always to the function's first line.
+	// Read each file only when one of its functions actually waits, and fall back to the
+	// function's line when the source names several different programs.
+	callsByFile := map[string][]nodeSpawnCall{}
+	for i := range childProcesses {
+		cp := &childProcesses[i]
+		calls, ok := callsByFile[cp.File]
+		if !ok {
+			calls = nodeSpawnCallsIn(repo, cp.File)
+			callsByFile[cp.File] = calls
+		}
+		if line, command, ok := nodeSpawnCallSite(calls, cp.Function, cp.Line); ok {
+			cp.Line = line
+			cp.Command = command
+		}
 	}
 	sort.Slice(childProcesses, func(i, j int) bool {
 		if childProcesses[i].MS != childProcesses[j].MS {
