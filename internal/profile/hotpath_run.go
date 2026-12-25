@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +18,18 @@ import (
 // sources, the generated replay program and hotpath's report all live under target/hotpath.
 // This is upstream profile_hotpath::profile.
 func RunHotpath(crateDir string) (HotpathReport, error) {
+	return RunHotpathContext(context.Background(), crateDir)
+}
+
+// RunHotpathContext is RunHotpath with caller cancellation. Build and replay commands are
+// bounded per stage as well, so a stalled cargo invocation does not hold the caller forever.
+func RunHotpathContext(ctx context.Context, crateDir string) (HotpathReport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return HotpathReport{}, err
+	}
 	crate, err := filepath.Abs(crateDir)
 	if err != nil {
 		return HotpathReport{}, err
@@ -45,6 +58,9 @@ func RunHotpath(crateDir string) (HotpathReport, error) {
 		return HotpathReport{}, err
 	}
 
+	if err := ctx.Err(); err != nil {
+		return HotpathReport{}, err
+	}
 	shadow := filepath.Join(crate, "target", "hotpath")
 	if err := os.RemoveAll(shadow); err != nil {
 		return HotpathReport{}, fmt.Errorf("clearing %s: %w", shadow, err)
@@ -74,8 +90,14 @@ func RunHotpath(crateDir string) (HotpathReport, error) {
 	if err != nil {
 		return HotpathReport{}, err
 	}
-	state, err := hotpathBuildReplay(shadow, target.Dir, api, modules, uses, python, measured, hotpathCargoBuild)
+	build := func(shadow, target string) ([]hotpathBuildError, error) {
+		return hotpathCargoBuildContext(ctx, shadow, target)
+	}
+	state, err := hotpathBuildReplay(shadow, target.Dir, api, modules, uses, python, measured, build)
 	if err != nil {
+		return HotpathReport{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return HotpathReport{}, err
 	}
 	binary := filepath.Join(target.Dir, "release", packageName+hotpathExecutableSuffix())
@@ -83,7 +105,7 @@ func RunHotpath(crateDir string) (HotpathReport, error) {
 		return HotpathReport{}, fmt.Errorf("the hotpath replay binary was not built at %s", binary)
 	}
 	ident := strings.ReplaceAll(packageName, "-", "_")
-	report, err := hotpathRunReplay(shadow, binary, cases, crate, ident)
+	report, err := hotpathRunReplayContext(ctx, shadow, binary, cases, crate, ident)
 	if err != nil {
 		return HotpathReport{}, err
 	}

@@ -190,3 +190,31 @@ func TestNodeCallGraphPlacesMappedFramesBeforeCallerAttribution(t *testing.T) {
 		t.Fatalf("source maps = %+v", maps)
 	}
 }
+
+func TestNodeCallGraphReportsChildWaitSites(t *testing.T) {
+	root := t.TempDir()
+	writeProfileFixture(t, filepath.Join(root, "lib.js"), "// fixture\n")
+	file := "file://" + filepath.ToSlash(filepath.Join(root, "lib.js"))
+	cp := "node:child_process"
+	nodes := []map[string]any{
+		nodeFrameJSON(1, "(root)", "", 1, 0, 2),
+		nodeFrameJSON(2, "main", file, 1, 0, 3, 6),
+		nodeFrameJSON(3, "runAll", file, 3, 0, 8),
+		nodeFrameJSON(8, "execSync", cp, 945, 0, 5),
+		nodeFrameJSON(5, "spawnSync", cp, 823, 6),
+		nodeFrameJSON(6, "crunch", file, 11, 4),
+	}
+	samples := []int{5, 5, 5, 5, 5, 5, 6, 6, 6, 6}
+	_, _, _, reportPct, sites := summariseMappedDetails(nodeProfileFromJSON(t, nodes, samples, 10), root)
+	if !near(reportPct, 60) || len(sites) != 1 {
+		t.Fatalf("child pct/sites = %v / %+v", reportPct, sites)
+	}
+	site := sites[0]
+	if site.Function != "runAll" || site.File != "lib.js" || site.Line != 3 || !near(site.MS, 6) || !near(site.Share, 60) || site.Command != "" {
+		t.Fatalf("child site = %+v", site)
+	}
+	rep := Report{ChildPct: reportPct, ChildProcesses: sites}
+	if got, want := rep.ChildSummary(), "60% of the run waits on child processes (from `runAll` at `lib.js:3`)."; got != want {
+		t.Fatalf("summary = %q, want %q", got, want)
+	}
+}

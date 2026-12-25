@@ -5096,7 +5096,9 @@ func runProfile(args []string) error {
 		if info, statErr := os.Stat(portPath); statErr == nil && info.Mode().IsRegular() {
 			// A crate with a port is replayable: upstream runs it in a shadow copy. A report-only
 			// fixture without src/port.rs keeps the older read-from-target/hotpath path.
-			rep, err = profile.RunHotpath(crate)
+			ctx, stop := signal.NotifyContext(context.Background(), frontDoorServeSignals()...)
+			defer stop()
+			rep, err = profile.RunHotpathContext(ctx, crate)
 		} else {
 			rep, err = profile.ReadHotpath(crate, "")
 		}

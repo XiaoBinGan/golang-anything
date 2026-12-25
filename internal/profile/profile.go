@@ -31,40 +31,74 @@ type Options struct {
 	Top      int
 }
 
+// ProfileSchema is the report schema shared with rust-anything. New fields are additive so
+// existing JSON consumers keep their shape.
+const ProfileSchema = "rust-anything/profile@1"
+
+// Compiled is one repository function a decorator already compiles to machine code.
+type Compiled struct {
+	Name string `json:"name"`
+	File string `json:"file"`
+	Line int    `json:"line"`
+	By   string `json:"by"`
+}
+
+// ChildProcess is one hot function's measured wait on a synchronous child process. Command is
+// empty when the source does not name the program literally.
+type ChildProcess struct {
+	Command  string  `json:"command,omitempty"`
+	File     string  `json:"file"`
+	Line     int     `json:"line"`
+	Function string  `json:"function"`
+	MS       float64 `json:"ms"`
+	Share    float64 `json:"share"`
+}
+
 // Hot is one function's share of the run.
 type Hot struct {
-	Function string   `json:"function"`
-	File     string   `json:"file"`
-	Line     int      `json:"line"`
-	SelfMS   float64  `json:"self_ms,omitempty"`
-	TotalMS  float64  `json:"total_ms,omitempty"`  // inclusive time, when the profiler reports it
-	TotalPct float64  `json:"total_pct,omitempty"` // inclusive share of the whole run, when measurable
-	Ceiling  *float64 `json:"ceiling,omitempty"`   // Amdahl upper bound, with child-process waits left in place
-	Calls    int64    `json:"calls,omitempty"`     // calls, when the profiler counts them
-	Share    float64  `json:"share"`               // self share of the whole run
-	Callers  []Caller `json:"callers,omitempty"`
-	Above    []Above  `json:"above,omitempty"`     // hot ancestors proven by a complete call graph
-	ChildPct *float64 `json:"child_pct,omitempty"` // share of inclusive time waiting on synchronous child processes
-	Unit     string   `json:"unit,omitempty"`
-	Portable string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
-	Advice   string   `json:"advice,omitempty"`   // the next step for this row, when the run supports one
+	Function          string   `json:"function"`
+	File              string   `json:"file"`
+	Line              int      `json:"line"`
+	SelfMS            float64  `json:"self_ms,omitempty"`
+	TotalMS           float64  `json:"total_ms,omitempty"`    // inclusive time, when the profiler reports it
+	TotalPct          float64  `json:"total_pct,omitempty"`   // inclusive share of the whole run, when measurable
+	Ceiling           *float64 `json:"ceiling,omitempty"`     // Amdahl upper bound, with waits left in place
+	Calls             int64    `json:"calls,omitempty"`       // calls, when the profiler counts them
+	NsPerCall         *float64 `json:"ns_per_call,omitempty"` // inclusive nanoseconds per recorded call
+	Share             float64  `json:"share"`                 // self share of the whole run
+	Callers           []Caller `json:"callers,omitempty"`
+	Above             []Above  `json:"above,omitempty"`       // hot ancestors proven by a complete call graph
+	ChildPct          *float64 `json:"child_pct,omitempty"`   // share of inclusive time waiting on synchronous child processes
+	BlockedPct        *float64 `json:"blocked_pct,omitempty"` // share of inclusive time waiting on sleeps, locks or blocked reads
+	Exported          bool     `json:"exported,omitempty"`
+	Params            []string `json:"params,omitempty"`
+	Batch             string   `json:"batch,omitempty"`   // function:param for a batch bridge when the caller loops over items
+	JsOnly            string   `json:"js_only,omitempty"` // why bridge keeps the export in the source language
+	ProfileSeparately bool     `json:"profile_separately,omitempty"`
+	Unit              string   `json:"unit,omitempty"`
+	Portable          string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
+	Advice            string   `json:"advice,omitempty"`   // the next step for this row, when the run supports one
 }
 
 // Report is what a profile run found.
 type Report struct {
-	Command    []string    `json:"command"`
-	Seconds    float64     `json:"seconds"`
-	TotalMS    float64     `json:"total_ms,omitempty"` // whole measured run, including code outside the repository
-	RepoPct    float64     `json:"repo_pct,omitempty"` // share of self time in the repository's own code
-	Samples    int         `json:"samples"`
-	Hot        []Hot       `json:"hot"`
-	Units      int         `json:"units"`
-	Written    string      `json:"cpuprofile"`
-	Nesting    *Nesting    `json:"nesting,omitempty"`     // whether Hot.Above is proven by the run's call graph
-	Pprof      *PprofInfo  `json:"pprof,omitempty"`       // present for an imported pprof CPU profile
-	SourceMaps []ScriptMap `json:"source_maps,omitempty"` // compiled JS functions moved to the sources their maps name
-	ChildPct   float64     `json:"child_pct,omitempty"`   // percent of the whole run waiting on synchronous child processes
-	Notes      []string    `json:"notes,omitempty"`
+	Schema         string         `json:"schema,omitempty"`
+	Language       string         `json:"language,omitempty"`
+	Command        []string       `json:"command"`
+	Seconds        float64        `json:"seconds"`
+	TotalMS        float64        `json:"total_ms,omitempty"` // whole measured run, including code outside the repository
+	RepoPct        float64        `json:"repo_pct,omitempty"` // share of self time in the repository's own code
+	Samples        int            `json:"samples"`
+	Hot            []Hot          `json:"hot"`
+	Compiled       []Compiled     `json:"compiled,omitempty"` // functions decorators already compile to machine code
+	ChildProcesses []ChildProcess `json:"child_processes,omitempty"`
+	Units          int            `json:"units"`
+	Written        string         `json:"cpuprofile"`
+	Nesting        *Nesting       `json:"nesting,omitempty"`     // whether Hot.Above is proven by the run's call graph
+	Pprof          *PprofInfo     `json:"pprof,omitempty"`       // present for an imported pprof CPU profile
+	SourceMaps     []ScriptMap    `json:"source_maps,omitempty"` // compiled JS functions moved to the sources their maps name
+	ChildPct       float64        `json:"child_pct,omitempty"`   // percent of the whole run waiting on synchronous child processes
+	Notes          []string       `json:"notes,omitempty"`
 }
 
 // PprofInfo describes the sample semantics and limits of an offline pprof import.
@@ -93,14 +127,32 @@ func (h Hot) MostlyWaits() bool {
 	return h.ChildPct != nil && *h.ChildPct >= 50
 }
 
+// MostlyBlocked reports whether most of the function's inclusive time is spent in sleeps,
+// blocked reads, locks, queues or threads. Porting does not remove that wait.
+func (h Hot) MostlyBlocked() bool {
+	return h.BlockedPct != nil && *h.BlockedPct >= 50
+}
+
 // ChildSummary describes the share of the whole run spent waiting on synchronous child
-// processes, or returns an empty string when that share is below one percent. Per-call sites
-// are not retained by this port, so the summary has no command or caller details.
+// processes, or returns an empty string when that share is below one percent. When the profile
+// names a wait site, the busiest command or function is included as upstream's report does.
 func (r Report) ChildSummary() string {
 	if r.ChildPct < 1 {
 		return ""
 	}
-	return fmt.Sprintf("%.0f%% of the run waits on child processes.", r.ChildPct)
+	if len(r.ChildProcesses) == 0 {
+		return fmt.Sprintf("%.0f%% of the run waits on child processes.", r.ChildPct)
+	}
+	top := r.ChildProcesses[0]
+	from := fmt.Sprintf("from `%s` at `%s:%d`", top.Function, top.File, top.Line)
+	if top.Command != "" {
+		from = fmt.Sprintf("`%s` from `%s:%d`", top.Command, top.File, top.Line)
+	}
+	mostly := ""
+	if len(r.ChildProcesses) > 1 {
+		mostly = "mostly "
+	}
+	return fmt.Sprintf("%.0f%% of the run waits on child processes (%s%s).", r.ChildPct, mostly, from)
 }
 
 // childWaitNotes warns when hot functions mostly wait on child processes, taking at most three
@@ -340,6 +392,7 @@ func Run(opts Options) (Report, error) {
 	var samples int
 	var path string
 	var sourceMaps []ScriptMap
+	var childProcesses []ChildProcess
 	var childPct float64
 	if isGo {
 		profileFile, err := os.Open(goProfilePath)
@@ -451,9 +504,9 @@ func Run(opts Options) (Report, error) {
 		if err := json.Unmarshal(raw, &prof); err != nil {
 			return Report{}, fmt.Errorf("%s: %w", path, err)
 		}
-		hot, samples, sourceMaps, childPct = summariseMappedDetail(prof, repo)
+		hot, samples, sourceMaps, childPct, childProcesses = summariseMappedDetails(prof, repo)
 	}
-	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps, ChildPct: childPct}
+	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps, ChildPct: childPct, ChildProcesses: childProcesses}
 	rep.Notes = append(rep.Notes, sourceMapNotes(sourceMaps)...)
 	annotateUnits(repo, &rep, opts.Top)
 	rep.Notes = append(rep.Notes, childWaitNotes(rep.Hot)...)
@@ -463,12 +516,19 @@ func Run(opts Options) (Report, error) {
 // annotateUnits links the hot functions to the plan's units. A profiler may name machine-code
 // symbols without a source file; those rows are matched by export name before filtering.
 func annotateUnits(repo string, rep *Report, top int) {
+	if rep.Schema == "" {
+		rep.Schema = ProfileSchema
+	}
 	plan, err := analyze.Run(repo)
 	if err != nil {
 		rep.Notes = append(rep.Notes, "could not read the plan: "+err.Error())
 		return
 	}
+	rep.Language = plan.Language
 	rep.Units = len(plan.Units)
+	if len(rep.Compiled) == 0 {
+		rep.Compiled = profileCompiled(repo, plan)
+	}
 	byUnit := map[string]analyze.Unit{}
 	for _, u := range plan.Units {
 		byUnit[u.ID] = u
@@ -573,10 +633,45 @@ func annotateUnits(repo string, rep *Report, top int) {
 			continue
 		}
 		h.Portable = profilePortableReason(unit)
+		if h.Calls > 0 && h.TotalMS > 0 {
+			ns := h.TotalMS * 1e6 / float64(h.Calls)
+			h.NsPerCall = &ns
+		}
+		if e, ok := profileExport(unit, h.Function, h.Line); ok {
+			h.Exported = true
+			h.Params = make([]string, 0, len(e.Params))
+			for _, p := range e.Params {
+				h.Params = append(h.Params, p.Name)
+			}
+			if rep.Language == "typescript" || rep.Language == "javascript" {
+				h.JsOnly = e.Blocked
+			}
+		}
 		h.Advice = profileAdviceWithRun(byFile, unit, h, rep.Pprof != nil, rep.Seconds*1000, len(rep.Command) > 0)
+		if profileShouldBatch(h, len(rep.Command) > 0) {
+			if batch := profileBatchParam(repo, h); batch != "" {
+				h.Batch = batch
+				h.Advice = profileBatchAdvice(byFile, h, unit)
+			}
+		}
+		if advice := compiledAdvice(repo, h, rep.Compiled); advice != "" && !h.ProfileSeparately {
+			h.Advice = advice
+		}
 	}
 	for i := range rep.Hot {
-		rep.Hot[i].Ceiling = profileCeiling(rep.Hot[i].TotalPct, rep.Hot[i].ChildPct)
+		h := &rep.Hot[i]
+		wait := h.ChildPct
+		if h.BlockedPct != nil {
+			total := *h.BlockedPct
+			if h.ChildPct != nil {
+				total += *h.ChildPct
+			}
+			if total > 100 {
+				total = 100
+			}
+			wait = &total
+		}
+		h.Ceiling = profileCeiling(h.TotalPct, wait)
 	}
 	// Rows whose frames could not be mapped to a source file are not actionable.
 	kept := rep.Hot[:0]
@@ -670,6 +765,9 @@ func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sa
 // when a command actually ran and its measured time is available, a run under 100 ms or an
 // export under 5% of the run is not strong enough to recommend a port without a longer sample.
 func profileAdviceWithRun(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool, runMS float64, hasCommand bool) string {
+	if h.MostlyBlocked() {
+		return fmt.Sprintf("Hot, but %.0f%% of its time is spent waiting (a sleep, a blocked read, a lock, a queue or a thread): porting will not shorten a wait. Look at what it waits for.", *h.BlockedPct)
+	}
 	if h.MostlyWaits() {
 		return fmt.Sprintf("Hot, but %.0f%% of its time waits on child processes. %s", *h.ChildPct, ChildAdvice)
 	}

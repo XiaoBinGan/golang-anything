@@ -2,6 +2,7 @@ package profile
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -423,16 +425,38 @@ func hotpathErrorTail(stderr []byte, lines int) string {
 	return strings.Join(all, "\n")
 }
 
+// Per-stage bounds for a hotpath run. A caller can cancel sooner through RunHotpathContext;
+// these defaults keep an unattended run finite even when cargo or the replay hangs.
+const (
+	hotpathBuildTimeout  = 10 * time.Minute
+	hotpathReplayTimeout = 5 * time.Minute
+)
+
 // hotpathCargoBuild runs cargo in release mode and extracts rustc errors. A failed build with
 // no parseable compiler error returns an error carrying the stderr tail.
 func hotpathCargoBuild(shadow, target string) ([]hotpathBuildError, error) {
-	cmd := exec.Command("cargo", "build", "--release", "--message-format=json",
+	return hotpathCargoBuildContext(context.Background(), shadow, target)
+}
+
+// hotpathCargoBuildContext is hotpathCargoBuild bounded by ctx and the stage timeout. Cancelling
+// ctx kills cargo's process group.
+func hotpathCargoBuildContext(ctx context.Context, shadow, target string) ([]hotpathBuildError, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, hotpathBuildTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "cargo", "build", "--release", "--message-format=json",
 		"--manifest-path", filepath.Join(shadow, "Cargo.toml"))
+	hotpathPrepareCommand(cmd)
 	cmd.Env = hotpathCommandEnv(os.Environ(), map[string]string{"CARGO_TARGET_DIR": target})
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("building the hotpath replay in %s: %w", shadow, ctx.Err())
+	}
 	if runErr == nil {
 		return nil, nil
 	}
@@ -451,9 +475,20 @@ func hotpathCargoBuild(shadow, target string) ([]hotpathBuildError, error) {
 // files it leaves in shadow. crateDir is the original crate; ident is the shadow package's
 // underscore name, which hotpath puts in front of every symbol.
 func hotpathRunReplay(shadow, binary, cases, crateDir, ident string) (HotpathReport, error) {
+	return hotpathRunReplayContext(context.Background(), shadow, binary, cases, crateDir, ident)
+}
+
+// hotpathRunReplayContext is hotpathRunReplay bounded by ctx and the replay stage timeout.
+func hotpathRunReplayContext(ctx context.Context, shadow, binary, cases, crateDir, ident string) (HotpathReport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, hotpathReplayTimeout)
+	defer cancel()
 	reportPath := filepath.Join(shadow, "hotpath.json")
 	summaryPath := filepath.Join(shadow, "replay.json")
-	cmd := exec.Command(binary, cases, summaryPath)
+	cmd := exec.CommandContext(ctx, binary, cases, summaryPath)
+	hotpathPrepareCommand(cmd)
 	cmd.Dir = shadow
 	cmd.Env = hotpathCommandEnv(os.Environ(), map[string]string{
 		"HOTPATH_OUTPUT_FORMAT":   "json",
@@ -463,6 +498,9 @@ func hotpathRunReplay(shadow, binary, cases, crateDir, ident string) (HotpathRep
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return HotpathReport{}, fmt.Errorf("the hotpath replay in %s: %w", shadow, ctx.Err())
+		}
 		return HotpathReport{}, fmt.Errorf("the hotpath replay failed (%v):\n%s",
 			err, strings.TrimRightFunc(stderr.String(), unicode.IsSpace))
 	}

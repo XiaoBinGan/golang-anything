@@ -74,9 +74,16 @@ type activeNode struct {
 // edges, and synchronous child-process waits. V8 does not report call counts, so Calls stays 0.
 // The last return value is the whole run's wait share (including waits with no user caller).
 func summariseMappedDetail(prof nodeCPUProfile, repo string) ([]Hot, int, []ScriptMap, float64) {
+	hot, total, maps, childPct, _ := summariseMappedDetails(prof, repo)
+	return hot, total, maps, childPct
+}
+
+// summariseMappedDetails is summariseMappedDetail plus the wait sites, longest first. The older
+// four-value shape stays for callers that only need the run-level wait share.
+func summariseMappedDetails(prof nodeCPUProfile, repo string) ([]Hot, int, []ScriptMap, float64, []ChildProcess) {
 	total := len(prof.Samples)
 	if total == 0 {
-		return nil, 0, nil, 0
+		return nil, 0, nil, 0, nil
 	}
 	durationMS := 0.0
 	if prof.EndTime > prof.StartTime {
@@ -266,9 +273,34 @@ func summariseMappedDetail(prof nodeCPUProfile, repo string) ([]Hot, int, []Scri
 	reportChildPct := 0.0
 	if durationMS > 0 {
 		if pct := 100 * waitStarted / durationMS; pct >= 1 {
-			reportChildPct = pct
+			reportChildPct = math.Min(pct, 100)
 		}
 	}
+	childProcesses := make([]ChildProcess, 0)
+	for key, a := range accs {
+		if durationMS <= 0 || a.spawnMS/durationMS*100 < 1 {
+			continue
+		}
+		childProcesses = append(childProcesses, ChildProcess{
+			File:     key.file,
+			Line:     key.line,
+			Function: key.function,
+			MS:       a.spawnMS,
+			Share:    math.Min(100, 100*a.spawnMS/durationMS),
+		})
+	}
+	sort.Slice(childProcesses, func(i, j int) bool {
+		if childProcesses[i].MS != childProcesses[j].MS {
+			return childProcesses[i].MS > childProcesses[j].MS
+		}
+		if childProcesses[i].File != childProcesses[j].File {
+			return childProcesses[i].File < childProcesses[j].File
+		}
+		if childProcesses[i].Line != childProcesses[j].Line {
+			return childProcesses[i].Line < childProcesses[j].Line
+		}
+		return childProcesses[i].Function < childProcesses[j].Function
+	})
 	hot := make([]Hot, 0, len(accs))
 	for key, a := range accs {
 		if a.count == 0 && a.totalMS == 0 {
@@ -314,5 +346,5 @@ func summariseMappedDetail(prof nodeCPUProfile, repo string) ([]Hot, int, []Scri
 		hot = append(hot, h)
 	}
 	sortHot(hot)
-	return hot, total, maps.summary(), reportChildPct
+	return hot, total, maps.summary(), reportChildPct, childProcesses
 }
