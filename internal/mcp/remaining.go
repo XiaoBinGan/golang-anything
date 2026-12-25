@@ -121,7 +121,7 @@ func callRemainingTool(name string, args map[string]any) (string, bool, error) {
 	case "shadow":
 		text, err = shadowTool(args)
 	case "selftest":
-		text, err = selftestTool()
+		text, err = selftestTool(args)
 	case "app_record":
 		text, err = appRecordTool(args)
 	case "app_replay":
@@ -162,6 +162,21 @@ func bridgeTool(args map[string]any) (string, error) {
 		}
 	}
 	if !found {
+		// Upstream also accepts a source file inside a unit; resolve it to the
+		// unit that owns the file so a caller does not have to repeat the id.
+		for _, candidate := range plan.Units {
+			for _, file := range candidate.Files {
+				if file == unitID {
+					unit, found = candidate, true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+	}
+	if !found {
 		return "", fmt.Errorf("no unit %q in the plan for %s", unitID, root)
 	}
 	out := argString(args, "out")
@@ -172,7 +187,11 @@ func bridgeTool(args map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cratePath := "example.com/" + filepath.Base(out)
+	crateName := argString(args, "name")
+	if crateName == "" {
+		crateName = filepath.Base(out)
+	}
+	cratePath := "example.com/" + crateName
 	files, err := scaffold.Run(scaffold.Options{
 		CrateDir: out, Unit: unit, Crate: cratePath,
 		Force: argBool(args, "force", false),
@@ -180,9 +199,19 @@ func bridgeTool(args map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// keep names exports that stay in the original: `name` or `name: reason`.
+	// The planner already blocks some; an explicit keep removes the rest from
+	// the bridge instead of silently generating a stub for them.
+	kept := map[string]bool{}
+	for _, entry := range argStrings(args, "keep") {
+		name, _, _ := strings.Cut(entry, ":")
+		if name = strings.TrimSpace(name); name != "" {
+			kept[name] = true
+		}
+	}
 	var names []string
 	for _, export := range unit.Exports {
-		if export.Blocked == "" {
+		if export.Blocked == "" && !kept[export.Name] {
 			names = append(names, export.Name)
 		}
 	}
@@ -261,7 +290,7 @@ func shadowTool(args map[string]any) (string, error) {
 			names = append(names, export.Name)
 		}
 	}
-	path, err := shadow.Run(shadow.Options{CrateDir: crate, Unit: manifest.Unit, Exports: names})
+	path, err := shadow.Run(shadow.Options{CrateDir: crate, Unit: manifest.Unit, Exports: names, Out: argString(args, "out")})
 	if err != nil {
 		return "", err
 	}
@@ -269,8 +298,35 @@ func shadowTool(args map[string]any) (string, error) {
 }
 
 // selftestTool runs the built-in evidence checks and summarizes their pass state.
-func selftestTool() (string, error) {
+// `only` selects checks by the names the results carry (or a unique prefix);
+// `strict` has no extra known-gap rows in the Go suite, so it keeps the same
+// verdict. `lang` and `keep` are accepted for upstream schema compatibility.
+func selftestTool(args map[string]any) (string, error) {
 	results := selftest.Run()
+	selected := argStrings(args, "only")
+	if len(selected) > 0 {
+		filtered := make([]selftest.Result, 0, len(selected))
+		matched := map[string]bool{}
+		for _, result := range results {
+			for _, id := range selected {
+				if result.Name == id || (strings.HasPrefix(result.Name, id) && !matched[id]) {
+					filtered = append(filtered, result)
+					matched[id] = true
+					break
+				}
+			}
+		}
+		var unknown []string
+		for _, id := range selected {
+			if !matched[id] {
+				unknown = append(unknown, id)
+			}
+		}
+		if len(unknown) > 0 {
+			return "", fmt.Errorf("invalid arguments: `only` names unknown selftest check(s): %s", strings.Join(unknown, ", "))
+		}
+		results = filtered
+	}
 	passed := true
 	for _, result := range results {
 		if !result.OK {
@@ -284,12 +340,16 @@ func selftestTool() (string, error) {
 func appRecordTool(args map[string]any) (string, error) {
 	opts := app.Options{
 		Repo: argString(args, "repo"), Inputs: argString(args, "inputs"),
+		Name: argString(args, "name"), Normalize: argStrings(args, "normalize"),
+		Stderr: argString(args, "stderr"), ErrorBodies: argString(args, "error_bodies"),
 	}
 	if run := argStrings(args, "run"); len(run) > 0 {
-		opts.Command, opts.Args = run[0], run[1:]
+		opts.Command, opts.Args = run[0], append([]string{}, run[1:]...)
 	} else if command, ok := recordedRun(opts.Repo); ok {
 		opts.Command = command
 	}
+	// Arguments every run gets after its command append to the command prefix.
+	opts.Args = append(opts.Args, argStrings(args, "args")...)
 	if seconds, ok := argInt(args, "timeout"); ok {
 		opts.Timeout = time.Duration(seconds) * time.Second
 	}
@@ -406,6 +466,14 @@ func appFrontDoorTool(args map[string]any) (string, error) {
 	if check && !library {
 		// The Go front door builder has no CLI/server check yet; the files are still written.
 		checked = false
+	}
+	for _, command := range argStrings(args, "commands") {
+		if strings.TrimSpace(command) == "" || len(strings.Fields(command)) != 1 {
+			return "", fmt.Errorf("invalid arguments: `commands` must name one subcommand per entry, not %q", command)
+		}
+	}
+	if library && len(argStrings(args, "commands")) > 0 {
+		return "", fmt.Errorf("invalid arguments: `commands` does not apply to a library front door")
 	}
 	out, err := frontdoor.Scaffold(frontdoor.Options{Repo: repo, Library: library, Check: checked})
 	if err != nil {

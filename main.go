@@ -5573,13 +5573,23 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			return captured(func() error { return runDoctor(nil) })
 		},
 		"bench": func(a map[string]any) (string, error) {
-			return captured(func() error { return runBench([]string{str(a, "crate")}) })
+			args := []string{"--json"}
+			if _, present := a["min_ms"]; present {
+				args = append(args, "--min-ms", fmt.Sprint(number(a, "min_ms", 200)))
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runBench(args) })
 		},
 		"shadow-report": func(a map[string]any) (string, error) {
 			return captured(func() error { return runShadow([]string{str(a, "crate")}, true) })
 		},
 		"enable": func(a map[string]any) (string, error) {
-			return captured(func() error { return runEnable([]string{str(a, "crate")}) })
+			args := []string{}
+			if only := stringList(a, "only"); len(only) > 0 {
+				args = append(args, "--only", strings.Join(only, ","))
+			}
+			args = append(args, "--json", str(a, "crate"))
+			return captured(func() error { return runEnable(args) })
 		},
 		"disable": func(a map[string]any) (string, error) {
 			return captured(func() error { return runDisable([]string{str(a, "crate")}) })
@@ -5622,6 +5632,11 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 		"go": func(a map[string]any) (string, error) {
 			command := stringList(a, "command")
 			unit := str(a, "unit")
+			if unit == "" {
+				// `function` names the hot function to port, which is a unit in
+				// this Go pipeline; it is the upstream alias of `unit`.
+				unit = str(a, "function")
+			}
 			if len(command) == 0 && unit == "" {
 				return "", fmt.Errorf("go needs `command` unless `unit` is given")
 			}
@@ -5639,7 +5654,15 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 				args = append(args, "--")
 				args = append(args, command...)
 			}
-			return captured(func() error { return runGo(args) })
+			out, err := captured(func() error { return runGo(args) })
+			if err != nil {
+				return "", err
+			}
+			// The CLI prints a human pipeline log. MCP callers also get a stage
+			// and the log, so a successful go call carries the same structured
+			// verdict shape as the other workflow tools.
+			raw, err := json.Marshal(map[string]any{"stage": "passed", "ok": true, "output": out})
+			return string(raw), err
 		},
 		"shadow": func(a map[string]any) (string, error) {
 			return captured(func() error { return runShadow([]string{str(a, "crate")}, false) })

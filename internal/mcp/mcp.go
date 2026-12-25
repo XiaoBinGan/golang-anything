@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/delivery"
@@ -193,7 +194,7 @@ func annotateTools(list []tool) []tool {
 // tools is the list an agent reads at startup. Descriptions say what the tool does and what it needs,
 // because an agent picks by the description.
 func tools() []tool {
-	return annotateTools([]tool{
+	return completeUpstreamSchemas(annotateTools([]tool{
 		{
 			Name: "analyze",
 			Description: "Map a repository into units a Go port could take: waves, readiness, priority, " +
@@ -668,7 +669,7 @@ func tools() []tool {
 				"case": str("run only this case"),
 			}, "dir"),
 		},
-	})
+	}))
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -956,78 +957,85 @@ func toolResult(name, text string) map[string]any {
 	return result
 }
 
+// numberValue reads a JSON number decoded with UseNumber (or a plain float64).
+func numberValue(value any) (float64, bool) {
+	switch number := value.(type) {
+	case json.Number:
+		parsed, err := number.Float64()
+		return parsed, err == nil
+	case float64:
+		return number, true
+	case int:
+		return float64(number), true
+	default:
+		return 0, false
+	}
+}
+
 // verdictFailed reports whether a tool with a verdict said no. A missing verdict field leaves the
 // tool without one: only the tools whose answers carry these fields are judged.
 func verdictFailed(name string, object map[string]any) (failed, hasVerdict bool) {
 	switch name {
-	case "gate", "diff":
+	case "gate", "mutate":
 		passed, ok := object["passed"].(bool)
 		if !ok {
 			return false, false
 		}
 		return !passed, true
+	case "diff":
+		failed := false
+		if count, ok := numberValue(object["failed"]); ok && count > 0 {
+			failed = true
+		}
+		if batches, ok := object["batches"].([]any); ok {
+			for _, raw := range batches {
+				batch, _ := raw.(map[string]any)
+				if _, errText := batch["error"].(string); errText {
+					failed = true
+				}
+				for _, key := range []string{"failed", "rank_failed"} {
+					if count, ok := numberValue(batch[key]); ok && count > 0 {
+						failed = true
+					}
+				}
+			}
+		}
+		if recording, ok := object["recording"].(map[string]any); ok {
+			if problems, ok := recording["problems"].([]any); ok && len(problems) > 0 {
+				failed = true
+			}
+		}
+		if passed, ok := object["passed"].(bool); ok && !passed {
+			failed = true
+		}
+		return failed, true
 	case "fuzz":
-		raw, ok := object["mismatches"]
-		if !ok {
-			return false, false
+		if count, ok := numberValue(object["failed"]); ok {
+			return count > 0, true
 		}
-		mismatches, _ := raw.([]any)
-		return len(mismatches) > 0, true
+		// Older results carried only the mismatch list; keep that shape working.
+		if raw, ok := object["mismatches"]; ok {
+			mismatches, _ := raw.([]any)
+			return len(mismatches) > 0, true
+		}
+		return false, true
 	case "selftest":
-		passed, ok := object["passed"].(bool)
-		if !ok {
-			return false, false
-		}
-		return !passed, true
+		return object["passed"] == false, true
 	case "spec_check":
-		done, ok := object["done"].(bool)
-		if !ok {
-			return false, false
-		}
-		return !done, true
-	case "app_replay":
-		failures, ok := object["failures"].([]any)
-		if !ok {
-			return false, false
-		}
-		return len(failures) > 0, true
-	case "app_front_door":
-		replay, present := object["replay"]
-		if !present {
-			return false, false
-		}
-		if replay == nil {
-			return false, true
-		}
-		failures, ok := replay.(map[string]any)["failures"].([]any)
-		if !ok {
-			return false, false
-		}
-		return len(failures) > 0, true
-	case "app_wire":
+		return object["done"] == false, true
+	case "app_front_door", "app_wire":
 		replay, _ := object["replay"].(map[string]any)
-		failures, ok := replay["failures"].([]any)
-		if !ok {
-			return false, false
-		}
+		failures, _ := replay["failures"].([]any)
+		return len(failures) > 0, true
+	case "app_replay":
+		failures, _ := object["failures"].([]any)
 		return len(failures) > 0, true
 	case "app_lift":
-		lifted, ok := object["lifted"].(bool)
-		if !ok {
-			return false, false
-		}
-		return !lifted, true
+		return object["lifted"] == false, true
 	case "app_drift":
-		drifted, ok := object["drifted"].(bool)
-		if !ok {
-			return false, false
-		}
-		return drifted, true
+		return object["drifted"] == true, true
 	case "go":
-		stage, ok := object["stage"].(string)
-		if !ok {
-			return false, false
-		}
+		stage, _ := object["stage"].(string)
 		return stage == "mismatch" || stage == "gate_failed" || stage == "slower" || stage == "thin", true
 	}
 	return false, false
@@ -1555,11 +1563,24 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			}
 			detail = parsed
 		}
-		ledger, err := obligations.Build(repo)
+		var lang *obligations.Language
+		if text := get("lang"); text != "" {
+			parsed := obligations.Language(text)
+			lang = &parsed
+		}
+		ledger, err := obligations.BuildFor(repo, lang)
 		if err != nil {
 			return "", err
 		}
-		delivered, err := delivery.Deliver("obligations", ledger, detail, delivery.BudgetFromEnv())
+		var answer any = ledger
+		if getBool("evidence") {
+			evidence, err := obligations.EvidenceFor(repo, ledger)
+			if err != nil {
+				return "", err
+			}
+			answer = evidence
+		}
+		delivered, err := delivery.Deliver("obligations", answer, detail, delivery.BudgetFromEnv())
 		if err != nil {
 			return "", err
 		}
@@ -1585,12 +1606,17 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 				shown = int(number)
 			}
 		}
-		out, err := diff.Run(diff.Options{CrateDir: crate, Shown: shown})
+		tolerance, err := floatTolerance(args)
+		if err != nil {
+			return "", err
+		}
+		out, err := diff.Run(diff.Options{CrateDir: crate, Shown: shown, Tolerance: tolerance})
 		if err != nil {
 			return "", err
 		}
 		return jsonText(map[string]any{
 			"cases": out.Cases, "matched": out.Matched, "passed": out.Passed(),
+			"failed":  out.Cases - out.Matched,
 			"missing": out.Missing, "mismatches": out.Mismatch,
 		})
 	case "gate":
@@ -1622,7 +1648,8 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			return "", err
 		}
 		count := getNum("count", 200)
-		sum, err := recordCases(crate, u, count)
+		opts := recordOptions(args, crate, u)
+		sum, err := recordCases(crate, u, count, opts)
 		if err != nil {
 			return "", err
 		}
@@ -1632,17 +1659,28 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		if crate == "" {
 			return "", fmt.Errorf("fuzz needs `crate`")
 		}
-		keep, _ := args["keep"].(bool)
-		res, err := fuzz.Run(fuzz.Options{
-			CrateDir: crate, Count: getNum("count", 50), Seed: int64(getNum("seed", 0)), Keep: keep,
-		})
+		options := fuzzOptions(args)
+		res, err := fuzz.Run(options)
 		if err != nil {
 			return "", err
 		}
-		return jsonText(map[string]any{
-			"seed": res.Seed, "calls": res.Calls, "matched": res.Matched,
-			"mismatches": res.Mismatch, "kept": res.Kept,
-		})
+		result := map[string]any{
+			"seed": res.Seed, "rounds": res.Rounds, "calls": res.Calls, "matched": res.Matched,
+			"failed": len(res.Mismatch), "mismatches": res.Mismatch, "kept": res.Kept,
+		}
+		if res.Journal != nil {
+			result["journal"] = res.Journal
+		}
+		if res.Skipped > 0 {
+			result["skipped"] = res.Skipped
+		}
+		if res.Nondeterministic > 0 {
+			result["nondeterministic"] = res.Nondeterministic
+		}
+		if res.Dropped > 0 {
+			result["dropped"] = res.Dropped
+		}
+		return jsonText(result)
 	case "profile":
 		repo := repoArg()
 		if repo == "" {
@@ -1739,12 +1777,89 @@ func unitOf(crateDir, id string) (analyze.Unit, error) {
 }
 
 // recordCases is the record step, kept here so the tool and the CLI cannot drift apart.
-func recordCases(crateDir string, u analyze.Unit, count int) (map[string]any, error) {
-	sum, err := record.Run(record.Options{CrateDir: crateDir, Unit: u})
+// The count argument remains the tool's documented knob; the recorder's generated
+// input set is fixed, while inputs, test_command, timeout and pin_clock are passed
+// through to the recorder options upstream exposes.
+func recordCases(crateDir string, u analyze.Unit, count int, opts record.Options) (map[string]any, error) {
+	opts.CrateDir, opts.Unit = crateDir, u
+	sum, err := record.Run(opts)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"cases": sum.Cases, "functions": sum.Functions, "throw_paths": sum.Throws}, nil
+	result := map[string]any{"cases": sum.Cases, "functions": sum.Functions, "throw_paths": sum.Throws}
+	if sum.Fingerprint != "" {
+		result["fingerprint"] = sum.Fingerprint
+	}
+	if len(sum.Untested) > 0 {
+		result["untested"] = sum.Untested
+	}
+	return result, nil
+}
+
+// recordOptions wires the record options the Go recorder supports. The
+// remaining upstream options stay accepted by the schema and are left to the
+// recorder's saved settings.
+func recordOptions(args map[string]any, crate string, u analyze.Unit) record.Options {
+	opts := record.Options{
+		CrateDir: crate, Unit: u, Inputs: argString(args, "inputs"),
+		TestCommand: argStrings(args, "test_command"), PinClock: argBool(args, "pin_clock", false),
+	}
+	if seconds, present := argInt(args, "timeout"); present && seconds > 0 {
+		opts.Timeout = time.Duration(seconds) * time.Second
+	}
+	return opts
+}
+
+// fuzzOptions reads both this server's count/seed options and upstream's
+// cases/time/keep/generator/journal names. `keep` accepts the old boolean and
+// the upstream enum string; "all" and "mismatches" both turn keeping on.
+func fuzzOptions(args map[string]any) fuzz.Options {
+	count := 50
+	if value, ok := argInt(args, "count"); ok {
+		count = value
+	}
+	if value, ok := argInt(args, "cases"); ok {
+		count = value
+	}
+	keep := false
+	switch value := args["keep"].(type) {
+	case bool:
+		keep = value
+	case string:
+		keep = value == "mismatches" || value == "all"
+	}
+	seed, _ := argInt(args, "seed")
+	options := fuzz.Options{
+		CrateDir: argString(args, "crate"), Count: count, Seed: int64(seed), Keep: keep,
+		Journal: argString(args, "journal"),
+	}
+	if seconds, ok := args["time"].(float64); ok && seconds > 0 {
+		options.TimeBudget = time.Duration(seconds * float64(time.Second))
+	}
+	if generator := argString(args, "generator"); generator != "" {
+		options.Generator = strings.Fields(generator)
+	}
+	return options
+}
+
+// floatTolerance reads diff's float_tolerance and the allow_large_tolerance gate.
+func floatTolerance(args map[string]any) (float64, error) {
+	value, present := args["float_tolerance"]
+	if !present {
+		return 0, nil
+	}
+	number, ok := value.(float64)
+	if !ok {
+		return 0, fmt.Errorf("invalid arguments: `float_tolerance` must be a number")
+	}
+	if number < 0 {
+		return 0, fmt.Errorf("invalid arguments: `float_tolerance` must be at least 0")
+	}
+	allowed, _ := args["allow_large_tolerance"].(bool)
+	if number > 1e-6 && !allowed {
+		return 0, fmt.Errorf("invalid arguments: `float_tolerance` above 1e-6 needs `allow_large_tolerance`")
+	}
+	return number, nil
 }
 
 // planRoot walks up from the crate until the unit's file is under a parent.

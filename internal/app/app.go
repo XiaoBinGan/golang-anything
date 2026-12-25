@@ -70,6 +70,13 @@ type Options struct {
 	// Effects is the invocation's effect configuration. Record merges it with
 	// the saved effects object and saves the result when it is non-nil.
 	Effects *effects.EffectsConfig
+	// Name, Normalize, Stderr and ErrorBodies override the saved recording
+	// configuration when non-empty; Record saves them with the cases so replay
+	// and the helpers read the same settings.
+	Name        string
+	Normalize   []string
+	Stderr      string
+	ErrorBodies string
 }
 
 // Outcome is what a record or replay produced.
@@ -101,6 +108,36 @@ func Record(opts Options) (Outcome, error) {
 		return Outcome{}, err
 	}
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
+	saveSettings := false
+	if opts.Name != "" || len(opts.Normalize) > 0 || opts.Stderr != "" || opts.ErrorBodies != "" {
+		if config == nil {
+			fresh := NewConfig(filepath.Base(repo))
+			fresh.Run = append([]string{command}, runArgs...)
+			config = &fresh
+		} else {
+			copied := *config
+			config = &copied
+		}
+		if opts.Name != "" {
+			config.Name = opts.Name
+		}
+		config.Normalize = append(config.Normalize, opts.Normalize...)
+		if opts.Stderr != "" {
+			mode, err := ParseErrorText(opts.Stderr)
+			if err != nil {
+				return Outcome{}, fmt.Errorf("stderr: %w", err)
+			}
+			config.Stderr = mode
+		}
+		if opts.ErrorBodies != "" {
+			mode, err := ParseErrorText(opts.ErrorBodies)
+			if err != nil {
+				return Outcome{}, fmt.Errorf("error_bodies: %w", err)
+			}
+			config.ErrorBodies = mode
+		}
+		saveSettings = true
+	}
 	normalizer, err := NewOutputNormalizer(config)
 	if err != nil {
 		return Outcome{}, err
@@ -222,15 +259,17 @@ func Record(opts Options) (Outcome, error) {
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
 	}
-	if effectConfig != nil && opts.Effects != nil {
+	if saveSettings || (effectConfig != nil && opts.Effects != nil) {
 		toSave := config
 		if toSave == nil {
 			fresh := NewConfig(filepath.Base(repo))
 			fresh.Run = append([]string{command}, runArgs...)
 			toSave = &fresh
 		}
-		if err := toSave.SetEffectSettings(effectConfig); err != nil {
-			return Outcome{}, err
+		if effectConfig != nil {
+			if err := toSave.SetEffectSettings(effectConfig); err != nil {
+				return Outcome{}, err
+			}
 		}
 		if err := toSave.Save(dir); err != nil {
 			return Outcome{}, err

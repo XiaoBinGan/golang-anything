@@ -25,6 +25,9 @@ type Options struct {
 	CrateDir string
 	Unit     string
 	Exports  []string
+	// Out is where the generated module is written; empty keeps the crate's
+	// default shadow.cjs. A relative path is resolved from the process folder.
+	Out string
 }
 
 // module is the generated file: same names, original answers, mismatches on disk.
@@ -179,6 +182,12 @@ func run(opts Options, exclusive bool) (string, error) {
 	text = strings.ReplaceAll(text, "ORIGINAL_PATH", fmt.Sprintf("%q", filepath.ToSlash(rel)))
 	text = strings.ReplaceAll(text, "FUNCTIONS", "["+strings.Join(names, ", ")+"]")
 	path := filepath.Join(dir, "shadow.cjs")
+	if opts.Out != "" {
+		path, err = filepath.Abs(opts.Out)
+		if err != nil {
+			return "", err
+		}
+	}
 	if exclusive {
 		// Reserve the target first. A concurrent writer that loses the create
 		// must not replace the resolver or the shadow the winner is writing.
