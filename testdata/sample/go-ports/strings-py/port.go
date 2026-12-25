@@ -2,6 +2,7 @@ package port
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -66,6 +67,9 @@ func PyTruncate(args []any) (any, error) {
 	lf, ok := isNum(limit)
 	if !ok {
 		return nil, fmt.Errorf("TypeError: '<' not supported between instances of '%s' and 'int'", pyName(limit))
+	}
+	if lf != math.Trunc(lf) {
+		return nil, fmt.Errorf("TypeError: slice indices must be integers or None or have an __index__ method")
 	}
 	return pySlice(text, int(lf))
 }
