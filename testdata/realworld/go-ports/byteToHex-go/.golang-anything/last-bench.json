@@ -1,0 +1,14 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:26Z",
+  "port": "6cb9ee896f8509df9368f50dc443b65b2fb55fbc0d21b2c9645f3c17553eeb3c",
+  "rows": [
+    {
+      "name": "byteToHex",
+      "cases": 13,
+      "original_ns": 53.530130769230766,
+      "port_ns": 35.85817307692308,
+      "speedup": 1.492829282027217
+    }
+  ]
+}

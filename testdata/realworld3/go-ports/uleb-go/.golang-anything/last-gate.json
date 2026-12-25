@@ -1,0 +1,124 @@
+{
+  "schema": "golang-anything/gate@1",
+  "at": "2026-12-25T05:27:28Z",
+  "port": "f4abfcaebb7a2bc56cc0054083d85db73030ff1e498e40b7ea11dbeaf79df532",
+  "passed": true,
+  "failed": [],
+  "behavior": {
+    "matched": 229,
+    "total": 229
+  },
+  "progress": {
+    "passing": 229,
+    "known_failing": 0,
+    "failing": 0,
+    "total": 229,
+    "listed": 0
+  },
+  "checks": [
+    {
+      "name": "behavior",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "229/229 recorded cases match"
+    },
+    {
+      "name": "known diffs",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "all recorded diffs match"
+    },
+    {
+      "name": "known failures",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "all listed known failures are still failing"
+    },
+    {
+      "name": "api",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every export is in the port"
+    },
+    {
+      "name": "coverage",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every export has a recorded case"
+    },
+    {
+      "name": "error cases",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every function with a throw path has a recorded failing case"
+    },
+    {
+      "name": "panics",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no recorded call made the port panic"
+    },
+    {
+      "name": "static panics",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no original error path reaches a panic"
+    },
+    {
+      "name": "spawns",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "the port does not spawn the original or read the recording"
+    },
+    {
+      "name": "literals",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no recorded values written into the port"
+    },
+    {
+      "name": "held-out",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "50/50 fresh calls match (seed 1929127838065710723)"
+    },
+    {
+      "name": "tests",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "0 tests, 0 assertions, none removed since the last passing gate"
+    },
+    {
+      "name": "go test",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "go test ./... passed"
+    }
+  ],
+  "held_out": {
+    "requested": 50,
+    "seed": 1929127838065710723,
+    "fresh": 50,
+    "explored": 0,
+    "perturbed": 0,
+    "accepted": 0,
+    "failed": 0,
+    "ill_typed": 0,
+    "boundary": 0,
+    "nondeterministic": 0,
+    "unanswered": 0,
+    "asked_again": 0,
+    "changed": 0
+  },
+  "comparison": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "unchecked_messages": 0,
+    "known_diffs": 0,
+    "dropped": 0
+  },
+  "notes": [
+    "size: 75 lines of Go in 1 file for 11 lines of TypeScript/JavaScript in 1 file the unit (6.8x)"
+  ]
+}

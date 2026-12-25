@@ -12,6 +12,7 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/state"
 )
 
@@ -47,7 +48,9 @@ func knownDiffID(d knownDiff) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// loadKnownDiffIDs reads the identities of the calls currently accepted in known-diffs.json.
+// loadKnownDiffIDs reads the identities of the calls currently accepted in known-diffs.json and
+// known-diffs.jsonl. Both forms grant the same permission, so a review baseline must name both:
+// adding an entry in the other file must not inherit an earlier passing gate.
 func loadKnownDiffIDs(crateDir string) ([]string, error) {
 	entries, err := loadKnownDiffEntries(crateDir)
 	if err != nil {
@@ -56,6 +59,31 @@ func loadKnownDiffIDs(crateDir string) ([]string, error) {
 	ids := make([]string, 0, len(entries))
 	for _, d := range entries {
 		ids = append(ids, knownDiffID(d))
+	}
+	jsonl, err := loadKnownDiffJSONLIDs(crateDir)
+	if err != nil {
+		return nil, err
+	}
+	ids = append(ids, jsonl...)
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// loadKnownDiffJSONLIDs hashes what a known-diffs.jsonl entry permits: the function, arguments,
+// listed result and when-class, without its reason. It is upstream's permission_ids digest.
+func loadKnownDiffJSONLIDs(crateDir string) ([]string, error) {
+	entries, err := recording.KnownDiffs(crateDir)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		permission, err := json.Marshal([]any{entry["fn"], entry["args"], entry["actual"], entry["when"]})
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(permission)
+		ids = append(ids, hex.EncodeToString(sum[:]))
 	}
 	sort.Strings(ids)
 	return ids, nil

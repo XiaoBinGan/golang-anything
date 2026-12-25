@@ -1,0 +1,21 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:21Z",
+  "port": "f7202c3dec12beaa1d81170de29273ba44cff3d0f9aa0dd39b30cab176ecad75",
+  "rows": [
+    {
+      "name": "pad",
+      "cases": 28,
+      "original_ns": 22.63065357142857,
+      "port_ns": 23.4375,
+      "speedup": 0.9655745523809524
+    },
+    {
+      "name": "repeat",
+      "cases": 28,
+      "original_ns": 23.128867857142858,
+      "port_ns": 27.762276785714285,
+      "speedup": 0.8331041447236182
+    }
+  ]
+}

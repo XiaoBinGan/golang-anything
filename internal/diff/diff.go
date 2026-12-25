@@ -20,6 +20,8 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/mismatch"
 	"github.com/XiaoBinGan/golang-anything/internal/pin"
+	"github.com/XiaoBinGan/golang-anything/internal/process"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	tolpkg "github.com/XiaoBinGan/golang-anything/internal/tolerance"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/wire"
@@ -66,10 +68,12 @@ type Outcome struct {
 	KnownFailing int `json:"known_failing,omitempty"`
 	// Fixed lists listed failures that now pass or are absent; gate still rejects them.
 	Fixed []knownfailures.Fixed `json:"fixed_known_failures,omitempty"`
-	// Accepted counts cases a known-diffs entry accepts as intentional. The Go diff does not
-	// apply known-diffs yet; report carries the field so an outcome can say how many of the
-	// matched cases were accepted rather than exact.
+	// Accepted counts cases a known-diffs.jsonl entry accepts as intentional and counts in
+	// Matched, so an outcome can say how many matches were accepted rather than exact.
 	Accepted int `json:"accepted,omitempty"`
+	// StaleKnown lists known-diffs.jsonl entries no mismatch matched any more. A stale entry is
+	// an exception that no longer applies, not a pass.
+	StaleKnown []map[string]any `json:"stale_known,omitempty"`
 	// Groups summarizes the distinct remaining differences, most cases first. Report lists the
 	// first five. It is built from every mismatch, before the display list is truncated.
 	Groups []Group `json:"groups,omitempty"`
@@ -126,7 +130,8 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 	if opts.IgnoreKnown {
 		knownEntries = nil
 	}
-	groups := newGroupBuilder()
+	var rawMismatches []map[string]any
+	var allMismatches []Mismatch
 	knownIndex := map[string]int{}
 	for i, e := range knownEntries {
 		knownIndex[e.Name+" "+e.Case] = i
@@ -155,6 +160,7 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 			out.KnownFailing++
 			usedKnown[idx] = true
 		} else {
+			index := len(allMismatches)
 			m := Mismatch{
 				Fn:       want.Fn,
 				Args:     want.Args,
@@ -162,12 +168,14 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 				Got:      show(got),
 				Why:      why,
 			}
-			groups.add(m)
-			if len(out.Mismatch) < shown {
-				out.Mismatch = append(out.Mismatch, m)
-			} else {
-				out.Truncated = true
-			}
+			allMismatches = append(allMismatches, m)
+			rawMismatches = append(rawMismatches, map[string]any{
+				"fn":       want.Fn,
+				"args":     want.RawArgs(),
+				"expected": want.RawResult(),
+				"actual":   got.RawResult(),
+				"_index":   index,
+			})
 		}
 	}
 	keys := make([]string, 0, len(missing))
@@ -176,6 +184,45 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 	}
 	sort.Strings(keys)
 	out.Missing = keys
+	// Known differences apply to every mismatch, before the display list is cut to `shown`:
+	// accepting a call the terminal never printed must still work, and it must count as a pass.
+	// A missing export is not a reviewed result and cannot be accepted.
+	entries, err := recording.KnownDiffs(opts.CrateDir)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if len(entries) > 0 {
+		applied := recording.ApplyKnown(recording.DiffOutcome{
+			Total:      out.Cases,
+			Passed:     out.Matched,
+			Failed:     len(rawMismatches),
+			Missing:    out.Missing,
+			Mismatches: rawMismatches,
+		}, entries)
+		out.Matched = applied.Passed
+		out.Accepted = applied.Accepted
+		out.StaleKnown = applied.StaleKnown
+		remaining := make([]Mismatch, 0, len(applied.Mismatches))
+		for _, raw := range applied.Mismatches {
+			index, ok := raw["_index"].(int)
+			if !ok || index < 0 || index >= len(allMismatches) {
+				return Outcome{}, fmt.Errorf("known-diffs.jsonl: internal mismatch index is missing")
+			}
+			remaining = append(remaining, allMismatches[index])
+		}
+		allMismatches = remaining
+	}
+	groups := newGroupBuilder()
+	for _, m := range allMismatches {
+		groups.add(m)
+	}
+	for i, m := range allMismatches {
+		if i >= shown {
+			out.Truncated = true
+			break
+		}
+		out.Mismatch = append(out.Mismatch, m)
+	}
 	out.Groups = groups.finish()
 	for i, e := range knownEntries {
 		if !usedKnown[i] {
@@ -269,11 +316,80 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 		}
 		cmd.Env = pin.ApplyEnviron(env, p)
 	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("the port's driver failed: %w%s", err, goHint(err))
+	// The watchdog reads the index the generated driver writes as it starts each case. A port
+	// that loops on one input is stopped there instead of holding the whole run open; the error
+	// names the call, and the partial answers are never compared.
+	progress := filepath.Join(abs, "work", "diff-progress")
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Env = append(env,
+		process.ProgressEnv+"="+progress,
+		process.UpstreamProgressEnv+"="+progress,
+	)
+	perCase := process.CaseTimeout(10 * time.Second)
+	watched, err := process.RunOutputWatched(cmd, nil, progress, perCase)
+	if err != nil {
+		return nil, err
+	}
+	if watched.Stuck {
+		return nil, stuckDriverError(abs, watched.StuckIndex, perCase)
+	}
+	if watched.Done == nil {
+		return nil, fmt.Errorf("the port's driver stopped without an exit status")
+	}
+	if !watched.Done.Success() {
+		exitErr := &exec.ExitError{ProcessState: watched.Done.Status}
+		tail := strings.TrimSpace(string(watched.Done.Stderr))
+		if len(tail) > 2000 {
+			tail = tail[len(tail)-2000:]
+		}
+		if tail != "" {
+			return nil, fmt.Errorf("the port's driver failed: %w%s\n%s", exitErr, goHint(exitErr), tail)
+		}
+		return nil, fmt.Errorf("the port's driver failed: %w%s", exitErr, goHint(exitErr))
 	}
 	return cases.Read(out)
+}
+
+// stuckDriverError names the case a per-case timeout stopped, so a person knows which input
+// loops without rerunning the whole recording.
+func stuckDriverError(crateDir string, index int, timeout time.Duration) error {
+	recorded, err := cases.Read(filepath.Join(crateDir, "cases.jsonl"))
+	if err != nil {
+		recorded = nil
+	}
+	name, shown := "?", ""
+	if index >= 0 && index < len(recorded) {
+		c := recorded[index]
+		name = c.Fn
+		shown = fmt.Sprintf("%s(%s)", c.Fn, argsText(c.Args))
+		if raw := c.RawLine(); len(raw) > 0 {
+			shown = string(raw)
+		}
+		shown = clip(shown, 400)
+	}
+	message := fmt.Sprintf(
+		"case %d of %d (`%s`) was still running after %ss and diff was stopped: the port loops on it, or is far slower on it than the original",
+		index+1, len(recorded), name, process.SecondsText(timeout),
+	)
+	if shown != "" {
+		message += ". The case:\n" + shown
+	}
+	return fmt.Errorf("%s. Set %s or %s (seconds) to allow longer.",
+		message, process.CaseTimeoutEnv, process.UpstreamCaseTimeoutEnv)
+}
+
+func argsText(args []any) string {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "..."
+	}
+	if len(raw) < 2 {
+		return ""
+	}
+	return string(raw[1 : len(raw)-1])
 }
 
 // same returns "" when the two answers agree, or the first difference it finds.

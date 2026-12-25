@@ -1379,7 +1379,11 @@ func runDiff(args []string, gate bool) error {
 		fmt.Printf("deleted %d entry(s) that no longer fail from %s\n", n, knownfailures.File)
 	}
 	var staleKnown []string
-	acceptedKnown := 0
+	var staleJSONL []string
+	acceptedKnown := out.Accepted
+	for _, entry := range out.StaleKnown {
+		staleJSONL = append(staleJSONL, recording.EntryLabel(entry))
+	}
 	if gate && len(known) > 0 {
 		kept := out.Mismatch[:0]
 		used := map[string]bool{}
@@ -1395,7 +1399,7 @@ func runDiff(args []string, gate bool) error {
 		}
 		out.Mismatch = kept
 		out.Matched += accepted
-		acceptedKnown = accepted
+		acceptedKnown += accepted
 		for key := range known {
 			if !used[key] {
 				staleKnown = append(staleKnown, key)
@@ -1411,9 +1415,14 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	if !*asJSON {
-		if out.KnownFailing > 0 {
+		switch {
+		case out.Accepted > 0 && out.KnownFailing > 0:
+			fmt.Printf("%s; %d known-failing.\n", recording.AcceptedLine(out.Matched, out.Cases, out.Accepted), out.KnownFailing)
+		case out.Accepted > 0:
+			fmt.Printf("%s.\n", recording.AcceptedLine(out.Matched, out.Cases, out.Accepted))
+		case out.KnownFailing > 0:
 			fmt.Printf("%d/%d recorded cases match; %d known-failing.\n", out.Matched, out.Cases, out.KnownFailing)
-		} else {
+		default:
 			fmt.Printf("%d/%d recorded cases match.\n", out.Matched, out.Cases)
 		}
 		if text := out.Markdown(); text != "" {
@@ -1423,7 +1432,7 @@ func runDiff(args []string, gate bool) error {
 	}
 	// The audit entry records the gate's outcome, not only its successes: upstream logs every
 	// gate that produced an outcome, and a failed one is evidence too.
-	auditChecks := gateBaseChecks(out, len(staleKnown))
+	auditChecks := gateBaseChecks(out, len(staleKnown)+len(staleJSONL))
 	auditNotes := gateAuditNotes(*tolerance, acceptedKnown)
 	if gate {
 		if note := escapeHatchNote(crate); note != "" {
@@ -1491,6 +1500,14 @@ func runDiff(args []string, gate bool) error {
 			fmt.Print(gateChecksText(auditChecks, passed))
 		}
 		audit.Gate(crate, outcome)
+	}
+	if len(staleKnown) > 0 {
+		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.json",
+			strings.Join(staleKnown, "; ")))
+	}
+	if len(staleJSONL) > 0 {
+		failGate(fmt.Errorf("gate: stale known-diff: %s — it matches now or is not a recorded call; remove it from known-diffs.jsonl",
+			strings.Join(staleJSONL, "; ")))
 	}
 	if !gate {
 		if *asJSON {
@@ -6962,6 +6979,11 @@ func loadKnownDiffState(crateDir string) (map[string]string, []string, error) {
 		known[diff.CallKey(d.Fn, d.Args)] = d.Why
 		ids = append(ids, knownDiffID(d))
 	}
+	jsonl, err := loadKnownDiffJSONLIDs(crateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids = append(ids, jsonl...)
 	sort.Strings(ids)
 	return known, ids, nil
 }

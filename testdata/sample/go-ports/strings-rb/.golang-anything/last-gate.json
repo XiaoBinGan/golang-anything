@@ -1,0 +1,110 @@
+{
+  "schema": "golang-anything/gate@1",
+  "at": "2026-12-25T05:27:03Z",
+  "port": "92ef1a7a2a74791eb1d00ba9cfcd66a8b7a922d6b21f57db036268c7781ccb66",
+  "passed": true,
+  "failed": [],
+  "behavior": {
+    "matched": 116,
+    "total": 116
+  },
+  "progress": {
+    "passing": 116,
+    "known_failing": 0,
+    "failing": 0,
+    "total": 116,
+    "listed": 0
+  },
+  "checks": [
+    {
+      "name": "behavior",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "116/116 recorded cases match"
+    },
+    {
+      "name": "known diffs",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "all recorded diffs match"
+    },
+    {
+      "name": "known failures",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "all listed known failures are still failing"
+    },
+    {
+      "name": "api",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every export is in the port"
+    },
+    {
+      "name": "coverage",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every export has a recorded case"
+    },
+    {
+      "name": "error cases",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "every function with a throw path has a recorded failing case"
+    },
+    {
+      "name": "panics",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no recorded call made the port panic"
+    },
+    {
+      "name": "static panics",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no panic in a port function the original answers with an error"
+    },
+    {
+      "name": "spawns",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "the port does not spawn the original or read the recording"
+    },
+    {
+      "name": "literals",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "no recorded values written into the port"
+    },
+    {
+      "name": "held-out",
+      "passed": true,
+      "outcome": "not_run",
+      "detail": "skipped: held-out inputs are only tested by default for TypeScript/JavaScript and Python units, and this one is src/strings.rb; the recorded cases are the only inputs checked",
+      "skipped": true
+    },
+    {
+      "name": "tests",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "0 tests, 0 assertions, none removed since the last passing gate"
+    },
+    {
+      "name": "go test",
+      "passed": true,
+      "outcome": "passed",
+      "detail": "go test ./... passed"
+    }
+  ],
+  "comparison": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "unchecked_messages": 0,
+    "known_diffs": 0,
+    "dropped": 0
+  },
+  "notes": [
+    "size: 128 lines of Go in 1 file for 10 lines of Ruby in 1 file the unit (12.8x); over the 3.0x growth plus 50-line allowance, reported for review only"
+  ]
+}

@@ -2990,3 +2990,50 @@ func TestTypedNestedStructSignaturesCompile(t *testing.T) {
 			out.Matched, out.Cases, out.Missing, out.Mismatch, checks, checks.Failed(out.Matched, out.Cases))
 	}
 }
+
+// One generated Go case that loops is stopped and named at the per-case limit; the whole script
+// clock and the staged recording do not outlive it.
+func TestGoRecordStopsALoopingCaseAtThePerCaseLimit(t *testing.T) {
+	requireGo(t)
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/goloop\n\ngo 1.21\n")
+	writeGoFile(t, filepath.Join(root, "calc", "calc.go"), `package calc
+
+func Spin(n int) int {
+	if n == 0 {
+		for {
+		}
+	}
+	return n + 1
+}
+`)
+	unit := findGoUnit(t, root, "calc")
+	crate := filepath.Join(root, "port-go")
+	if _, err := scaffold.Run(scaffold.Options{CrateDir: crate, Unit: unit, Crate: "example.com/goloop/port-go"}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.3")
+	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
+	_, err := Run(Options{CrateDir: crate, Unit: unit})
+	if err == nil {
+		t.Fatal("record did not stop the looping original")
+	}
+	for _, want := range []string{"Spin", "was still running after 0.3s", "record was stopped", "GOLANG_ANYTHING_CASE_TIMEOUT"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("record timeout error does not contain %q: %v", want, err)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(crate, "cases.jsonl")); !os.IsNotExist(statErr) {
+		t.Fatalf("a timed-out recording published cases.jsonl: %v", statErr)
+	}
+	progress, readErr := os.ReadFile(filepath.Join(crate, "work", "record-progress"))
+	if readErr != nil {
+		t.Fatalf("reading record progress: %v", readErr)
+	}
+	if !strings.Contains(string(progress), " Spin\n") {
+		t.Fatalf("record progress does not name Spin: %q", progress)
+	}
+	if strings.Contains(string(progress), "end\n") {
+		t.Fatalf("a stopped recorder reported end: %q", progress)
+	}
+}

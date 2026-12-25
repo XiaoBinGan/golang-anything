@@ -419,9 +419,18 @@ func Run(opts Options) (Summary, error) {
 		// hiding the exact source files the fingerprint was taken from.
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		// The Go driver writes JSONL to stdout while every other language writes the path it was
-		// handed. Stream it into the same staged file, keeping only a bounded tail in memory, then
-		// publish it with the same atomic rename.
-		if runErr := runRecordToStaged(cmd, staged, 0); runErr != nil {
+		// handed. Stream it into the same staged file and watch its per-case progress, so one
+		// looping generated input is stopped and named instead of holding the whole run open.
+		progressPath, err := filepath.Abs(filepath.Join(work, "record-progress"))
+		if err != nil {
+			return Summary{}, err
+		}
+		cmd.Env = append(cmd.Env,
+			"GOLANG_ANYTHING_PROGRESS="+progressPath,
+			"RUST_ANYTHING_PROGRESS="+progressPath,
+		)
+		perCase := process.CaseTimeout(10 * time.Second)
+		if runErr := runRecordToStagedWatched(cmd, staged, progressPath, perCase); runErr != nil {
 			if ctx.Err() != nil {
 				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Go case runs too long, "+
 					"so add real inputs with --inputs instead", limit)

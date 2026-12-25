@@ -203,3 +203,77 @@ func TestRunStatusRejectsBadArguments(t *testing.T) {
 		t.Fatal("RunStatus accepted an already started command")
 	}
 }
+
+func TestProgressIndexReadsTheFirstToken(t *testing.T) {
+	for _, tc := range []struct {
+		line  string
+		index int
+		ok    bool
+	}{
+		{"0", 0, true},
+		{"7 fnName", 7, true},
+		{"12 invalid", 12, true},
+		{"", 0, false},
+		{"end", 0, false},
+		{"-1", 0, false},
+	} {
+		got, ok := progressIndex(tc.line)
+		if got != tc.index || ok != tc.ok {
+			t.Errorf("progressIndex(%q) = (%d, %v), want (%d, %v)", tc.line, got, ok, tc.index, tc.ok)
+		}
+	}
+}
+
+func TestRunFileWatchedWritesStdoutToTheFile(t *testing.T) {
+	clearTimeoutEnv(t)
+	dir := t.TempDir()
+	progress := filepath.Join(dir, "progress")
+	stdout := filepath.Join(dir, "cases.jsonl")
+	got, err := RunFileWatched(helperCommand(t, "watch-stuck", "PROCESS_HELPER_PROGRESS="+progress), stdout, progress, 150*time.Millisecond)
+	if err != nil {
+		t.Fatalf("RunFileWatched: %v", err)
+	}
+	if !got.Stuck || got.StuckIndex != 0 {
+		t.Fatalf("watched result = %+v, want stuck on case 0", got)
+	}
+	got, err = RunFileWatched(helperCommand(t, "watch-reset", "PROCESS_HELPER_PROGRESS="+progress), stdout, progress, 450*time.Millisecond)
+	if err != nil {
+		t.Fatalf("RunFileWatched: %v", err)
+	}
+	if got.Stuck || got.Done == nil || !got.Done.Success() {
+		t.Fatalf("watched result = %+v, want a completed run", got)
+	}
+	raw, err := os.ReadFile(stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "watched-finished" {
+		t.Fatalf("stdout file = %q, want watched-finished", raw)
+	}
+	if got.Done.Stdout != nil {
+		t.Fatalf("file-backed run retained stdout in memory: %q", got.Done.Stdout)
+	}
+}
+
+func TestCaseTimeoutEnvironmentAndDefault(t *testing.T) {
+	t.Setenv(CaseTimeoutEnv, "")
+	t.Setenv(UpstreamCaseTimeoutEnv, "")
+	if got := CaseTimeout(10 * time.Second); got != 10*time.Second {
+		t.Fatalf("default case timeout = %v", got)
+	}
+	t.Setenv(CaseTimeoutEnv, "0.25")
+	if got := CaseTimeout(10 * time.Second); got != 250*time.Millisecond {
+		t.Fatalf("port case timeout = %v", got)
+	}
+	t.Setenv(CaseTimeoutEnv, "")
+	t.Setenv(UpstreamCaseTimeoutEnv, "1.5")
+	if got := CaseTimeout(10 * time.Second); got != 1500*time.Millisecond {
+		t.Fatalf("upstream case timeout = %v", got)
+	}
+	for _, invalid := range []string{"0", "-1", "NaN", "Infinity", "nope"} {
+		t.Setenv(UpstreamCaseTimeoutEnv, invalid)
+		if got := CaseTimeout(10 * time.Second); got != 10*time.Second {
+			t.Errorf("invalid timeout %q gave %v, want the default", invalid, got)
+		}
+	}
+}

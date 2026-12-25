@@ -1,0 +1,37 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:00Z",
+  "port": "97cfa56d5decdf0447db294dc14fb77ca803de283e6ae36f79cac3fa6adaac47",
+  "rows": [
+    {
+      "name": "count",
+      "cases": 80,
+      "original_ns": 13.07953125,
+      "port_ns": 2.823828125,
+      "speedup": 4.631843961820445,
+      "typed": true
+    },
+    {
+      "name": "rangeOf",
+      "cases": 119,
+      "original_ns": 16.309068907563024,
+      "port_ns": 144.1045168067227,
+      "speedup": 0.11317527908883825
+    },
+    {
+      "name": "ratio",
+      "cases": 49,
+      "original_ns": 856.0888491302561,
+      "port_ns": 5.6332908163265305,
+      "speedup": 151.96958173171535,
+      "typed": true
+    },
+    {
+      "name": "words",
+      "cases": 80,
+      "original_ns": 86.060625,
+      "port_ns": 20.7111328125,
+      "speedup": 4.155283333804849
+    }
+  ]
+}

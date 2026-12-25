@@ -522,6 +522,7 @@ func emit(fn string, args []any, value any, err error, from map[string]any) {
 }
 
 func runFrom(fn string, args []any, from map[string]any, call func() (any, error)) {
+	startRecordCase(fn)
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprint(r)
@@ -548,6 +549,37 @@ func fromJSON(raw string) map[string]any {
 		return nil
 	}
 	return from
+}
+
+var recordProgress *os.File
+var recordProgressIndex int
+
+// startRecordCase reports the call about to run so record can stop it on a per-case limit.
+func startRecordCase(name string) {
+	if recordProgress == nil {
+		path := os.Getenv("GOLANG_ANYTHING_PROGRESS")
+		if path == "" {
+			path = os.Getenv("RUST_ANYTHING_PROGRESS")
+		}
+		if path != "" {
+			if file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+				recordProgress = file
+			}
+		}
+	}
+	index := recordProgressIndex
+	recordProgressIndex++
+	if recordProgress != nil {
+		fmt.Fprintf(recordProgress, "%d %s\n", index, name)
+	}
+}
+
+func endRecordCases() {
+	if recordProgress != nil {
+		fmt.Fprintln(recordProgress, "end")
+		recordProgress.Close()
+		recordProgress = nil
+	}
 }
 
 func main() {
@@ -623,7 +655,7 @@ func main() {
 	if !wroteCall {
 		return "", fmt.Errorf("no supported Go calls could be generated for this package")
 	}
-	b.WriteString("}\n")
+	b.WriteString("\tendRecordCases()\n}\n")
 	return b.String(), nil
 }
 

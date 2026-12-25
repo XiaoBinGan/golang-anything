@@ -1,0 +1,14 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:27Z",
+  "port": "201235c5e96a67b1adfa7cf5059cf3db3210fb16501af74d57d44b1ae2478c42",
+  "rows": [
+    {
+      "name": "shellQuote",
+      "cases": 80,
+      "original_ns": 49.4065625,
+      "port_ns": 31.884765625,
+      "speedup": 1.5495350689127105
+    }
+  ]
+}

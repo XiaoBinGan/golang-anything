@@ -4,6 +4,7 @@ package cases
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,137 @@ type Case struct {
 	// Skip marks a call neither side should be compared on: the original could not answer it within the
 	// recording's limits (its answer was gigabytes, or the run ran out of time).
 	Skip string `json:"skip,omitempty"`
+
+	// rawLine is the JSON object this case was read from. It keeps the spelling of numbers and the
+	// order of object members, which a decoded map loses and known-diffs.jsonl compares exactly.
+	rawLine json.RawMessage
+}
+
+// UnmarshalJSON keeps the source line beside the decoded fields. Callers that build a Case in Go
+// have no source line; their arguments and result are encoded from the fields instead.
+func (c *Case) UnmarshalJSON(data []byte) error {
+	type plain Case
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*c = Case(decoded)
+	c.rawLine = append(c.rawLine[:0], data...)
+	return nil
+}
+
+// RawLine returns the JSON object the case was read from, or nil for a case built in Go.
+func (c Case) RawLine() json.RawMessage { return append(json.RawMessage(nil), c.rawLine...) }
+
+// RawArgs returns the arguments as JSON, keeping the recorded spelling and member order when the
+// case came from a file. A zero-argument call is always [].
+func (c Case) RawArgs() json.RawMessage {
+	if raw := resultField(c.rawLine, "args"); raw != nil {
+		return raw
+	}
+	if len(c.Args) == 0 {
+		return json.RawMessage("[]")
+	}
+	encoded, err := replayjson.Marshal(c.Args)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return encoded
+}
+
+// RawResult returns the answer half of a case as the JSON known-diffs.jsonl entries compare:
+// ok, or error, or panic, plus any effect fields the recording kept. The function and arguments
+// are not part of it.
+func (c Case) RawResult() json.RawMessage {
+	if result := resultObject(c.rawLine); result != nil {
+		return result
+	}
+	answer := struct {
+		Ok    any    `json:"ok,omitempty"`
+		Error string `json:"error,omitempty"`
+		Panic string `json:"panic,omitempty"`
+	}{Ok: c.Ok, Error: c.Err, Panic: c.Panic}
+	if c.Err == "" && c.Panic == "" && c.Ok == nil {
+		return json.RawMessage("{}")
+	}
+	encoded, err := replayjson.Marshal(answer)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return encoded
+}
+
+// resultObject copies a recorded JSON object without its call fields, preserving member order and
+// the original spelling of every value.
+func resultObject(line []byte) json.RawMessage {
+	if len(line) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.UseNumber()
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('{') {
+		return nil
+	}
+	var out bytes.Buffer
+	out.WriteByte('{')
+	first := true
+	for dec.More() {
+		keyToken, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		key, ok := keyToken.(string)
+		if !ok {
+			return nil
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil
+		}
+		switch key {
+		case "fn", "args", "kwargs", "path", "skip", "from":
+			continue
+		}
+		if !first {
+			out.WriteByte(',')
+		}
+		first = false
+		encodedKey, _ := json.Marshal(key)
+		out.Write(encodedKey)
+		out.WriteByte(':')
+		out.Write(value)
+	}
+	out.WriteByte('}')
+	return json.RawMessage(out.Bytes())
+}
+
+// resultField returns one member of the original line, raw, or nil when it is absent.
+func resultField(line []byte, wanted string) json.RawMessage {
+	if len(line) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.UseNumber()
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('{') {
+		return nil
+	}
+	for dec.More() {
+		keyToken, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		key, _ := keyToken.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil
+		}
+		if key == wanted {
+			return value
+		}
+	}
+	return nil
 }
 
 // Read loads a JSONL file of cases.

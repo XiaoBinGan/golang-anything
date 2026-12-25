@@ -1,0 +1,35 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:34Z",
+  "port": "6ce412ff6dc9021fe6387d5764bff632325e46a769a6a270076213ac5e88af84",
+  "rows": [
+    {
+      "name": "escapeJsonPointerToken",
+      "cases": 80,
+      "original_ns": 63.15296875,
+      "port_ns": 18.2373046875,
+      "speedup": 3.462845515394913
+    },
+    {
+      "name": "jsonPointerSyntaxProblem",
+      "cases": 80,
+      "original_ns": 10.65239625,
+      "port_ns": 2.0669921875,
+      "speedup": 5.153573542473779
+    },
+    {
+      "name": "jsonPointerTokens",
+      "cases": 80,
+      "original_ns": 103.26552125,
+      "port_ns": 58.2275390625,
+      "speedup": 1.7734824949266248
+    },
+    {
+      "name": "unescapeJsonPointerToken",
+      "cases": 80,
+      "original_ns": 65.9334375,
+      "port_ns": 19.523046875,
+      "speedup": 3.37721042837992
+    }
+  ]
+}

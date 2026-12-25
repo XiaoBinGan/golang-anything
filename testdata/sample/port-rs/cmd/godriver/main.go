@@ -28,6 +28,22 @@ type answer struct {
 }
 
 func main() {
+	// A watchdog reads the index of each case as it starts, so a port that loops on one call can
+	// be stopped and named instead of hanging the whole diff. Without the variable no file is
+	// opened and the driver behaves exactly as before.
+	progress := os.Getenv("GOLANG_ANYTHING_PROGRESS")
+	if progress == "" {
+		progress = os.Getenv("RUST_ANYTHING_PROGRESS")
+	}
+	var progressFile *os.File
+	if progress != "" {
+		var err error
+		progressFile, err = os.OpenFile(progress, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			fail(err)
+		}
+		defer progressFile.Close()
+	}
 	in, err := os.Open(os.Args[1])
 	if err != nil {
 		fail(err)
@@ -43,6 +59,7 @@ func main() {
 	w := bufio.NewWriter(out)
 	defer w.Flush()
 	enc := json.NewEncoder(w)
+	index := 0
 	for scan.Scan() {
 		// A blank line is not a case: a recording of nothing leaves one, and failing on it turned an
 		// empty crate into "unexpected end of JSON input".
@@ -53,10 +70,17 @@ func main() {
 		if err := json.Unmarshal(scan.Bytes(), &c); err != nil {
 			fail(err)
 		}
+		if progressFile != nil {
+			fmt.Fprintf(progressFile, "%d\n", index)
+		}
 		enc.Encode(answerOne(c))
+		index++
 	}
 	if err := scan.Err(); err != nil {
 		fail(err)
+	}
+	if progressFile != nil {
+		fmt.Fprintln(progressFile, "end")
 	}
 }
 

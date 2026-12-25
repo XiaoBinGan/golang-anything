@@ -23,6 +23,17 @@ const (
 	// elsewhere in this port, so a runner configured for the original keeps
 	// its limit.
 	UpstreamTimeoutEnv = "RUST_ANYTHING_COMMAND_TIMEOUT"
+
+	// CaseTimeoutEnv bounds one recorded case, in seconds, for the diff and
+	// record drivers. UpstreamCaseTimeoutEnv is its spelling in the original.
+	CaseTimeoutEnv         = "GOLANG_ANYTHING_CASE_TIMEOUT"
+	UpstreamCaseTimeoutEnv = "RUST_ANYTHING_CASE_TIMEOUT"
+
+	// ProgressEnv names the file a watched driver appends each case index to.
+	// UpstreamProgressEnv is accepted too so a driver written for the original
+	// keeps reporting progress here.
+	ProgressEnv         = "GOLANG_ANYTHING_PROGRESS"
+	UpstreamProgressEnv = "RUST_ANYTHING_PROGRESS"
 )
 
 // Limit returns the time limit in TimeoutEnv (or UpstreamTimeoutEnv) when it
@@ -30,6 +41,26 @@ const (
 // else def. It is upstream's process::limit.
 func Limit(def time.Duration) time.Duration {
 	for _, name := range []string{TimeoutEnv, UpstreamTimeoutEnv} {
+		raw, ok := os.LookupEnv(name)
+		if !ok || raw == "" {
+			continue
+		}
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			continue
+		}
+		if d, ok := Seconds(v); ok {
+			return d
+		}
+	}
+	return def
+}
+
+// CaseTimeout returns the per-case limit named by CaseTimeoutEnv or
+// UpstreamCaseTimeoutEnv, in seconds, or def when neither names a positive,
+// finite value that fits in a time.Duration.
+func CaseTimeout(def time.Duration) time.Duration {
+	for _, name := range []string{CaseTimeoutEnv, UpstreamCaseTimeoutEnv} {
 		raw, ok := os.LookupEnv(name)
 		if !ok || raw == "" {
 			continue

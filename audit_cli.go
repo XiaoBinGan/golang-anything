@@ -35,10 +35,10 @@ func gateBaseChecks(out diff.Outcome, staleKnown int) []audit.GateCheck {
 			word = "entry"
 		}
 		knownDiffs.Detail = fmt.Sprintf(
-			"known-diffs.json has %d stale %s that no longer match a recorded call",
+			"known-diffs entries have %d stale %s that no longer match a recorded call",
 			staleKnown, word,
 		)
-		knownDiffs.Fix = "remove the stale entries from known-diffs.json"
+		knownDiffs.Fix = "remove the stale entries from known-diffs.json or known-diffs.jsonl"
 	}
 	knownFailures := audit.GateCheck{
 		Name:   "known failures",

@@ -159,7 +159,7 @@ func RunOutputWatched(cmd *exec.Cmd, input []byte, progressPath string, perCase 
 			currentLine, currentSince, hasCurrent = line, now, true
 		}
 		if hasCurrent && currentLine != ProgressEnd && now.Sub(currentSince) > perCase {
-			if index, parseErr := strconv.Atoi(currentLine); parseErr == nil && index >= 0 {
+			if index, ok := progressIndex(currentLine); ok {
 				killProcessGroup(pid)
 				<-waitCh
 				stopDrains(drains)
@@ -204,6 +204,128 @@ finished:
 	return Watched{Done: &Output{
 		Status: cmd.ProcessState,
 		Stdout: outDrain.Take(),
+		Stderr: errDrain.Take(),
+	}}, nil
+}
+
+// progressIndex reads the case index a driver wrote. The rest of the line may
+// name the case or why it has no recorded answer; the watchdog only needs its
+// position, as upstream's process::output_watched does.
+func progressIndex(line string) (int, bool) {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return 0, false
+	}
+	index, err := strconv.Atoi(fields[0])
+	if err != nil || index < 0 {
+		return 0, false
+	}
+	return index, true
+}
+
+// RunFileWatched is RunOutputWatched with the driver's stdout written straight
+// to stdoutPath instead of being retained in memory. It is for record drivers,
+// whose stdout is the case file and can be much larger than the capture cap.
+// Stderr keeps the usual bounded tail, and a zero-length Write is never made.
+// The file is created or truncated before the driver starts.
+func RunFileWatched(cmd *exec.Cmd, stdoutPath, progressPath string, perCase time.Duration) (Watched, error) {
+	var zero Watched
+	if cmd == nil {
+		return zero, errors.New("process: nil command")
+	}
+	if cmd.Process != nil {
+		return zero, errors.New("process: command already started")
+	}
+	if err := os.WriteFile(progressPath, nil, 0o644); err != nil {
+		return zero, fmt.Errorf("process: preparing progress file: %w", err)
+	}
+	stdoutFile, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return zero, fmt.Errorf("process: preparing stdout file: %w", err)
+	}
+	stderrRead, stderrWrite, err := os.Pipe()
+	if err != nil {
+		_ = stdoutFile.Close()
+		return zero, fmt.Errorf("process: creating stderr pipe: %w", err)
+	}
+	cmd.Stdin = nil
+	cmd.Stdout = stdoutFile
+	cmd.Stderr = stderrWrite
+	configureProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		_ = stdoutFile.Close()
+		_ = stderrRead.Close()
+		_ = stderrWrite.Close()
+		return zero, fmt.Errorf("process: starting `%s`: %w", shown(cmd), err)
+	}
+	_ = stdoutFile.Close()
+	_ = stderrWrite.Close()
+	errDrain := startDrain(stderrRead, Keep, nil)
+	drains := []*Drain{errDrain}
+	pid := cmd.Process.Pid
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+
+	start := time.Now()
+	var waitErr error
+	var currentLine string
+	var currentSince time.Time
+	hasCurrent := false
+	for {
+		select {
+		case waitErr = <-waitCh:
+			goto finished
+		default:
+		}
+		now := time.Now()
+		if line, ok := lastLine(progressPath); ok && (!hasCurrent || line != currentLine) {
+			currentLine, currentSince, hasCurrent = line, now, true
+		}
+		if hasCurrent && currentLine != ProgressEnd && now.Sub(currentSince) > perCase {
+			if index, ok := progressIndex(currentLine); ok {
+				killProcessGroup(pid)
+				<-waitCh
+				stopDrains(drains)
+				waitDrains(drains, settleWindow)
+				return Watched{Stuck: true, StuckIndex: index}, nil
+			}
+		}
+		if !hasCurrent {
+			loading := perCase
+			if loading < 30*time.Second {
+				loading = 30 * time.Second
+			}
+			if now.Sub(start) > loading {
+				killProcessGroup(pid)
+				<-waitCh
+				stopDrains(drains)
+				waitDrains(drains, settleWindow)
+				return zero, fmt.Errorf("`%s` started no case in %ss and was stopped", shown(cmd), SecondsText(loading))
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+finished:
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(waitErr, &exitErr) {
+			killProcessGroup(pid)
+			stopDrains(drains)
+			waitDrains(drains, settleWindow)
+			return zero, fmt.Errorf("process: waiting for `%s`: %w", shown(cmd), waitErr)
+		}
+	}
+	deadline := time.Now().Add(captureExitGrace)
+	for !drainsFinished(drains) && time.Now().Before(deadline) {
+		time.Sleep(drainPoll)
+	}
+	if !drainsFinished(drains) {
+		killProcessGroup(pid)
+		waitDrains(drains, settleWindow)
+	}
+	return Watched{Done: &Output{
+		Status: cmd.ProcessState,
 		Stderr: errDrain.Take(),
 	}}, nil
 }

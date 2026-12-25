@@ -1,0 +1,14 @@
+{
+  "schema": "golang-anything/bench@1",
+  "at": "2026-12-25T05:27:30Z",
+  "port": "08e99b4a7eae1333b6775104c1ece22f4b76164c8b05b11674cc740ba06a1923",
+  "rows": [
+    {
+      "name": "throwIfJadxInterrupted",
+      "cases": 2,
+      "original_ns": 117.2729,
+      "port_ns": 2.9296875,
+      "speedup": 40.02914986666667
+    }
+  ]
+}
