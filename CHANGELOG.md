@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **test: close final gate and MCP test fixtures**：known-diff gate 测试显式禁用 held-out，移除被 42-tool MCP batch2 取代的旧 remaining-tools 测试。
 - **feat(profile): close hotpath bounds and report parity gaps**：profile/hotpath：Cargo build/replay 超时与取消、报告 schema/字段、compiled/batch/child wait/blocked advice 与测试。
 - **app: close HTTP capture flow, trap and replay semantics gaps**：app/frontdoor/httpflow：normalizer/wildcard/literal 比较、capture flow 推断与 fixture 生成、traps CLI、recorded routes 接入。
 - **mcp: expose bridge, build, go, shadow, selftest, spec_check and obligation tools**：MCP 工具第 1 批：8 个上游委托工具、schema/annotations/validation 与 CLI 接线测试。

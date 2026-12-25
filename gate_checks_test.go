@@ -422,7 +422,7 @@ func TestGateReviewsKnownDiffsByIdentityEndToEnd(t *testing.T) {
 	}
 	writeKnownDiffTestFile(t, crate, `[{"fn":"count","args":["a"],"why":"local review probe"}]`)
 
-	if err := runDiff([]string{crate}, true); err == nil || !strings.Contains(err.Error(), "1 entry was added to known-diffs.json") {
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err == nil || !strings.Contains(err.Error(), "1 entry was added to known-diffs.json") {
 		t.Fatalf("new accepted difference without a baseline: %v", err)
 	}
 	baselinePath := filepath.Join(crate, filepath.FromSlash(knownDiffBaselineFile))
@@ -430,14 +430,14 @@ func TestGateReviewsKnownDiffsByIdentityEndToEnd(t *testing.T) {
 		t.Fatalf("a failed review wrote a baseline: %v", err)
 	}
 
-	if err := runDiff([]string{"--accept-known-diffs", "1", crate}, true); err != nil {
+	if err := runDiff([]string{"--held-out-cases", "0", "--accept-known-diffs", "1", crate}, true); err != nil {
 		t.Fatalf("explicitly reviewed gate: %v", err)
 	}
 	baseline := readKnownDiffBaseline(crate)
 	if baseline == nil || baseline.KnownDiffIDs == nil || len(*baseline.KnownDiffIDs) != 1 {
 		t.Fatalf("passing gate baseline = %+v", baseline)
 	}
-	if err := runDiff([]string{crate}, true); err != nil {
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err != nil {
 		t.Fatalf("rerun with the reviewed baseline: %v", err)
 	}
 
@@ -448,7 +448,7 @@ func TestGateReviewsKnownDiffsByIdentityEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeKnownDiffTestFile(t, crate, `[{"fn":"count","args":["0"],"why":"local review probe"}]`)
-	if err := runDiff([]string{crate}, true); err == nil || !strings.Contains(err.Error(), "1 entry was added to known-diffs.json") {
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err == nil || !strings.Contains(err.Error(), "1 entry was added to known-diffs.json") {
 		t.Fatalf("same-count replacement without a new review: %v", err)
 	}
 }
@@ -703,7 +703,7 @@ func TestGateReviewsKnownFailuresByBaselineEndToEnd(t *testing.T) {
 	oneFailure := strings.Replace(port, countHead,
 		countHead+"\tif text == \"a\" {\n\t\treturn 7, nil\n\t}\n", 1)
 	writeFailures(oneFailure)
-	if err := runDiff([]string{crate}, true); err == nil ||
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err == nil ||
 		!strings.Contains(err.Error(), "known failures: 1 entry in known-failures.txt cannot be compared because there is no tests baseline") ||
 		!strings.Contains(err.Error(), "--accept-known-failures 1") {
 		t.Fatalf("unreviewed known failure without a baseline: %v", err)
@@ -724,7 +724,7 @@ func TestGateReviewsKnownFailuresByBaselineEndToEnd(t *testing.T) {
 	if baseline == nil || baseline.KnownFailures == nil || !reflect.DeepEqual(*baseline.KnownFailures, failures) {
 		t.Fatalf("passing baseline = %+v, want failure identities %v", baseline, failures)
 	}
-	if err := runDiff([]string{crate}, true); err != nil {
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err != nil {
 		t.Fatalf("rerun with the reviewed failure baseline: %v", err)
 	}
 
@@ -733,7 +733,7 @@ func TestGateReviewsKnownFailuresByBaselineEndToEnd(t *testing.T) {
 	twoFailures := strings.Replace(oneFailure, countHead,
 		countHead+"\tif text == \"a\" || text == \"0\" {\n\t\treturn 7, nil\n\t}\n", 1)
 	writeFailures(twoFailures)
-	if err := runDiff([]string{crate}, true); err == nil ||
+	if err := runDiff([]string{"--held-out-cases", "0", crate}, true); err == nil ||
 		!strings.Contains(err.Error(), "known failures: 1 entry added to known-failures.txt since the last passing gate") ||
 		!strings.Contains(err.Error(), "--accept-known-failures 1") {
 		t.Fatalf("new known failure after a passing baseline: %v", err)
