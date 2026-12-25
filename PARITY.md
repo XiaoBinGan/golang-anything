@@ -31,7 +31,7 @@
 | 19 | `setup` | `setup` | 🟡 | 把 MCP 服务器注册进已装 agent；6.3.0 的 agent/skill 完整注册、移除等流程尚未移植 |
 | 20 | `mcp` | `mcp` | 🟡 | JSON-RPC over stdio：**42 个工具**——`analyze` `obligations` `map` `diff` `gate` `record` `fuzz` `doctor` `check` `bench` `shadow-report` `enable` `disable` `clean` `refresh` `profile` `result` `cases` `coverage` `confidence` `next` `rules` `log` `report` `package` `mutate` `new` `explore` `bridge` `build` `go` `shadow` `selftest` `app_record` `app_replay` `app_front_door` `app_wire` `obligations_check` `obligations_fallbacks` `app_lift` `app_drift` `spec_check`；其中诊断和写入工具通过捕获对应 CLI 的输出来回答，进度、取消、prompt/resource 与结果预算已按上游协议实现，整程序与其余工作流工具已带输入 schema 校验与判定映射，部分后端语义仍按下方对照表标为部分对齐 |
 | 21 | `map` | `map` | 🟡 | 写 `PORT-MAP.md`：每个单元、crate、用例数、上次 diff 与构建状态；6.3.0 的 MCP/义务/地图诊断字段与完整选项尚未移植 |
-| 22 | `doctor` | `doctor` | 🟡 | 九项：go、node、python3、`clang`、Node 类型剥离、Node 类型转换、能否编译程序、解析器位置、cgo；6.3.0 的 agent/MCP 与更多运行时诊断尚未对齐 |
+| 22 | `doctor` | `doctor` | 🟡 | 24 项：go、node、cc、python3、ruby、php、java、javac、kotlinc、dotnet、pwsh、swiftc、rustc、cargo、adb、clang、Node 类型剥离/转换、编译程序、解析器位置、cgo、环境、PATH 与 MCP 握手；部分运行时仍为可选检查 |
 | 23 | — | `check` | 🟡 | Go 额外入口。用真正被调用的那条桥（addon 或 stdio）回放全部用例，每个用例跑两遍：一遍传录制里的标记、一遍传解码后的值——只有第二遍会走到包装器的 `encode`；上游没有顶层同名命令 |
 | 24 | — | `fast` | 🟡 | Go 额外入口。只构建进程内桥；上游没有顶层同名命令 |
 | 25 | — | `promote` | 🟡 | Go 额外入口。给不碰状态的实例方法写代理/入口（Ruby/PHP/Java/Kotlin/C# 的编译校验见说明）；`--revert` 按标记删除；上游没有顶层同名命令 |
