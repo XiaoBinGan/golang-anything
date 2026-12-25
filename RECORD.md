@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（821 条）
+## 四、让检查本身可信（822 条）
 
+- **test: update smoke held-out assertion**
+  - 测试：smoke gate --heldout 匹配新的 fresh+perturbed held-out 摘要格式。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **feat: audit inputs and carry evidence through next steps**
   - 源码级迁移：coverage/confidence/next/explore：input audit、replay/gate/mutation 证据链、interval next 建议、录制 class state machine 与测试。
   - 文档：CHANGELOG 新增 +1；站点重建。

@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **test: update smoke held-out assertion**：smoke gate --heldout 匹配新的 fresh+perturbed held-out 摘要格式。
 - **feat: audit inputs and carry evidence through next steps**：coverage/confidence/next/explore：input audit、replay/gate/mutation 证据链、interval next 建议、录制 class state machine 与测试。
 - **fix: apply known-diffs and watch per-case timeouts**：diff/record：known-diffs.jsonl 接受/stale 检查、每 case timeout/progress watchdog、生成 driver 进度与测试。
 - **feat(profile): name Node child process wait sites**：profile Node：child_process literal program/site/行号提取、V8 file URL/hitCount 修正与测试。
