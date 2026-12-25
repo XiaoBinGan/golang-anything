@@ -3,12 +3,27 @@ package profile
 // pythonProfiler runs a script or module under cProfile and writes both pstats rows and the call
 // graph as JSON. The rows carry self and inclusive time plus callers; the graph lets the reader
 // prove which hot callers contain a hot function, rather than guessing from a sampled stack.
-const pythonProfiler = `import cProfile, importlib.machinery, io, json, os, pstats, runpy, sys
+const pythonProfiler = `import cProfile, importlib.machinery, io, json, os, pstats, runpy, sys, sysconfig
 
 out_path = os.path.abspath(sys.argv[1])
 args = sys.argv[2:]
 if not args or (args[0] == '-m' and len(args) < 2):
     sys.exit(2)
+
+stdlib = os.path.normcase(os.path.realpath(sysconfig.get_paths()["stdlib"]))
+def in_stdlib(file):
+    if file[:1] in ("", "<", "~"):
+        return False
+    if not os.path.isabs(file):
+        file = os.path.join(os.getcwd(), file)
+    real = os.path.normcase(os.path.realpath(file))
+    try:
+        if os.path.commonpath([real, stdlib]) != stdlib:
+            return False
+    except ValueError:
+        return False
+    rel = os.path.relpath(real, stdlib).split(os.sep)
+    return "site-packages" not in rel and "dist-packages" not in rel
 
 def write_profile(prof):
     stats = pstats.Stats(prof).stats
@@ -16,7 +31,7 @@ def write_profile(prof):
     for (file, line, func), (cc, nc, tt, ct, callers) in stats.items():
         rows.append({
             'file': file, 'line': line, 'function': func, 'calls': nc,
-            'self_s': tt, 'total_s': ct,
+            'self_s': tt, 'total_s': ct, 'stdlib': in_stdlib(file),
             'callers': [
                 {'file': f, 'line': l, 'function': n, 'calls': c[1], 'total_s': c[3]}
                 for (f, l, n), c in callers.items()

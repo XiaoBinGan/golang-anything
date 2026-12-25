@@ -53,7 +53,7 @@ func TestMostlyWaitsChildSummaryAndWaitNotes(t *testing.T) {
 		{Function: "four", ChildPct: pct(60)},
 	})
 	if !reflect.DeepEqual(notes, []string{
-		"Most of the time of `one`, `two`, `three` goes to waiting on child processes: porting does not shorten a wait.",
+		"Most of the time of `one`, `two`, `three` goes to waiting (child processes, sleeps, blocked reads, locks, queues): porting does not shorten a wait.",
 	}) {
 		t.Fatalf("wait notes = %#v", notes)
 	}
@@ -122,7 +122,7 @@ func TestReportMarkdownShowsChildProcessSummaryOnlyWhenMeasured(t *testing.T) {
 	for _, want := range []string{
 		"## Child processes",
 		"40% of the run waits on child processes. " + ChildAdvice,
-		"Most of the time of `runAll` goes to waiting on child processes: porting does not shorten a wait.",
+		"Most of the time of `runAll` goes to waiting (child processes, sleeps, blocked reads, locks, queues): porting does not shorten a wait.",
 		"## What to port",
 		"100% of its time waits on child processes.",
 	} {

@@ -9,6 +9,7 @@ package profile
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,8 +69,8 @@ type Hot struct {
 	Share             float64  `json:"share"`                 // self share of the whole run
 	Callers           []Caller `json:"callers,omitempty"`
 	Above             []Above  `json:"above,omitempty"`       // hot ancestors proven by a complete call graph
-	ChildPct          *float64 `json:"child_pct,omitempty"`   // share of inclusive time waiting on synchronous child processes
-	BlockedPct        *float64 `json:"blocked_pct,omitempty"` // share of inclusive time waiting on sleeps, locks or blocked reads
+	ChildPct          *float64 `json:"child_pct,omitempty"`   // share of inclusive time waiting on child processes or blocked calls (upstream's combined wait share)
+	BlockedPct        *float64 `json:"blocked_pct,omitempty"` // diagnostic subset of ChildPct spent in sleeps, locks or blocked reads
 	Exported          bool     `json:"exported,omitempty"`
 	Params            []string `json:"params,omitempty"`
 	Batch             string   `json:"batch,omitempty"`   // function:param for a batch bridge when the caller loops over items
@@ -78,6 +79,15 @@ type Hot struct {
 	Unit              string   `json:"unit,omitempty"`
 	Portable          string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
 	Advice            string   `json:"advice,omitempty"`   // the next step for this row, when the run supports one
+
+	// Measured wait components that the advice needs but the JSON report does not expose
+	// separately. ChildPct is the combined share (child waits plus blocked calls), as upstream
+	// serializes it; BlockedPct names the subset spent in sleeps, locks and blocked reads.
+	spawnMS         float64
+	waitsMS         float64
+	blockedMS       float64
+	uncertainPoolMS float64
+	handsOff        bool
 }
 
 // Report is what a profile run found.
@@ -122,7 +132,8 @@ const (
 )
 
 // MostlyWaits reports whether most of the function's inclusive time is spent waiting on
-// synchronous child processes. Such a function is not a useful port target.
+// synchronous child processes or blocked calls (ChildPct is the combined wait share). Such a
+// function is not a useful port target.
 func (h Hot) MostlyWaits() bool {
 	return h.ChildPct != nil && *h.ChildPct >= 50
 }
@@ -170,7 +181,7 @@ func childWaitNotes(hot []Hot) []string {
 	if len(names) > 3 {
 		names = names[:3]
 	}
-	return []string{fmt.Sprintf("Most of the time of %s goes to waiting on child processes: porting does not shorten a wait.", strings.Join(names, ", "))}
+	return []string{fmt.Sprintf("Most of the time of %s goes to waiting (child processes, sleeps, blocked reads, locks, queues): porting does not shorten a wait.", strings.Join(names, ", "))}
 }
 
 // goTestWorkload recognizes the live Go runner. Go has no profiler to attach from outside, so
@@ -394,6 +405,7 @@ func Run(opts Options) (Report, error) {
 	var sourceMaps []ScriptMap
 	var childProcesses []ChildProcess
 	var childPct float64
+	liveMS := 0.0
 	if isGo {
 		profileFile, err := os.Open(goProfilePath)
 		if err != nil {
@@ -484,10 +496,15 @@ func Run(opts Options) (Report, error) {
 		if err != nil {
 			return Report{}, fmt.Errorf("no profile at %s: %w", path, err)
 		}
-		hot, samples = summarisePython(doc.Rows, repo)
 		if isPy {
+			summary := summarisePythonProfile(doc.Rows, repo, elapsed*1000)
+			hot, samples = summary.Hot, summary.Samples
+			childPct, childProcesses = summary.ChildPct, summary.ChildProcesses
+			liveMS = elapsed * 1000
 			n := applyNesting(repo, hot, doc.Graph)
 			nesting = &n
+		} else {
+			hot, samples = summarisePython(doc.Rows, repo)
 		}
 	} else {
 		files, err := filepath.Glob(filepath.Join(profDir, "*.cpuprofile"))
@@ -505,8 +522,19 @@ func Run(opts Options) (Report, error) {
 			return Report{}, fmt.Errorf("%s: %w", path, err)
 		}
 		hot, samples, sourceMaps, childPct, childProcesses = summariseMappedDetails(prof, repo)
+		liveMS = elapsed * 1000
 	}
 	rep := Report{Command: opts.Command, Seconds: elapsed, Samples: samples, Hot: hot, Written: path, Nesting: nesting, SourceMaps: sourceMaps, ChildPct: childPct, ChildProcesses: childProcesses}
+	if liveMS > 0 {
+		rep.TotalMS = liveMS
+		repoSelf := 0.0
+		for _, h := range hot {
+			repoSelf += h.SelfMS
+		}
+		if repoSelf > 0 {
+			rep.RepoPct = math.Min(100, 100*repoSelf/liveMS)
+		}
+	}
 	rep.Notes = append(rep.Notes, sourceMapNotes(sourceMaps)...)
 	annotateUnits(repo, &rep, opts.Top)
 	rep.Notes = append(rep.Notes, childWaitNotes(rep.Hot)...)
@@ -660,18 +688,9 @@ func annotateUnits(repo string, rep *Report, top int) {
 	}
 	for i := range rep.Hot {
 		h := &rep.Hot[i]
-		wait := h.ChildPct
-		if h.BlockedPct != nil {
-			total := *h.BlockedPct
-			if h.ChildPct != nil {
-				total += *h.ChildPct
-			}
-			if total > 100 {
-				total = 100
-			}
-			wait = &total
-		}
-		h.Ceiling = profileCeiling(h.TotalPct, wait)
+		// ChildPct is the combined wait share (child processes, sleeps, locks and blocked reads),
+		// as upstream writes it. BlockedPct is a diagnostic subset and must not be added twice.
+		h.Ceiling = profileCeiling(h.TotalPct, h.ChildPct)
 	}
 	// Rows whose frames could not be mapped to a source file are not actionable.
 	kept := rep.Hot[:0]
@@ -765,11 +784,20 @@ func profileAdvice(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sa
 // when a command actually ran and its measured time is available, a run under 100 ms or an
 // export under 5% of the run is not strong enough to recommend a port without a longer sample.
 func profileAdviceWithRun(byFile map[string]analyze.Unit, unit analyze.Unit, h *Hot, sampled bool, runMS float64, hasCommand bool) string {
+	h.ProfileSeparately = false
 	if h.MostlyBlocked() {
 		return fmt.Sprintf("Hot, but %.0f%% of its time is spent waiting (a sleep, a blocked read, a lock, a queue or a thread): porting will not shorten a wait. Look at what it waits for.", *h.BlockedPct)
 	}
 	if h.MostlyWaits() {
 		return fmt.Sprintf("Hot, but %.0f%% of its time waits on child processes. %s", *h.ChildPct, ChildAdvice)
+	}
+	if h.uncertainPoolMS > 0 && h.waitsMS+h.blockedMS+h.uncertainPoolMS >= 0.5*h.TotalMS {
+		h.ProfileSeparately = true
+		return "Several callers share Pool.map. cProfile combines their input preparation and worker waits. Profile this caller separately before deciding what to port."
+	}
+	if h.handsOff && h.SelfMS < 0.5*h.TotalMS {
+		h.ProfileSeparately = true
+		return "Hot, but most of its time is spent handing work to threads or a pool, and what runs there is not in this profile: profile the workers (a run of the function they call), or port what they call."
 	}
 	if isProfileTopLevel(h.Function, h.Line) {
 		return "The file's top level: nothing calls it and there is nothing to port. See the functions it calls."
@@ -917,6 +945,17 @@ func (r Report) Markdown() string {
 	writeChildProcesses := func() {
 		if summary := r.ChildSummary(); summary != "" {
 			fmt.Fprintf(&b, "\n## Child processes\n\n%s %s\n", summary, ChildAdvice)
+		}
+		if len(r.ChildProcesses) > 0 {
+			b.WriteString("\n| Command | Called from | Time |\n| --- | --- | ---: |\n")
+			for _, c := range r.ChildProcesses {
+				command := "-"
+				if c.Command != "" {
+					command = "`" + c.Command + "`"
+				}
+				fmt.Fprintf(&b, "| %s | `%s` (`%s:%d`) | %.0f%% (%.0f ms) |\n",
+					command, c.Function, c.File, c.Line, c.Share, c.MS)
+			}
 		}
 	}
 	if len(r.Hot) == 0 {

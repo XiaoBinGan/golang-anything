@@ -30,6 +30,10 @@ type pyRow struct {
 	SelfS    float64    `json:"self_s"`
 	TotalS   float64    `json:"total_s,omitempty"`
 	Callers  []pyCaller `json:"callers,omitempty"`
+	// Stdlib marks a frame from the interpreter's own standard library. Wait measurement
+	// accepts subprocess/threading/socket frames only from there, so a repository file that
+	// happens to be called subprocess.py is not mistaken for the runtime.
+	Stdlib bool `json:"stdlib,omitempty"`
 }
 
 // pythonProfileFile is the object the Python wrapper writes. Older readers wrote a bare array, so
@@ -87,49 +91,76 @@ func profileFile(repo, file string) string {
 	return relTo(repo, file)
 }
 
-// summarisePython turns cProfile rows into self time per function, keeping only the repository's own
-// code. It also carries inclusive time, calls, and the repository's callers when the rows have them.
+// pyUserKey identifies a repository Python function by location. It matches cProfile's identity
+// and upstream's report key so a call-site line can be attached to the measured function.
+type pyUserKey struct {
+	file string
+	name string
+	line int
+}
+
+// pyAcc holds one user function's measured numbers and the wait components that advice needs.
+type pyAcc struct {
+	hot             Hot
+	callers         map[pyUserKey]*Caller
+	spawnMS         float64 // waits on child processes started directly by this function
+	waitsMS         float64 // waits anywhere under this function, including its callees
+	blockedMS       float64 // time this function itself spent in sleeps, locks, reads or joins
+	uncertainPoolMS float64 // Pool.map time that may be input preparation instead of a wait
+	handsOff        bool    // it starts threads or hands work to a pool
+}
+
+// pythonSummary is the measured result for one live Python run.
+type pythonSummary struct {
+	Hot            []Hot
+	Samples        int
+	UnownedMS      float64
+	ChildPct       float64
+	ChildProcesses []ChildProcess
+}
+
+// summarisePython turns cProfile rows into self time per function, keeping only the repository's
+// own code. The detailed path also measures waits and adds inclusive shares against the wall run;
+// the two-value wrapper stays for older callers and offline row tests.
 func summarisePython(rows []pyRow, repo string) ([]Hot, int) {
-	var total float64
+	s := summarisePythonProfile(rows, repo, 0)
+	return s.Hot, s.Samples
+}
+
+// summarisePythonProfile is summarisePython plus the live measurements: blocked calls, child
+// process waits, Pool.map uncertainty and thread hand-offs. wallMS is the workload's wall-clock
+// run used for percentages, ceilings and the share thresholds; zero leaves those unset.
+func summarisePythonProfile(rows []pyRow, repo string, wallMS float64) pythonSummary {
+	totalSelfS := 0.0
 	for _, r := range rows {
-		total += r.SelfS
+		totalSelfS += r.SelfS
 	}
-	if total <= 0 {
-		return nil, 0
-	}
-	type callerKey struct {
-		file     string
-		function string
-		line     int
-	}
-	type acc struct {
-		hot     Hot
-		callers map[callerKey]*Caller
-	}
-	merged := map[string]*acc{}
+	merged := map[pyUserKey]*pyAcc{}
 	for _, r := range rows {
 		file := profileFile(repo, r.File)
 		if file == "<outside>" {
 			continue
 		}
-		key := r.Function + "|" + file
-		a, ok := merged[key]
-		if !ok {
-			a = &acc{hot: Hot{Function: r.Function, File: file, Line: r.Line}, callers: map[callerKey]*Caller{}}
+		key := pyUserKey{file: file, name: r.Function, line: r.Line}
+		a := merged[key]
+		if a == nil {
+			a = &pyAcc{hot: Hot{Function: r.Function, File: file, Line: r.Line}, callers: map[pyUserKey]*Caller{}}
 			merged[key] = a
 		}
 		a.hot.SelfMS += r.SelfS * 1000
 		a.hot.TotalMS += r.TotalS * 1000
 		a.hot.Calls += r.Calls
-		a.hot.Share += r.SelfS / total * 100
+		if totalSelfS > 0 {
+			a.hot.Share += r.SelfS / totalSelfS * 100
+		}
 		for _, c := range r.Callers {
 			cfile := profileFile(repo, c.File)
 			if cfile == "<outside>" {
 				continue
 			}
-			ck := callerKey{file: cfile, function: c.Function, line: c.Line}
-			caller, ok := a.callers[ck]
-			if !ok {
+			ck := pyUserKey{file: cfile, name: c.Function, line: c.Line}
+			caller := a.callers[ck]
+			if caller == nil {
 				caller = &Caller{Function: c.Function, File: cfile, Line: c.Line}
 				a.callers[ck] = caller
 			}
@@ -137,7 +168,15 @@ func summarisePython(rows []pyRow, repo string) ([]Hot, int) {
 			caller.Calls += c.Calls
 		}
 	}
-	out := make([]Hot, 0, len(merged))
+
+	unowned := 0.0
+	if len(merged) > 0 {
+		pythonBlockedWaits(rows, repo, merged)
+		unowned = pythonChildWaits(rows, repo, merged)
+	}
+
+	spawnTotal := 0.0
+	hot := make([]Hot, 0, len(merged))
 	for _, a := range merged {
 		h := a.hot
 		for _, c := range a.callers {
@@ -155,10 +194,102 @@ func summarisePython(rows []pyRow, repo string) ([]Hot, int) {
 			}
 			return h.Callers[i].Line < h.Callers[j].Line
 		})
-		out = append(out, h)
+		if len(h.Callers) > 5 {
+			h.Callers = h.Callers[:5]
+		}
+		if wallMS > 0 {
+			h.TotalPct = 100 * h.TotalMS / wallMS
+		}
+		if h.TotalMS > 0 && a.blockedMS > 0 {
+			pct := 100 * a.blockedMS / h.TotalMS
+			if pct > 100 {
+				pct = 100
+			}
+			h.BlockedPct = &pct
+		}
+		// Upstream's child_pct is the combined wait share: child processes plus blocked calls.
+		// A function that mostly waits is passed over by `go` for either reason.
+		combined := a.waitsMS + a.blockedMS
+		if h.TotalMS > 0 && combined/h.TotalMS >= 0.01 {
+			pct := 100 * combined / h.TotalMS
+			if pct > 100 {
+				pct = 100
+			}
+			h.ChildPct = &pct
+		}
+		h.spawnMS = a.spawnMS
+		h.waitsMS = a.waitsMS
+		h.blockedMS = a.blockedMS
+		h.uncertainPoolMS = a.uncertainPoolMS
+		h.handsOff = a.handsOff
+		spawnTotal += a.spawnMS
+		hot = append(hot, h)
 	}
-	sortHot(out)
-	return out, len(rows)
+	sort.Slice(hot, func(i, j int) bool {
+		if hot[i].TotalMS != hot[j].TotalMS {
+			return hot[i].TotalMS > hot[j].TotalMS
+		}
+		if hot[i].SelfMS != hot[j].SelfMS {
+			return hot[i].SelfMS > hot[j].SelfMS
+		}
+		if hot[i].File != hot[j].File {
+			return hot[i].File < hot[j].File
+		}
+		if hot[i].Line != hot[j].Line {
+			return hot[i].Line < hot[j].Line
+		}
+		return hot[i].Function < hot[j].Function
+	})
+
+	childProcesses := []ChildProcess{}
+	reportChildPct := 0.0
+	if wallMS > 0 {
+		cache := map[string][]profileSpawnCall{}
+		for _, h := range hot {
+			if h.spawnMS <= 0 || h.spawnMS/wallMS < 0.01 {
+				continue
+			}
+			calls, ok := cache[h.File]
+			if !ok {
+				calls = pythonSpawnSites(repo, h.File)
+				cache[h.File] = calls
+			}
+			line := h.Line
+			command := ""
+			if siteLine, program, ok := profileSpawnSite(calls, h.Function, h.Line); ok && siteLine > 0 {
+				line = siteLine
+				if program != nil {
+					command = *program
+				}
+			}
+			childProcesses = append(childProcesses, ChildProcess{
+				Command: command, File: h.File, Line: line, Function: h.Function,
+				MS: h.spawnMS, Share: 100 * h.spawnMS / wallMS,
+			})
+		}
+		sort.Slice(childProcesses, func(i, j int) bool {
+			if childProcesses[i].MS != childProcesses[j].MS {
+				return childProcesses[i].MS > childProcesses[j].MS
+			}
+			if childProcesses[i].File != childProcesses[j].File {
+				return childProcesses[i].File < childProcesses[j].File
+			}
+			if childProcesses[i].Line != childProcesses[j].Line {
+				return childProcesses[i].Line < childProcesses[j].Line
+			}
+			return childProcesses[i].Function < childProcesses[j].Function
+		})
+		if pct := 100 * (unowned + spawnTotal) / wallMS; pct >= 1 {
+			if pct > 100 {
+				pct = 100
+			}
+			reportChildPct = pct
+		}
+	}
+	return pythonSummary{
+		Hot: hot, Samples: len(rows), UnownedMS: unowned,
+		ChildPct: reportChildPct, ChildProcesses: childProcesses,
+	}
 }
 
 func isPythonProgram(first string) bool {

@@ -79,7 +79,7 @@ func TestRunHotpathStagesBuildsReplaysAndReportsAsyncLeftOut(t *testing.T) {
 	report := `{"functions_timing":{"time_elapsed":"1.50 ms","data":[` +
 		`{"name":"rust_anything_hotpath_demo::word_count","calls":2,"avg":"1µs","percentiles":{"p95":"2µs"},"total":"2µs","percent_total":"90","location":{"file":"src/port.rs","line":2}},` +
 		`{"name":"rust_anything_hotpath_demo::untouched","calls":1,"avg":"1µs","percentiles":{"p95":"1µs"},"total":"1µs","percent_total":"10","location":{"file":"src/other.rs","line":1}}` +
-		`]}}`
+		`]},"functions_alloc":{"data":[{"name":"rust_anything_hotpath_demo::word_count","total":"8 B","avg":"4 B"}]}}`
 	installFakeHotpathCargo(t, "rust-anything-hotpath-demo", report, `{"replayed":1,"undecoded":{"wordCount":1}}`)
 
 	got, err := RunHotpath(crate)
@@ -98,6 +98,11 @@ func TestRunHotpathStagesBuildsReplaysAndReportsAsyncLeftOut(t *testing.T) {
 	}
 	if len(got.Functions) != 2 || got.Functions[0].Name != "word_count" || got.Functions[1].Name != "untouched" {
 		t.Fatalf("functions = %+v", got.Functions)
+	}
+	first := got.Functions[0]
+	if first.At == nil || *first.At != "src/port.rs:2" || first.AllocTotal == nil || *first.AllocTotal != "8 B" ||
+		first.AllocAvg == nil || *first.AllocAvg != "4 B" || first.P95 != "2µs" || first.Percent != "90" {
+		t.Fatalf("full timing/allocation/location row = %+v", first)
 	}
 	if len(got.NotReplayed) != 1 || got.NotReplayed[0].Name != "later" ||
 		!strings.Contains(got.NotReplayed[0].Why, "async") {
