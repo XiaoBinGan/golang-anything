@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **test: keep Swift sample workload visible**：smoke Swift profile 样例外循环增至 1000，避免 sample 附加前进程结束导致间歇性失败。
 - **fix: align held-out default fixtures and smoke command**：生成端口 smoke gate 显式关闭 held-out；负向 held-out 夹具按新默认加 --held-out-cases 0，并将全 skipped 视为上游 skip。
 - **fix: reject fractional truncate limits in strings-py port**：strings-py 的 truncate 对非整数 limit 返回 Python slice TypeError，新增 math 判断与 held-out fixture 修正。
 - **fix: allow optional null MCP arguments**：MCP schema 校验对可选对象属性 null 视为缺省；required null、数组项 null 和超大整数仍拒绝。
