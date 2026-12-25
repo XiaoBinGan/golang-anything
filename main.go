@@ -888,7 +888,7 @@ func runDiff(args []string, gate bool) error {
 	historyOut := fs.Bool("history", false, "print gate run history")
 	profile := fs.String("profile", "host", "diff profile: host or android")
 	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
-	androidDriver := fs.String("android-driver", "", "prebuilt Android JVM diff driver JAR (default work/android-device/diff/driver.jar)")
+	androidDriver := fs.String("android-driver", "", "override the generated Android JNI diff driver JAR (default: generate and dex work/android-device/diff/driver.jar)")
 	androidTargets := fs.String("android-targets", "", "targets JSON for the Android diff driver (default work/android-device/diff/targets.json or {})")
 	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
 	// accepting them there made a misspelled or copied command look successful while doing nothing.

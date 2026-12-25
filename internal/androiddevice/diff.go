@@ -16,10 +16,10 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
-// DiffOptions drives a prebuilt Android diff driver JAR. The driver is the
-// upstream JVM contract: rustanything.RustAnythingDriver diff targets cases out
-// with a -Drust-anything.lib.<name>=<remote so> property. Building that wrapper
-// is outside this bounded path; the transport and comparison are complete.
+// DiffOptions drives the generated Android JNI diff driver. A caller may still
+// name an explicit DriverJar (the old override); the default is generated from
+// the manifest's language and symbols, compiled with javac and dexed with d8,
+// so no externally supplied driver is needed.
 type DiffOptions struct {
 	CrateDir       string
 	Serial         string
@@ -59,24 +59,6 @@ func freshDiffResult(work string) string {
 		}
 	}
 	return filepath.Join(work, fmt.Sprintf("%s-%x-%x-%d.json", stem, os.Getpid(), time.Now().UnixNano(), diffResultRun.Add(1)))
-}
-
-type androidManifest struct {
-	Crate   string `json:"crate"`
-	Unit    string `json:"unit"`
-	LibName string `json:"lib_name"`
-}
-
-func readAndroidManifest(crateDir string) (androidManifest, error) {
-	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
-	if err != nil {
-		return androidManifest{}, fmt.Errorf("reading Android manifest: %w", err)
-	}
-	var manifest androidManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return androidManifest{}, fmt.Errorf("reading Android manifest: %w", err)
-	}
-	return manifest, nil
 }
 
 func androidLanguage(unit string) (recording.Language, error) {
@@ -168,8 +150,10 @@ func validLibName(name string) bool {
 	return true
 }
 
-// Diff runs the prebuilt JVM driver over adb and compares its answers with the
-// recorded cases using the same outcome rules as the host diff.
+// Diff generates the Java/Kotlin JNI driver, dexes it into driver.jar, runs it
+// under adb, and compares its answers with the recorded cases using the same
+// outcome rules as the host diff. An explicit DriverJar still overrides the
+// generated driver, but it is never required.
 func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	crate, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
@@ -179,23 +163,23 @@ func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	if err != nil {
 		return diff.Outcome{}, err
 	}
-	language, err := androidLanguage(manifest.Unit)
+	language, err := androidManifestLanguage(manifest)
 	if err != nil {
 		return diff.Outcome{}, err
 	}
 	if err := CheckLanguage(language); err != nil {
 		return diff.Outcome{}, err
 	}
-	work := filepath.Join(crate, "work", "android-device", "diff")
-	if err := os.MkdirAll(work, 0o755); err != nil {
+	if !validAndroidKind(manifest.Kind) {
+		return diff.Outcome{}, fmt.Errorf("--profile android needs a JNI crate (manifest kind jni or ffi), not %q", manifest.Kind)
+	}
+	symbols, explicit, err := manifestSymbols(manifest)
+	if err != nil {
 		return diff.Outcome{}, err
 	}
-	driverJar := opts.DriverJar
-	if driverJar == "" {
-		driverJar = filepath.Join(work, "driver.jar")
-	}
-	if info, statErr := os.Stat(driverJar); statErr != nil || info.IsDir() {
-		return diff.Outcome{}, fmt.Errorf("no Android diff driver at %s; provide --android-driver JAR exposing rustanything.RustAnythingDriver (driver wrapper generation is outside this bounded path)", driverJar)
+	work, err := WorkDir(crate, "diff")
+	if err != nil {
+		return diff.Outcome{}, err
 	}
 	targets := opts.TargetsPath
 	if targets == "" {
@@ -250,6 +234,33 @@ func Diff(ctx context.Context, opts DiffOptions) (diff.Outcome, error) {
 	}
 	if err := requireCurrentLibrary(crate, lib, abi); err != nil {
 		return diff.Outcome{}, err
+	}
+	driverJar := opts.DriverJar
+	if driverJar == "" {
+		sources, sourceErr := GenerateDriverSources(language, libName, symbols, explicit)
+		if sourceErr != nil {
+			return diff.Outcome{}, sourceErr
+		}
+		paths, sourceErr := writeDriverSources(work, sources)
+		if sourceErr != nil {
+			return diff.Outcome{}, sourceErr
+		}
+		classes := filepath.Join(work, "classes")
+		if err := os.MkdirAll(classes, 0o755); err != nil {
+			return diff.Outcome{}, err
+		}
+		// Java 8 bytecode keeps the generated driver loadable by d8 across
+		// Android build-tools versions; the source uses no newer language APIs.
+		javacArgs := append([]string{"-encoding", "UTF-8", "-source", "8", "-target", "8", "-d", classes}, paths...)
+		if err := runTool(ctx, "javac", javacArgs, "javac (Android JNI driver)"); err != nil {
+			return diff.Outcome{}, err
+		}
+		driverJar, err = Package(ctx, classes, nil, work)
+		if err != nil {
+			return diff.Outcome{}, err
+		}
+	} else if info, statErr := os.Stat(driverJar); statErr != nil || info.IsDir() {
+		return diff.Outcome{}, fmt.Errorf("Android diff driver is not a file: %s", driverJar)
 	}
 	driverAbs, err := filepath.Abs(driverJar)
 	if err != nil {

@@ -10,10 +10,12 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/harness"
 )
 
-// RecordOptions drives a prebuilt JVM driver in its record mode. The host has
-// already generated the inputs; this bounded transport pushes the driver,
-// targets and inputs, runs them under ART, pulls the outcomes and progress, and
-// installs the recording only when every input is accounted for.
+// RecordOptions drives an explicit JVM driver JAR in its record mode (a
+// low-level compatibility path). The CLI's record --profile android generates a
+// self-contained Recorder instead and needs no driver JAR. The host has already
+// generated the inputs; this bounded transport pushes the driver, targets and
+// inputs, runs them under ART, pulls the outcomes and progress, and installs the
+// recording only when every input is accounted for.
 type RecordOptions struct {
 	CrateDir    string
 	Serial      string
@@ -58,6 +60,9 @@ func RunRecord(ctx context.Context, opts RecordOptions) (RecordResult, error) {
 	}
 	crate, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
+		return RecordResult{}, err
+	}
+	if _, _, err := CheckAndroidManifest(crate); err != nil {
 		return RecordResult{}, err
 	}
 	work, err := WorkDir(crate, "record")

@@ -3,6 +3,7 @@ package androiddevice
 import (
 	"context"
 	"debug/elf"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,8 +28,9 @@ const pageAlignmentFlags = "-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=1
 var DefaultABIs = []ABI{Arm64, Armv7, X86_64}
 
 // BuildOptions selects the bounded Go c-shared Android build. It builds the
-// port's cmd/portlib package with the NDK's clang for each ABI. JNI method
-// wrappers and the dexed diff driver remain a separate layer.
+// port's cmd/portlib package with the NDK's clang for each ABI and overlays a
+// generated JNI shim into that package so the generated diff driver can call
+// go_answer_into. The Java/Kotlin driver and its dexed JAR are produced by Diff.
 type BuildOptions struct {
 	CrateDir string
 	ABIs     []string
@@ -181,6 +183,9 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 	if err != nil {
 		return BuildReport{}, err
 	}
+	if _, _, err := CheckAndroidManifest(crate); err != nil {
+		return BuildReport{}, err
+	}
 	if info, statErr := os.Stat(filepath.Join(crate, "cmd", "portlib", "main.go")); statErr != nil || info.IsDir() {
 		return BuildReport{}, fmt.Errorf("%s has no cmd/portlib/main.go yet: run `golang-anything build --fast %s` once so the c-shared port source exists", crate, crate)
 	}
@@ -230,6 +235,10 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 	if err != nil {
 		return BuildReport{}, err
 	}
+	overlay, err := androidJNIOverlay(crate)
+	if err != nil {
+		return BuildReport{}, err
+	}
 	report := BuildReport{NDK: ndk, API: opts.API}
 	for _, abi := range abis {
 		target, err := targetFor(abi)
@@ -256,7 +265,7 @@ func BuildAndroid(ctx context.Context, opts BuildOptions) (BuildReport, error) {
 		}
 		_ = os.Remove(tmpPath)
 		buildCtx, cancel := context.WithTimeout(ctx, buildTimeout)
-		cmd := exec.CommandContext(buildCtx, toolchain.Go(), "build", "-buildmode=c-shared", "-o", tmpPath, "./cmd/portlib")
+		cmd := exec.CommandContext(buildCtx, toolchain.Go(), "build", "-buildmode=c-shared", "-overlay="+overlay, "-o", tmpPath, "./cmd/portlib")
 		cmd.Dir = crate
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
@@ -370,4 +379,58 @@ func checkPageSize(abi ABI, library string) error {
 		return fmt.Errorf("checking %s: %d LOAD %s %s not 16 KB aligned (first alignment %d bytes)", library, misaligned, noun, verb, firstAlignment)
 	}
 	return nil
+}
+
+// androidJNIOverlay writes the generated JNI shim into the build work folder
+// and returns a Go build overlay that adds it to cmd/portlib. The generated
+// C file is never written into the crate's source tree, so two builds or an
+// interrupted build cannot leave a stray C file behind and provenance sees
+// only the user's inputs.
+func androidJNIOverlay(crate string) (string, error) {
+	work := filepath.Join(crate, "work", "android-device", "jni")
+	if err := os.RemoveAll(work); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return "", err
+	}
+	shim, err := filepath.Abs(filepath.Join(work, "android_jni_bridge.c"))
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(shim, []byte(androidJNIBridgeC), 0o644); err != nil {
+		return "", err
+	}
+	// The overlay adds a Go-visible C source to cmd/portlib without touching
+	// disk. Go canonicalizes paths on macOS, where /var is a link to
+	// /private/var, so both sides of the mapping must be canonical or the
+	// added file silently does not match the package being built.
+	portlib := filepath.Join(crate, "cmd", "portlib")
+	portlibResolved, err := filepath.EvalSymlinks(portlib)
+	if err != nil {
+		return "", fmt.Errorf("resolving cmd/portlib for the JNI overlay: %w", err)
+	}
+	shimResolved, err := filepath.EvalSymlinks(shim)
+	if err != nil {
+		return "", fmt.Errorf("resolving the generated JNI shim: %w", err)
+	}
+	for n := 0; ; n++ {
+		name := "golang_anything_android_jni.c"
+		if n > 0 {
+			name = fmt.Sprintf("golang_anything_android_jni_%d.c", n)
+		}
+		virtual := filepath.Join(portlibResolved, name)
+		if _, statErr := os.Stat(virtual); statErr == nil {
+			continue
+		}
+		raw, marshalErr := json.Marshal(map[string]any{"Replace": map[string]string{virtual: shimResolved}})
+		if marshalErr != nil {
+			return "", marshalErr
+		}
+		overlay := filepath.Join(work, "overlay.json")
+		if writeErr := os.WriteFile(overlay, append(raw, '\n'), 0o644); writeErr != nil {
+			return "", writeErr
+		}
+		return overlay, nil
+	}
 }

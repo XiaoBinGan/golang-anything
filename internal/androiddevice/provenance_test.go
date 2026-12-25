@@ -29,8 +29,8 @@ func androidBuiltDiffFixture(t *testing.T) (crate, logPath string) {
 	writeAndroidFile(t, crate, "golang-anything.json", `{"crate":"example.com/acme/demo-port","unit":"src/Demo.kt","files":["src/Demo.kt"]}`)
 	writeAndroidFile(t, crate, "src/Demo.kt", "class Demo\n")
 	writeAndroidFile(t, crate, "cases.jsonl", "{\"fn\":\"add\",\"args\":[1,2],\"ok\":3}\n")
-	writeAndroidFile(t, crate, "work/android-device/diff/driver.jar", "driver")
 	writeAndroidFile(t, crate, "answers.json", `[{"fn":"add","args":[1,2],"ok":3}]`)
+	installFakeDriverTools(t)
 
 	ndk := fakeNDK(t, "ndk", "26", true)
 	fakeGoAndroidBuild(t, testAndroidELF(t, androidPageSize))

@@ -1,9 +1,8 @@
-// Package androiddevice ports the transport and bounded build side of upstream
-// src/android_device.rs: selecting a connected device, moving a driver and its
-// inputs to a unique scratch directory, running it under ART, bringing output
-// and progress back, and building the Go c-shared port for Android ABIs.
-// Generating the Java/Kotlin JNI wrapper used by a diff driver remains outside
-// this package.
+// Package androiddevice ports the transport, build and driver-generation side
+// of upstream src/android_device.rs: selecting a connected device, moving a
+// driver and its inputs to a unique scratch directory, running it under ART,
+// bringing output and progress back, building the Go c-shared port for Android
+// ABIs, and generating the Java/Kotlin JNI diff driver and its dexed JAR.
 package androiddevice
 
 import (

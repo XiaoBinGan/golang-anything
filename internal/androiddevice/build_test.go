@@ -87,6 +87,7 @@ func fakeGoAndroidBuild(t *testing.T, content []byte) string {
 	}
 	script := `#!/bin/sh
 out=""
+[ -n "$FAKE_ANDROID_GO_LOG" ] && printf '%s\n' "$*" >> "$FAKE_ANDROID_GO_LOG"
 while [ $# -gt 0 ]; do
   if [ "$1" = "-o" ]; then shift; out="$1"; fi
   shift
@@ -313,5 +314,36 @@ func TestBuildAndroidRejectsInvalidManifestLibraryName(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "invalid library name") {
 		t.Fatalf("invalid lib_name error = %v", err)
+	}
+}
+
+func TestBuildAndroidPassesTheGeneratedJNIOverlayToGo(t *testing.T) {
+	ndk := fakeNDK(t, "ndk", "26", true)
+	crate := androidBuildCrate(t)
+	fakeGoAndroidBuild(t, testAndroidELF(t, androidPageSize))
+	logPath := filepath.Join(t.TempDir(), "go.log")
+	t.Setenv("FAKE_ANDROID_GO_LOG", logPath)
+	if _, err := BuildAndroid(context.Background(), BuildOptions{
+		CrateDir: crate, ABIs: []string{"arm64-v8a"}, API: 26, NDK: ndk, Out: t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(crate, "work", "android-device", "jni", "overlay.json")
+	if !strings.Contains(string(raw), "-overlay="+overlay) {
+		t.Fatalf("go build did not receive the JNI overlay:\n%s", raw)
+	}
+	overlayRaw, err := os.ReadFile(overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(overlayRaw), "golang_anything_android_jni.c") || !strings.Contains(string(overlayRaw), "android_jni_bridge.c") {
+		t.Fatalf("overlay does not map the JNI shim: %s", overlayRaw)
+	}
+	if _, err := os.Stat(filepath.Join(crate, "cmd", "portlib", "golang_anything_android_jni.c")); !os.IsNotExist(err) {
+		t.Fatalf("build wrote the JNI shim into the crate source tree: %v", err)
 	}
 }

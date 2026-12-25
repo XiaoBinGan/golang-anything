@@ -55,6 +55,9 @@ func RunAndroid(opts AndroidOptions) (Summary, error) {
 	if err := manifestMatchesUnit(crate, base.Unit); err != nil {
 		return Summary{}, err
 	}
+	if _, _, err := androiddevice.CheckAndroidManifest(crate); err != nil {
+		return Summary{}, err
+	}
 	plan, throws := typePlan(base.Unit)
 	if len(base.Only) > 0 {
 		missing := make([]string, 0, len(base.Only))

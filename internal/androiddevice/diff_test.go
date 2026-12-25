@@ -29,9 +29,48 @@ pull)
 esac
 `
 
+// installFakeDriverTools provides the host tools the generated driver needs:
+// javac produces a class marker, jar packages it, and d8 emits classes.dex.
+// No JDK or Android SDK is required on the machine running these tests.
+func installFakeDriverTools(t *testing.T) (bin, sdk string) {
+	t.Helper()
+	sdk = t.TempDir()
+	makeSDK(t, sdk, []string{"35.0.0"}, []string{"android-35"})
+	bin = t.TempDir()
+	writeTool(t, filepath.Join(sdk, "build-tools", "35.0.0"), "d8",
+		"#!/bin/sh\nout=\".\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then shift; out=\"$1\"; fi\n  shift\ndone\nmkdir -p \"$out\"\nprintf 'dex\\n' > \"$out/classes.dex\"\n")
+	writeTool(t, bin, "javac", `#!/bin/sh
+out="."
+sources=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-d" ]; then shift; out="$1"; continue; fi
+  case "$1" in
+  -*) ;;
+  *) sources="$sources $1" ;;
+  esac
+  shift
+done
+[ -n "$out" ] || exit 2
+mkdir -p "$out/rustanything"
+printf 'class marker\n' > "$out/rustanything/RustAnythingDriver.class"
+printf '%s\n' "$sources" > "$out/sources.txt"
+`)
+	writeTool(t, bin, "jar", `#!/bin/sh
+[ "$1" = "cf" ] || exit 2
+mkdir -p "$(dirname "$2")"
+printf 'jar marker\n' > "$2"
+`)
+	t.Setenv("ANDROID_HOME", sdk)
+	t.Setenv("ANDROID_SDK_ROOT", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin, sdk
+}
+
 func androidDiffFixture(t *testing.T, answer string) (crate, logPath string) {
 	t.Helper()
 	crate = t.TempDir()
+	installFakeDriverTools(t)
 	write := func(rel, text string) {
 		path := filepath.Join(crate, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -44,14 +83,13 @@ func androidDiffFixture(t *testing.T, answer string) (crate, logPath string) {
 	write("golang-anything.json", `{"crate":"example.com/acme/demo-port","unit":"src/Demo.kt","files":["src/Demo.kt"]}`)
 	write("cases.jsonl", "{\"fn\":\"add\",\"args\":[1,2],\"ok\":3}\n")
 	write("jniLibs/arm64-v8a/libdemo_port.so", "library")
-	write("work/android-device/diff/driver.jar", "driver")
 	write("answers.json", answer)
 	logPath = installFakeADB(t, fakeAndroidDiffADB)
 	t.Setenv("FAKE_ADB_PULL_SRC", filepath.Join(crate, "answers.json"))
 	return crate, logPath
 }
 
-func TestDiffRunsPrebuiltAndroidDriverAndMatchesAnswers(t *testing.T) {
+func TestDiffRunsGeneratedAndroidDriverAndMatchesAnswers(t *testing.T) {
 	crate, logPath := androidDiffFixture(t, `[{"fn":"add","args":[1,2],"ok":3}]`)
 	out, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"})
 	if err != nil {
@@ -86,15 +124,35 @@ func TestDiffReportsADeviceAnswerMismatch(t *testing.T) {
 	}
 }
 
-func TestDiffRequiresDriverAndDeviceJVMUnit(t *testing.T) {
-	crate, _ := androidDiffFixture(t, `[]`)
-	if err := os.Remove(filepath.Join(crate, "work", "android-device", "diff", "driver.jar")); err != nil {
-		t.Fatal(err)
+func TestDiffGeneratesDriverAndRejectsNonJVMUnit(t *testing.T) {
+	crate, logPath := androidDiffFixture(t, `[{"fn":"add","args":[1,2],"ok":3}]`)
+	out, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"})
+	if err != nil || out.Matched != 1 {
+		t.Fatalf("generated driver diff = %+v, %v", out, err)
 	}
-	if _, err := Diff(context.Background(), DiffOptions{CrateDir: crate, Serial: "serial-1"}); err == nil || !strings.Contains(err.Error(), "no Android diff driver") {
-		t.Fatalf("missing driver error = %v", err)
+	work := filepath.Join(crate, "work", "android-device", "diff")
+	source, err := os.ReadFile(filepath.Join(work, "src", "rustanything", "RustAnythingDriver.java"))
+	if err != nil {
+		t.Fatalf("generated driver source missing: %v", err)
 	}
-	// A non-JVM manifest is refused before any adb command.
+	nativeSource, nativeErr := os.ReadFile(filepath.Join(work, "src", "rustanything", "RustAnythingNative.java"))
+	if nativeErr != nil {
+		t.Fatalf("generated native source missing: %v", nativeErr)
+	}
+	sourceText := string(source) + string(nativeSource)
+	for _, want := range []string{"native", "System.load", "rust-anything.lib.", "RustAnythingNative.call"} {
+		if !strings.Contains(sourceText, want) {
+			t.Errorf("generated driver lacks %q", want)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(work, "driver.jar")); err != nil || string(raw) != "jar marker\n" {
+		t.Fatalf("dexed driver.jar = %q, %v", raw, err)
+	}
+	logged := strings.Join(commandLog(t, logPath), "\n")
+	if !strings.Contains(logged, "push "+filepath.Join(work, "driver.jar")) {
+		t.Errorf("generated driver.jar was not pushed:\n%s", logged)
+	}
+	// A non-JVM manifest is refused before any adb or tool command.
 	crate2 := t.TempDir()
 	if err := os.WriteFile(filepath.Join(crate2, "golang-anything.json"), []byte(`{"crate":"example.com/acme/demo","unit":"src/add.ts"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -187,9 +245,12 @@ func TestDiffAcceptsLibraryNewerThanSources(t *testing.T) {
 func TestDiffDoesNotReusePreviousResultWhenPullWritesNothing(t *testing.T) {
 	crate, _ := androidDiffFixture(t, `[]`)
 	work := filepath.Join(crate, "work", "android-device", "diff")
-	// This is the fixed path an earlier build wrote. It must not answer a run
-	// whose own pull wrote no file.
+	// A fixed path an earlier build wrote must not answer a run whose own pull
+	// wrote no file. WorkDir removes the old result before the attempt.
 	stale := `[{"fn":"add","args":[1,2],"ok":3}]`
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(work, "diff.json"), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
