@@ -76,6 +76,10 @@ type httpReplayManifest struct {
 	// effects configures the outbound-effect sinks for every server start, so a
 	// recorded <case>.effects file can be compared with what the build produced.
 	effects *effects.EffectsConfig
+	// normalize applies the recording's configured normalization steps to the
+	// response and effects values before they are compared. The HTTP manifest
+	// carries the same normalize/normalizers fields as the app configuration.
+	normalize *OutputNormalizer
 }
 
 type httpReplayFixture struct {
@@ -323,9 +327,9 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		var why string
 		var flowErr error
 		if fixture.flow != nil {
-			why, flowErr = replayHTTPFlowFixture(ctx, client, baseURL, fixture, bindings, timeout, manifest.errorBodies)
+			why, flowErr = replayHTTPFlowFixtureNormalized(ctx, client, baseURL, fixture, bindings, timeout, manifest.normalize, manifest.errorBodies)
 		} else {
-			why = replayHTTPFixture(ctx, client, baseURL, fixture, timeout, manifest.errorBodies)
+			why = replayHTTPFixtureNormalized(ctx, client, baseURL, fixture, timeout, manifest.normalize, manifest.errorBodies)
 		}
 		actualEffects := ""
 		if sinks != nil {
@@ -356,7 +360,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			why += problem
 		}
 		if fixture.hasEffects {
-			if !bytes.Equal(fixture.expectedEffects, []byte(actualEffects)) {
+			if !httpReplayFieldMatches(fixture, "effects", fixture.expectedEffects, []byte(actualEffects), manifest.normalize) {
 				if why != "" {
 					why += "; "
 				}
@@ -444,6 +448,9 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 	if err := applyHTTPReplaySettings(root, &manifest); err != nil {
 		return manifest, fmt.Errorf("HTTP replay manifest: %w", err)
 	}
+	if err := applyHTTPReplayNormalization(root, &manifest); err != nil {
+		return manifest, fmt.Errorf("HTTP replay manifest: %w", err)
+	}
 	if raw, ok := root["recorded"]; ok {
 		recorded, err := parseHTTPReplayRecorded(raw)
 		if err != nil {
@@ -487,6 +494,38 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 		}
 	}
 	return manifest, nil
+}
+
+// applyHTTPReplayNormalization reads the same normalize/normalizers fields the
+// app configuration uses. A flat HTTP manifest keeps working; only a field that
+// is present is parsed, and an unknown or malformed normalizer is an error
+// before any server starts.
+func applyHTTPReplayNormalization(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
+	var config Config
+	for _, key := range []string{"normalize", "normalizers"} {
+		raw, ok := settings[key]
+		if !ok {
+			continue
+		}
+		if isJSONNull(raw) {
+			return fmt.Errorf("%s must not be null", key)
+		}
+		var target any
+		if key == "normalize" {
+			target = &config.Normalize
+		} else {
+			target = &config.Normalizers
+		}
+		if err := json.Unmarshal(raw, target); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	normalizer, err := NewOutputNormalizer(&config)
+	if err != nil {
+		return err
+	}
+	manifest.normalize = normalizer
+	return nil
 }
 
 func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
@@ -1365,11 +1404,17 @@ func performHTTPReplayRequest(ctx context.Context, client *http.Client, baseURL,
 }
 
 func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration, modes ...ErrorText) string {
+	return replayHTTPFixtureNormalized(ctx, client, baseURL, fixture, timeout, nil, modes...)
+}
+
+// replayHTTPFixtureNormalized is replayHTTPFixture with the recording's
+// configured normalization steps applied before comparison.
+func replayHTTPFixtureNormalized(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, timeout time.Duration, normalize *OutputNormalizer, modes ...ErrorText) string {
 	response, why := performHTTPReplayRequest(ctx, client, baseURL, fixture.path, fixture, timeout)
 	if why != "" {
 		return why
 	}
-	return compareHTTPReplayResponse(fixture, response.status, response.header, response.body, modes...)
+	return compareHTTPReplayResponseNormalized(fixture, response.status, response.header, response.body, normalize, modes...)
 }
 
 // replayHTTPFlowFixture resolves path bindings before the request and captures
@@ -1377,6 +1422,12 @@ func replayHTTPFixture(ctx context.Context, client *http.Client, baseURL string,
 // whole replay; only ordinary response comparison differences are deferred to
 // the failure list, so later writes still see a valid dependency chain.
 func replayHTTPFlowFixture(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, bindings *httpflow.Bindings, timeout time.Duration, modes ...ErrorText) (string, error) {
+	return replayHTTPFlowFixtureNormalized(ctx, client, baseURL, fixture, bindings, timeout, nil, modes...)
+}
+
+// replayHTTPFlowFixtureNormalized is replayHTTPFlowFixture with the recording's
+// configured normalization steps applied before comparison.
+func replayHTTPFlowFixtureNormalized(ctx context.Context, client *http.Client, baseURL string, fixture *httpReplayFixture, bindings *httpflow.Bindings, timeout time.Duration, normalize *OutputNormalizer, modes ...ErrorText) (string, error) {
 	path, err := bindings.RequestPath(fixture.path)
 	if err != nil {
 		return "", err
@@ -1389,7 +1440,7 @@ func replayHTTPFlowFixture(ctx context.Context, client *http.Client, baseURL str
 	if err != nil {
 		return "", err
 	}
-	return compareHTTPReplayResponse(fixture, response.status, response.header, rewritten, modes...), nil
+	return compareHTTPReplayResponseNormalized(fixture, response.status, response.header, rewritten, normalize, modes...), nil
 }
 
 var httpReplayVolatileHeaders = map[string]bool{
@@ -1412,9 +1463,50 @@ var httpReplayVolatileHeaders = map[string]bool{
 }
 
 func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header http.Header, body []byte, modes ...ErrorText) string {
+	return compareHTTPReplayResponseNormalized(fixture, status, header, body, nil, modes...)
+}
+
+// httpReplayFieldMatches compares one recorded field. Without an active
+// wildcard and without a configured normalizer this is a byte comparison, as
+// before. "[..]" and a "..." line are wildcards unless the fixture lists the
+// field in literal (and a binary body is always compared as bytes).
+func httpReplayFieldMatches(fixture *httpReplayFixture, field string, expected, actual []byte, normalize *OutputNormalizer) bool {
+	normalizeText := func(text string) string {
+		if normalize == nil {
+			return text
+		}
+		return normalize.Apply(text)
+	}
+	want := normalizeText(string(expected))
+	got := normalizeText(string(actual))
+	if fixture == nil {
+		return want == got
+	}
+	literal := fixture.literals[strings.ToLower(field)]
+	if field == "body" && fixture.binary {
+		literal = true
+	}
+	if literal {
+		return want == got
+	}
+	return httpWildcardMatch(want, got)
+}
+
+// compareHTTPReplayResponseNormalized compares status, headers, body and the
+// error-body rule after applying the recording's normalization steps. Header
+// values and the body may carry the recorder's wildcard shape, and literal
+// fields are compared as recorded bytes. ETag and Last-Modified remain
+// presence-only, and Content-Type keeps its media-type equivalence.
+func compareHTTPReplayResponseNormalized(fixture *httpReplayFixture, status int, header http.Header, body []byte, normalize *OutputNormalizer, modes ...ErrorText) string {
 	errorBodies := ErrorTextExact
 	if len(modes) > 0 && modes[0] != "" {
 		errorBodies = modes[0]
+	}
+	normalizeText := func(text string) string {
+		if normalize == nil {
+			return text
+		}
+		return normalize.Apply(text)
 	}
 	var differences []string
 	if status != fixture.status {
@@ -1426,7 +1518,7 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 		if httpReplayVolatileHeaders[name] || fixture.optionalHeaders[name] {
 			continue
 		}
-		expected[name] = strings.TrimSpace(value)
+		expected[name] = normalizeText(strings.TrimSpace(value))
 	}
 	actual := map[string]string{}
 	for name, values := range header {
@@ -1438,7 +1530,7 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 		for _, value := range values {
 			trimmed = append(trimmed, strings.TrimSpace(value))
 		}
-		actual[lower] = strings.Join(trimmed, ", ")
+		actual[lower] = normalizeText(strings.Join(trimmed, ", "))
 	}
 
 	expectedNames := make([]string, 0, len(expected))
@@ -1460,12 +1552,25 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 			continue
 		}
 		if name == "content-type" {
+			literal := fixture.literals["header "+name]
+			if !literal && httpHasWildcard(want) {
+				if !httpWildcardMatch(want, got) {
+					differences = append(differences, `header "content-type" differs`)
+				}
+				continue
+			}
 			if !equivalentHTTPContentType(want, got) {
 				differences = append(differences, `header "content-type" differs`)
 			}
 			continue
 		}
-		if want != got {
+		if fixture.literals["header "+name] {
+			if want != got {
+				differences = append(differences, fmt.Sprintf("header %q differs", name))
+			}
+			continue
+		}
+		if !httpWildcardMatch(want, got) {
 			differences = append(differences, fmt.Sprintf("header %q differs", name))
 		}
 	}
@@ -1482,16 +1587,18 @@ func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header ht
 		differences = append(differences, fmt.Sprintf("unexpected header %q", name))
 	}
 
-	bodyMatches := fixture.bodyMissing || bytes.Equal(body, fixture.responseBody)
+	expectedBody := []byte(normalizeText(string(fixture.responseBody)))
+	actualBody := []byte(normalizeText(string(body)))
+	bodyMatches := fixture.bodyMissing || httpReplayFieldMatches(fixture, "body", fixture.responseBody, body, normalize)
 	if !bodyMatches && fixture.status >= 400 && !errorBodies.IsExact() {
 		bodyMatches = (len(body) == 0) == (len(fixture.responseBody) == 0)
 	}
 	if !bodyMatches {
 		differentAt := 0
-		for differentAt < len(body) && differentAt < len(fixture.responseBody) && body[differentAt] == fixture.responseBody[differentAt] {
+		for differentAt < len(actualBody) && differentAt < len(expectedBody) && actualBody[differentAt] == expectedBody[differentAt] {
 			differentAt++
 		}
-		differences = append(differences, fmt.Sprintf("body differs at byte %d (got %d bytes, want %d bytes)", differentAt, len(body), len(fixture.responseBody)))
+		differences = append(differences, fmt.Sprintf("body differs at byte %d (got %d bytes, want %d bytes)", differentAt, len(actualBody), len(expectedBody)))
 	}
 	return strings.Join(differences, "; ")
 }

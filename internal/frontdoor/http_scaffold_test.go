@@ -575,3 +575,93 @@ func glue_apiHandler(w http.ResponseWriter, r *http.Request, route string, param
 		t.Fatalf("journal lacks the fallback line %s:\n%s", want, raw)
 	}
 }
+
+func writeRecordedHTTPRouteFile(t *testing.T, dir, name, doc string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScaffoldRecordedHTTPServerUsesFixtureRoutes(t *testing.T) {
+	repo := t.TempDir()
+	casesDir := app.CasesDir(repo)
+	httpDir := filepath.Join(casesDir, app.HTTPDir)
+	writeRecordedHTTPRouteFile(t, httpDir, "capture-0000000001.toml", `[request]
+method = "POST"
+path = "/items?draft=1"
+
+[response]
+status = 201
+`)
+	writeRecordedHTTPRouteFile(t, httpDir, "capture-0000000002.toml", `recorded_path = "/items/1?expand=1"
+
+[request]
+method = "GET"
+path = "/items/{{id}}"
+
+[response]
+status = 200
+`)
+	writeRecordedHTTPRouteFile(t, httpDir, "capture-0000000003.toml", `recorded_path = "/items/1?expand=2"
+
+[request]
+method = "GET"
+path = "/items/{{id}}"
+
+[response]
+status = 200
+`)
+	config := app.NewConfig("server")
+	config.Run = []string{"/bin/true"}
+	config.HTTP = json.RawMessage(`{"ready_request":"GET /health"}`)
+	if err := config.Save(casesDir); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Scaffold(Options{Repo: repo})
+	if err != nil {
+		t.Fatalf("Scaffold HTTP: %v", err)
+	}
+	want := []string{"POST /items", "GET /items/1"}
+	if len(out.Routes) != len(want) {
+		t.Fatalf("routes = %v, want %v", out.Routes, want)
+	}
+	for i := range want {
+		if out.Routes[i] != want[i] {
+			t.Fatalf("routes = %v, want %v", out.Routes, want)
+		}
+	}
+	state, err := LoadState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Routes) != len(want) {
+		t.Fatalf("state routes = %v, want %v", state.Routes, want)
+	}
+	routesGo, err := os.ReadFile(filepath.Join(out.Dir, httpWiringFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(routesGo), "routeSpecs") {
+		t.Fatalf("wired routes file lacks routeSpecs:\n%s", routesGo)
+	}
+}
+
+func TestScaffoldRecordedHTTPServerReportsMalformedRouteFixture(t *testing.T) {
+	repo := t.TempDir()
+	casesDir := app.CasesDir(repo)
+	httpDir := filepath.Join(casesDir, app.HTTPDir)
+	writeRecordedHTTPRouteFile(t, httpDir, "broken.toml", "not a fixture\n")
+	config := app.NewConfig("server")
+	config.Run = []string{"/bin/true"}
+	config.HTTP = json.RawMessage(`{"ready_request":"GET /health"}`)
+	if err := config.Save(casesDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scaffold(Options{Repo: repo}); err == nil || !strings.Contains(err.Error(), "broken.toml") {
+		t.Fatalf("malformed fixture error = %v", err)
+	}
+}

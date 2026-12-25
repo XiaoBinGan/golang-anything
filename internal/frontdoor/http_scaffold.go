@@ -2,6 +2,7 @@ package frontdoor
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -216,6 +217,17 @@ func recordedHTTPScaffold(repo string, opts Options) (Outcome, bool, error) {
 		return Outcome{}, true, fmt.Errorf("the http recording has no run command: record the server with its command first")
 	}
 	httpOpts.Run = append(httpOpts.Run, httpConfig.Args...)
+	if len(httpOpts.Routes) == 0 {
+		// The fixtures are the route evidence: every distinct METHOD /path the
+		// recorder answered is listed on the front door so wiring can pick one.
+		// A repository with no HTTP cases yet stays the empty-route scaffold;
+		// a malformed fixture is an error rather than a silently shorter list.
+		routes, err := app.RecordedHTTPRoutes(repo)
+		if err != nil && !errors.Is(err, app.ErrNoHTTPCases) {
+			return Outcome{}, true, err
+		}
+		httpOpts.Routes = routes
+	}
 	out, err := ScaffoldHTTP(httpOpts)
 	return out, true, err
 }

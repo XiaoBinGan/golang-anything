@@ -15,6 +15,7 @@ func TestRunAppCaptureRejectsExplicitZeroLimits(t *testing.T) {
 	}{
 		{"requests", []string{"--requests", "0"}, "--requests must be at least 1"},
 		{"timeout", []string{"--timeout", "0"}, "--timeout must be at least 1 second"},
+		{"traps without cases", []string{"--traps"}, "--traps records probe fixtures and needs --save-cases"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "capture")

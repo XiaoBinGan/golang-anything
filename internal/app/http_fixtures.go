@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// ErrNoHTTPCases marks a repository whose HTTP case directory is missing or
+// holds no capture workflows. Callers use errors.Is to tell "nothing recorded"
+// from a malformed fixture that must be reported.
+var ErrNoHTTPCases = errors.New("no HTTP cases")
+
 // formatHTTPReplayFixture renders one HTTP capture fixture in the TOML shape
 // read by parseHTTPReplayFixture. A flow fixture always carries its
 // recorded_path and the non-empty flow tables, in the same order as the
@@ -134,7 +139,7 @@ func sortedHTTPFixtureKeys(values map[string]string) []string {
 // recorded server.
 func RecordedHTTPRoutes(repo string) ([]string, error) {
 	dir := filepath.Join(CasesDir(repo), HTTPDir)
-	noCases := fmt.Errorf("no HTTP cases in %s", dir)
+	noCases := fmt.Errorf("%w in %s", ErrNoHTTPCases, dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

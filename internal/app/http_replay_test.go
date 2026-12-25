@@ -580,6 +580,12 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 			_, _ = io.WriteString(w, body)
 		}
 	}
+	mux.HandleFunc("/dynamic", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-At", "2026-12-25T11:00:00+08:00")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "at 2026-12-25T11:00:00+08:00")
+	})
 	mux.HandleFunc("/journal-ok", writeBody(http.StatusOK, "text/plain; charset=utf-8", "ok"))
 	mux.HandleFunc("/echo-body", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

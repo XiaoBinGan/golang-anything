@@ -36,6 +36,10 @@ type CaptureOptions struct {
 	Timeout time.Duration
 	// SaveCases writes plaintext replay fixtures for exchanges that pass the skip rules.
 	SaveCases bool
+	// Traps generates bounded boundary probes from the saved requests after the
+	// live exchanges finish and records their answers as additional fixtures.
+	// It only applies when SaveCases is set.
+	Traps bool
 	// Context can stop the listener. A cancelled context returns the partial outcome.
 	Context context.Context
 }
@@ -55,12 +59,19 @@ type CaptureExchange struct {
 
 // CaptureOutcome summarizes a capture session.
 type CaptureOutcome struct {
-	Requests       int    `json:"requests"`
-	Responses      int    `json:"responses"`
-	Saved          int    `json:"saved"`
-	Skipped        int    `json:"skipped"`
-	UpstreamErrors int    `json:"upstream_errors"`
-	Trace          string `json:"trace"`
+	Requests       int `json:"requests"`
+	Responses      int `json:"responses"`
+	Saved          int `json:"saved"`
+	Skipped        int `json:"skipped"`
+	UpstreamErrors int `json:"upstream_errors"`
+	// Traps is how many generated boundary probes were saved as fixtures.
+	Traps int `json:"traps,omitempty"`
+	// TrapsDropped is how many generated probes were beyond the trap bound or
+	// duplicates of an earlier request.
+	TrapsDropped int `json:"traps_dropped,omitempty"`
+	// TrapErrors is how many generated probes the upstream failed to answer.
+	TrapErrors int    `json:"trap_errors,omitempty"`
+	Trace      string `json:"trace"`
 }
 
 // CaptureEvent reports progress: either the bound listener address or a completed exchange.
@@ -340,10 +351,12 @@ func captureFixtureTOML(req *wireRequest, resp *wireResponse) string {
 }
 
 type captureCases struct {
-	dir     string
-	httpDir string
-	pending string
-	config  Config
+	dir          string
+	httpDir      string
+	pending      string
+	config       Config
+	records      []*captureRecord
+	captureNames map[string]bool
 }
 
 func captureConfigTimeoutSecs(timeout time.Duration) uint64 {
@@ -370,7 +383,10 @@ func newCaptureCases(out string, timeout time.Duration) (*captureCases, error) {
 	config := NewConfig("capture")
 	config.HTTP = json.RawMessage(`{}`)
 	config.TimeoutSecs = captureConfigTimeoutSecs(timeout)
-	return &captureCases{dir: dir, httpDir: httpDir, pending: pending, config: config}, nil
+	return &captureCases{
+		dir: dir, httpDir: httpDir, pending: pending, config: config,
+		captureNames: map[string]bool{},
+	}, nil
 }
 
 // writeConfig publishes the manifest through a sibling pending file, so replay never
@@ -404,9 +420,32 @@ func writeNewCaptureFile(path string, data []byte) error {
 }
 
 // save publishes a body file before its fixture. A failed publish removes any partial case, so a
-// later inspect or replay never mistakes an interrupted save for a complete case.
+// later inspect or replay never mistakes an interrupted save for a complete case. The request is
+// first matched against values captured by earlier responses: a consumed value turns both
+// fixtures into a flow step, using the same formatter replay reads.
 func (c *captureCases) save(index int, req *wireRequest, resp *wireResponse) (string, error) {
+	return c.saveRecord(index, req, resp, true)
+}
+
+// saveWithoutFlow records a generated trap. A probe is not live traffic, so its
+// path never becomes a flow binding for the cases around it.
+func (c *captureCases) saveWithoutFlow(index int, req *wireRequest, resp *wireResponse) (string, error) {
+	return c.saveRecord(index, req, resp, false)
+}
+
+func (c *captureCases) saveRecord(index int, req *wireRequest, resp *wireResponse, inferFlow bool) (string, error) {
 	name := fmt.Sprintf("capture-%010d", index)
+	record := newCaptureRecord(req, resp)
+	record.name = name
+	if inferFlow {
+		if err := c.inferCaptureFlow(record); err != nil {
+			return "", err
+		}
+	}
+	doc, err := formatHTTPReplayFixture(record.fixture())
+	if err != nil {
+		return "", fmt.Errorf("format capture %s: %w", name, err)
+	}
 	stagedTOML := filepath.Join(c.pending, name+".toml")
 	stagedBody := filepath.Join(c.pending, name+".body")
 	finalTOML := filepath.Join(c.httpDir, name+".toml")
@@ -418,10 +457,10 @@ func (c *captureCases) save(index int, req *wireRequest, resp *wireResponse) (st
 			_ = os.Remove(stagedBody)
 		}
 	}()
-	if err := writeNewCaptureFile(stagedTOML, []byte(captureFixtureTOML(req, resp))); err != nil {
+	if err := writeNewCaptureFile(stagedTOML, []byte(doc)); err != nil {
 		return "", err
 	}
-	if err := writeNewCaptureFile(stagedBody, resp.Body); err != nil {
+	if err := writeNewCaptureFile(stagedBody, record.body); err != nil {
 		return "", err
 	}
 	if err := os.Rename(stagedBody, finalBody); err != nil {
@@ -437,6 +476,7 @@ func (c *captureCases) save(index int, req *wireRequest, resp *wireResponse) (st
 		c.config.Recorded = c.config.Recorded[:len(c.config.Recorded)-1]
 		return "", err
 	}
+	c.addRecord(record)
 	return name, nil
 }
 
@@ -447,6 +487,7 @@ type captureRun struct {
 	trace    *os.File
 	progress func(CaptureEvent)
 	cases    *captureCases
+	saved    []wireRequest
 }
 
 func (r *captureRun) emit(event CaptureEvent) {
@@ -501,9 +542,38 @@ func (r *captureRun) forward(client net.Conn, index int) (*CaptureExchange, bool
 	if err != nil {
 		return nil, false, err
 	}
+	r.saved = append(r.saved, cloneWireRequest(*req))
 	row.Case = name
 	row.Result = "saved"
 	return row, true, nil
+}
+
+// recordTraps sends the generated boundary probes to the upstream once the live
+// exchanges are over and records the answers as plain fixtures. Probe failures
+// are counted; they never change the answer the client already received.
+func (r *captureRun) recordTraps(startIndex int) (saved, dropped, failed int, err error) {
+	if r.cases == nil || len(r.saved) == 0 {
+		return 0, 0, 0, nil
+	}
+	probes, dropped := httpTraps(r.saved)
+	index := startIndex
+	for i := range probes {
+		probe := probes[i]
+		resp, exchangeErr := exchangeUpstream(r.upstream, &probe, r.timeout)
+		if exchangeErr != nil {
+			failed++
+			continue
+		}
+		if reason := captureSkipReason(&probe, resp); reason != "" {
+			continue
+		}
+		if _, saveErr := r.cases.saveWithoutFlow(index, &probe, resp); saveErr != nil {
+			return saved, dropped, failed, saveErr
+		}
+		index++
+		saved++
+	}
+	return saved, dropped, failed, nil
 }
 
 // Capture runs a one-server HTTP/1.x recorder that forwards each request exactly once. It never
@@ -620,6 +690,20 @@ func Capture(opts CaptureOptions, progress func(CaptureEvent)) (CaptureOutcome, 
 		run.emit(CaptureEvent{Recorded: row})
 		if opts.Requests > 0 && outcome.Requests >= opts.Requests {
 			break
+		}
+	}
+	if run.cases != nil {
+		if opts.Traps && ctx.Err() == nil {
+			saved, dropped, failed, err := run.recordTraps(outcome.Requests + 1)
+			if err != nil {
+				return outcome, err
+			}
+			outcome.Traps = saved
+			outcome.TrapsDropped = dropped
+			outcome.TrapErrors = failed
+		}
+		if err := run.cases.validateCaptureFlows(); err != nil {
+			return outcome, err
 		}
 	}
 	return outcome, nil

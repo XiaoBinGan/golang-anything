@@ -4727,6 +4727,7 @@ func runAppCapture(args []string) error {
 	timeout := time.Duration(0)
 	fs.Var(durationValue{&timeout}, "timeout", "bound per read phase and the upstream exchange (seconds or duration; 0 uses 30s)")
 	saveCases := fs.Bool("save-cases", false, "write plaintext replay fixtures for exchanges that pass the skip rules")
+	traps := fs.Bool("traps", false, "after live requests, also record generated bounded boundary probes (requires --save-cases)")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	// Legacy CLI recording options, kept as an explicit split rather than an alias of HTTP capture.
 	command := fs.String("command", "", "legacy CLI record mode: the program to run")
@@ -4741,7 +4742,7 @@ func runAppCapture(args []string) error {
 	legacy := len(pos) > 0 || appFlagWasSet(fs, "command") || appFlagWasSet(fs, "args") ||
 		appFlagWasSet(fs, "inputs") || appFlagWasSet(fs, "runs")
 	if legacy {
-		for _, name := range []string{"upstream", "out", "listen", "requests", "save-cases"} {
+		for _, name := range []string{"upstream", "out", "listen", "requests", "save-cases", "traps"} {
 			if appFlagWasSet(fs, name) {
 				return fmt.Errorf("app capture: --%s belongs to HTTP capture mode and cannot be combined with legacy repo/--command recording", name)
 			}
@@ -4785,9 +4786,12 @@ func runAppCapture(args []string) error {
 	if appFlagWasSet(fs, "timeout") && timeout == 0 {
 		return fmt.Errorf("app capture: --timeout must be at least 1 second")
 	}
+	if *traps && !*saveCases {
+		return fmt.Errorf("app capture: --traps records probe fixtures and needs --save-cases")
+	}
 	opts := app.CaptureOptions{
 		Upstream: *upstream, Out: *outDir, Listen: *listen, Requests: *requests,
-		Timeout: timeout, SaveCases: *saveCases,
+		Timeout: timeout, SaveCases: *saveCases, Traps: *traps,
 	}
 	outcome, err := app.Capture(opts, func(ev app.CaptureEvent) {
 		if ev.Listening != "" {
@@ -4815,6 +4819,10 @@ func runAppCapture(args []string) error {
 	} else {
 		fmt.Printf("%d/%d responses, %d saved, %d skipped, %d upstream errors\n",
 			outcome.Responses, outcome.Requests, outcome.Saved, outcome.Skipped, outcome.UpstreamErrors)
+		if *traps {
+			fmt.Printf("%d trap fixture(s) saved, %d dropped, %d unanswered\n",
+				outcome.Traps, outcome.TrapsDropped, outcome.TrapErrors)
+		}
 		fmt.Printf("Trace: %s\n", outcome.Trace)
 	}
 	if outcome.UpstreamErrors > 0 || outcome.Skipped > 0 {
