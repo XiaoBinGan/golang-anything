@@ -400,6 +400,8 @@ func runRound(opts roundOptions) (result Result, err error) {
 			break
 		}
 	}
+	unitLower := strings.ToLower(m.Unit)
+	python := strings.HasSuffix(unitLower, ".py") || strings.HasSuffix(unitLower, ".pyi")
 	if typed {
 		typeOf = record.DialectType
 	}
@@ -439,6 +441,9 @@ func runRound(opts roundOptions) (result Result, err error) {
 					if typed {
 						args[j] = rustFuzzArg(args[j], t)
 					}
+				}
+				if python {
+					pythonNumberArgs(types, args, i)
 				}
 				// The path is how the runner reaches the function; it is the export name for a free function
 				// and Owner.name for a module or class method.

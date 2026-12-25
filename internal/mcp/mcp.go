@@ -1061,6 +1061,11 @@ func validateSchemaValue(name, path string, value any, schema map[string]any, to
 		for _, key := range keys {
 			raw := object[key]
 			if property, ok := properties[key].(map[string]any); ok {
+				// Required properties were checked above; null in an optional declared property
+				// means the caller left it out. Array items and additional properties stay strict.
+				if raw == nil {
+					continue
+				}
 				if err := validateSchemaValue(name, joinPointer(path, key), raw, property, false); err != nil {
 					return err
 				}
@@ -1172,7 +1177,8 @@ func jsonValueHasType(value any, want any) bool {
 				return true
 			}
 		case "integer":
-			if number, ok := valueNumber(value); ok && math.Trunc(number) == number {
+			if number, ok := valueNumber(value); ok && math.Trunc(number) == number &&
+				math.Abs(number) <= maxExactInteger {
 				return true
 			}
 		case "number":
@@ -1301,6 +1307,11 @@ func displayPath(path string) string {
 	return strings.TrimPrefix(path, "/")
 }
 
+// maxExactInteger is the largest integer every IEEE-754 double represents exactly. MCP decodes
+// JSON numbers into float64, so a larger integer has already lost its value before an adapter
+// could convert it to Go's int; refusing it is safer than silently running with a different count.
+const maxExactInteger = float64(1<<53 - 1)
+
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
 // commands holds the tools the CLI implements. main fills it, so the tool and the command are the same
 // code: `golang-anything check` and tools/call "check" cannot drift apart.
@@ -1322,6 +1333,13 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 	}
 	if err := validateToolArguments(name, args, spec); err != nil {
 		return "", err
+	}
+	// An optional argument sent as null means "not given", as it does upstream. Required
+	// arguments were already refused above, so dropping nil fields here cannot hide one.
+	for key, value := range args {
+		if value == nil {
+			delete(args, key)
+		}
 	}
 	get := func(key string) string {
 		if v, ok := args[key].(string); ok {

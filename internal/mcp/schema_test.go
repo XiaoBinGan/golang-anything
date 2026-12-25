@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +143,72 @@ func TestDiagnosticToolSchemasCarryTypedCollectionsAndBounds(t *testing.T) {
 	})}
 	if err := validateToolArguments("bounded", map[string]any{"limit": float64(65)}, spec); err == nil || !strings.Contains(err.Error(), "at most 64") {
 		t.Errorf("maximum was not enforced: %v", err)
+	}
+}
+
+func TestOptionalNullArgumentsAreAbsentButRequiredNullIsRejected(t *testing.T) {
+	spec, ok := toolNamed("fuzz")
+	if !ok {
+		t.Fatal("fuzz tool is missing")
+	}
+	if err := validateToolArguments("fuzz", map[string]any{
+		"crate": "/work/crate", "count": nil, "seed": nil, "keep": nil,
+	}, spec); err != nil {
+		t.Fatalf("optional null arguments rejected: %v", err)
+	}
+	if err := validateToolArguments("fuzz", map[string]any{"crate": nil}, spec); err == nil ||
+		!strings.HasPrefix(err.Error(), "invalid arguments:") {
+		t.Fatalf("required null argument accepted: %v", err)
+	}
+	if err := validateToolArguments("profile", map[string]any{
+		"repo": "/repo", "command": []any{"node", nil},
+	}, mustTool(t, "profile")); err == nil || !strings.Contains(err.Error(), "needs a string") {
+		t.Fatalf("null in an argv array was dropped instead of refused: %v", err)
+	}
+
+	repo := filepath.Join("..", "..", "testdata", "waves")
+	if _, err := os.Stat(repo); err != nil {
+		t.Skip("fixture moved")
+	}
+	replies := run(t, frame(t, 1, "tools/call", map[string]any{
+		"name": "analyze", "arguments": map[string]any{"repo": filepath.ToSlash(repo), "detail": nil},
+	}))
+	result := resultAt(t, replies, 0)
+	if result["isError"] == true {
+		t.Fatalf("analyze with optional detail:null failed: %+v", result)
+	}
+	if _, ok := result["structuredContent"].(map[string]any)["units"].([]any); !ok {
+		t.Fatalf("analyze with optional detail:null lost its plan: %+v", result)
+	}
+}
+
+func mustTool(t *testing.T, name string) tool {
+	t.Helper()
+	spec, ok := toolNamed(name)
+	if !ok {
+		t.Fatalf("%s tool is missing", name)
+	}
+	return spec
+}
+
+func TestIntegerArgumentsRejectValuesBeyondExactFloat64Range(t *testing.T) {
+	spec := mustTool(t, "fuzz")
+	for _, value := range []float64{1e20, math.Ldexp(1, 53), math.MaxFloat64} {
+		err := validateToolArguments("fuzz", map[string]any{"crate": "/work/crate", "count": value}, spec)
+		if err == nil || !strings.HasPrefix(err.Error(), "invalid arguments:") {
+			t.Errorf("count %g: error = %v, want invalid arguments", value, err)
+		}
+	}
+	for _, value := range []float64{0, 1, math.Ldexp(1, 53) - 1} {
+		if err := validateToolArguments("fuzz", map[string]any{"crate": "/work/crate", "count": value}, spec); err != nil {
+			t.Errorf("count %g rejected: %v", value, err)
+		}
+	}
+	replies := run(t, frame(t, 1, "tools/call", map[string]any{
+		"name": "fuzz", "arguments": map[string]any{"crate": t.TempDir(), "count": 1e20},
+	}))
+	structured := resultAt(t, replies, 0)["structuredContent"].(map[string]any)
+	if structured["code"] != "invalid_arguments" {
+		t.Fatalf("overflowing count reached the tool: %+v", structured)
 	}
 }
