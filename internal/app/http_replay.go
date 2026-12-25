@@ -65,6 +65,11 @@ type HTTPReplayOptions struct {
 
 type httpReplayManifest struct {
 	build        string
+	run          []string
+	args         []string
+	fresh        []string
+	readyRequest string
+	pace         time.Duration
 	timeout      time.Duration
 	readyTimeout time.Duration
 	errorBodies  ErrorText
@@ -187,6 +192,19 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	if strings.TrimSpace(build) == "" {
 		build = manifest.build
 	}
+	if strings.TrimSpace(build) == "" && len(manifest.run) > 0 {
+		run := append([]string{}, manifest.run...)
+		for i := range run {
+			if resolved, changed := resolveHTTPRecordWord(repoAbs, run[i]); changed {
+				run[i] = resolved
+			}
+		}
+		words := append(run, manifest.args...)
+		for i := range words {
+			words[i] = ShellQuote(words[i])
+		}
+		build = strings.Join(words, " ")
+	}
 	if strings.TrimSpace(build) == "" {
 		return outcome, errors.New("no --build command: pass a command that starts the server")
 	}
@@ -291,8 +309,24 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			env = append(env, pair.Name+"="+pair.Value)
 		}
 	}
+	commandDir := repoAbs
+	if len(manifest.fresh) > 0 {
+		freshDir := filepath.Join(casesDir, HTTPDir, "files")
+		if info, statErr := os.Stat(freshDir); statErr != nil || !info.IsDir() {
+			return outcome, fmt.Errorf("no %s: record again to snapshot the fresh files", freshDir)
+		}
+		scratch, tempErr := os.MkdirTemp("", "golang-anything-http-replay-*")
+		if tempErr != nil {
+			return outcome, tempErr
+		}
+		defer os.RemoveAll(scratch)
+		commandDir = filepath.Join(scratch, "cwd")
+		if err := copyHTTPRecordTree(freshDir, commandDir, 0); err != nil {
+			return outcome, err
+		}
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = repoAbs
+	cmd.Dir = commandDir
 	cmd.Env = withHTTPReplayJournal(withHTTPReplayPort(env, port), journalPath)
 	proc, err := startHTTPReplayProcess(cmd)
 	if err != nil {
@@ -302,6 +336,11 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 
 	if err := waitForHTTPReplayReady(ctx, proc, port, readyTimeout); err != nil {
 		return outcome, err
+	}
+	if manifest.readyRequest != "" {
+		if err := waitForHTTPReplayReadyRequest(ctx, proc, port, manifest.readyRequest, readyTimeout); err != nil {
+			return outcome, err
+		}
 	}
 
 	transport := &http.Transport{
@@ -330,6 +369,16 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			why, flowErr = replayHTTPFlowFixtureNormalized(ctx, client, baseURL, fixture, bindings, timeout, manifest.normalize, manifest.errorBodies)
 		} else {
 			why = replayHTTPFixtureNormalized(ctx, client, baseURL, fixture, timeout, manifest.normalize, manifest.errorBodies)
+		}
+		if manifest.pace > 0 {
+			timer := time.NewTimer(manifest.pace)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				outcome.Seconds = time.Since(started).Seconds()
+				return outcome, ctx.Err()
+			case <-timer.C:
+			}
 		}
 		actualEffects := ""
 		if sinks != nil {
@@ -482,6 +531,9 @@ func loadHTTPReplayManifest(path string) (httpReplayManifest, error) {
 			if err := applyHTTPReplaySettings(settings, &manifest); err != nil {
 				return manifest, fmt.Errorf("HTTP replay manifest http field: %w", err)
 			}
+			if err := applyHTTPReplayLaunch(settings, &manifest); err != nil {
+				return manifest, fmt.Errorf("HTTP replay manifest http field: %w", err)
+			}
 		case '[':
 			fixtures, err := parseHTTPReplayFixtureList(nested)
 			if err != nil {
@@ -528,7 +580,63 @@ func applyHTTPReplayNormalization(settings map[string]json.RawMessage, manifest 
 	return nil
 }
 
+// applyHTTPReplayLaunch reads the nested server launch settings written by
+// `app record --http`. They stay separate from CLI `fresh` at the top level.
+func applyHTTPReplayLaunch(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
+	for _, key := range []string{"args", "fresh"} {
+		raw, ok := settings[key]
+		if !ok {
+			continue
+		}
+		if isJSONNull(raw) {
+			return fmt.Errorf("%s must not be null", key)
+		}
+		var values []string
+		if err := json.Unmarshal(raw, &values); err != nil {
+			return fmt.Errorf("%s must be an array of strings: %w", key, err)
+		}
+		if key == "args" {
+			manifest.args = values
+		} else {
+			manifest.fresh = values
+		}
+	}
+	if raw, ok := settings["ready_secs"]; ok {
+		ready, err := parseHTTPReplayTimeoutSecs(raw)
+		if err != nil {
+			return fmt.Errorf("ready_secs: %w", err)
+		}
+		manifest.readyTimeout = ready
+	}
+	if raw, ok := settings["ready_request"]; ok && !isJSONNull(raw) {
+		var request string
+		if err := json.Unmarshal(raw, &request); err != nil {
+			return fmt.Errorf("ready_request must be a string: %w", err)
+		}
+		if err := CheckReadyRequest(request); err != nil {
+			return err
+		}
+		manifest.readyRequest = request
+	}
+	if raw, ok := settings["pace_ms"]; ok && !isJSONNull(raw) {
+		var milliseconds uint64
+		if err := json.Unmarshal(raw, &milliseconds); err != nil {
+			return fmt.Errorf("pace_ms must be a non-negative whole number: %w", err)
+		}
+		manifest.pace = time.Duration(milliseconds) * time.Millisecond
+	}
+	return nil
+}
+
 func applyHTTPReplaySettings(settings map[string]json.RawMessage, manifest *httpReplayManifest) error {
+	if raw, ok := settings["run"]; ok {
+		if isJSONNull(raw) {
+			return fmt.Errorf("run must not be null")
+		}
+		if err := json.Unmarshal(raw, &manifest.run); err != nil {
+			return fmt.Errorf("run must be an array of strings: %w", err)
+		}
+	}
 	if raw, ok := settings["timeout_secs"]; ok {
 		timeout, err := parseHTTPReplayTimeoutSecs(raw)
 		if err != nil {
@@ -1245,6 +1353,7 @@ func substituteHTTPReplayPort(arg string, port int) string {
 	arg = strings.ReplaceAll(arg, "${PORT}", value)
 	arg = strings.ReplaceAll(arg, "$PORT", value)
 	arg = strings.ReplaceAll(arg, "{PORT}", value)
+	arg = strings.ReplaceAll(arg, "{port}", value)
 	return arg
 }
 
@@ -1302,6 +1411,49 @@ func (p *httpReplayProcess) stop() {
 	}
 	killHTTPReplayProcess(p.cmd.Process)
 	<-p.done
+}
+
+func waitForHTTPReplayReadyRequest(ctx context.Context, proc *httpReplayProcess, port int, request string, timeout time.Duration) error {
+	method, path := "GET", request
+	if before, after, found := strings.Cut(request, " "); found {
+		method, path = before, after
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	deadline := time.Now().Add(timeout)
+	last := "no answer"
+	for {
+		select {
+		case <-proc.done:
+			return fmt.Errorf("server exited before answering %s%s", request, proc.outputSuffix())
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("%s did not answer below status 300 within %s (%s)", request, timeout, last)
+		}
+		probe := wireRequest{Method: method, Target: path, Version: "HTTP/1.1"}
+		resp, err := exchangeUpstream(addr, &probe, minDuration(remaining, 5*time.Second))
+		if err == nil {
+			if resp.Code < 300 {
+				return nil
+			}
+			last = fmt.Sprintf("status %d", resp.Code)
+		} else if !strings.HasPrefix(last, "status ") {
+			last = err.Error()
+		}
+		timer := time.NewTimer(minDuration(time.Until(deadline), 50*time.Millisecond))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-proc.done:
+			timer.Stop()
+			return fmt.Errorf("server exited before answering %s%s", request, proc.outputSuffix())
+		case <-timer.C:
+		}
+	}
 }
 
 func waitForHTTPReplayReady(ctx context.Context, proc *httpReplayProcess, port int, timeout time.Duration) error {

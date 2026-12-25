@@ -77,6 +77,9 @@ type Options struct {
 	Normalize   []string
 	Stderr      string
 	ErrorBodies string
+	// HTTP carries the server-mode record flags. A nil value keeps the saved
+	// mode; a non-nil value may switch between CLI and server recording.
+	HTTP *HTTPRecordFlags
 }
 
 // Outcome is what a record or replay produced.
@@ -106,6 +109,25 @@ func Record(opts Options) (Outcome, error) {
 	effectConfig := effects.Merge(savedEffects, opts.Effects)
 	if err := checkDumped(effectConfig); err != nil {
 		return Outcome{}, err
+	}
+	httpConfig, err := mergeHTTPRecordConfig(config, opts.HTTP)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if httpConfig != nil {
+		return recordHTTPMode(repo, config, opts, effectConfig, httpConfig, opts.HTTP)
+	}
+	if opts.HTTP != nil {
+		if config == nil {
+			fresh := NewConfig(filepath.Base(repo))
+			config = &fresh
+		}
+		config.HTTP = nil
+		if opts.HTTP.NoFresh {
+			config.Fresh = nil
+		} else if opts.HTTP.Fresh != nil {
+			config.Fresh = append([]string{}, opts.HTTP.Fresh...)
+		}
 	}
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
 	saveSettings := false
@@ -259,7 +281,7 @@ func Record(opts Options) (Outcome, error) {
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
 		return Outcome{}, err
 	}
-	if saveSettings || (effectConfig != nil && opts.Effects != nil) {
+	if saveSettings || (effectConfig != nil && opts.Effects != nil) || opts.HTTP != nil {
 		toSave := config
 		if toSave == nil {
 			fresh := NewConfig(filepath.Base(repo))
@@ -271,8 +293,25 @@ func Record(opts Options) (Outcome, error) {
 				return Outcome{}, err
 			}
 		}
+		if opts.Command != "" {
+			toSave.Run = append([]string{command}, runArgs...)
+		}
+		if opts.HTTP != nil {
+			toSave.HTTP = nil
+			toSave.Recorded = nil
+			if opts.HTTP.NoFresh {
+				toSave.Fresh = nil
+			} else if opts.HTTP.Fresh != nil {
+				toSave.Fresh = append([]string{}, opts.HTTP.Fresh...)
+			}
+		}
 		if err := toSave.Save(dir); err != nil {
 			return Outcome{}, err
+		}
+		if opts.HTTP != nil && opts.HTTP.NoHTTP {
+			if err := os.RemoveAll(filepath.Join(dir, HTTPDir, "files")); err != nil {
+				return Outcome{}, err
+			}
 		}
 	}
 	out.Cases = len(cases)

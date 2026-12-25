@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/XiaoBinGan/golang-anything/internal/httpflow"
 )
 
 // HTTPDir is where saved HTTP capture fixtures live below Dir.
@@ -442,6 +444,27 @@ func (c *captureCases) saveRecord(index int, req *wireRequest, resp *wireRespons
 			return "", err
 		}
 	}
+	return c.publishRecord(record)
+}
+
+// saveWithFlow records an explicitly supplied flow without trying to infer a
+// second one from earlier responses. Recording --http inputs use it so their
+// ResponseRefs survive unchanged.
+func (c *captureCases) saveWithFlow(index int, req *wireRequest, resp *wireResponse, flow *httpflow.Flow, expectedBody []byte) (string, error) {
+	name := fmt.Sprintf("capture-%010d", index)
+	record := newCaptureRecord(req, resp)
+	record.name = name
+	if flow != nil {
+		record.flow = flow
+		if expectedBody != nil {
+			record.body = append([]byte(nil), expectedBody...)
+		}
+	}
+	return c.publishRecord(record)
+}
+
+func (c *captureCases) publishRecord(record *captureRecord) (string, error) {
+	name := record.name
 	doc, err := formatHTTPReplayFixture(record.fixture())
 	if err != nil {
 		return "", fmt.Errorf("format capture %s: %w", name, err)

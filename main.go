@@ -4672,8 +4672,22 @@ func runAppRecord(args []string) error {
 	fs := newAppFlagSet("record")
 	command := fs.String("command", "", "the program to run")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
-	inputs := fs.String("inputs", "", "JSONL of extra cases: {\"name\":…, \"argv\":[…], \"stdin\":…}")
+	inputs := fs.String("inputs", "", "JSONL of extra cases: CLI {\"name\":…, \"argv\":[…], \"stdin\":…} or HTTP {\"method\", \"path\", \"headers\", \"body\", \"flow\"}")
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
+	httpMode := fs.Bool("http", false, "the app is a server: start it and record HTTP cases in http/")
+	noHTTP := fs.Bool("no-http", false, "drop a saved server recording and record as a CLI again")
+	serverPort := fs.Int("port", 0, "fixed loopback port the server always listens on (implies --http; 0 removes a saved port)")
+	var serverArgs, fresh multiValue
+	fs.Var(&serverArgs, "arg", "server argument every start gets after its command; repeatable (implies --http)")
+	noArgs := fs.Bool("no-args", false, "clear the saved server arguments")
+	noArgAlias := fs.Bool("no-arg", false, "alias for --no-args")
+	fs.Var(&fresh, "fresh", "repository file or folder snapshotted and copied into a fresh working directory for every server start; repeatable")
+	noFresh := fs.Bool("no-fresh", false, "clear the saved --fresh paths and remove the saved snapshot")
+	pace := fs.Uint64("pace", 0, "milliseconds to wait after each HTTP response before the next request (implies --http; 0 removes it)")
+	readyTimeout := fs.Uint64("ready-timeout", 0, "seconds to wait for the server to listen (default 60; implies --http; 0 restores the default)")
+	ready := fs.String("ready", "", "HTTP request that says the server is ready, e.g. \"GET /health\" (implies --http)")
+	noTraps := fs.Bool("no-traps", false, "leave out the generated HTTP boundary probes")
+	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	timeout := time.Duration(0)
 	fs.Var(durationValue{&timeout}, "timeout", "how long one run may take (seconds or duration; 0 uses config, then 30s)")
 	var effectKinds, effectEnv, effectResponses, dumped multiValue
@@ -4690,6 +4704,9 @@ func runAppRecord(args []string) error {
 	}
 	if len(pos) != 1 {
 		return fmt.Errorf("app record takes one repository root")
+	}
+	if appFlagWasSet(fs, "timeout") && timeout == 0 {
+		return fmt.Errorf("app record: --timeout must be at least 1 second")
 	}
 	if *noDumped && len(dumped) > 0 {
 		return fmt.Errorf("app record: --dumped and --no-dumped cannot be used together")
@@ -4713,12 +4730,42 @@ func runAppRecord(args []string) error {
 	if *prefix != "" {
 		argv = strings.Split(*prefix, ",")
 	}
+	serverFlagsSet := false
+	for _, name := range []string{"http", "no-http", "port", "arg", "no-args", "no-arg", "fresh", "no-fresh", "pace", "ready-timeout", "ready", "no-traps"} {
+		if appFlagWasSet(fs, name) {
+			serverFlagsSet = true
+			break
+		}
+	}
+	var httpFlags *app.HTTPRecordFlags
+	if serverFlagsSet {
+		httpFlags = &app.HTTPRecordFlags{
+			HTTP: *httpMode, NoHTTP: *noHTTP, Args: []string(serverArgs),
+			NoArgs: *noArgs || *noArgAlias, Fresh: []string(fresh), NoFresh: *noFresh,
+			NoTraps: *noTraps,
+		}
+		if appFlagWasSet(fs, "port") {
+			httpFlags.Port = serverPort
+		}
+		if appFlagWasSet(fs, "pace") {
+			httpFlags.PaceMS = pace
+		}
+		if appFlagWasSet(fs, "ready-timeout") {
+			httpFlags.ReadySecs = readyTimeout
+		}
+		if appFlagWasSet(fs, "ready") {
+			httpFlags.Ready = ready
+		}
+	}
 	res, err := app.Record(app.Options{
 		Repo: pos[0], Command: *command, Args: argv, Inputs: *inputs,
-		Runs: *runs, Timeout: timeout, Effects: effectConfig,
+		Runs: *runs, Timeout: timeout, Effects: effectConfig, HTTP: httpFlags,
 	})
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		return printJSONResult(res)
 	}
 	fmt.Print(res.Markdown())
 	fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)

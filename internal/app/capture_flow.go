@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/XiaoBinGan/golang-anything/internal/httpflow"
 )
@@ -27,20 +29,22 @@ type captureCandidate struct {
 // capture fixture. originalBody keeps the response as received: the body on
 // disk may be the marker-rewritten form a flow capture needs.
 type captureRecord struct {
-	name            string
-	originalTarget  string
-	path            string
-	method          string
-	requestHeaders  map[string]string
-	requestBody     []byte
-	hasRequestBody  bool
-	status          int
-	responseHeaders map[string]string
-	binary          bool
-	body            []byte
-	originalBody    []byte
-	flow            *httpflow.Flow
-	candidates      []captureCandidate
+	name              string
+	originalTarget    string
+	path              string
+	method            string
+	requestHeaders    map[string]string
+	requestBody       []byte
+	hasRequestBody    bool
+	requestBodyBase64 string
+	hasRequestBase64  bool
+	status            int
+	responseHeaders   map[string]string
+	binary            bool
+	body              []byte
+	originalBody      []byte
+	flow              *httpflow.Flow
+	candidates        []captureCandidate
 }
 
 func newCaptureRecord(req *wireRequest, resp *wireResponse) *captureRecord {
@@ -53,9 +57,14 @@ func newCaptureRecord(req *wireRequest, resp *wireResponse) *captureRecord {
 		hasRequestBody:  req.HasBody,
 		status:          resp.Code,
 		responseHeaders: map[string]string{},
-		binary:          hasWildcardText(string(resp.Body)),
+		binary:          hasWildcardText(string(resp.Body)) || !utf8.Valid(resp.Body),
 		body:            append([]byte(nil), resp.Body...),
 		originalBody:    append([]byte(nil), resp.Body...),
+	}
+	if req.HasBody && !utf8.Valid(req.Body) {
+		record.requestBodyBase64 = base64.StdEncoding.EncodeToString(req.Body)
+		record.hasRequestBase64 = true
+		record.requestBody = nil
 	}
 	for _, header := range capturedRequestHeaders(req) {
 		record.requestHeaders[strings.ToLower(header.Name)] = header.Value
@@ -76,6 +85,9 @@ func (r *captureRecord) fixture() *httpReplayFixture {
 		path:            r.path,
 		hasBody:         r.hasRequestBody,
 		requestBody:     r.requestBody,
+		bodyBase64:      r.requestBodyBase64,
+		hasBodyBase64:   r.hasRequestBase64,
+		hasBodyFile:     false,
 		requestHeaders:  r.requestHeaders,
 		status:          r.status,
 		responseHeaders: r.responseHeaders,
