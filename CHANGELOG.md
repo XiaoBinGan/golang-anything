@@ -7,6 +7,14 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **feat(profile): close hotpath bounds and report parity gaps**：profile/hotpath：Cargo build/replay 超时与取消、报告 schema/字段、compiled/batch/child wait/blocked advice 与测试。
+- **app: close HTTP capture flow, trap and replay semantics gaps**：app/frontdoor/httpflow：normalizer/wildcard/literal 比较、capture flow 推断与 fixture 生成、traps CLI、recorded routes 接入。
+- **mcp: expose bridge, build, go, shadow, selftest, spec_check and obligation tools**：MCP 工具第 1 批：8 个上游委托工具、schema/annotations/validation 与 CLI 接线测试。
+- **test: close language, harness and MCP parity controls**：测试矩阵：langblank 嵌套注释/原始字符串、Intify/Python 数字、MCP null/int schema 校验与测试。
+- **mcp: expose remaining workflow and whole-app tools**：MCP 工具第 2 批：14 个 app/workflow/obligations 工具、schema/结果/错误映射与文档计数同步。
+- **cases/recording: recover interrupted rounds under the recording lock**：cases/recording：抽离 restore 包、锁与中断恢复接入 cases minimize/Verify/CLI，避免嵌套死锁与测试。
+- **fix(gate): close the verdict after every applicable check**：gate 聚合：所有适用检查累积到单一 verdict/JSON/JUnit，默认 held-out 50、写失败/负向控制与测试。
+- **android: generate JNI diff drivers and close record/diff wiring**：Android：自动 JNI Java/Kotlin diff driver、manifest language/kind/symbol 校验、overlay NDK 构建与端到端测试。
 - **fix: keep fuzz skip output and update docs brief control**：fuzz 原式读取允许观察输出的 skip 字段，docs brief 负向控制匹配新的 malformed cases 诊断。
 - **test: use strict valid cases fixture in MCP command test**：MCP cases delegate 测试改用严格 cases JSON，避免已移除的 argv 字段触发 cases.Read 拒绝。
 - **test: update tab-language negative control**：negative control 8l 适配 enable 文档新增 Rust 后的完整 tab 语言列表。
