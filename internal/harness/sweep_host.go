@@ -17,6 +17,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -150,47 +151,14 @@ func (h *GoSweepHost) Lock(crateDir string) (func(), error) {
 // without a crate manifest has no recording to protect: the returned release
 // is a no-op and nothing is written there.
 func LockRecording(crateDir string) (func(), error) {
-	lock, _, err := recordingLock(crateDir, true)
-	if err != nil {
-		return nil, err
-	}
-	if lock == nil {
-		return func() {}, nil
-	}
-	return lock, nil
+	return restore.LockRecording(crateDir)
 }
 
 // TryLockRecording takes the recording lock without waiting. taken is false
 // when another run holds it; a folder without a crate manifest also has
 // nothing to lock and returns a no-op release.
 func TryLockRecording(crateDir string) (unlock func(), taken bool, err error) {
-	unlock, taken, err = recordingLock(crateDir, false)
-	if err != nil {
-		return nil, false, err
-	}
-	if unlock == nil {
-		unlock = func() {}
-	}
-	return unlock, taken, nil
-}
-
-func recordingLock(crateDir string, wait bool) (func(), bool, error) {
-	if info, err := os.Stat(filepath.Join(crateDir, "golang-anything.json")); err != nil || !info.Mode().IsRegular() {
-		return nil, false, nil
-	}
-	dir := filepath.Join(crateDir, ".golang-anything")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, false, err
-	}
-	path := filepath.Join(dir, "recording.lock")
-	if wait {
-		unlock, err := lockRecordingFile(path)
-		if err != nil {
-			return nil, false, err
-		}
-		return unlock, true, nil
-	}
-	return tryLockRecordingFile(path)
+	return restore.TryLockRecording(crateDir)
 }
 
 // Snapshot fingerprints the contract files, the generated loader, the addon

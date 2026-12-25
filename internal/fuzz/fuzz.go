@@ -266,6 +266,21 @@ func Run(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	defer unlock()
+	return runHoldingLock(opts, dir)
+}
+
+// RunHoldingLock is Run for a caller that already holds the crate's recording
+// lock, such as gate across all its checks. It recovers an interrupted round
+// before reading the recording and leaves the caller's lock alone.
+func RunHoldingLock(opts Options) (Result, error) {
+	dir, err := filepath.Abs(opts.CrateDir)
+	if err != nil {
+		return Result{}, err
+	}
+	return runHoldingLock(opts, dir)
+}
+
+func runHoldingLock(opts Options, dir string) (Result, error) {
 	if msg, err := putBackLocked(dir); err != nil {
 		return Result{}, err
 	} else if msg != "" {

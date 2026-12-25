@@ -19,9 +19,8 @@ import (
 
 	"github.com/XiaoBinGan/golang-anything/internal/bench"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
-	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
-	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 )
 
 // Schema names the shape of report.json.
@@ -142,12 +141,7 @@ func Run(opts Options) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	if msg, err := fuzz.RecoverInterrupted(dir); err != nil {
-		return Card{}, err
-	} else if msg != "" {
-		fmt.Fprintln(os.Stderr, msg)
-	}
-	unlock, err := harness.LockRecording(dir)
+	unlock, err := restore.TakeRecovered(dir)
 	if err != nil {
 		return Card{}, err
 	}

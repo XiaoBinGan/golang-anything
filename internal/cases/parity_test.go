@@ -9,10 +9,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 )
 
 func rawCases(t *testing.T, text string) []Recorded {
@@ -475,6 +477,99 @@ func TestMinimizeTextSingularizesOneCaseLeft(t *testing.T) {
 	}
 	if text := MinimizeText(report); !strings.Contains(text, "Wrote cases.jsonl: 1 case left.") {
 		t.Fatalf("minimize text = %q", text)
+	}
+}
+
+func minimizeRecoveryFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, RecordedCasesFile), []byte(parityRecording), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, RecordedManifestFile), []byte(`{"language":"python"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := json.Marshal(map[string]any{
+		"sources":    true,
+		"cases":      9,
+		"cases_hash": casesHash(parityRecording, 9),
+	})
+	if err := os.WriteFile(filepath.Join(dir, recording.RecordedFromFile), meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestMinimizeWriteRecoversAnInterruptedFuzzRoundBeforeReading(t *testing.T) {
+	dir := minimizeRecoveryFixture(t)
+	if _, err := restore.SavePoint(dir); err != nil {
+		t.Fatalf("SavePoint: %v", err)
+	}
+	// The killed round left a line no reader accepts. Minimizing must put the
+	// recording recorded-from.json names back before it plans or rewrites.
+	if err := os.WriteFile(filepath.Join(dir, RecordedCasesFile), []byte("not a case line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := MinimizeCrate(dir, true)
+	if err != nil {
+		t.Fatalf("MinimizeCrate: %v", err)
+	}
+	if report.Cases != 9 || report.Kept != 5 || len(report.Dropped) != 4 || !report.Written {
+		t.Fatalf("report = %+v", report)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, RecordedCasesFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(after), "not a case line") || len(recordedLines(string(after))) != 5 {
+		t.Fatalf("cases.jsonl after recovery and minimize = %q", after)
+	}
+	if !strings.Contains(string(after), `{"fn":"f","args":[0,3000000000],"ok":0}`) {
+		t.Fatal("minimization lost the 32-bit-boundary case")
+	}
+	if got := recording.CasesTampered(dir); got != "" {
+		t.Fatalf("minimized recording reported tampered: %s", got)
+	}
+	if _, err := os.Stat(restore.Dir(dir)); !os.IsNotExist(err) {
+		t.Fatalf("restore snapshot still exists: %v", err)
+	}
+}
+
+func TestMinimizeWriteWaitsForTheRecordingLock(t *testing.T) {
+	dir := minimizeRecoveryFixture(t)
+	unlock, err := restore.LockRecording(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := MinimizeCrate(dir, true)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		unlock()
+		t.Fatalf("MinimizeCrate finished while the recording lock was held: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("MinimizeCrate after lock release: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("MinimizeCrate did not continue after the recording lock was released")
+	}
+	after, err := os.ReadFile(filepath.Join(dir, RecordedCasesFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(recordedLines(string(after))); got != 5 {
+		t.Fatalf("cases.jsonl has %d lines after a locked minimize, want 5", got)
+	}
+	if got := recording.CasesTampered(dir); got != "" {
+		t.Fatalf("minimized recording reported tampered: %s", got)
 	}
 }
 

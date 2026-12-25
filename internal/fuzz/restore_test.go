@@ -330,3 +330,28 @@ func TestRunRecoversAnInterruptedRecordingBeforeReadingIt(t *testing.T) {
 		t.Fatalf("cases.jsonl = %q, want %q", got, recording)
 	}
 }
+
+func TestRunHoldingLockUsesTheCallersRecordingLock(t *testing.T) {
+	dir := restoreFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "cases.jsonl"), []byte("{\"fn\":\"f\",\"args\":[],\"ok\":1}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := harness.LockRecording(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunHoldingLock(Options{CrateDir: dir})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "nothing to fuzz") {
+			t.Fatalf("RunHoldingLock error = %v, want the empty-manifest stop without waiting for its own lock", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunHoldingLock waited for a lock its caller already held")
+	}
+}

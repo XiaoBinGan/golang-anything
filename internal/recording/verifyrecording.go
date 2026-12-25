@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 )
 
 // VerifyOptions is what a caller allows verification to let through; each allowance is
@@ -52,6 +54,16 @@ type VerifyManifest struct {
 // cases.jsonl at all; the caller reports "no recorded cases" itself.
 func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verification {
 	var v Verification
+	// A fuzz or held-out run that was killed left its fresh cases in cases.jsonl;
+	// put the recording back before reading it. RecoverInterrupted does nothing
+	// while a live run holds the recording lock.
+	if msg, err := restore.RecoverInterrupted(crateDir); err != nil {
+		v.Problems = append(v.Problems, fmt.Sprintf(
+			"the recording could not be restored from the copy an interrupted `fuzz` left: %v", err))
+		return v
+	} else if msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+	}
 	casesPath := filepath.Join(crateDir, CasesFile)
 	data, err := os.ReadFile(casesPath)
 	if err != nil {

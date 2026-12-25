@@ -63,6 +63,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/report"
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 	"github.com/XiaoBinGan/golang-anything/internal/result"
 	"github.com/XiaoBinGan/golang-anything/internal/rules"
 	"github.com/XiaoBinGan/golang-anything/internal/rustguide"
@@ -645,15 +646,6 @@ func runRecord(args []string) error {
 	if *tests != "" {
 		command = strings.Fields(*tests)
 	}
-	// Before the run: which functions the crate's recording has today. `--only` rewrites the file, and a function that disappears is worth one line rather than a surprise in `diff`.
-	// The parsing is `cases.Read`, the same reader `diff` uses — one place that knows the format.
-	file := filepath.Join(crate, "cases.jsonl")
-	fnsBefore := map[string]bool{}
-	if list, err := cases.Read(file); err == nil {
-		for _, c := range list {
-			fnsBefore[c.Fn] = true
-		}
-	}
 	inputsPath := *inputs
 	if *fromTests {
 		cap, err := record.CaptureFromTests(record.CaptureOptions{
@@ -701,6 +693,23 @@ func runRecord(args []string) error {
 			defer os.Remove(combined)
 		}
 		inputsPath = combined
+	}
+	// Recording replaces the recording and may change its settings. Hold the
+	// crate's recording lock from the first read to the last write, and recover
+	// a fuzz round that was killed before reading what the crate has today.
+	unlockRecording, err := restore.TakeRecovered(crate)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
+	// Before the run: which functions the crate's recording has today. `--only` rewrites the file, and a function that disappears is worth one line rather than a surprise in `diff`.
+	// The parsing is `cases.Read`, the same reader `diff` uses — one place that knows the format.
+	file := filepath.Join(crate, "cases.jsonl")
+	fnsBefore := map[string]bool{}
+	if list, err := cases.Read(file); err == nil {
+		for _, c := range list {
+			fnsBefore[c.Fn] = true
+		}
 	}
 	// Recording may change golang-anything.json, pinned.json and the pinned helper before it
 	// fails. Keep the old copies so a failed record leaves the previous recording's settings
@@ -1041,6 +1050,14 @@ func runDiff(args []string, gate bool) error {
 		fmt.Print(knownfailures.HistoryText(rep))
 		return nil
 	}
+	// The gate and diff checks read the recording several times. Hold its lock
+	// across all of them so a fuzz, held-out or record run cannot put temporary
+	// cases before a check, and recover a round that was killed first.
+	unlockRecording, lockErr := restore.TakeRecovered(crate)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlockRecording()
 	jsonEventsMode := gate && *jsonEvents
 	if jsonEventsMode {
 		// JSON events are a machine stream too: silence every human progress line, then emit
@@ -1563,7 +1580,7 @@ func runDiff(args []string, gate bool) error {
 				fmt.Printf("held-out: %s\n", skip.Detail)
 			}
 		} else {
-			res, err := fuzz.Run(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
+			res, err := fuzz.RunHoldingLock(fuzz.Options{CrateDir: crate, Count: *heldout, Seed: *heldoutSeed,
 				Tolerance: *tolerance, Shown: *shown})
 			if err != nil {
 				if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
@@ -1994,6 +2011,14 @@ func runBench(args []string) error {
 		return fmt.Errorf("bench takes one crate folder")
 	}
 	crateDir := fs.Arg(0)
+	// A bench reads the recording and the port several times; a fuzz round's
+	// temporary cases would make the timing report describe inputs that are not
+	// in the recording. Hold the lock and recover a killed round first.
+	unlockRecording, err := restore.TakeRecovered(crateDir)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	// Stamp the port before timing it: a source edit during the run must make these rows stale,
 	// not attach the new code to timings measured on the old code.
 	stamp := newBenchStamp(crateDir)
@@ -2139,6 +2164,11 @@ func runExplore(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("explore takes one crate folder")
 	}
+	unlockRecording, err := restore.TakeRecovered(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	states, err := explore.Run(fs.Arg(0), *max)
 	if err != nil {
 		return err
@@ -2725,6 +2755,11 @@ func runConfidence(args []string) error {
 		}
 		dir = fs.Arg(0)
 	}
+	unlockRecording, err := restore.TakeRecovered(dir)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	r, err := confidence.Check(dir)
 	if err != nil {
 		return err
@@ -2756,6 +2791,11 @@ func runNext(args []string) error {
 		}
 		dir = fs.Arg(0)
 	}
+	unlockRecording, err := restore.TakeRecovered(dir)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	s, err := next.Suggest(dir)
 	if err != nil {
 		return err
@@ -2993,6 +3033,11 @@ func runContract(args []string) error {
 		}
 		dir = fs.Arg(0)
 	}
+	unlockRecording, err := restore.TakeRecovered(dir)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	r, err := contract.Check(dir, *check)
 	if err != nil {
 		return err
@@ -3104,13 +3149,19 @@ func runCoverage(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("coverage takes one crate folder")
 	}
-	r, err := coverage.Load(fs.Arg(0))
+	unlockRecording, err := restore.TakeRecovered(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
+	dir := fs.Arg(0)
+	r, err := coverage.Load(dir)
 	if err != nil {
 		return err
 	}
 	var ivs []coverage.Interval
 	if len(intervals) > 0 {
-		ivs, err = coverage.AuditIntervals(fs.Arg(0), intervals)
+		ivs, err = coverage.AuditIntervals(dir, intervals)
 		if err != nil {
 			return err
 		}
@@ -4047,6 +4098,13 @@ func runEnable(args []string) error {
 		return fmt.Errorf("enable takes one crate folder")
 	}
 	dir := fs.Arg(0)
+	// Switching on replays the recording and edits the original. Hold the
+	// recording lock across that work, and recover a fuzz round that was killed.
+	unlockRecording, err := restore.TakeRecovered(dir)
+	if err != nil {
+		return err
+	}
+	defer unlockRecording()
 	m, err := readManifest(dir)
 	if err != nil {
 		return err

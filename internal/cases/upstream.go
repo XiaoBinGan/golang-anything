@@ -15,6 +15,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/mismatch"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
 	"github.com/XiaoBinGan/golang-anything/internal/replayjson"
+	"github.com/XiaoBinGan/golang-anything/internal/restore"
 )
 
 // These types and functions are the value-preserving counterpart of the typed Case API above.
@@ -1214,6 +1215,17 @@ func MinimizeCrate(crateDir string, write bool) (Minimized, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return Minimized{}, fmt.Errorf("no %s in %s (run `golang-anything record` first)", RecordedCasesFile, crateDir)
+	}
+	// A write replaces the recording and then rehashes it. Hold the crate's
+	// recording lock so a fuzz or record run cannot overlap that, and recover a
+	// round that was killed before planning what to drop. A dry run writes
+	// nothing and leaves a live recording alone.
+	if write {
+		unlock, err := restore.TakeRecovered(crateDir)
+		if err != nil {
+			return Minimized{}, err
+		}
+		defer unlock()
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
