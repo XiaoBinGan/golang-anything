@@ -49,6 +49,22 @@
 
 <p align="center"><sub>引擎由一组本地小工具组成，共享同一个契约：来自原式的证据。</sub></p>
 
+
+### 与 rust-anything 6.3.0 的对比
+
+同一份 16 行 TypeScript fixture，每个工具使用各自的 crate 与录制格式；数值越低越好：
+
+| 命令 | golang-anything 中位数 | rust-anything 中位数 | Go / Rust |
+| --- | ---: | ---: | ---: |
+| `analyze` | 19.31 ms | 9.90 ms | 1.95 |
+| `record` | 127.52 ms | 233.31 ms | 0.55 |
+| `gate` | 233.18 ms | 1243.63 ms | 0.19 |
+| `diff` | 19.38 ms | 180.32 ms | 0.11 |
+| `bench` | 925.76 ms | 2958.71 ms | 0.31 |
+| `fuzz` | 176.15 ms | 235.16 ms | 0.75 |
+
+该 fixture 上 6 个命令有 5 个更快；`analyze` 仍是下一步优化项。完整方法、原始样本、RSS 与边界见[对比报告](../compare-zh.md)。
+
 <details>
 <summary>同一段会话的文本（可复制、可复现）</summary>
 

@@ -109,6 +109,14 @@ and proves the result matches case by case — not "it compiles". Free and open 
 <p class="center"><sub>The verification loop: recorded and fresh held-out inputs are sent to both sides; a difference becomes a named failing case, not a vague claim.</sub></p>
 <p class="center"><img src="assets/readme/architecture.svg" alt="System architecture: coding agent, CLI, MCP server, engine modules and language runtimes" width="1080" /></p>
 <p class="center"><sub>The engine is a set of small local tools sharing one contract: evidence from the original.</sub></p>
+<h3>Compared with rust-anything 6.3.0</h3>
+<p>
+Measured on the same 16-line TypeScript fixture, each tool using its own crate and recording format; lower is better:
+</p>
+<table><thead><tr><th>Command</th><th>golang-anything median</th><th>rust-anything median</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>19.31 ms</td><td>9.90 ms</td><td>1.95</td></tr><tr><td><code>record</code></td><td>127.52 ms</td><td>233.31 ms</td><td>0.55</td></tr><tr><td><code>gate</code></td><td>233.18 ms</td><td>1243.63 ms</td><td>0.19</td></tr><tr><td><code>diff</code></td><td>19.38 ms</td><td>180.32 ms</td><td>0.11</td></tr><tr><td><code>bench</code></td><td>925.76 ms</td><td>2958.71 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>176.15 ms</td><td>235.16 ms</td><td>0.75</td></tr></tbody></table>
+<p>
+Five of six commands are faster in golang-anything on this fixture; <code>analyze</code> remains the next optimization target. The full method, raw samples, RSS and boundaries are in the <a href="compare.html">comparison report</a>.
+</p>
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>
 <pre><code>$ golang-anything analyze testdata/sample
