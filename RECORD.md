@@ -507,8 +507,38 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（823 条）
+## 四、让检查本身可信（833 条）
 
+- **record,fuzz: run originals in the host sandbox**
+  - 源码级迁移：record/fuzz：Linux bubblewrap/macOS sandbox-exec 沙箱、network/repo 只读与 work/scratch 写权限、CLI/MCP 接线和负向测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **feat(cli): align v6.3.0 flags, JSON errors, and exit codes**
+  - 源码级迁移：CLI：analyze/record/diff/gate/fuzz/bench/explore/bridge/package/app 剩余 flags、JSON error@1 包络、usage/verdict 退出码和测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **fix: align recording verification and gate receipts**
+  - 源码级迁移：recording/gate：2048 层容器深度拒绝、python initialized key order、coverage 原覆盖摘要、dropped_accepted baseline 和测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **app/mcp/frontdoor: close replay and wiring backend gaps**
+  - 源码级迁移：app/MCP/frontdoor：app replay --redact、HTTP/CLI/library redact、MCP app_record/shadow/app_wire frontdoor 参数、library glue 与测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **harness: mirror Go module lookup and local replace versions**
+  - 源码级迁移：harness/Go：go.mod module path/BOM/CRLF/escaped path、local replace vN 版本和 nearest module 错误处理、测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **bench: add reproducible CLI head-to-head baseline**
+  - 源码级迁移：benchmark：构建 Rust-Anything v6.3.0 release，新增可复现 Go/Rust CLI 基准、fixture、原始 JSON/RSS/中位报告。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **perf: cache compiled Go drivers and parallelize Go analysis**
+  - 源码级迁移：performance：Go 驱动内容寻址缓存、Go recorder 缓存、analyze 并行与确定性、watchdog 2ms/20ms、测试与实测。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **perf: speed up analysis and reuse sealed Go helper builds**
+  - 源码级迁移：performance：TS 批量解析/并发 helper、analyze imports 复用、obligations --check 单次构建、sealed gobuild cache、front/startup 优化与基准。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **obligations: port Python environment library and expansion effects**
+  - 源码级迁移：obligations/Python：decouple/environs 环境读取、shell 变量展开、stdlib env 读取、compute/override 负向测试。
+  - 文档：CHANGELOG 新增 +1；站点重建。
+- **perf: speed up fuzz driver and setup caches**
+  - 源码级迁移：performance：fuzz 验证缓存 driver、nodeflags 缓存、watchdog 轮询退避、fuzz A/B 基准与实测。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: update held-out skip and mutate controls**
   - 测试：negative control 65 匹配新的 held-out skip 文案，mutate 控制按上游 verdict 非零退出。
   - 文档：CHANGELOG 新增 +1；站点重建。

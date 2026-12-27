@@ -7,6 +7,16 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **record,fuzz: run originals in the host sandbox**：record/fuzz：Linux bubblewrap/macOS sandbox-exec 沙箱、network/repo 只读与 work/scratch 写权限、CLI/MCP 接线和负向测试。
+- **feat(cli): align v6.3.0 flags, JSON errors, and exit codes**：CLI：analyze/record/diff/gate/fuzz/bench/explore/bridge/package/app 剩余 flags、JSON error@1 包络、usage/verdict 退出码和测试。
+- **fix: align recording verification and gate receipts**：recording/gate：2048 层容器深度拒绝、python initialized key order、coverage 原覆盖摘要、dropped_accepted baseline 和测试。
+- **app/mcp/frontdoor: close replay and wiring backend gaps**：app/MCP/frontdoor：app replay --redact、HTTP/CLI/library redact、MCP app_record/shadow/app_wire frontdoor 参数、library glue 与测试。
+- **harness: mirror Go module lookup and local replace versions**：harness/Go：go.mod module path/BOM/CRLF/escaped path、local replace vN 版本和 nearest module 错误处理、测试。
+- **bench: add reproducible CLI head-to-head baseline**：benchmark：构建 Rust-Anything v6.3.0 release，新增可复现 Go/Rust CLI 基准、fixture、原始 JSON/RSS/中位报告。
+- **perf: cache compiled Go drivers and parallelize Go analysis**：performance：Go 驱动内容寻址缓存、Go recorder 缓存、analyze 并行与确定性、watchdog 2ms/20ms、测试与实测。
+- **perf: speed up analysis and reuse sealed Go helper builds**：performance：TS 批量解析/并发 helper、analyze imports 复用、obligations --check 单次构建、sealed gobuild cache、front/startup 优化与基准。
+- **obligations: port Python environment library and expansion effects**：obligations/Python：decouple/environs 环境读取、shell 变量展开、stdlib env 读取、compute/override 负向测试。
+- **perf: speed up fuzz driver and setup caches**：performance：fuzz 验证缓存 driver、nodeflags 缓存、watchdog 轮询退避、fuzz A/B 基准与实测。
 - **test: update held-out skip and mutate controls**：negative control 65 匹配新的 held-out skip 文案，mutate 控制按上游 verdict 非零退出。
 - **test: update smoke held-out assertion**：smoke gate --heldout 匹配新的 fresh+perturbed held-out 摘要格式。
 - **feat: audit inputs and carry evidence through next steps**：coverage/confidence/next/explore：input audit、replay/gate/mutation 证据链、interval next 建议、录制 class state machine 与测试。
