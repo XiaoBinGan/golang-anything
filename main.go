@@ -526,11 +526,6 @@ func realMain() {
 		if errors.As(err, &verdict) {
 			os.Exit(1)
 		}
-		var usage usageError
-		if errors.As(err, &usage) {
-			reportFailure(err, "usage")
-			os.Exit(2)
-		}
 		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
 		if bad := misplacedFlag(os.Args[2:]); bad != "" && looksLikeArityError(err) {
@@ -540,6 +535,11 @@ func realMain() {
 				emitErrorJSON("usage", message)
 			}
 			fmt.Fprintln(os.Stderr, "error:", message)
+			os.Exit(2)
+		}
+		var usage usageError
+		if errors.As(err, &usage) {
+			reportFailure(err, "usage")
 			os.Exit(2)
 		}
 		reportFailure(err, "")
@@ -2860,7 +2860,12 @@ func runBridge(args []string) error {
 	// Persist the bridge choices upstream keeps in its manifest. The Go bridge still uses its
 	// stdio wrappers; these fields preserve the requested metadata and keep --batch/--as-json
 	// visible to later commands rather than silently discarding them.
-	updates := map[string]any{"allocator": *allocator}
+	updates := map[string]any{}
+	// The default allocator is not a change worth writing back: bridge runs after record in the
+	// normal workflow, and touching the manifest there would invalidate the recorded fingerprint.
+	if *allocator != "mimalloc" {
+		updates["allocator"] = *allocator
+	}
 	if *kind != "" {
 		updates["kind"] = *kind
 	}
@@ -2884,8 +2889,10 @@ func runBridge(args []string) error {
 	if len(keep) > 0 {
 		updates["keep"] = []string(keep)
 	}
-	if err := applyManifestUpdates(dir, updates); err != nil {
-		return err
+	if len(updates) > 0 {
+		if err := applyManifestUpdates(dir, updates); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("Wrote %d files for %s (%d exports):\n", len(files), m.Unit, len(names))
 	for _, f := range files {

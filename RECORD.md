@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（833 条）
+## 四、让检查本身可信（834 条）
 
+- **fix: preserve recordings across bridge**
+  - 修复：bridge 默认不再重写 manifest；record 后接 bridge/build/gate 的 fixture 指纹保持一致，flag 顺序提示仍在 usage 错误前生效。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **record,fuzz: run originals in the host sandbox**
   - 源码级迁移：record/fuzz：Linux bubblewrap/macOS sandbox-exec 沙箱、network/repo 只读与 work/scratch 写权限、CLI/MCP 接线和负向测试。
   - 文档：CHANGELOG 新增 +1；站点重建。
