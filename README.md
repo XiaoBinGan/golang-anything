@@ -11,7 +11,7 @@ and proves the result matches case by case — not "it compiles". Free and open 
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything%206.3.0-parity-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="docs/compare.md"><img src="https://img.shields.io/badge/compare-code%20conversion-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="comparison"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -45,9 +45,9 @@ gate: every case matches, every export is in the port, and every function with a
 
 > `synth` writes a Go port where it can: it translates a pure function from the original's source (Rust and Python subsets) or emits a decision table over the recorded calls. Anything beyond that your coding agent writes. golang-anything records what the original does, replays every recorded case against the port, and only calls it done when every case matches. [Docs](docs/install.md)
 >
-> It is the **second project** of [rust-anything](https://github.com/erkamyaman/rust-anything): the same method — record behaviour, prove the port — with Go as the target. Where Go has no counterpart (no napi-rs, no equivalent ABI) it answers differently; see [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot). [PARITY.md](PARITY.md)
+> golang-anything is an independent Go conversion toolkit. The cross-project comparison lives on its own page: [Compare](docs/compare.md).
 
-**Contents:** [What it does](#what-it-does) · [Why](#why) · [Install](#install) · [Try it](#try-it) · [Results](#results) · [How it works](#how-it-works) · [Languages](#languages) · [What this port does that the Rust one cannot](#what-this-port-does-that-the-rust-one-cannot) · [Commands](#commands) · [Security and privacy](#security-and-privacy) · [Questions](#questions) · [More](#more) · [License](#license) · [Community](#community)
+**Contents:** [What it does](#what-it-does) · [Why](#why) · [Install](#install) · [Try it](#try-it) · [Results](#results) · [How it works](#how-it-works) · [Languages](#languages) · [Built for Go conversion](#built-for-go-conversion) · [Commands](#commands) · [Security and privacy](#security-and-privacy) · [Questions](#questions) · [More](#more) · [License](#license) · [Community](#community)
 
 ## What it does
 
@@ -177,20 +177,20 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 **Verified** = run end to end on real code someone else wrote; **Tested** = covered by this repository's tests and the language sweep (`scripts/bench-all-languages.sh` plus the node and Rust benches in smoke); **analyze only** = the grammar and export extraction are wired and `analyze` reads it; Go additionally has P1 record/scaffold work, but gate/CLI closure and takeover are not wired. **Planned** = the grammar ships in `smacker/go-tree-sitter`, and export extraction, a recorder and takeover are not written yet — nothing un-wired goes into the table below. [docs/enable.md](docs/enable.md) explains each language's block and its limits; [docs/python.md](docs/python.md) explains why half a dynamic port is “reproduce the original's error”.
 
-## What this port does that the Rust one cannot
+## Built for Go conversion
 
-Same method, six things on the Go side that [rust-anything](https://github.com/erkamyaman/rust-anything) does not have. The first four exist because Go has no napi-rs/PyO3 counterpart; the last two push “proof” one step further.
+Go has its own build, bridge and verification model. Six capabilities are built around that target:
 
 | What we added | Why it is needed | Evidence |
 | --- | --- | --- |
-| **Three bridges**: stdio / `c-shared` / wasm | Rust calls into the process with napi-rs; Go has no counterpart, so the bridge itself became a design object | `bridge` writes the long-lived process, `fast` builds only the in-process bridge, `wasm` a third artifact |
-| **Batched typed call at 0.051 µs** | a single call was ~3x slower on the 4.0.0 baseline (0.215 vs 0.073, cgo plus two napi string reads); batching is the only shape that got below it | four measured steps on the 4.0.0 baseline: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073; 6.3.0 not remeasured ([PERF.md](PERF.md)) |
+| **Three bridges**: stdio / `c-shared` / wasm | Go has no napi-rs-style addon boundary, so the bridge itself is a first-class part of the design | `bridge` writes the long-lived process, `fast` builds only the in-process bridge, `wasm` a third artifact |
+| **Batched typed call at 0.051 µs** | a single call pays cgo and string-copy cost; batching removes that per-call overhead | four measured steps on the 4.0.0 baseline: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073; 6.3.0 not remeasured ([PERF.md](PERF.md)) |
 | **`jswire` keeps what JSON cannot carry** | `-0`, UTF-16 surrogate pairs and `undefined` become `0`, mojibake and `null` in JSON | the wire format carries `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: a state-free instance method can be ported** | library methods are often instance methods; a bridge moves functions | Ruby reopens the class; PHP/Java/Kotlin/C# generate a proxy that passes its compiler; `--revert` is byte-identical |
 | **`check`: replay through the real wrapper** | `diff` uses a stand-in; a stand-in matching does not mean the real call chain does | a scaffolded port reports `want <nil>, got not implemented` per case; only a wrapper that exits without speaking degrades to “still the scaffold” |
-| **`shadow` / `shadow-report`: run both sides before you switch** | `enable` is the risky last metre and the Rust side has no such step | both sides run, the **original's** answer is returned, differences are recorded and summarised per function |
+| **`shadow` / `shadow-report`: run both sides before you switch** | `enable` is the risky last metre; run both sides before switching | both sides run, the **original's** answer is returned, differences are recorded and summarised per function |
 
-Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Ten top-level entries are Go-only: `check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`. `front-door` substitutes for upstream `app front-door`/`wire`/`lift`/`drift`, not an upstream top-level command. Against rust-anything 6.3.0, only `cases` is currently marked fully aligned; see [PARITY.md](PARITY.md).
+Three more are gate-shape differences: `scaffold` writes Go stubs **with a typed entry point** (`args []any` → `func(string) int`), `--test-coverage` runs the original's own tests to find exports nobody touches, and `analyze` **refuses** closures/Promises/Map/Set/iterators with a reason. Ten top-level entries are Go-specific: `check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`. The dedicated [comparison report](docs/compare.md) lists the surface alongside the measured CLI performance.
 
 ## Commands
 
@@ -241,7 +241,7 @@ Known flags may appear before or after positional arguments in top-level command
 
 `map`'s `Last diff` and `Built` columns read what **this machine** left behind, so re-running `map` after `diff`/`build` makes those two committed files dirty; a clean clone reads `not run` and `no`.
 
-Full arguments: `golang-anything --help`. Item-by-item comparison with [rust-anything 6.3.0](https://github.com/erkamyaman/rust-anything): [PARITY.md](PARITY.md) — Go has 48 top-level entries: 37 same-name commands, one `docs` entry merging upstream `brief`/`explain`, and 10 Go-only entries (`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`). Upstream's 40 includes its generated `help`; Go handles help as a flag, not a listed entry. Only `cases` is currently marked fully aligned, the rest is partial. `front-door` replaces upstream `app front-door`/`wire`/`lift`/`drift`, not an upstream top-level command.
+Full arguments: `golang-anything --help`. The dedicated [comparison report](docs/compare.md) covers command surface and measured CLI performance without mixing that comparison into the rest of the documentation.
 
 ## Security and privacy
 
@@ -251,9 +251,7 @@ golang-anything runs on your machine: the CLI and the MCP server send no code, r
 
 ## Questions
 
-**Can it rewrite my code into Go automatically?** No, and it does not try. The Go is written by your coding agent;
-golang-anything records behaviour and proves the port — and **says out loud** what is unproven (units that return objects,
-exports that stay Blocked with a reason).
+**Can it convert my code to Go automatically?** It provides the conversion pipeline: `analyze` maps units, `record` captures original behavior, `scaffold`/`synth` create Go stubs and pure-function translations, your coding agent completes the remaining Go, and `bridge`/`check`/`gate` verify the result. It also reports blocked units and unproven behavior explicitly.
 
 **What does "done" mean for a port?** Four things at once: every case matches, every export has at least one case, every
 function with a throw path has a failing case, every export left in the original carries a reason. `gate` prints exactly those four.
@@ -263,8 +261,7 @@ account; the only things that reach the network are the `go install` you run and
 
 **Which languages?** All seventeen wired in parse (TypeScript/JavaScript, Python, Ruby, PHP, Java, Kotlin, C#, PowerShell, C, C++, Swift, Rust, Lua, Bash, Scala, Elixir, Go; Go is analyze-only with P1 record/scaffold groundwork, no closed gate/check loop or takeover; Scala and Elixir have record, fuzz, bench, profile and takeover) — see [Languages](#languages).
 
-**How does it relate to rust-anything?** Same method, second project, Go as the target; where Go has no napi counterpart it
-answers differently, item by item in [PARITY.md](PARITY.md).
+**Is this tied to another project?** No. golang-anything is an independent Go conversion toolkit; the [comparison report](docs/compare.md) is the dedicated place for the cross-project comparison.
 
 **Does recording run my code?** Yes — `record` really executes the original. Work on a copy and point services at a test
 database.
@@ -277,7 +274,7 @@ database.
 - [docs/manual.md](docs/manual.md): the manual — a unit's whole lifecycle, taking over callers, whole apps, performance, delivery, agents, and the traps.
 - [docs/rounds.md](docs/rounds.md): the development log, oldest first — what each round changed and the command that checked it.
 - [RECORD.md](RECORD.md): what was fixed and how it was found, every entry seen to fail first.
-- [PARITY.md](PARITY.md) against rust-anything; [PERF.md](PERF.md) for performance, the only place numbers live.
+- [docs/compare.md](docs/compare.md) / [中文对比](docs/compare-zh.md): the dedicated comparison with rust-anything 6.3.0; [PERF.md](PERF.md) for performance numbers.
 - [docs/real-projects.md](docs/real-projects.md) for real repositories; [docs/enable.md](docs/enable.md) for takeover; [docs/install.md](docs/install.md); [docs/python.md](docs/python.md).
 - [ROADMAP.md](ROADMAP.md) (what is not done and why), [CONTRACT.md](CONTRACT.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE.md](RELEASE.md).
 

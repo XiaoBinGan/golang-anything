@@ -55,6 +55,7 @@ UI = {
         'release_aria': 'Release announcement',
         'release_banner': 'golang-anything v0.2.0 is out — parity closure, sandboxing, faster Go tooling',
         'release_notes': 'Release notes →',
+        'compare': 'Compare',
     },
     'zh': {
         'install': '安装', 'manual': '手册', 'results': '结果',
@@ -63,6 +64,7 @@ UI = {
         'release_aria': '版本发布公告',
         'release_banner': 'golang-anything v0.2.0 已发布 — parity 收口、沙箱、更快的 Go 工具链',
         'release_notes': '发布说明 →',
+        'compare': '对比',
     },
     'zh-TW': {
         'install': '安裝', 'manual': '手冊', 'results': '結果',
@@ -71,6 +73,7 @@ UI = {
         'release_aria': '版本發布公告',
         'release_banner': 'golang-anything v0.2.0 已發布 — parity 收口、沙箱、更快的 Go 工具鏈',
         'release_notes': '發布說明 →',
+        'compare': '對比',
     },
     'ja': {
         'install': 'インストール', 'manual': 'マニュアル', 'results': '結果',
@@ -79,6 +82,7 @@ UI = {
         'release_aria': 'リリースのお知らせ',
         'release_banner': 'golang-anything v0.2.0 リリース — parity クロージング、サンドボックス、高速化',
         'release_notes': 'リリースノート →',
+        'compare': '比較',
     },
     'ko': {
         'install': '설치', 'manual': '매뉴얼', 'results': '결과',
@@ -87,6 +91,7 @@ UI = {
         'release_aria': '릴리스 공지',
         'release_banner': 'golang-anything v0.2.0 출시 — parity 마감, 샌드박스, 더 빠른 Go 도구',
         'release_notes': '릴리스 노트 →',
+        'compare': '비교',
     },
     'de': {
         'install': 'Installieren', 'manual': 'Handbuch', 'results': 'Ergebnisse',
@@ -95,6 +100,7 @@ UI = {
         'release_aria': 'Versionsankündigung',
         'release_banner': 'golang-anything v0.2.0 ist da — Parity-Abschluss, Sandboxing, schnelleres Go-Tooling',
         'release_notes': 'Release-Hinweise →',
+        'compare': 'Vergleich',
     },
     'es': {
         'install': 'Instalar', 'manual': 'Manual', 'results': 'Resultados',
@@ -103,6 +109,7 @@ UI = {
         'release_aria': 'Anuncio de versión',
         'release_banner': 'golang-anything v0.2.0 ya está — cierre de paridad, sandboxing, herramientas Go más rápidas',
         'release_notes': 'Notas de la versión →',
+        'compare': 'Comparativa',
     },
     'fr': {
         'install': 'Installer', 'manual': 'Manuel', 'results': 'Résultats',
@@ -111,6 +118,7 @@ UI = {
         'release_aria': 'Annonce de version',
         'release_banner': 'golang-anything v0.2.0 est sorti — clôture de parité, sandboxing, outillage Go plus rapide',
         'release_notes': 'Notes de version →',
+        'compare': 'Comparaison',
     },
     'ru': {
         'install': 'Установить', 'manual': 'Руководство', 'results': 'Результаты',
@@ -119,6 +127,7 @@ UI = {
         'release_aria': 'Объявление о выпуске',
         'release_banner': 'golang-anything v0.2.0 вышла — закрытие parity, песочница, ускоренный Go-инструментарий',
         'release_notes': 'Примечания к выпуску →',
+        'compare': 'Сравнение',
     },
     'pt-BR': {
         'install': 'Instalar', 'manual': 'Manual', 'results': 'Resultados',
@@ -127,6 +136,7 @@ UI = {
         'release_aria': 'Anúncio de versão',
         'release_banner': 'golang-anything v0.2.0 está disponível — fechamento de paridade, sandboxing, ferramentas Go mais rápidas',
         'release_notes': 'Notas da versão →',
+        'compare': 'Comparação',
     },
     'it': {
         'install': 'Installa', 'manual': 'Manuale', 'results': 'Risultati',
@@ -135,6 +145,7 @@ UI = {
         'release_aria': 'Annuncio di versione',
         'release_banner': 'golang-anything v0.2.0 è disponibile — chiusura della parità, sandboxing, strumenti Go più rapidi',
         'release_notes': 'Note di rilascio →',
+        'compare': 'Confronto',
     },
     'tr': {
         'install': 'Kurulum', 'manual': 'Kılavuz', 'results': 'Sonuçlar',
@@ -143,6 +154,7 @@ UI = {
         'release_aria': 'Sürüm duyurusu',
         'release_banner': 'golang-anything v0.2.0 yayında — parity kapanışı, sandbox, daha hızlı Go araçları',
         'release_notes': 'Sürüm notları →',
+        'compare': 'Karşılaştırma',
     },
     'vi': {
         'install': 'Cài đặt', 'manual': 'Hướng dẫn', 'results': 'Kết quả',
@@ -151,6 +163,7 @@ UI = {
         'release_aria': 'Thông báo phát hành',
         'release_banner': 'golang-anything v0.2.0 đã ra mắt — hoàn tất parity, sandbox, công cụ Go nhanh hơn',
         'release_notes': 'Ghi chú phát hành →',
+        'compare': 'So sánh',
     },
     'th': {
         'install': 'ติดตั้ง', 'manual': 'คู่มือ', 'results': 'ผลลัพธ์',
@@ -159,6 +172,7 @@ UI = {
         'release_aria': 'ประกาศเวอร์ชัน',
         'release_banner': 'golang-anything v0.2.0 เปิดตัวแล้ว — ปิด parity, sandbox, เครื่องมือ Go เร็วขึ้น',
         'release_notes': 'บันทึกการเปิดตัว →',
+        'compare': 'เปรียบเทียบ',
     },
     'id': {
         'install': 'Pasang', 'manual': 'Panduan', 'results': 'Hasil',
@@ -167,10 +181,11 @@ UI = {
         'release_aria': 'Pengumuman rilis',
         'release_banner': 'golang-anything v0.2.0 telah rilis — penutupan parity, sandbox, tooling Go lebih cepat',
         'release_notes': 'Catatan rilis →',
+        'compare': 'Perbandingan',
     },
 }
 
-DOC_PAGES = {'install.md', 'manual.md', 'enable.md', 'python.md', 'real-projects.md', 'rounds.md'}
+DOC_PAGES = {'install.md', 'manual.md', 'enable.md', 'python.md', 'real-projects.md', 'rounds.md', 'compare.md', 'compare-zh.md'}
 # Every docs page is published twice: the Markdown GitHub renders, and an HTML page the site serves.
 DOC_HTML = {name: name[:-3] + '.html' for name in DOC_PAGES}
 # Files that live in the repository root: the site publishes `docs/` only, so links to these go to GitHub.
@@ -526,14 +541,14 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <div class="release-ticker" role="status" aria-label="$release_aria"><div class="track"><span>$release_banner · <a href="https://github.com/XiaoBinGan/golang-anything/releases/tag/v0.2.0">$release_notes</a></span><span aria-hidden="true">$release_banner · <a href="https://github.com/XiaoBinGan/golang-anything/releases/tag/v0.2.0">$release_notes</a></span></div></div>
 <header class="nav"><div class="wrap">
 <b><a href="index.html" style="color:var(--text)">golang-anything</a></b>
-<nav><a href="install.html">$nav_install</a><a href="manual.html">$nav_manual</a><a href="real-projects.html">$nav_results</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a>$langs</nav>
+<nav><a href="install.html">$nav_install</a><a href="manual.html">$nav_manual</a><a href="real-projects.html">$nav_results</a><a href="$compare_href">$nav_compare</a><a href="https://github.com/XiaoBinGan/golang-anything">GitHub</a>$langs</nav>
 </div></header>
 <main><div class="wrap">
 $body
 </div></main>
 <footer><div class="wrap">
 <span>MIT · <a href="https://github.com/XiaoBinGan/golang-anything">XiaoBinGan/golang-anything</a></span>
-<nav><a href="install.md">$foot_install</a><a href="manual.md">$foot_manual</a><a href="enable.md">$foot_enable</a><a href="python.md">$foot_python</a><a href="real-projects.md">$foot_real_projects</a><a href="rounds.md">$foot_devlog</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">$foot_issues</a></nav>
+<nav><a href="install.md">$foot_install</a><a href="manual.md">$foot_manual</a><a href="enable.md">$foot_enable</a><a href="python.md">$foot_python</a><a href="real-projects.md">$foot_real_projects</a><a href="rounds.md">$foot_devlog</a><a href="$compare_href">$foot_compare</a><a href="https://github.com/XiaoBinGan/golang-anything/issues">$foot_issues</a></nav>
 </div></footer>
 </body>
 </html>
@@ -604,7 +619,8 @@ def build_page(code, path):
                             foot_python=u['python'], foot_real_projects=u['real_projects'],
                             foot_devlog=u['devlog'], foot_issues=u['issues'],
                             release_aria=u['release_aria'], release_banner=u['release_banner'],
-                            release_notes=u['release_notes'])
+                            release_notes=u['release_notes'], nav_compare=u['compare'], foot_compare=u['compare'],
+                            compare_href='compare-zh.html' if code in ('zh', 'zh-TW') else 'compare.html')
 
 
 DOC_TITLES = {
@@ -614,22 +630,27 @@ DOC_TITLES = {
     'python.md': 'Python ports: reproducing the original\'s errors',
     'real-projects.md': 'Real repositories, through the whole chain',
     'rounds.md': 'The development log, oldest first',
+    'compare.md': 'golang-anything vs rust-anything 6.3.0',
+    'compare-zh.md': 'golang-anything 与 rust-anything 6.3.0 对比',
 }
 
 
 def build_doc_page(path):
     md = open(os.path.join(ROOT, path), encoding='utf-8').read()
-    title = DOC_TITLES.get(os.path.basename(path), os.path.basename(path))
+    base = os.path.basename(path)
+    code = 'zh' if base == 'compare-zh.md' else 'en'
+    title = DOC_TITLES.get(base, base)
     body = render(md)
-    u = UI['en']
-    return SHELL.substitute(lang='en', title=html.escape(title) + ' — golang-anything',
-                            desc=html.escape(title), langs=build_langs_bar('en'), body=body,
+    u = UI[code]
+    return SHELL.substitute(lang=code, title=html.escape(title) + ' — golang-anything',
+                            desc=html.escape(title), langs=build_langs_bar(code), body=body,
                             nav_install=u['install'], nav_manual=u['manual'], nav_results=u['results'],
                             foot_install=u['install'], foot_manual=u['manual'], foot_enable=u['enable'],
                             foot_python=u['python'], foot_real_projects=u['real_projects'],
                             foot_devlog=u['devlog'], foot_issues=u['issues'],
                             release_aria=u['release_aria'], release_banner=u['release_banner'],
-                            release_notes=u['release_notes'])
+                            release_notes=u['release_notes'], nav_compare=u['compare'], foot_compare=u['compare'],
+                            compare_href='compare-zh.html' if code == 'zh' else 'compare.html')
 
 
 def main():

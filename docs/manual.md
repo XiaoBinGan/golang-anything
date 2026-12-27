@@ -303,4 +303,4 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
 ---
 
 想看真实项目跑到 `gate` 绿的样子、以及它们改掉了工具的哪些缺陷：[real-projects.md](real-projects.md)。
-想看每一轮做过什么、拿什么验的：[rounds.md](rounds.md)。与上游 rust-anything 的逐项对照：[PARITY](../PARITY.md)。
+想看每一轮做过什么、拿什么验的：[rounds.md](rounds.md)。与 rust-anything 6.3.0 的对比报告：[Compare](compare.md)。

@@ -11,7 +11,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything%206.3.0-parity-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../compare-zh.md"><img src="https://img.shields.io/badge/%E5%AF%B9%E6%AF%94-Go%20%E4%BB%A3%E7%A0%81%E8%BD%AC%E6%8D%A2-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="对比"></a>
 <a href="#许可证"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT 许可证"></a>
 </p>
 
@@ -46,11 +46,9 @@ gate: every case matches, every export is in the port, and every function with a
 > `synth` 会对能从原式源码翻译的纯函数（Rust/Python 子集）写 Go 端口，或按录到的调用生成决定表；超出这个范围的部分由你的编码助手来写。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，
 > 全对上才算完成。[文档](../install.md)
 >
-> 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二号任务**：同一套方法——录行为、证明端口——
-> 目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，
-> 见 [我们比一号任务多做的](#我们比一号任务多做的)。逐项能力对照：[PARITY.md](../../PARITY.md)。
+> golang-anything 是独立的 Go 代码转换工具。跨项目对比集中在独立页面：[对比报告](../compare-zh.md)。
 
-**目录：** [它做什么](#它做什么) · [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [我们比一号任务多做的](#我们比一号任务多做的) · [命令](#命令) · [安全与隐私](#安全与隐私) · [常见问题](#常见问题) · [更多](#更多) · [许可证](#许可证) · [社区](#社区)
+**目录：** [它做什么](#它做什么) · [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [为 Go 目标而建](#为-go-目标而建) · [命令](#命令) · [安全与隐私](#安全与隐私) · [常见问题](#常见问题) · [更多](#更多) · [许可证](#许可证) · [社区](#社区)
 
 ## 它做什么
 
@@ -69,7 +67,7 @@ gate: every case matches, every export is in the port, and every function with a
 
 - **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
 - **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
-- **整程序也能做，范围是录到的 CLI 命令/HTTP 路由。** `front-door` 接管已录制的命令与路由（也能绑定 library unit），未接管的流量回落到原式，`serve` 可代理环回原式；`app record`/`replay` 与 `app capture` 覆盖 CLI 和 HTTP 录制。生成的前门仍不等价于上游完整语义。
+- **整程序也能做，范围是录到的 CLI 命令/HTTP 路由。** `front-door` 接管已录制的命令与路由（也能绑定 library unit），未接管的流量回落到原式，`serve` 可代理环回原式；`app record`/`replay` 与 `app capture` 覆盖 CLI 和 HTTP 录制。生成的前门语义仍不完整。
 - **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
 - **在别人写的真实代码上核过。** `Pester` 13/13、`click` 28/28 与 31/31、`commons-lang` 10/10 与 6/6、
   `Newtonsoft.Json` 16/16 与 17/17、`rack` 35/35 与 30/30、`escape-string-regexp` 10/10、`symfony/console` 29/29。
@@ -156,7 +154,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。同样在该基线上，**单次调用落后 napi 约 3 倍**
 （0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../../PERF.md)。
 
-**整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它与上游仍非完全等价。
+**整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它仍有未覆盖的边界。
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
@@ -215,23 +213,22 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 每一种语言的块长什么样、为什么那六种要先重命名、各自的限制：[docs/enable.md](../enable.md)。
 Python 的端口为什么一半是「模拟 CPython 的报错」：[docs/python.md](../python.md)。
 
-## 我们比一号任务多做的
+## 为 Go 目标而建
 
-同一套方法，Go 这一侧有六件东西是 [rust-anything](https://github.com/erkamyaman/rust-anything) 里没有的——
-前四条是「Go 没有 napi/PyO3 对等物」逼出来的设计，后两条是把「证明」再往前推一步。
+Go 有自己的构建、桥接与验证模型。以下六项能力围绕这个目标设计：
 
 | 我们多做的 | 为什么需要 | 证据 |
 | --- | --- | --- |
-| **三套桥**：stdio / `c-shared` / wasm | Rust 用 napi-rs 直接进进程；Go 没有对等物，所以桥本身成了设计对象 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
-| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用在 4.0.0 基线上落后约 3 倍（0.215 对 0.073，cgo + 两次 napi 取串）；批量是唯一能压到它以下的形态 | 4.0.0 基线上四步实测：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**；批量 0.051 对 napi 0.073；6.3.0 未重测（口径见 [PERF.md](../../PERF.md)） |
+| **三套桥**：stdio / `c-shared` / wasm | Go 没有 napi-rs 式附加模块边界，桥本身成为设计的一部分 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
+| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用要付出 cgo 与字符串拷贝成本；批量调用消掉逐次开销 | 仓库内实测批量直调 **0.051 µs/次**（口径见 [PERF.md](../../PERF.md)） |
 | **`jswire` 保住 JSON 装不下的语义** | `-0`、UTF-16 代理对、`undefined` 在 JSON 里会变成 `0`、乱码、`null` | 线上格式带 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
 | **`promote`：不碰状态的实例方法也能进端口** | 库里的方法常常是实例方法，而桥只搬函数 | Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；`--revert` 字节一致 |
 | **`check`：从真 wrapper 复核** | `diff` 走的是替身；替身对了不等于真调用链对了 | 端口还是脚手架时逐例报 `want <nil>, got not implemented`；wrapper 自己退出才退化成「still the scaffold」 |
-| **`shadow` / `shadow-report`：切之前先并行跑** | `enable` 是有风险的最后一米，Rust 那边没有这一步 | 并行跑两边、返回**原式**答案并记录差异，报告按函数汇总 |
+| **`shadow` / `shadow-report`：切之前先并行跑** | `enable` 是有风险的最后一米；切换前先并行跑两边 | 并行跑两边、返回**原式**答案并记录差异，报告按函数汇总 |
 
 另外三件是门禁形状上的差别：`scaffold` 直接生成**带类型化入口**的 Go 桩（`args []any` → `func(string) int`），
 `--test-coverage` 用原式的测试找出「没人碰的导出」，`analyze` 对闭包/Promise/Map/Set/迭代器**直接拒绝**并说明理由。
-Go 独有顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`。`front-door` 替代上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。对 rust-anything 6.3.0，目前只有 `cases` 标为完整对齐，其余见 [PARITY.md](../../PARITY.md)。
+Go 侧顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`。完整入口表与实测性能见独立的[对比报告](../compare-zh.md)。
 
 ## 命令
 
@@ -267,7 +264,7 @@ Go 独有顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-rep
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
 | `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
 | `golang-anything app record` / `replay` / `capture` / `inspect` / `shadow-replay` / `client-check` / `shadow` / `front-door` / `wire` / `lift` / `drift` | CLI 按 argv/stdin/env 录制/回放并比对退出码、stdout、stderr（不记录文件写入），`replay` 也可回放 captured HTTP 与 library cases / 环回 HTTP 抓包代理及 trace/fixture 检查 / 依赖调用 trace 回放 / 7 个 suite 或本地 client 检查 / 实时 HTTP shadow 并输出脱敏差异 / 最后四个委派到顶层 `front-door` |
-| `golang-anything front-door new` / `wire` / `build` / `replay` / `lift` / `drift` / `serve` | 顶层 Go 替身，对应上游 `app front-door`/`wire`/`lift`/`drift`：CLI、HTTP 与 library 前门；未接管流量回落原式；`serve` 只代理环回原式；与上游相比仍部分实现 |
+| `golang-anything front-door new` / `wire` / `build` / `replay` / `lift` / `drift` / `serve` | CLI、HTTP 与 library 前门；未接管流量回落原式；`serve` 只代理环回原式；实现仍在扩展 |
 | `golang-anything go <repo> -- <workload>` | profile（或 `--unit`）→ 挑单元 → scaffold → record → synth → bridge → gate → build → check → report；gate 失败即停止 |
 | `golang-anything check` / `wasm` / `clean <crate>` | 自检（走真 wrapper）/ wasm 产物 / 清构建产物 |
 | `golang-anything setup` / `doctor` / `mcp` | 装给 agent / 查运行时 / MCP 服务器 |
@@ -277,8 +274,7 @@ Go 独有顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-rep
 
 全部命令：`analyze` `record` `scaffold` `diff` `gate` `build` `fast` `bridge` `bench` `map` `clean` `doctor` `wasm` `check`
 `enable` `disable` `promote` `shadow` `shadow-report` `fuzz` `refresh` `report` `package` `app` `front-door` `profile` `go`
-`mcp` `setup`。完整的参数与行为见 `golang-anything --help`，以及与 [rust-anything 6.3.0](https://github.com/erkamyaman/rust-anything) 的逐项对照 [PARITY.md](../../PARITY.md)：
-Go 共 48 个顶层入口：37 个与上游同名，1 个 `docs` 合并承接上游 `brief`/`explain`，另有 10 个 Go 独有入口（`check` `fast` `promote` `scaffold` `shadow-report` `synth` `wasm` `front-door` `projects` `equiv`）；上游的 40 个含自动生成的 `help`，Go 的 `--help` 是标志位，不计入这 48 个入口。目前只有 `cases` 标为完整对齐，其余部分实现。`front-door` 替代上游 `app front-door`/`wire`/`lift`/`drift`，不是上游顶层命令。
+`mcp` `setup`。完整参数与行为见 `golang-anything --help`。入口表与实测性能见独立的[对比报告](../compare-zh.md)。
 
 `profile` 与 `go` 都接受两种 workload 写法：`--command CMD` 或 `-- <workload>`；两种都已实现。
 
@@ -294,8 +290,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 ## 常见问题
 
-**它能自动把我的代码改成 Go 吗？** 不能，也不打算。Go 由你的编码助手写；golang-anything 负责「录行为、证明端口」，
-并把没证明的部分（返回对象的单元、标了 Blocked 的导出及原因）**明确说出来**。
+**它能自动把我的代码转换成 Go 吗？** 它提供完整转换流水线：`analyze` 划分单元，`record` 记录原式行为，`scaffold`/`synth` 生成 Go 桩与纯函数翻译，编码助手补全剩余 Go 代码，`bridge`/`check`/`gate` 验证结果；被阻塞的单元与未证明行为也会**明确列出**。
 
 **端口「完成」是什么意思？** 四条同时成立：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、
 每个「留在原式」的导出都带理由。`gate` 打印的就是这四条。
@@ -305,8 +300,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 **支持哪些语言？** 路线图上的十七种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir、Go；Go 仍为 analyze-only，另有 P1 record/scaffold 基础，gate/check 完整闭环与 takeover 未接；Scala 与 Elixir 有 record、fuzz、bench、profile 与 takeover），见 [语言](#语言)。
 
-**和 rust-anything 什么关系？** 同一套方法的二号任务，目标语言换成 Go；Go 没有 napi 对等物的地方给了自己的答案，
-逐项对照见 [PARITY.md](../../PARITY.md)。
+**和 rust-anything 什么关系？** 没有绑定关系。golang-anything 是独立的 Go 代码转换工具；跨项目对比集中在[对比报告](../compare-zh.md)。
 
 **记录会跑我的代码吗？** 会——`record` 真的执行原式。请在副本上工作，把服务指向测试库。
 
@@ -316,7 +310,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 - [docs/rounds.md](../rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
 - [RECORD.md](../../RECORD.md)：修过什么、怎么发现的，每一条都见过红。
-- [PARITY.md](../../PARITY.md)：与 rust-anything 的逐项对照；[PERF.md](../../PERF.md)：性能口径，数字只写在那里。
+- [docs/compare.md](../compare.md)：与 rust-anything 6.3.0 的专门对比；[PERF.md](../../PERF.md)：性能口径与数字。
 - [docs/manual.md](../manual.md)：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。
 - [docs/real-projects.md](../real-projects.md)：真实仓库的逐语言结果；[docs/enable.md](../enable.md)：接管机制；
   [docs/install.md](../install.md)：安装与卸载；[docs/python.md](../python.md)：动态语言的端口。
