@@ -12,7 +12,7 @@
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat-square&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat-square&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
 <a href="PARITY.md"><img src="https://img.shields.io/badge/rust--anything%206.3.0-parity-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="parity"></a>
-<a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
+<a href="#许可证"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square&colorA=111111&colorB=b34a1a" alt="MIT 许可证"></a>
 </p>
 
 <sub>[English](../../README.md) · **简体中文** · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Русский](README_ru.md) · [Português (Brasil)](README_pt-BR.md) · [Italiano](README_it.md) · [Türkçe](README_tr.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Bahasa Indonesia](README_id.md)</sub>
@@ -50,7 +50,7 @@ gate: every case matches, every export is in the port, and every function with a
 > 目标语言换成 Go；Go 与 Rust 不能一一对应的地方（没有 napi、没有 #[no_mangle] 之外的 ABI）给了自己的答案，
 > 见 [我们比一号任务多做的](#我们比一号任务多做的)。逐项能力对照：[PARITY.md](../../PARITY.md)。
 
-**Contents:** [它做什么](#它做什么) · [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [我们比一号任务多做的](#我们比一号任务多做的) · [命令](#命令) · [安全与隐私](#安全与隐私) · [常见问题](#常见问题) · [更多](#更多) · [License](#license) · [社区](#社区)
+**目录：** [它做什么](#它做什么) · [为什么](#为什么) · [安装](#安装) · [上手](#上手) · [结果](#结果) · [它怎么工作](#它怎么工作) · [语言](#语言) · [我们比一号任务多做的](#我们比一号任务多做的) · [命令](#命令) · [安全与隐私](#安全与隐私) · [常见问题](#常见问题) · [更多](#更多) · [许可证](#许可证) · [社区](#社区)
 
 ## 它做什么
 
@@ -324,7 +324,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
   [CHANGELOG.md](../../CHANGELOG.md)：改了哪些用户看得见的东西；[EVAL.md](../../EVAL.md) 与 [FINAL.md](../../FINAL.md)：评测与结项材料。
 - [CONTRIBUTING.md](../../CONTRIBUTING.md)：怎么跑门禁；[RELEASE.md](../../RELEASE.md)：怎么发版。
 
-## License
+## 许可证
 
 MIT，见 [LICENSE](../../LICENSE)。你仓库里生成的端口与代码是你的。
 
