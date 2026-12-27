@@ -274,7 +274,7 @@ database.
 - [docs/manual.md](docs/manual.md): the manual — a unit's whole lifecycle, taking over callers, whole apps, performance, delivery, agents, and the traps.
 - [docs/rounds.md](docs/rounds.md): the development log, oldest first — what each round changed and the command that checked it.
 - [RECORD.md](RECORD.md): what was fixed and how it was found, every entry seen to fail first.
-- [docs/compare.md](docs/compare.md) / [中文对比](docs/compare-zh.md): the dedicated comparison with rust-anything 6.3.0; [PERF.md](PERF.md) for performance numbers.
+- [docs/compare.md](docs/compare.md) / [中文对比](docs/compare-zh.md): the dedicated comparison report; [PERF.md](PERF.md) for performance numbers.
 - [docs/real-projects.md](docs/real-projects.md) for real repositories; [docs/enable.md](docs/enable.md) for takeover; [docs/install.md](docs/install.md); [docs/python.md](docs/python.md).
 - [ROADMAP.md](ROADMAP.md) (what is not done and why), [CONTRACT.md](CONTRACT.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE.md](RELEASE.md).
 

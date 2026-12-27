@@ -300,7 +300,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 **支持哪些语言？** 路线图上的十七种语言已全部在 parse 接线（TypeScript/JavaScript、Python、Ruby、PHP、Java、Kotlin、C#、PowerShell、C、C++、Swift、Rust、Lua、Bash、Scala、Elixir、Go；Go 仍为 analyze-only，另有 P1 record/scaffold 基础，gate/check 完整闭环与 takeover 未接；Scala 与 Elixir 有 record、fuzz、bench、profile 与 takeover），见 [语言](#语言)。
 
-**和 rust-anything 什么关系？** 没有绑定关系。golang-anything 是独立的 Go 代码转换工具；跨项目对比集中在[对比报告](../compare-zh.md)。
+**是否绑定其他项目？** 没有绑定关系。golang-anything 是独立的 Go 代码转换工具；跨项目对比集中在[对比报告](../compare-zh.md)。
 
 **记录会跑我的代码吗？** 会——`record` 真的执行原式。请在副本上工作，把服务指向测试库。
 
@@ -310,7 +310,7 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 
 - [docs/rounds.md](../rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
 - [RECORD.md](../../RECORD.md)：修过什么、怎么发现的，每一条都见过红。
-- [docs/compare.md](../compare.md)：与 rust-anything 6.3.0 的专门对比；[PERF.md](../../PERF.md)：性能口径与数字。
+- [docs/compare.md](../compare.md) / [中文对比](../compare-zh.md)：专门对比报告；[PERF.md](../../PERF.md)：性能口径与数字。
 - [docs/manual.md](../manual.md)：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。
 - [docs/real-projects.md](../real-projects.md)：真实仓库的逐语言结果；[docs/enable.md](../enable.md)：接管机制；
   [docs/install.md](../install.md)：安装与卸载；[docs/python.md](../python.md)：动态语言的端口。
