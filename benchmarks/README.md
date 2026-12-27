@@ -125,3 +125,8 @@ Runs `bash -n` over the benchmark shell scripts, Python byte-compilation and the
 unit tests for the harness helpers, and `gofmt -l` over the human-maintained Go fixture sources.
 The two generated Go driver files in `cmd/` are excluded from `gofmt` because `gate` byte-compares
 them with their templates; formatting them makes the fixture stale.
+
+## Final optimized comparison
+
+The post-optimization Go/Rust run is in [final.md](final.md) and [final.json](final.json). It uses the same harness and fixture contract as the baseline and includes the measured caveats; the baseline above remains as the initial reference point.
+
