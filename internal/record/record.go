@@ -252,6 +252,18 @@ type Options struct {
 	Timeout time.Duration
 	// PinClock writes pinned.json and passes the pinned clock/PRNG environment to the recorder.
 	PinClock bool
+	// Count limits generated cases per function. Zero keeps every generated case (library
+	// callers); the CLI passes upstream's default 200. Cases from inputs, tests, fuzz or shadow
+	// carry a source and are never dropped by this limit.
+	Count int
+	// Module imports the original from this JS module instead of its TS source.
+	Module string
+	// ResolveFrom is the folder whose node_modules resolves the original's imports.
+	ResolveFrom string
+	// NodeArgs are extra arguments passed to node.
+	NodeArgs []string
+	// Sandbox asks for the recorder to run the original without network or repository writes.
+	Sandbox bool
 }
 
 // Summary is what `record` prints.
@@ -283,6 +295,12 @@ func Run(opts Options) (Summary, error) {
 	unitPath, err := filepath.Abs(filepath.Join(root, opts.Unit.Files[0]))
 	if err != nil {
 		return Summary{}, err
+	}
+	if opts.Module != "" {
+		unitPath, err = filepath.Abs(opts.Module)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	if _, err := os.Stat(unitPath); err != nil {
 		return Summary{}, fmt.Errorf("the unit is not where the plan says: %w", err)
@@ -942,7 +960,8 @@ func Run(opts Options) (Summary, error) {
 		cmd = exec.CommandContext(ctx, "ruby", rbWrapper, rbCovPath, unitPath, rb, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
 	default:
-		args := append(nodeflags.Args(), "--import", hooksPath, script, unitPath, staged, planPath, extra,
+		args := append(nodeflags.Args(), opts.NodeArgs...)
+		args = append(args, "--import", hooksPath, script, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
 		nodeCovDir = filepath.Join(work, "v8cov")
 		_ = os.RemoveAll(nodeCovDir)
@@ -951,6 +970,13 @@ func Run(opts Options) (Summary, error) {
 		// V8 writes one coverage file per process; reading it after the run says how much of the unit the
 		// recorded cases actually reached.
 		cmd.Env = append(os.Environ(), "NODE_V8_COVERAGE="+nodeCovDir)
+		if opts.ResolveFrom != "" {
+			resolved, err := filepath.Abs(opts.ResolveFrom)
+			if err != nil {
+				return Summary{}, err
+			}
+			cmd.Env = append(cmd.Env, "NODE_PATH="+resolved)
+		}
 	}
 	var pinCfg *pin.Pin
 	if opts.PinClock {
@@ -1073,10 +1099,60 @@ func refuseRecordedSecrets(casesPath string, previous []byte) error {
 	return harness.RefuseRecordedSecrets(casesPath, previous, harness.UnicodeEnv())
 }
 
+// limitGeneratedCases keeps the first count generated cases per function. A case with a `from`
+// source came from inputs, tests, fuzz or shadow and is kept regardless, as upstream's --count
+// only bounds generated calls. The raw lines are preserved so number spelling and member order
+// survive the rewrite; the caller recomputes the recording hashes afterwards.
+func limitGeneratedCases(path string, count int) ([]cases.Case, error) {
+	list, err := cases.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	perFn := map[string]int{}
+	kept := make([]cases.Case, 0, len(list))
+	var lines []string
+	for _, c := range list {
+		raw := c.RawLine()
+		sourced := false
+		if len(raw) > 0 {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &fields) == nil {
+				_, sourced = fields["from"]
+			}
+		}
+		if !sourced {
+			if perFn[c.Fn] >= count {
+				continue
+			}
+			perFn[c.Fn]++
+		}
+		kept = append(kept, c)
+		if len(raw) > 0 {
+			lines = append(lines, string(raw))
+		} else if encoded, err := json.Marshal(c); err == nil {
+			lines = append(lines, string(encoded))
+		}
+	}
+	body := ""
+	if len(lines) > 0 {
+		body = strings.Join(lines, "\n") + "\n"
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		return nil, err
+	}
+	return kept, nil
+}
+
 // summarise is what happens after any recorder has written cases.jsonl: the source fingerprint, the count
 // and the optional coverage run. Every language shares it, so a new recorder only has to produce the file.
 func summarise(list []cases.Case, unitPath string, opts Options, work string, throws int) (Summary, error) {
 	var err error
+	if opts.Count > 0 {
+		list, err = limitGeneratedCases(filepath.Join(opts.CrateDir, "cases.jsonl"), opts.Count)
+		if err != nil {
+			return Summary{}, err
+		}
+	}
 	unitFingerprint := ""
 	var sourceFiles []SourceFingerprint
 	if isGoUnit(opts.Unit) {

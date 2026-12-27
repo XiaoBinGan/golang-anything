@@ -80,6 +80,11 @@ type Options struct {
 	// HTTP carries the server-mode record flags. A nil value keeps the saved
 	// mode; a non-nil value may switch between CLI and server recording.
 	HTTP *HTTPRecordFlags
+	// FloatTolerance sets the numeric comparison tolerance for this and later replays; zero
+	// removes it. FloatFiles names raw-float files compared within that tolerance (PATH=f32le
+	// or PATH=f64le).
+	FloatTolerance *float64
+	FloatFiles     []string
 }
 
 // Outcome is what a record or replay produced.
@@ -131,7 +136,7 @@ func Record(opts Options) (Outcome, error) {
 	}
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
 	saveSettings := false
-	if opts.Name != "" || len(opts.Normalize) > 0 || opts.Stderr != "" || opts.ErrorBodies != "" {
+	if opts.Name != "" || len(opts.Normalize) > 0 || opts.Stderr != "" || opts.ErrorBodies != "" || opts.FloatTolerance != nil || len(opts.FloatFiles) > 0 {
 		if config == nil {
 			fresh := NewConfig(filepath.Base(repo))
 			fresh.Run = append([]string{command}, runArgs...)
@@ -157,6 +162,26 @@ func Record(opts Options) (Outcome, error) {
 				return Outcome{}, fmt.Errorf("error_bodies: %w", err)
 			}
 			config.ErrorBodies = mode
+		}
+		if opts.FloatTolerance != nil {
+			if *opts.FloatTolerance > 0 {
+				value := *opts.FloatTolerance
+				config.FloatTolerance = &value
+			} else {
+				config.FloatTolerance = nil
+			}
+		}
+		if len(opts.FloatFiles) > 0 {
+			if config.FloatFiles == nil {
+				config.FloatFiles = map[string]string{}
+			}
+			for _, spec := range opts.FloatFiles {
+				path, format, ok := strings.Cut(spec, "=")
+				if !ok || path == "" || (format != "f32le" && format != "f64le") {
+					return Outcome{}, fmt.Errorf("float_files: %q is not PATH=f32le or PATH=f64le", spec)
+				}
+				config.FloatFiles[path] = format
+			}
 		}
 		saveSettings = true
 	}

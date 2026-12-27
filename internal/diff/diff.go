@@ -36,6 +36,8 @@ type Options struct {
 	Messages bool
 	// IgnoreKnown lists every mismatch even when known-failures.txt lists it.
 	IgnoreKnown bool
+	// Functions limits comparison to these function/class names (diff --fn).
+	Functions []string
 }
 
 // Mismatch is one case whose two answers differ, with the first difference found.
@@ -89,6 +91,19 @@ func Run(opts Options) (Outcome, error) {
 	recorded, err := cases.Read(filepath.Join(opts.CrateDir, "cases.jsonl"))
 	if err != nil {
 		return Outcome{}, fmt.Errorf("no cases to compare: %w", err)
+	}
+	if len(opts.Functions) > 0 {
+		want := map[string]bool{}
+		for _, fn := range opts.Functions {
+			want[strings.TrimSpace(fn)] = true
+		}
+		selected := recorded[:0]
+		for _, c := range recorded {
+			if want[c.Fn] {
+				selected = append(selected, c)
+			}
+		}
+		recorded = selected
 	}
 	answers, err := runDriver(opts.CrateDir)
 	if err != nil {

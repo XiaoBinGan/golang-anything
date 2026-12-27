@@ -27,10 +27,12 @@ import (
 
 // Options is one bench run.
 type Options struct {
-	CrateDir string
-	Unit     string
-	MinMS    int
-	Repeat   int
+	CrateDir    string
+	Unit        string
+	MinMS       int
+	Repeat      int
+	ResolveFrom string
+	NodeArgs    []string
 }
 
 // Row is one function's timing. The JSON tags are the shape both measurement scripts write, so one
@@ -628,9 +630,17 @@ func Run(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("timing a Rust unit needs a cargo harness and this build has none yet: " +
 			"`gate` and `check` still work, `bench` and `report` cannot measure the original for .rs")
 	} else if !handled {
-		cmd = exec.Command("node", append(nodeflags.Args(),
-			"--import", hooksPath,
-			script, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))...)
+		args := append(nodeflags.Args(), opts.NodeArgs...)
+		args = append(args, "--import", hooksPath,
+			script, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
+		cmd = exec.Command("node", args...)
+		if opts.ResolveFrom != "" {
+			resolved, err := filepath.Abs(opts.ResolveFrom)
+			if err != nil {
+				return Result{}, err
+			}
+			cmd.Env = append(os.Environ(), "NODE_PATH="+resolved)
+		}
 	}
 	if cmd != nil {
 		cmd.Stderr = os.Stderr

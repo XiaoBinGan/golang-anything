@@ -212,3 +212,51 @@ func groupID(function, channel, path, kind, cause string) string {
 	}
 	return fmt.Sprintf("%08x", h>>32)
 }
+
+// MismatchesInGroup returns up to show mismatches from the group named by id (full id or the
+// short prefix the text output prints). It works over the complete mismatch list when the
+// caller keeps it, which diff does when --group is set.
+func MismatchesInGroup(out Outcome, id string, show int) ([]Mismatch, bool) {
+	var target *Group
+	for i := range out.Groups {
+		if out.Groups[i].ID == id || strings.HasPrefix(out.Groups[i].ID, id) {
+			target = &out.Groups[i]
+			break
+		}
+	}
+	if target == nil {
+		return nil, false
+	}
+	selected := make([]Mismatch, 0, show)
+	for _, mismatch := range out.Mismatch {
+		b := newGroupBuilder()
+		b.add(mismatch)
+		groups := b.finish()
+		if len(groups) == 0 || groups[0].ID != target.ID {
+			continue
+		}
+		selected = append(selected, mismatch)
+		if len(selected) >= show {
+			break
+		}
+	}
+	return selected, true
+}
+
+// Redact hides values and arguments in an outcome while keeping the locations and kinds a
+// person needs to act on. It is the Go counterpart of mismatch::redact_diff.
+func Redact(out *Outcome) {
+	if out == nil {
+		return
+	}
+	for i := range out.Mismatch {
+		m := &out.Mismatch[i]
+		m.Args = nil
+		m.Expected = "<redacted>"
+		m.Got = "<redacted>"
+	}
+	for i := range out.Groups {
+		g := &out.Groups[i]
+		g.Example = map[string]any{"fn": g.Function, "redacted": true}
+	}
+}

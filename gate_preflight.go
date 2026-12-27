@@ -90,5 +90,5 @@ func emitEarlyGateVerdict(crate string, checks []audit.GateCheck, junitOut strin
 		fmt.Print(gateChecksText(checks, false))
 	}
 	audit.Gate(crate, outcome)
-	return verdict
+	return verdictError{verdict}
 }

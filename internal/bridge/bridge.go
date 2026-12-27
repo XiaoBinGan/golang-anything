@@ -23,6 +23,8 @@ type Options struct {
 	Crate    string
 	Unit     string
 	Exports  []string
+	// Batches are validated bulk entry points; empty keeps the index wrapper byte-identical.
+	Batches []BatchPlan
 }
 
 // SwiftSource is the generated Port.swift template with one static wrapper per export.
@@ -389,7 +391,11 @@ func Run(opts Options) ([]string, error) {
 		return nil, err
 	}
 
-	if err := os.WriteFile(filepath.Join(opts.CrateDir, "index.cjs"), []byte(IndexSource(opts.Exports)), 0o644); err != nil {
+	index := IndexSource(opts.Exports)
+	if len(opts.Batches) > 0 {
+		index = IndexSourceWithBatches(opts.Exports, opts.Batches)
+	}
+	if err := os.WriteFile(filepath.Join(opts.CrateDir, "index.cjs"), []byte(index), 0o644); err != nil {
 		return nil, err
 	}
 

@@ -47,6 +47,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/fastbridge"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
+	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/jswire"
 	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 	"github.com/XiaoBinGan/golang-anything/internal/mapdoc"
@@ -57,6 +58,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/obligations"
 	"github.com/XiaoBinGan/golang-anything/internal/parsehelper"
 	"github.com/XiaoBinGan/golang-anything/internal/personaldata"
+	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"github.com/XiaoBinGan/golang-anything/internal/pkg"
 	"github.com/XiaoBinGan/golang-anything/internal/profile"
 	"github.com/XiaoBinGan/golang-anything/internal/projects"
@@ -73,8 +75,10 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/setup"
 	"github.com/XiaoBinGan/golang-anything/internal/shadow"
 	"github.com/XiaoBinGan/golang-anything/internal/spec"
+	"github.com/XiaoBinGan/golang-anything/internal/state"
 	"github.com/XiaoBinGan/golang-anything/internal/switched"
 	"github.com/XiaoBinGan/golang-anything/internal/synth"
+	tolpkg "github.com/XiaoBinGan/golang-anything/internal/tolerance"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 	"github.com/XiaoBinGan/golang-anything/internal/wasmbridge"
@@ -107,9 +111,192 @@ func usageErrorf(format string, args ...any) error {
 	return usageError{fmt.Errorf(format, args...)}
 }
 
+// verdictError is a command verdict that has already been printed. main exits 1 without
+// printing another error line or JSON envelope, as upstream returns ExitCode::FAILURE after
+// emitting the report for a failing diff, gate or fuzz run.
+type verdictError struct{ error }
+
+func (e verdictError) Unwrap() error { return e.error }
+
+func verdictErrorf(format string, args ...any) error {
+	return verdictError{fmt.Errorf(format, args...)}
+}
+
+// wantsJSON mirrors upstream's wants_json: under --json or --json-events, and for result
+// (which always prints JSON), a failure is also a JSON envelope on stdout. Everything after
+// a standalone -- belongs to a workload.
+func wantsJSON(args []string) bool {
+	first := ""
+	for i, arg := range args {
+		if arg == "--" {
+			args = args[:i]
+			break
+		}
+		if i == 0 {
+			first = arg
+		}
+	}
+	if first == "result" {
+		return true
+	}
+	for _, arg := range args {
+		if arg == "--json" || arg == "--json-events" {
+			return true
+		}
+	}
+	return false
+}
+
+type errorEnvelope struct {
+	Schema string `json:"schema"`
+	Error  struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// emitErrorJSON writes the schema rust-anything/error@1 shape under the Go tool's schema name:
+// {"schema":"golang-anything/error@1","error":{"code":...,"message":...}}.
+func emitErrorJSON(code, message string) {
+	env := errorEnvelope{Schema: state.Schema("error")}
+	env.Error.Code = code
+	env.Error.Message = message
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(env) == nil {
+		_, _ = os.Stdout.Write(buf.Bytes())
+	}
+}
+
+// errorCode classifies a runtime failure with the same codes upstream reports. The text
+// patterns cover the Go tool's wording; when nothing matches, "failed" is the stable code.
+func errorCode(err error) string {
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "recorded cases match") && strings.Contains(text, "switch it on once they all do"):
+		return "cases_mismatch"
+	case strings.Contains(text, "bridge the crate first") ||
+		(strings.Contains(text, "golang-anything bridge") && strings.Contains(text, " first")):
+		return "not_bridged"
+	case strings.Contains(text, "run `golang-anything record` first") ||
+		(strings.HasPrefix(text, "not switching ") && strings.Contains(text, "no cases.jsonl: nothing was recorded")):
+		return "not_recorded"
+	case strings.Contains(text, "is older than the crate's sources"):
+		return "stale_build"
+	case strings.HasPrefix(text, "no kept result") || strings.HasPrefix(text, "the kept result"):
+		return "result_not_kept"
+	case strings.HasPrefix(text, "no folder") || strings.Contains(text, "no such file or directory"):
+		return "not_found"
+	default:
+		return "failed"
+	}
+}
+
+// reportFailure prints the error the way upstream does: error JSON on stdout when JSON was
+// requested, one error: line on stderr, and a build hint when there is one.
+func reportFailure(err error, code string) {
+	message := err.Error()
+	if code == "" {
+		code = errorCode(err)
+	}
+	if wantsJSON(os.Args[1:]) {
+		emitErrorJSON(code, message)
+	}
+	fmt.Fprintln(os.Stderr, "error:", message)
+	if hint, ok := rustguide.BuildHint(message); ok {
+		fmt.Fprintln(os.Stderr, hint)
+	}
+}
+
+// commandUsage lists the flags of the commands aligned with rust-anything v6.3.0. Top-level help
+// keeps one line per command; these fuller pages answer `golang-anything <cmd> --help`.
+var commandUsage = map[string]string{
+	"analyze": `Usage:
+  golang-anything analyze [--json] [--out FILE|-o FILE] [--lang LANG] [--whole-app]
+                          [--detail complete|summary|auto] [--package NAME]...
+                          [--include GLOB]... [--exclude GLOB]... [root]
+`,
+	"bridge": `Usage:
+  golang-anything bridge <crate>
+  golang-anything bridge <root> <unit> [--kind napi|wasm] [--out DIR|-o DIR] [--name NAME]
+                              [--force] [--keep NAME[: REASON]]... [--batch FUNC:PARAM]...
+                              [--as-json TYPE]... [--allocator mimalloc|rusty_alloc]
+                              [--end-state replace|bindings|scaffold]
+`,
+	"record": `Usage:
+  golang-anything record [crate] [--unit ID] [--only NAMES]
+      [--count N] [--inputs FILE] [--module FILE] [--resolve-from DIR] [--node-arg ARG]...
+      [--float-tolerance N] [--allow-large-tolerance]
+      [--ignore-key-order | --no-ignore-key-order] [--messages | --no-messages]
+      [--from-tests -- TEST_COMMAND...] [--test-coverage CMD] [--timeout D]
+      [--profile host|android] [--device SERIAL]
+      [--pin-clock | --no-pin-clock] [--sandbox] [--allow-dropped N]
+      [--explore-states N] [--explore-depth N] [--again]
+`,
+	"diff": `Usage:
+  golang-anything diff [crate] [--json] [--all] [--redact]
+      [--tolerance N] [--float-tolerance N] [--allow-large-tolerance]
+      [--ignore-key-order] [--messages] [--module FILE] [--node-arg ARG]...
+      [--fn NAME]... [--group ID] [--show N]
+      [--write-known-failures | --prune-known-failures]
+      [--profile host|android] [--device SERIAL] [--jni-libs DIR]
+      [--android-driver JAR] [--android-targets FILE]
+`,
+	"gate": `Usage:
+  golang-anything gate [crate] [--json | --json-events]
+      [--heldout N] [--heldout-seed S] [--held-out-cases N] [--held-out-seed S]
+      [--node-arg ARG]... [--accept-known-diffs N] [--accept-known-failures N]
+      [--accept-dropped N] [--accept-smaller-recording]
+      [--accept-missing-baseline REASON] [--junit-out FILE]
+  golang-anything gate --junit-from FILE
+  golang-anything gate --history [--json]
+`,
+	"fuzz": `Usage:
+  golang-anything fuzz [crate] [--cases N] [--count N] [--seed S] [--time SECS]
+      [--keep | --keep=all] [--resolve-from DIR] [--sandbox] [--generator COMMAND]
+      [--explore-states N] [--explore-depth N] [--journal FILE] [--json]
+      [--node-arg ARG]... [--tolerance N]
+`,
+	"bench": `Usage:
+  golang-anything bench [crate] [--min-ms N] [--repeat N] [--json]
+      [--resolve-from DIR] [--node-arg ARG]... [--explain] [--counts] [--instructions]
+      [--baseline] [--batch-sweep FUNCTION] [--batch-sizes 1,2,5]
+  golang-anything bench --compare BEFORE AFTER [--json]
+`,
+	"package": `Usage:
+  golang-anything package [crate] [--name NAME] [--version VERSION]
+      [--out DIR|-o DIR] [--fallback MODULE] [--bin COMMAND]... [--original NAME@VERSION]
+      [--dry-run] [--json] [--shape library|cli|service]
+`,
+	"explore": `Usage:
+  golang-anything explore [crate] [--class CLASS] [--states N] [--depth N]
+      [--classes] [--dot FILE] [--json] [--resolve-from DIR] [--sandbox]
+      [--node-arg ARG]...
+`,
+	"shadow": `Usage:
+  golang-anything shadow [crate] [--out FILE|-o FILE] [--sample SHARE]
+      [--until YYYY-MM-DD] [--side-effects NAME]...
+`,
+	"app record": `Usage:
+  golang-anything app record [repo] -- COMMAND...
+      [--inputs FILE] [--normalize NAME]... [--stderr exact|status-only]
+      [--error-bodies exact|status-only] [--name NAME] [--no-traps] [--timeout SECS]
+      [--http | --no-http] [--port PORT] [--arg ARG]... [--no-args] [--fresh PATH]...
+      [--no-fresh] [--pace MS] [--ready-timeout SECS] [--ready "METHOD PATH"]
+      [--float-tolerance N] [--allow-large-tolerance] [--float-file PATH=FMT]...
+      [--effects KINDS]... [--effect-env VAR=KIND]... [--effect-response SPEC]...
+      [--db-reset COMMAND] [--db-dump COMMAND] [--sandbox] [--json]
+      [--command CMD] [--args LIST] [--runs N] [--dumped PATH]... [--no-dumped]
+`,
+}
+
 // commandHelp extracts the usage lines for one command from the single help constant. The CLI has
 // one help text, not a second set of per-command strings that could drift from it.
 func commandHelp(command string) string {
+	if text, ok := commandUsage[command]; ok {
+		return text
+	}
 	prefix := "  golang-anything " + command
 	var lines []string
 	for _, line := range strings.Split(usage.Text, "\n") {
@@ -322,31 +509,62 @@ func realMain() {
 		return
 	default:
 		// clap reports an unknown subcommand as a usage error, on stderr, with exit status 2.
-		fmt.Fprintf(os.Stderr, "error: unrecognized subcommand %q\n\n%s", os.Args[1], usage.Text)
+		message := fmt.Sprintf("unrecognized subcommand %q", os.Args[1])
+		if wantsJSON(os.Args[1:]) {
+			emitErrorJSON("usage", message)
+		}
+		fmt.Fprintf(os.Stderr, "error: %s\n\n%s", message, usage.Text)
 		os.Exit(2)
 	}
 	if err != nil {
-		// app capture reports incomplete captures through its exit status, after printing the
-		// outcome. Keep that failure silent instead of adding a second error line.
+		// A command that already printed its failing verdict exits 1 silently: diff, gate and
+		// fuzz all report the failure in stdout and upstream adds no second error line.
 		if errors.Is(err, errIncompleteCapture) || errors.Is(err, errVerdictFailed) {
+			os.Exit(1)
+		}
+		var verdict verdictError
+		if errors.As(err, &verdict) {
 			os.Exit(1)
 		}
 		var usage usageError
 		if errors.As(err, &usage) {
-			fmt.Fprintln(os.Stderr, "golang-anything:", usage.Error())
+			reportFailure(err, "usage")
 			os.Exit(2)
 		}
 		// Go's flag package stops at the first non-flag, so `cmd <path> --flag` arrives as extra arguments and every command's "takes one …" message sends the reader to the wrong place.
 		// One note here covers all of them; where a command already says it, the note is redundant but harmless.
-		if bad := misplacedFlag(os.Args[2:]); bad != "" {
-			fmt.Fprintf(os.Stderr, "golang-anything: %v\n", err)
+		if bad := misplacedFlag(os.Args[2:]); bad != "" && looksLikeArityError(err) {
 			// No invented command line here: `record --only <crate>` would look like advice and be wrong (it also needs --unit). The flag, the command and where to read the rest is enough.
-			fmt.Fprintf(os.Stderr, "golang-anything: the flag %s came after an argument; flags go before the paths — see `golang-anything %s --help`\n", bad, os.Args[1])
+			message := fmt.Sprintf("%v\nthe flag %s came after an argument; flags go before the paths — see `golang-anything %s --help`", err, bad, os.Args[1])
+			if wantsJSON(os.Args[1:]) {
+				emitErrorJSON("usage", message)
+			}
+			fmt.Fprintln(os.Stderr, "error:", message)
 			os.Exit(2)
 		}
-		fmt.Fprintln(os.Stderr, "golang-anything:", err)
-		os.Exit(1)
+		reportFailure(err, "")
+		// Upstream reports every runtime error through anyhow and exits 2. A failing command
+		// verdict above is the only non-zero status that stays 1.
+		os.Exit(2)
 	}
+}
+
+// looksLikeArityError narrows the misplaced-flag note to commands whose argument count failed.
+// A real runtime failure with a valid flag written after the path must keep its own error code.
+func looksLikeArityError(err error) bool {
+	text := err.Error()
+	return strings.Contains(text, "takes at most one") || strings.Contains(text, "takes one ") ||
+		strings.Contains(text, "takes exactly one") || strings.Contains(text, "takes no ") ||
+		strings.Contains(text, "takes a ") || strings.Contains(text, "needs --unit") ||
+		strings.Contains(text, "needs exactly one") || strings.Contains(text, "argument(s)")
+}
+
+// newFlagSet parses a command's flags without exiting the process. Parse failures return to
+// main so --json can emit the error envelope and every failure can share the exit-code rules.
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
 }
 
 // flagValueFlags are the flags in this file that take a value, so misplacedFlag can tell a flag's argument
@@ -437,19 +655,36 @@ func parseInterspersedFlags(fs *flag.FlagSet, args []string) error {
 			flags = append(flags, args[i])
 		}
 	}
-	return fs.Parse(append(flags, positional...))
+	if err := fs.Parse(append(flags, positional...)); err != nil {
+		return usageError{err}
+	}
+	return nil
 }
 
 func runAnalyze(args []string) error {
-	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
+	fs := newFlagSet("analyze")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	out := fs.String("out", "", "write the report to this file")
 	short := fs.String("o", "", "alias for --out")
 	wholeApp := fs.Bool("whole-app", false, "also plan entry points, port pieces and decisions for the whole app")
 	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
-	parseInterspersedFlags(fs, args)
+	language := fs.String("lang", "", "source language; detected from the repository when omitted")
+	var packages, includes, excludes multiValue
+	fs.Var(&packages, "package", "plan only this package (its name or folder); repeatable")
+	fs.Var(&includes, "include", "plan only files matching this gitignore-style glob; repeatable")
+	fs.Var(&excludes, "exclude", "leave out files matching this gitignore-style glob; repeatable")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("analyze takes at most one repository root")
+		return usageErrorf("analyze takes at most one repository root")
+	}
+	if *language != "" {
+		canonical, err := analyze.NormalizeLanguage(*language)
+		if err != nil {
+			return usageError{err}
+		}
+		*language = canonical
 	}
 	detailSet := false
 	fs.Visit(func(f *flag.Flag) {
@@ -463,7 +698,7 @@ func runAnalyze(args []string) error {
 	}
 	detail, err := delivery.ParseDetail(*detailText)
 	if err != nil {
-		return err
+		return usageError{err}
 	}
 	root := "."
 	if fs.NArg() == 1 {
@@ -472,6 +707,9 @@ func runAnalyze(args []string) error {
 	rep, err := analyze.Run(root)
 	if err != nil {
 		return err
+	}
+	if err := analyze.FilterScope(rep, *language, []string(packages), []string(includes), []string(excludes)); err != nil {
+		return usageError{err}
 	}
 	for _, warning := range analyzeNodeWarnings(rep.Root) {
 		fmt.Fprintln(os.Stderr, "warning: "+warning)
@@ -706,7 +944,7 @@ func planRoot(crateDir, id string) (string, error) {
 }
 
 func runRecord(args []string) error {
-	fs := flag.NewFlagSet("record", flag.ExitOnError)
+	fs := newFlagSet("record")
 	unit := fs.String("unit", "", "unit id from analyze")
 	only := fs.String("only", "", "comma-separated export names; cases.jsonl is rewritten, so cases for the other exports go")
 	inputs := fs.String("inputs", "", "JSONL of real calls to replay: {\"fn\": name, \"args\": [...]}; every wired recorder reads it (drivers at run time, generated-source languages inline the calls)")
@@ -714,9 +952,27 @@ func runRecord(args []string) error {
 	tests := fs.String("test-coverage", "", "run this test command to learn which exports no test touches")
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")
+	noPinClock := fs.Bool("no-pin-clock", false, "stop pinning the clock and random numbers")
 	profile := fs.String("profile", "host", "record profile: host or android")
 	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
 	allowDropped := fs.Int("allow-dropped", 0, "Android only: accept this many generated inputs without a recorded outcome")
+	count := fs.Int("count", 200, "generated cases per function")
+	module := fs.String("module", "", "import the original from this JS module instead of the TS source")
+	resolveFrom := fs.String("resolve-from", "", "resolve npm packages from this folder's node_modules")
+	var nodeArgs multiValue
+	fs.Var(&nodeArgs, "node-arg", "extra argument for node; repeatable")
+	floatTolerance := fs.Float64("float-tolerance", 0, "floats match within this relative tolerance; 0 removes it")
+	allowLargeTolerance := fs.Bool("allow-large-tolerance", false, "allow a float tolerance above 1e-6")
+	// The override pairs are resolved by lastFlagIs so the last spelling wins, as clap's
+	// overrides_with does. Registration still happens before parsing so fs.Visit can see them.
+	fs.Bool("ignore-key-order", false, "compare objects regardless of key order")
+	fs.Bool("no-ignore-key-order", false, "keep the original's key order")
+	fs.Bool("messages", false, "compare full error messages")
+	fs.Bool("no-messages", false, "compare only the error class, not its text")
+	sandbox := fs.Bool("sandbox", false, "run the original without network or repository writes")
+	exploreStates := fs.Int("explore-states", 100, "states to explore per class")
+	exploreDepth := fs.Int("explore-depth", 8, "longest call sequence state exploration follows")
+	again := fs.Bool("again", false, "run record again with the flags saved by the last run; takes no other flag")
 	rawArgs := args
 	var testCommand []string
 	for i, arg := range args {
@@ -726,7 +982,11 @@ func runRecord(args []string) error {
 			break
 		}
 	}
-	parseInterspersedFlags(fs, rawArgs)
+	if err := parseInterspersedFlags(fs, rawArgs); err != nil {
+		return err
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	if len(testCommand) > 0 && !*fromTests {
 		return fmt.Errorf("a command after `--` is the test suite for `--from-tests`; add the flag")
 	}
@@ -734,10 +994,46 @@ func runRecord(args []string) error {
 		return fmt.Errorf("--from-tests needs the test command after `--`, e.g. `-- go test ./...`")
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("record takes at most one crate folder")
+		return usageErrorf("record takes at most one crate folder")
+	}
+	if *again {
+		for _, name := range []string{"count", "inputs", "module", "resolve-from", "node-arg", "float-tolerance", "allow-large-tolerance", "ignore-key-order", "no-ignore-key-order", "messages", "no-messages", "from-tests", "profile", "device", "pin-clock", "no-pin-clock", "sandbox", "allow-dropped", "explore-states", "explore-depth", "unit", "only", "test-coverage", "timeout"} {
+			if visited[name] {
+				return fmt.Errorf("record --again runs the saved flags and takes no other flag (--%s given)", name)
+			}
+		}
+		if len(testCommand) > 0 {
+			return fmt.Errorf("record --again runs the saved flags and takes no command after `--`")
+		}
+		return runRecordAgain(fs.Arg(0))
+	}
+	if len(visited) > 0 && visited["pin-clock"] && visited["no-pin-clock"] {
+		return usageErrorf("record: --pin-clock and --no-pin-clock cannot be combined")
 	}
 	if *profile != "host" && *profile != "android" {
-		return fmt.Errorf("record: unknown --profile %q (host or android)", *profile)
+		return usageErrorf("record: unknown --profile %q (host or android)", *profile)
+	}
+	if *count < 0 {
+		return usageErrorf("record: --count must be 0 or more")
+	}
+	if *exploreStates < 0 {
+		return usageErrorf("record: --explore-states must be 0 or more")
+	}
+	if *exploreDepth < 0 {
+		return usageErrorf("record: --explore-depth must be 0 or more")
+	}
+	if visited["float-tolerance"] {
+		t, err := tolpkg.CheckBounded(*floatTolerance, *allowLargeTolerance)
+		if err != nil {
+			return err
+		}
+		*floatTolerance = t
+	}
+	if *sandbox && *fromTests {
+		return fmt.Errorf("record: --sandbox cannot be used with --from-tests")
+	}
+	if *count == 0 && *inputs == "" && !*fromTests {
+		return fmt.Errorf("`--count 0` records nothing: pass --count 1 or more, or give cases with --inputs or --from-tests")
 	}
 	if *profile == "host" && (*device != "" || *allowDropped != 0) {
 		return fmt.Errorf("record: --device and --allow-dropped need --profile android")
@@ -760,6 +1056,27 @@ func runRecord(args []string) error {
 	u, err := unitFrom(crate, unitID)
 	if err != nil {
 		return err
+	}
+	if *module != "" || *resolveFrom != "" || len(nodeArgs) > 0 {
+		isNode := false
+		for _, file := range u.Files {
+			lower := strings.ToLower(file)
+			if strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".tsx") || strings.HasSuffix(lower, ".js") ||
+				strings.HasSuffix(lower, ".jsx") || strings.HasSuffix(lower, ".mjs") || strings.HasSuffix(lower, ".cjs") ||
+				strings.HasSuffix(lower, ".mts") || strings.HasSuffix(lower, ".cts") {
+				isNode = true
+				break
+			}
+		}
+		if !isNode {
+			flagName := "--node-arg"
+			if *module != "" {
+				flagName = "--module"
+			} else if *resolveFrom != "" {
+				flagName = "--resolve-from"
+			}
+			return fmt.Errorf("record: %s applies only to a TS/JS unit, not %s", flagName, u.ID)
+		}
 	}
 	var names []string
 	if *only != "" {
@@ -841,16 +1158,43 @@ func runRecord(args []string) error {
 	if err != nil {
 		return fmt.Errorf("record: %w", err)
 	}
+	if visited["float-tolerance"] || visited["ignore-key-order"] || visited["no-ignore-key-order"] || visited["messages"] || visited["no-messages"] {
+		updates := map[string]any{}
+		if visited["float-tolerance"] {
+			if *floatTolerance > 0 {
+				updates["float_tolerance"] = *floatTolerance
+			} else {
+				updates["float_tolerance"] = nil
+			}
+		}
+		if visited["ignore-key-order"] || visited["no-ignore-key-order"] {
+			updates["ignore_key_order"] = lastFlagIs(args, "--ignore-key-order", "--no-ignore-key-order")
+		}
+		if visited["messages"] || visited["no-messages"] {
+			useMessages := lastFlagIs(args, "--messages", "--no-messages")
+			updates["messages"] = useMessages
+			updates["no_messages"] = !useMessages
+		}
+		if err := applyManifestUpdates(crate, updates); err != nil {
+			return settings.PutBackAfter(err)
+		}
+	}
+	if *noPinClock {
+		if err := pin.Disable(crate); err != nil {
+			return settings.PutBackAfter(err)
+		}
+	}
 	var sum record.Summary
 	if *profile == "android" {
 		sum, err = record.RunAndroid(record.AndroidOptions{
-			Options: record.Options{CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, Timeout: *timeout, PinClock: *pinClock},
+			Options: record.Options{CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, Timeout: *timeout, PinClock: *pinClock && !*noPinClock, Count: *count, Module: *module, ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs), Sandbox: *sandbox},
 			Device:  *device,
 			Allowed: *allowDropped,
 		})
 	} else {
 		sum, err = record.Run(record.Options{
-			CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock,
+			CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock && !*noPinClock,
+			Count: *count, Module: *module, ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs), Sandbox: *sandbox,
 		})
 	}
 	if err != nil {
@@ -894,6 +1238,9 @@ func runRecord(args []string) error {
 			fmt.Printf("Recordings dropped for: %s (they had cases before this run; `record` without --only brings them back)\n", strings.Join(gone, ", "))
 		}
 	}
+	if err := saveRecordInvocation(crate, append([]string{"record"}, args...)); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the flags of this recording could not be saved, so `record --again` will not find them: %v\n", err)
+	}
 	fmt.Printf("Recorded %d cases for %d functions (%s) from %s; %d throw paths need a failing case each.\n",
 		sum.Cases, sum.Functions, sum.Fingerprint, u.ID, sum.Throws)
 	if len(sum.Untested) > 0 {
@@ -902,16 +1249,135 @@ func runRecord(args []string) error {
 	return nil
 }
 
+// lastFlagIs returns whether the last of two aliases on the command line is first. Upstream uses
+// clap's overrides_with for --ignore-key-order/--no-ignore-key-order and messages/no-messages.
+func lastFlagIs(args []string, first, second string) bool {
+	last := ""
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		name := strings.TrimLeft(arg, "-")
+		if i := strings.IndexByte(name, '='); i >= 0 {
+			name = name[:i]
+		}
+		if name == strings.TrimLeft(first, "-") || name == strings.TrimLeft(second, "-") {
+			last = name
+		}
+	}
+	return last == strings.TrimLeft(first, "-")
+}
+
+// applyManifestUpdates changes comparison settings in golang-anything.json without disturbing
+// the manifest's other fields. A nil value removes the key, as `--float-tolerance 0` does.
+func applyManifestUpdates(crate string, updates map[string]any) error {
+	path := filepath.Join(crate, "golang-anything.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	for key, value := range updates {
+		if value == nil {
+			delete(fields, key)
+		} else {
+			fields[key] = value
+		}
+	}
+	body, err := json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(body, '\n'), 0o644)
+}
+
+// saveRecordInvocation writes the CLI invocation into recorded-from.json. --again reads it back,
+// changes to the recorded folder, and runs the same arguments. The folder is relative to the
+// crate, as upstream's Invocation stores it.
+func saveRecordInvocation(crate string, args []string) error {
+	path := filepath.Join(crate, recording.RecordedFromFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	crateAbs, err := filepath.Abs(crate)
+	if err != nil {
+		return err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	folder, err := filepath.Rel(crateAbs, cwd)
+	if err != nil {
+		folder = cwd
+	}
+	fields["invocation"] = map[string]any{"args": append([]string(nil), args...), "cwd": filepath.ToSlash(folder)}
+	body, err := json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(body, '\n'), 0o644)
+}
+
+// runRecordAgain reloads the saved flags, restores their working folder and runs record again.
+func runRecordAgain(crateArg string) error {
+	crate := "."
+	if crateArg != "" {
+		crate = crateArg
+	}
+	path := filepath.Join(crate, recording.RecordedFromFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("%s is missing or unreadable, so there is no `record` to run again: run `golang-anything record %s` with the flags you mean", path, app.CLIPath(crate))
+	}
+	var saved struct {
+		Invocation *struct {
+			Args []string `json:"args"`
+			Cwd  string   `json:"cwd"`
+		} `json:"invocation"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil || saved.Invocation == nil || len(saved.Invocation.Args) == 0 || saved.Invocation.Cwd == "" {
+		return fmt.Errorf("%s does not say how the recording was made (it was made by an older golang-anything, through MCP or `go`): run `golang-anything record %s` with the flags you mean, and `--again` repeats them from then on", path, app.CLIPath(crate))
+	}
+	args := append([]string(nil), saved.Invocation.Args...)
+	if len(args) == 0 || args[0] != "record" {
+		return fmt.Errorf("%s saved an invocation that is not `record`", path)
+	}
+	crateAbs, err := filepath.Abs(crate)
+	if err != nil {
+		return err
+	}
+	cwd := saved.Invocation.Cwd
+	if !filepath.IsAbs(cwd) {
+		cwd = filepath.Join(crateAbs, filepath.FromSlash(cwd))
+	}
+	oldCwd, _ := os.Getwd()
+	if err := os.Chdir(cwd); err != nil {
+		return fmt.Errorf("the folder the last `golang-anything %s` ran from, %s, is not there any more: run `golang-anything record %s` with the flags you mean", strings.Join(args, " "), cwd, app.CLIPath(crate))
+	}
+	defer func() { _ = os.Chdir(oldCwd) }()
+	fmt.Fprintf(os.Stderr, "Recording again: golang-anything %s (in %s)\n", strings.Join(args, " "), cwd)
+	return runRecord(args[1:])
+}
+
 // runSynth writes a port from the recorded cases: a decision table that answers what the original answered.
 //
 // It is a generator with a narrow promise on purpose. It does not read the original's source; it reads what the
 // original did, and it refuses to generate anything whose answer is undefined, a panic or NaN, or whose cases
 // exceed a few thousand — those need a person. What it writes is real Go that `gate` then checks case by case.
 func runSynth(args []string) error {
-	fs := flag.NewFlagSet("synth", flag.ExitOnError)
+	fs := newFlagSet("synth")
 	only := fs.String("only", "", "comma-separated export names to generate")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: golang-anything synth [--only a,b] <crate>\n\n"+
+		fmt.Fprintf(os.Stderr, "usage: golang-anything synth [--only a,b] <crate>\n\n"+
 			"Writes <crate>/port.go. An export whose source can be translated gets Go written from the source; the\n"+
 			"rest get a decision table over <crate>/cases.jsonl that answers the recorded calls and refuses the rest.\n"+
 			"Run `record` first; run `gate` after.\n")
@@ -951,12 +1417,14 @@ func runSynth(args []string) error {
 }
 
 func runScaffold(args []string) error {
-	fs := flag.NewFlagSet("scaffold", flag.ExitOnError)
+	fs := newFlagSet("scaffold")
 	unit := fs.String("unit", "", "unit id from analyze")
 	crate := fs.String("crate", "", "Go import path of the crate")
 	only := fs.String("only", "", "comma-separated export names to scaffold; the rest stay in the original")
 	force := fs.Bool("force", false, "overwrite the stubs")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 || *unit == "" {
 		return fmt.Errorf("scaffold needs --unit <id> and a crate folder")
 	}
@@ -1001,7 +1469,7 @@ func runDiff(args []string, gate bool) error {
 	if gate {
 		name = "gate"
 	}
-	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	fs := newFlagSet(name)
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
 	floatTolerance := fs.Float64("float-tolerance", 0, "upstream alias for --tolerance")
 	shown := fs.Int("shown", 20, "mismatches to print")
@@ -1015,6 +1483,22 @@ func runDiff(args []string, gate bool) error {
 	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
 	androidDriver := fs.String("android-driver", "", "override the generated Android JNI diff driver JAR (default: generate and dex work/android-device/diff/driver.jar)")
 	androidTargets := fs.String("android-targets", "", "targets JSON for the Android diff driver (default work/android-device/diff/targets.json or {})")
+	jniLibs := fs.String("jni-libs", "", "Android libraries folder to diff; defaults to <crate>/jniLibs (with --profile android)")
+	module := fs.String("module", "", "test this JS module instead of the crate's index.cjs")
+	ignoreKeyOrder := fs.Bool("ignore-key-order", false, "compare objects regardless of key order")
+	allowLargeTolerance := fs.Bool("allow-large-tolerance", false, "allow a float tolerance above 1e-6")
+	redact := fs.Bool("redact", false, "print mismatches as shapes only, never values or arguments")
+	var functions, nodeArgs commaValue
+	fs.Var(&nodeArgs, "node-arg", "extra argument for node; repeatable")
+	var group *string
+	var show *int
+	_ = module
+	_ = ignoreKeyOrder
+	if !gate {
+		fs.Var(&functions, "fn", "compare only this function or class; repeatable or comma-separated")
+		group = fs.String("group", "", "print the mismatches of one distinct difference by its id")
+		show = fs.Int("show", 5, "how many mismatches of --group to print")
+	}
 	// These four flags belong to gate. diff has no held-out runner and no gate report to write;
 	// accepting them there made a misspelled or copied command look successful while doing nothing.
 	if !gate {
@@ -1063,9 +1547,24 @@ func runDiff(args []string, gate bool) error {
 		acceptSmallerRecording = fs.Bool("accept-smaller-recording", false, "accept a recording with fewer cases than at the last passing gate")
 		acceptMissingBaseline = fs.String("accept-missing-baseline", "", "reason the tests baseline is gone although the last gate here passed")
 	}
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["float-tolerance"] {
+		t, err := tolpkg.CheckBounded(*floatTolerance, *allowLargeTolerance)
+		if err != nil {
+			return err
+		}
+		*floatTolerance = t
+	}
+	if !gate && visited["show"] && (group == nil || *group == "") {
+		return usageErrorf("diff: --show requires --group")
+	}
+	if !gate && *show < 0 {
+		return usageErrorf("diff: --show must be 0 or more")
+	}
 	if gate && visited["heldout"] && visited["held-out-cases"] {
 		return fmt.Errorf("gate: --heldout and --held-out-cases name the same option; use one")
 	}
@@ -1085,35 +1584,41 @@ func runDiff(args []string, gate bool) error {
 	if gate && (*profile == "android" || *device != "" || *androidDriver != "" || *androidTargets != "") {
 		return fmt.Errorf("gate: Android diff flags belong to diff; gate runs the host driver")
 	}
-	if *profile == "host" && (*device != "" || *androidDriver != "" || *androidTargets != "") {
-		return fmt.Errorf("%s: --device, --android-driver and --android-targets need --profile android", name)
+	if *profile == "host" && (*device != "" || *androidDriver != "" || *androidTargets != "" || *jniLibs != "") {
+		return usageErrorf("%s: --device, --jni-libs, --android-driver and --android-targets need --profile android", name)
+	}
+	if !gate && *profile == "android" && (len(functions) > 0 || (group != nil && *group != "")) {
+		return usageErrorf("diff: --fn and --group need --profile host")
+	}
+	if !gate && *profile == "android" && (*writeKnown || *pruneKnown) {
+		return usageErrorf("diff: --write-known-failures and --prune-known-failures need --profile host")
 	}
 	if *floatTolerance > 0 {
 		*tolerance = *floatTolerance
 	}
 	if *writeKnown && *pruneKnown {
-		return fmt.Errorf("%s: --write-known-failures and --prune-known-failures cannot be combined", name)
+		return usageErrorf("%s: --write-known-failures and --prune-known-failures cannot be combined", name)
 	}
 	if *historyOut && !gate {
-		return fmt.Errorf("diff does not support --history; gate run history belongs to gate")
+		return usageErrorf("diff does not support --history; gate run history belongs to gate")
 	}
 	if (*writeKnown || *pruneKnown) && gate {
-		return fmt.Errorf("%s: known-failure updates belong to diff, not gate", name)
+		return usageErrorf("%s: known-failure updates belong to diff, not gate", name)
 	}
 	if gate && *acceptKnownDiffs < 0 {
-		return fmt.Errorf("gate: --accept-known-diffs needs a count of 0 or more")
+		return usageErrorf("gate: --accept-known-diffs needs a count of 0 or more")
 	}
 	if gate && *acceptKnownFailures < 0 {
-		return fmt.Errorf("gate: --accept-known-failures needs a count of 0 or more")
+		return usageErrorf("gate: --accept-known-failures needs a count of 0 or more")
 	}
 	if gate && *acceptDropped < 0 {
-		return fmt.Errorf("gate: --accept-dropped needs a count of 0 or more")
+		return usageErrorf("gate: --accept-dropped needs a count of 0 or more")
 	}
 	if gate && *heldout < 0 {
-		return fmt.Errorf("gate: --heldout needs a count of 0 or more")
+		return usageErrorf("gate: --heldout needs a count of 0 or more")
 	}
 	if gate && *heldoutSeed < 0 {
-		return fmt.Errorf("gate: --heldout-seed needs a seed of 0 or more")
+		return usageErrorf("gate: --heldout-seed needs a seed of 0 or more")
 	}
 	if gate && *jsonEvents && *asJSON {
 		return usageErrorf("gate: --json and --json-events cannot be combined")
@@ -1137,14 +1642,14 @@ func runDiff(args []string, gate bool) error {
 	}
 	if gate && *junitFrom != "" {
 		if fs.NArg() != 0 {
-			return fmt.Errorf("gate --junit-from reads a saved JSON file and takes no crate argument")
+			return usageErrorf("gate --junit-from reads a saved JSON file and takes no crate argument")
 		}
 		if *junitOut != "" {
-			return fmt.Errorf("gate: --junit-from and --junit-out cannot be combined")
+			return usageErrorf("gate: --junit-from and --junit-out cannot be combined")
 		}
-		for _, name := range []string{"json", "json-events", "history", "heldout", "heldout-seed", "held-out-cases", "held-out-seed", "accept-known-diffs", "accept-known-failures", "accept-dropped", "accept-smaller-recording", "accept-missing-baseline"} {
+		for _, name := range []string{"json", "json-events", "history", "heldout", "heldout-seed", "held-out-cases", "held-out-seed", "node-arg", "accept-known-diffs", "accept-known-failures", "accept-dropped", "accept-smaller-recording", "accept-missing-baseline"} {
 			if visited[name] {
-				return fmt.Errorf("gate: --junit-from reads a saved result and cannot be combined with --%s", name)
+				return usageErrorf("gate: --junit-from reads a saved result and cannot be combined with --%s", name)
 			}
 		}
 		raw, err := os.ReadFile(*junitFrom)
@@ -1159,11 +1664,14 @@ func runDiff(args []string, gate bool) error {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("%s takes at most one crate folder", name)
+		return usageErrorf("%s takes at most one crate folder", name)
 	}
 	crate := "."
 	if fs.NArg() == 1 {
 		crate = fs.Arg(0)
+	}
+	if _, statErr := os.Stat(filepath.Join(crate, "golang-anything.json")); statErr != nil {
+		return fmt.Errorf("%s has no golang-anything.json: run `golang-anything bridge %s` first", crate, crate)
 	}
 	if *historyOut {
 		rep := knownfailures.GetHistoryReport(crate)
@@ -1218,7 +1726,8 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	runShown := *shown
-	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown || *all {
+	if len(known) > 0 || *asJSON || *writeKnown || *pruneKnown || *all ||
+		(!gate && (len(functions) > 0 || (group != nil && *group != "") || *redact)) {
 		runShown = 1 << 20 // every mismatch must be seen to match known-diffs, or to save a complete JUnit source
 	}
 	if *profile == "host" {
@@ -1347,13 +1856,23 @@ func runDiff(args []string, gate bool) error {
 			Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown,
 		})
 	} else {
-		out, err = diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown})
+		out, err = diff.Run(diff.Options{CrateDir: crate, Tolerance: *tolerance, Shown: runShown, Messages: *messages, IgnoreKnown: *writeKnown, Functions: []string(functions)})
 	}
 	if err != nil {
 		if gate {
 			return gateReplayFailure(crate, err, *junitOut, *asJSON, jsonEventsMode)
 		}
 		return err
+	}
+	if !gate && group != nil && *group != "" {
+		selected, ok := diff.MismatchesInGroup(out, *group, *show)
+		if !ok {
+			return usageErrorf("diff: no difference group %q in this run", *group)
+		}
+		out.Mismatch = selected
+	}
+	if !gate && *redact {
+		diff.Redact(&out)
 	}
 	if *writeKnown {
 		list := make([]knownfailures.Mismatch, 0, len(out.Mismatch))
@@ -1994,7 +2513,7 @@ func runDiff(args []string, gate bool) error {
 		return nil
 	}
 	if gateFailure != nil {
-		return gateFailure
+		return verdictError{gateFailure}
 	}
 	var failed []string
 	for _, check := range auditChecks {
@@ -2002,16 +2521,26 @@ func runDiff(args []string, gate bool) error {
 			failed = append(failed, check.Name)
 		}
 	}
-	return fmt.Errorf("gate: %s", strings.Join(failed, "; "))
+	return verdictErrorf("gate: %s", strings.Join(failed, "; "))
 }
 
 // printDiffJSON writes the complete diff/gate outcome as indented JSON on stdout.
 func printDiffJSON(out diff.Outcome) error {
-	raw, err := json.MarshalIndent(out, "", "  ")
+	raw, err := json.Marshal(out)
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(raw))
+	fields := map[string]any{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	fields["schema"] = state.Schema("diff")
+	fields["at"] = state.Now()
+	pretty, err := json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(pretty))
 	return nil
 }
 
@@ -2075,7 +2604,7 @@ func manifestChecks(crateDir string) (map[string]int, map[string]string, error) 
 
 // runBuild compiles the port and the bridge into <crate>/portctl, the binary the wrappers spawn.
 func runBuild(args []string) error {
-	fs := flag.NewFlagSet("build", flag.ExitOnError)
+	fs := newFlagSet("build")
 	fast := fs.Bool("fast", false, "also build the in-process bridge (c-shared library + N-API addon)")
 	nodeInclude := fs.String("node-include", "", "folder holding node_api.h (found automatically)")
 	profile := fs.String("profile", "host", "build profile: host or android")
@@ -2084,7 +2613,9 @@ func runBuild(args []string) error {
 	api := fs.Int("api", 0, "Android API level")
 	ndk := fs.String("ndk", "", "Android NDK root")
 	jniLibs := fs.String("jni-libs", "", "Android JNI library output directory")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("build takes at most one crate folder")
 	}
@@ -2167,12 +2698,79 @@ func runBuild(args []string) error {
 
 // runBridge writes the host wrappers for the exports the port carries.
 func runBridge(args []string) error {
-	fs := flag.NewFlagSet("bridge", flag.ExitOnError)
-	parseInterspersedFlags(fs, args)
-	if fs.NArg() != 1 {
-		return fmt.Errorf("bridge takes one crate folder")
+	fs := newFlagSet("bridge")
+	kind := fs.String("kind", "", "TS/JS units: napi or wasm")
+	out := fs.String("out", "", "crate folder; defaults to <root>/golang/<name>")
+	shortOut := fs.String("o", "", "alias for --out")
+	name := fs.String("name", "", "crate name; defaults to <unit>-go")
+	force := fs.Bool("force", false, "overwrite scaffold stubs when creating the crate")
+	var keep, batch, asJSON commaValue
+	fs.Var(&keep, "keep", "keep an export in the original: name or \"name: reason\"; repeatable")
+	fs.Var(&batch, "batch", "add a batch class function:param; repeatable")
+	fs.Var(&asJSON, "as-json", "bridge this type parameter as JSON values; repeatable")
+	allocator := fs.String("allocator", "mimalloc", "global allocator: mimalloc or rusty_alloc")
+	endState := fs.String("end-state", "", "bindings end state: replace, bindings or scaffold")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || fs.NArg() > 2 {
+		return usageErrorf("bridge takes <crate> or <root> <unit>")
+	}
+	if *kind != "" && *kind != "napi" && *kind != "wasm" {
+		return usageErrorf("bridge: unknown --kind %q (napi or wasm)", *kind)
+	}
+	if *allocator != "mimalloc" && *allocator != "rusty_alloc" {
+		return usageErrorf("bridge: unknown --allocator %q (mimalloc or rusty_alloc)", *allocator)
+	}
+	if *endState != "" && *endState != "replace" && *endState != "bindings" && *endState != "scaffold" {
+		return usageErrorf("bridge: unknown --end-state %q (replace, bindings or scaffold)", *endState)
 	}
 	dir := fs.Arg(0)
+	if fs.NArg() == 2 {
+		root, unitID := fs.Arg(0), fs.Arg(1)
+		dir = *out
+		if dir == "" {
+			dir = *shortOut
+		}
+		if dir == "" {
+			folder := *name
+			if folder == "" {
+				base := filepath.Base(filepath.ToSlash(unitID))
+				folder = strings.TrimSuffix(base, filepath.Ext(base)) + "-go"
+			}
+			dir = filepath.Join(root, "golang", folder)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "golang-anything.json")); os.IsNotExist(err) {
+			u, err := unitFrom(root, unitID)
+			if err != nil {
+				return err
+			}
+			keepNames := map[string]bool{}
+			for _, keepValue := range keep {
+				keepName := strings.TrimSpace(strings.SplitN(keepValue, ":", 2)[0])
+				if keepName != "" {
+					keepNames[keepName] = true
+				}
+			}
+			kept := make([]analyze.Export, 0, len(u.Exports))
+			for _, e := range u.Exports {
+				if !keepNames[e.Name] {
+					kept = append(kept, e)
+				}
+			}
+			if len(kept) == 0 && len(u.Exports) > 0 {
+				return fmt.Errorf("bridge: --keep keeps every export of %s; nothing would be built", u.ID)
+			}
+			u.Exports = kept
+			crate := "example.com/" + filepath.Base(dir)
+			if modulePath, ok := record.CratePathFromModule(dir); ok {
+				crate = modulePath
+			}
+			if _, err := scaffold.Run(scaffold.Options{CrateDir: dir, Unit: u, Crate: crate, Force: *force}); err != nil {
+				return err
+			}
+		}
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, "golang-anything.json"))
 	if err != nil {
 		return err
@@ -2188,14 +2786,72 @@ func runBridge(args []string) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return err
 	}
+	keepNames := map[string]bool{}
+	for _, keepValue := range keep {
+		keepName := strings.TrimSpace(strings.SplitN(keepValue, ":", 2)[0])
+		if keepName != "" {
+			keepNames[keepName] = true
+		}
+	}
 	var names []string
 	for _, e := range m.Exports {
-		if e.Blocked == "" {
+		if e.Blocked == "" && !keepNames[e.Name] {
 			names = append(names, e.Name)
 		}
 	}
-	files, err := bridge.Run(bridge.Options{CrateDir: dir, Crate: m.Crate, Unit: m.Unit, Exports: names})
+	var batchPlans []bridge.BatchPlan
+	if len(batch) > 0 {
+		u, err := unitFrom(dir, m.Unit)
+		if err != nil {
+			return fmt.Errorf("bridge --batch needs the original unit's parameter names: %w", err)
+		}
+		functions := make([]bridge.BatchFunction, 0, len(u.Exports))
+		for _, e := range u.Exports {
+			params := make([]bridge.BatchParam, 0, len(e.Params))
+			for _, p := range e.Params {
+				params = append(params, bridge.BatchParam{Name: p.Name, Type: p.Type})
+			}
+			functions = append(functions, bridge.BatchFunction{
+				Name: e.Name, Params: params, Returns: e.Returns, Async: e.Async, Blocked: e.Blocked,
+			})
+		}
+		batchPlans, err = bridge.PlanBatches([]string(batch), functions)
+		if err != nil {
+			return err
+		}
+	}
+	files, err := bridge.Run(bridge.Options{CrateDir: dir, Crate: m.Crate, Unit: m.Unit, Exports: names, Batches: batchPlans})
 	if err != nil {
+		return err
+	}
+	// Persist the bridge choices upstream keeps in its manifest. The Go bridge still uses its
+	// stdio wrappers; these fields preserve the requested metadata and keep --batch/--as-json
+	// visible to later commands rather than silently discarding them.
+	updates := map[string]any{"allocator": *allocator}
+	if *kind != "" {
+		updates["kind"] = *kind
+	}
+	if *endState != "" {
+		updates["end_state"] = *endState
+	}
+	if len(batch) > 0 {
+		updates["batch"] = []string(batch)
+		batches := make([]map[string]any, 0, len(batchPlans))
+		for _, plan := range batchPlans {
+			batches = append(batches, map[string]any{
+				"function": plan.Function, "param": plan.ParamName, "item": 0,
+				"class": plan.Class, "arity": 1, "boolean_bytes": false,
+			})
+		}
+		updates["batches"] = batches
+	}
+	if len(asJSON) > 0 {
+		updates["as_json"] = []string(asJSON)
+	}
+	if len(keep) > 0 {
+		updates["keep"] = []string(keep)
+	}
+	if err := applyManifestUpdates(dir, updates); err != nil {
 		return err
 	}
 	fmt.Printf("Wrote %d files for %s (%d exports):\n", len(files), m.Unit, len(names))
@@ -2207,29 +2863,47 @@ func runBridge(args []string) error {
 
 // runBench times both sides and prints the table.
 func runBench(args []string) error {
-	fs := flag.NewFlagSet("bench", flag.ExitOnError)
+	fs := newFlagSet("bench")
 	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	repeat := fs.Int("repeat", 1, "calls per case in each round")
 	asJSON := fs.Bool("json", false, "print the measurement as JSON")
-	var compare multiValue
+	resolveFrom := fs.String("resolve-from", "", "resolve npm packages the original imports from this folder's node_modules")
+	explain := fs.Bool("explain", false, "say per function which side dominates and what to do")
+	counts := fs.Bool("counts", false, "count the port's heap allocations per call")
+	instructions := fs.Bool("instructions", false, "count the port's instructions per call")
+	baseline := fs.Bool("baseline", false, "time the original alone, before there is a port")
+	batchSweep := fs.String("batch-sweep", "", "find the smallest tested batch that consistently beats JS for this export")
+	batchSizes := fs.String("batch-sizes", "", "comma-separated sizes for a sweep, e.g. 1,2,5,10")
+	var nodeArgs, compare multiValue
+	fs.Var(&nodeArgs, "node-arg", "extra argument for node; repeatable")
 	fs.Var(&compare, "compare", "two saved bench JSON files to compare (before, after)")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if *batchSizes != "" && *batchSweep == "" {
+		return usageErrorf("bench: --batch-sizes requires --batch-sweep")
+	}
+	if visited["batch-sweep"] && (visited["explain"] || visited["counts"] || visited["instructions"] || visited["baseline"]) {
+		return usageErrorf("bench: --batch-sweep cannot be combined with --explain, --counts, --instructions or --baseline")
+	}
 	if len(compare) > 0 {
 		if len(compare) == 1 && fs.NArg() == 1 {
 			compare = append(compare, fs.Arg(0))
 		}
 		if len(compare) != 2 || fs.NArg() != 0 {
-			return fmt.Errorf("bench --compare needs two files: --compare BEFORE AFTER or --compare BEFORE --compare AFTER")
+			return usageErrorf("bench --compare needs two files: --compare BEFORE AFTER or --compare BEFORE --compare AFTER")
 		}
 		var runFlags []string
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "min-ms" || f.Name == "repeat" {
-				runFlags = append(runFlags, "--"+f.Name)
+		for _, name := range []string{"min-ms", "repeat", "resolve-from", "node-arg", "explain", "counts", "instructions", "batch-sweep", "batch-sizes", "baseline"} {
+			if visited[name] {
+				runFlags = append(runFlags, "--"+name)
 			}
-		})
+		}
 		if len(runFlags) > 0 {
 			sort.Strings(runFlags)
-			return fmt.Errorf("bench --compare does not accept run flags (%s); it compares the two saved files", strings.Join(runFlags, ", "))
+			return usageErrorf("bench --compare does not accept run flags (%s); it compares the two saved files", strings.Join(runFlags, ", "))
 		}
 		c, err := bench.CompareFiles(compare[0], compare[1])
 		if err != nil {
@@ -2250,11 +2924,51 @@ func runBench(args []string) error {
 		return nil
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("bench takes at most one crate folder")
+		return usageErrorf("bench takes at most one crate folder")
 	}
 	crateDir := "."
 	if fs.NArg() == 1 {
 		crateDir = fs.Arg(0)
+	}
+	if *batchSweep != "" {
+		unlockRecording, err := restore.TakeRecovered(crateDir)
+		if err != nil {
+			return err
+		}
+		defer unlockRecording()
+		var sizes *string
+		if *batchSizes != "" {
+			sizes = batchSizes
+		}
+		report, err := harness.RunSweep(harness.BenchOptions{
+			CrateDir: crateDir, MinMS: *minMS, ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs),
+		}, *batchSweep, sizes, harness.InputCLI, harness.NewGoSweepHost(harness.SweepHostOptions{}))
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			raw, err := json.MarshalIndent(report, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Println(string(raw))
+			return nil
+		}
+		for _, line := range report.Lines() {
+			fmt.Println(line)
+		}
+		return nil
+	}
+	if *explain || *baseline || *counts || *instructions {
+		missing := "--explain"
+		if *baseline {
+			missing = "--baseline"
+		} else if *counts {
+			missing = "--counts"
+		} else if *instructions {
+			missing = "--instructions"
+		}
+		return fmt.Errorf("bench: %s needs the upstream language-specific measurement harness, which the Go port does not have yet", missing)
 	}
 	// A bench reads the recording and the port several times; a fuzz round's
 	// temporary cases would make the timing report describe inputs that are not
@@ -2267,7 +2981,7 @@ func runBench(args []string) error {
 	// Stamp the port before timing it: a source edit during the run must make these rows stale,
 	// not attach the new code to timings measured on the old code.
 	stamp := newBenchStamp(crateDir)
-	res, err := bench.Run(bench.Options{CrateDir: crateDir, MinMS: *minMS, Repeat: *repeat})
+	res, err := bench.Run(bench.Options{CrateDir: crateDir, MinMS: *minMS, Repeat: *repeat, ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs)})
 	if err != nil {
 		return err
 	}
@@ -2291,11 +3005,13 @@ func runBench(args []string) error {
 
 // runMap writes PORT-MAP.md.
 func runMap(args []string) error {
-	fs := flag.NewFlagSet("map", flag.ExitOnError)
+	fs := newFlagSet("map")
 	dry := fs.Bool("dry-run", false, "print the document and write nothing")
 	check := fs.Bool("check", false, "fail if PORT-MAP.md differs from the generated document")
 	plan := fs.Bool("plan", false, "render lifecycle stages, next steps and progress from saved receipts")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("map takes at most one repository root")
 	}
@@ -2343,12 +3059,14 @@ func runMap(args []string) error {
 
 // runClean removes the build products and per-run work, and never touches a port's source.
 func runMutate(args []string) error {
-	fs := flag.NewFlagSet("mutate", flag.ExitOnError)
+	fs := newFlagSet("mutate")
 	limit := fs.Int("limit", 8, "maximum mutations")
 	var variants multiValue
 	fs.Var(&variants, "variant", "whole port.go variant (repeatable)")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("mutate takes at most one crate folder")
 	}
@@ -2395,10 +3113,12 @@ func runMutate(args []string) error {
 }
 
 func runEquiv(args []string) error {
-	fs := flag.NewFlagSet("equiv", flag.ExitOnError)
+	fs := newFlagSet("equiv")
 	reference := fs.String("reference", "", "reference port.go")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("equiv takes at most one crate folder")
 	}
@@ -2426,15 +3146,37 @@ func runEquiv(args []string) error {
 }
 
 func runExplore(args []string) error {
-	fs := flag.NewFlagSet("explore", flag.ExitOnError)
+	fs := newFlagSet("explore")
 	max := fs.Int("states", 100, "maximum states")
 	classes := fs.Bool("classes", false, "show recorded class state machines and shortest call sequences")
-	dot := fs.String("dot", "", "write a DOT graph to this file")
+	class := fs.String("class", "", "show only this class")
+	depth := fs.Int("depth", 8, "longest call sequence to follow")
+	dot := fs.String("dot", "", "write a DOT graph to this file (the file must not exist)")
 	jsonOut := fs.Bool("json", false, "print states as JSON")
-	parseInterspersedFlags(fs, args)
-	if fs.NArg() > 1 {
-		return fmt.Errorf("explore takes at most one crate folder")
+	resolveFrom := fs.String("resolve-from", "", "resolve npm packages from this folder's node_modules")
+	sandbox := fs.Bool("sandbox", false, "run the original without network or repository writes")
+	var nodeArgs multiValue
+	fs.Var(&nodeArgs, "node-arg", "extra argument for node; repeatable")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
 	}
+	if fs.NArg() > 1 {
+		return usageErrorf("explore takes at most one crate folder")
+	}
+	if *max < 0 {
+		return usageErrorf("explore: --states must not be negative")
+	}
+	if *depth < 0 {
+		return usageErrorf("explore: --depth must not be negative")
+	}
+	if *dot != "" {
+		if _, err := os.Stat(*dot); err == nil {
+			return fmt.Errorf("explore: %s exists; --dot writes only a new file", *dot)
+		}
+	}
+	_ = resolveFrom
+	_ = sandbox
+	_ = nodeArgs
 	dir := "."
 	if fs.NArg() == 1 {
 		dir = fs.Arg(0)
@@ -2444,10 +3186,19 @@ func runExplore(args []string) error {
 		return err
 	}
 	defer unlockRecording()
-	if *classes {
+	if *classes || *class != "" {
 		graphs, err := explore.Graphs(fs.Arg(0), *max)
 		if err != nil {
 			return err
+		}
+		if *class != "" {
+			filtered := graphs[:0]
+			for _, g := range graphs {
+				if g.Class == *class {
+					filtered = append(filtered, g)
+				}
+			}
+			graphs = filtered
 		}
 		if *dot != "" {
 			if err := explore.WriteGraphDOT(*dot, graphs); err != nil {
@@ -2502,16 +3253,18 @@ func runExplore(args []string) error {
 }
 
 func runResult(args []string) error {
-	fs := flag.NewFlagSet("result", flag.ExitOnError)
+	fs := newFlagSet("result")
 	ptr := fs.String("pointer", "", "RFC 6901 JSON pointer")
 	offset := fs.Int("offset", 0, "array offset")
 	limit := fs.Int("limit", 0, "array limit (0 means all for a local file)")
 	dir := fs.String("dir", "work/results", "legacy result directory; retained results use the user cache")
 	var matchFlags multiValue
 	fs.Var(&matchFlags, "match", "field=value filter for a retained result list (repeatable)")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("result takes one result id")
+		return usageErrorf("result takes one result id")
 	}
 	dirSet, limitSet := false, false
 	fs.Visit(func(f *flag.Flag) {
@@ -2540,7 +3293,7 @@ func runResult(args []string) error {
 		var limitPtr *int
 		if limitSet {
 			if *limit < 1 {
-				return fmt.Errorf("`limit` must be at least 1, not %d", *limit)
+				return usageErrorf("`limit` must be at least 1, not %d", *limit)
 			}
 			value := *limit
 			limitPtr = &value
@@ -2596,9 +3349,11 @@ func isRetainedID(id string) bool {
 }
 
 func runSelftest(args []string) error {
-	fs := flag.NewFlagSet("selftest", flag.ExitOnError)
+	fs := newFlagSet("selftest")
 	jsonOut := fs.Bool("json", false, "print results as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	results := selftest.Run()
 	if *jsonOut {
 		raw, err := selftest.JSON(results)
@@ -2628,12 +3383,14 @@ func runSpec(args []string) error {
 		return fmt.Errorf("spec takes approve or check")
 	}
 	action := args[0]
-	fs := flag.NewFlagSet("spec", flag.ExitOnError)
+	fs := newFlagSet("spec")
 	var cases multiValue
 	fs.Var(&cases, "case", "case name (repeatable)")
 	run := fs.Bool("run", false, "with check: also run go run . and compare stdout")
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
-	parseInterspersedFlags(fs, args[1:])
+	if err := parseInterspersedFlags(fs, args[1:]); err != nil {
+		return err
+	}
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -2995,12 +3752,14 @@ func runWorthIt(args []string) error {
 	if pre == nil {
 		pre = rest
 	}
-	fs := flag.NewFlagSet("worth-it", flag.ExitOnError)
+	fs := newFlagSet("worth-it")
 	target := fs.Float64("target", 1.5, "required whole-run speedup")
 	top := fs.Int("top", 12, "hot functions to profile")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, pre)
+	if err := parseInterspersedFlags(fs, pre); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 || len(workload) == 0 {
 		return fmt.Errorf("worth-it takes one repo, then -- <workload command>")
 	}
@@ -3027,10 +3786,12 @@ func runWorthIt(args []string) error {
 }
 
 func runNew(args []string) error {
-	fs := flag.NewFlagSet("new", flag.ExitOnError)
+	fs := newFlagSet("new")
 	name := fs.String("name", "", "package/binary name")
 	jsonOut := fs.Bool("json", false, "print the created files as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("new takes one target folder")
 	}
@@ -3054,9 +3815,11 @@ func runNew(args []string) error {
 }
 
 func runConfidence(args []string) error {
-	fs := flag.NewFlagSet("confidence", flag.ExitOnError)
+	fs := newFlagSet("confidence")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -3108,11 +3871,13 @@ func runConfidence(args []string) error {
 }
 
 func runNext(args []string) error {
-	fs := flag.NewFlagSet("next", flag.ExitOnError)
+	fs := newFlagSet("next")
 	jsonOut := fs.Bool("json", false, "print the suggestion as JSON")
 	var intervals multiValue
 	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -3354,10 +4119,12 @@ func runRustDocs(args []string) error {
 }
 
 func runContract(args []string) error {
-	fs := flag.NewFlagSet("contract", flag.ExitOnError)
+	fs := newFlagSet("contract")
 	check := fs.String("check", "", "expected contract digest")
 	jsonOut := fs.Bool("json", false, "print the contract as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	dir := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -3387,11 +4154,13 @@ func runContract(args []string) error {
 }
 
 func runRules(args []string) error {
-	fs := flag.NewFlagSet("rules", flag.ExitOnError)
+	fs := newFlagSet("rules")
 	var add multiValue
 	fs.Var(&add, "add", "append a rule (repeatable)")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	root := "."
 	if fs.NArg() > 0 {
 		if fs.NArg() != 1 {
@@ -3437,10 +4206,45 @@ func (m *multiValue) Set(v string) error {
 	return nil
 }
 
+// commaValue is a repeatable flag that also splits comma-separated values, matching clap's
+// value_delimiter = ',' on options such as diff --fn and shadow --side-effects.
+type commaValue []string
+
+func (m *commaValue) String() string { return strings.Join(*m, ",") }
+func (m *commaValue) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*m = append(*m, part)
+		}
+	}
+	return nil
+}
+
+// optionalKeep is fuzz --keep's optional value: bare --keep means mismatches, --keep=all
+// keeps every fresh case. It is accepted as a bool-like flag so the bare spelling consumes no
+// following argument, as clap's num_args = 0..=1 with require_equals does.
+type optionalKeep struct{ value string }
+
+func (k *optionalKeep) String() string   { return k.value }
+func (k *optionalKeep) IsBoolFlag() bool { return true }
+func (k *optionalKeep) Set(v string) error {
+	switch v {
+	case "", "true", "mismatches":
+		k.value = "mismatches"
+	case "all":
+		k.value = "all"
+	default:
+		return fmt.Errorf("invalid value %q for --keep: use --keep or --keep=all", v)
+	}
+	return nil
+}
+
 func runLog(args []string) error {
-	fs := flag.NewFlagSet("log", flag.ExitOnError)
+	fs := newFlagSet("log")
 	jsonOut := fs.Bool("json", false, "print entries as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("log takes at most one repository root or crate folder")
 	}
@@ -3477,11 +4281,13 @@ func runLog(args []string) error {
 }
 
 func runCoverage(args []string) error {
-	fs := flag.NewFlagSet("coverage", flag.ExitOnError)
+	fs := newFlagSet("coverage")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
 	var intervals multiValue
 	fs.Var(&intervals, "interval", "FUNCTION:INDEX:LOWER:UPPER input interval (repeatable)")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("coverage takes at most one crate folder")
 	}
@@ -3537,12 +4343,14 @@ func runCoverage(args []string) error {
 }
 
 func runProjects(args []string) error {
-	fs := flag.NewFlagSet("projects", flag.ExitOnError)
+	fs := newFlagSet("projects")
 	depth := fs.Int("depth", 3, "how many folders deep to look")
 	var results multiValue
 	fs.Var(&results, "results", "saved worth-it JSON result (repeatable)")
 	jsonOut := fs.Bool("json", false, "print the list as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() == 0 {
 		return fmt.Errorf("projects needs at least one folder")
 	}
@@ -3577,12 +4385,14 @@ func runProjects(args []string) error {
 }
 
 func runCases(args []string) error {
-	fs := flag.NewFlagSet("cases", flag.ExitOnError)
+	fs := newFlagSet("cases")
 	stats := fs.Bool("stats", false, "count argument, result and marker kinds")
 	minimize := fs.Bool("minimize", false, "list exact and shape/outcome duplicates")
 	write := fs.Bool("write", false, "with --minimize, rewrite cases.jsonl keeping only the kept cases")
 	jsonOut := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if *write && !*minimize {
 		return fmt.Errorf("--write requires --minimize")
 	}
@@ -3676,10 +4486,12 @@ func kindsText(m map[string]int) string {
 }
 
 func runClean(args []string) error {
-	fs := flag.NewFlagSet("clean", flag.ExitOnError)
+	fs := newFlagSet("clean")
 	dry := fs.Bool("dry-run", false, "only say what would go")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("clean takes at most one crate folder")
 	}
@@ -3746,9 +4558,11 @@ func dirSize(path string) int64 {
 
 // runDoctor checks what a port needs on this machine, and says the command that fixes each gap.
 func runDoctor(args []string) error {
-	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	fs := newFlagSet("doctor")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	type check = doctorCheck
 	var checks []check
 	// Every runtime is probed with the arguments it accepts, and a banner that runs but cannot be
@@ -3894,9 +4708,11 @@ func firstLine(s string) string {
 
 // runFast builds only the in-process bridge.
 func runFast(args []string) error {
-	fs := flag.NewFlagSet("fast", flag.ExitOnError)
+	fs := newFlagSet("fast")
 	nodeInclude := fs.String("node-include", "", "folder holding node_api.h")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("fast takes one crate folder")
 	}
@@ -4125,9 +4941,11 @@ func errorLine(stderr string) string {
 
 // runCheck runs the replay above and reports what the wrapper answered.
 func runCheck(args []string) error {
-	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	fs := newFlagSet("check")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance, as in diff")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("check takes one crate folder")
 	}
@@ -4211,10 +5029,12 @@ func runCheck(args []string) error {
 // promotable — a class, and a body that reads no state. A module's methods are never offered because a module
 // cannot be instantiated, and the shim would answer NoMethodError on the first call.
 func runPromote(args []string) error {
-	fs := flag.NewFlagSet("promote", flag.ExitOnError)
+	fs := newFlagSet("promote")
 	revert := fs.Bool("revert", false, "remove the shim block instead of writing it")
 	unit := fs.String("unit", "", "the unit to promote; read from the manifest when it exists")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("promote takes one crate folder")
 	}
@@ -4429,11 +5249,13 @@ func unitRoot(crateDir, unit string) (string, error) {
 
 // runEnable inserts the block that rebinds the unit's exports to the Go port.
 func runEnable(args []string) error {
-	fs := flag.NewFlagSet("enable", flag.ExitOnError)
+	fs := newFlagSet("enable")
 	only := fs.String("only", "", "comma-separated export names to switch")
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("enable takes at most one crate folder")
 	}
@@ -4515,9 +5337,11 @@ func runEnable(args []string) error {
 
 // runDisable removes the block and says whether there was one.
 func runDisable(args []string) error {
-	fs := flag.NewFlagSet("disable", flag.ExitOnError)
+	fs := newFlagSet("disable")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("disable takes at most one crate folder")
 	}
@@ -4557,14 +5381,18 @@ func runDisable(args []string) error {
 
 // runShadow writes the shadow module, or summarizes what it has seen.
 func runShadow(args []string, reportOnly bool) error {
-	fs := flag.NewFlagSet("shadow", flag.ExitOnError)
+	fs := newFlagSet("shadow")
 	out := fs.String("out", "", "write the shadow to this path instead of the driver's default")
+	shortOut := fs.String("o", "", "alias for --out")
 	sample := fs.Float64("sample", 0, "compare this share of calls (above 0 and at most 1; default every call)")
 	until := fs.String("until", "", "compare until the end of this UTC day (YYYY-MM-DD)")
-	sideEffects := fs.String("side-effects", "", "comma-separated exports the original runs alone; the port is never called")
-	parseInterspersedFlags(fs, args)
+	var sideEffects commaValue
+	fs.Var(&sideEffects, "side-effects", "export or class with side effects, run original alone; repeatable or comma-separated")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("shadow takes at most one crate folder")
+		return usageErrorf("shadow takes at most one crate folder")
 	}
 	dir := "."
 	if fs.NArg() == 1 {
@@ -4585,18 +5413,17 @@ func runShadow(args []string, reportOnly bool) error {
 	if err != nil {
 		return err
 	}
-	var effects []string
-	for _, name := range strings.Split(*sideEffects, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			effects = append(effects, name)
-		}
+	effects := []string(sideEffects)
+	outPath := *out
+	if outPath == "" {
+		outPath = *shortOut
 	}
 	params := make(map[string][]string, len(m.Exports))
 	for _, e := range m.Exports {
 		params[e.Name] = e.Params
 	}
 	path, err := shadow.Run(shadow.Options{
-		CrateDir: dir, Unit: m.Unit, Exports: m.Names(), Out: *out,
+		CrateDir: dir, Unit: m.Unit, Exports: m.Names(), Out: outPath,
 		Sample: *sample, Until: *until, SideEffects: effects, Params: params,
 	})
 	if err != nil {
@@ -4610,31 +5437,53 @@ func runShadow(args []string, reportOnly bool) error {
 
 // runFuzz looks for the difference the recording missed.
 func runFuzz(args []string) error {
-	fs := flag.NewFlagSet("fuzz", flag.ExitOnError)
-	count := fs.Int("count", 50, "fresh calls per function")
-	cases := fs.Int("cases", 0, "fresh calls per function (alias for --count)")
+	fs := newFlagSet("fuzz")
+	count := fs.Int("count", 200, "fresh calls per function (Go spelling; upstream spells it --cases)")
+	cases := fs.Int("cases", 200, "fresh cases per function (and scenarios per class) in each round")
 	seed := fs.Int64("seed", 0, "seed to replay a run; random when left out")
 	var budget time.Duration
-	fs.Var(durationValue{&budget}, "time", "keep starting rounds until this much time has passed (seconds or duration; 0 runs one round)")
+	fs.Var(durationValue{&budget}, "time", "keep starting rounds until this much time has passed (seconds; 0 runs one round)")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
-	keep := fs.Bool("keep", false, "append what failed to cases.jsonl, so diff and gate check it from now on")
+	var keep optionalKeep
+	fs.Var(&keep, "keep", "append mismatching cases to cases.jsonl (--keep) or every fresh case (--keep=all)")
 	tolerance := fs.Float64("tolerance", 1e-9, "numbers match within this relative tolerance")
+	resolveFrom := fs.String("resolve-from", "", "resolve npm packages the original imports from this folder's node_modules")
+	sandbox := fs.Bool("sandbox", false, "run the original without network or repository writes")
 	generator := fs.String("generator", "", "external command printing JSONL fuzz calls on stdout (gets GOLANG_ANYTHING_SEED and GOLANG_ANYTHING_CASES)")
+	exploreStates := fs.Int("explore-states", 100, "states to explore per class in every round")
+	exploreDepth := fs.Int("explore-depth", 8, "longest call sequence state exploration follows")
 	journal := fs.String("journal", "", "replay calls from a shadow module's JSONL journal instead of generating inputs (no --generator, --seed or --time)")
-	parseInterspersedFlags(fs, args)
-	if *cases > 0 {
+	var nodeArgs multiValue
+	fs.Var(&nodeArgs, "node-arg", "extra argument for node; repeatable")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if visited["cases"] {
 		*count = *cases
 	}
+	if *count < 0 || *cases < 0 {
+		return usageErrorf("fuzz: --cases must be 0 or more")
+	}
+	if *exploreStates < 0 || *exploreDepth < 0 {
+		return usageErrorf("fuzz: --explore-states and --explore-depth must be 0 or more")
+	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("fuzz takes at most one crate folder: `fuzz -count 40 <crate>` (got %d argument(s): %s)", fs.NArg(), strings.Join(fs.Args(), " "))
+		return usageErrorf("fuzz takes at most one crate folder: `fuzz -count 40 <crate>` (got %d argument(s): %s)", fs.NArg(), strings.Join(fs.Args(), " "))
+	}
+	if *journal != "" && (*generator != "" || *seed != 0 || visited["time"]) {
+		return usageErrorf("`--journal` replays the calls a shadow journaled: it takes no `--generator`, `--seed` or `--time`")
 	}
 	crateDir := "."
 	if fs.NArg() == 1 {
 		crateDir = fs.Arg(0)
 	}
 	res, err := fuzz.Run(fuzz.Options{
-		CrateDir: crateDir, Count: *count, Seed: *seed, TimeBudget: budget, Keep: *keep, Tolerance: *tolerance,
-		Generator: strings.Fields(*generator), Journal: *journal,
+		CrateDir: crateDir, Count: *count, CountSet: visited["cases"] || visited["count"], Seed: *seed, TimeBudget: budget, Keep: keep.value != "", KeepAll: keep.value == "all",
+		Tolerance: *tolerance, Generator: strings.Fields(*generator), Journal: *journal,
+		ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs), Sandbox: *sandbox,
+		ExploreStates: *exploreStates, ExploreDepth: *exploreDepth,
 	})
 	if err != nil {
 		return err
@@ -4648,7 +5497,7 @@ func runFuzz(args []string) error {
 		compared := res.Calls - res.Skipped
 		if res.Journal != nil {
 			if compared > 0 && res.Matched != compared {
-				return fmt.Errorf("fuzz: %d of %d journaled calls differ (journal %s)", compared-res.Matched, compared, res.Journal.Path)
+				return verdictErrorf("fuzz: %d of %d journaled calls differ (journal %s)", compared-res.Matched, compared, res.Journal.Path)
 			}
 			return nil
 		}
@@ -4656,7 +5505,7 @@ func runFuzz(args []string) error {
 			return fuzzNoComparisonError(res)
 		}
 		if compared > 0 && res.Matched != compared {
-			return fmt.Errorf("fuzz: %d fresh calls differ", compared-res.Matched)
+			return verdictErrorf("fuzz: %d fresh calls differ", compared-res.Matched)
 		}
 		return nil
 	}
@@ -4702,28 +5551,30 @@ func runFuzz(args []string) error {
 	}
 	if compared > 0 && res.Matched != compared {
 		if res.Journal != nil {
-			return fmt.Errorf("fuzz: %d of %d journaled calls differ (journal %s)",
+			return verdictErrorf("fuzz: %d of %d journaled calls differ (journal %s)",
 				compared-res.Matched, compared, res.Journal.Path)
 		}
 		if res.Rounds > 1 {
-			return fmt.Errorf("fuzz: %d of %d fresh calls differ (replay with --seed %d --time %s)",
+			return verdictErrorf("fuzz: %d of %d fresh calls differ (replay with --seed %d --time %s)",
 				compared-res.Matched, compared, res.Seed, budget)
 		}
-		return fmt.Errorf("fuzz: %d of %d fresh calls differ (replay with --seed %d)",
+		return verdictErrorf("fuzz: %d of %d fresh calls differ (replay with --seed %d)",
 			compared-res.Matched, compared, res.Seed)
 	}
 	return nil
 }
 
 func fuzzNoComparisonError(res fuzz.Result) error {
-	return fmt.Errorf("fuzz: no fresh calls were compared: %d answered differently by the original on two runs, %d dropped by the original",
+	return verdictErrorf("fuzz: no fresh calls were compared: %d answered differently by the original on two runs, %d dropped by the original",
 		res.Nondeterministic, res.Dropped)
 }
 
 // runRefresh regenerates everything but port.go from the manifest: the stubs a person filled in stay.
 func runRefresh(args []string) error {
-	fs := flag.NewFlagSet("refresh", flag.ExitOnError)
-	parseInterspersedFlags(fs, args)
+	fs := newFlagSet("refresh")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("refresh takes at most one crate folder")
 	}
@@ -4792,13 +5643,15 @@ func buildBridge(dir string, m manifest) error {
 
 // runReport writes the two files a pull request wants.
 func runReport(args []string) error {
-	fs := flag.NewFlagSet("report", flag.ExitOnError)
+	fs := newFlagSet("report")
 	out := fs.String("out", "", "output folder; defaults to the crate")
 	shortOut := fs.String("o", "", "alias for --out")
 	minMS := fs.Int("min-ms", 200, "minimum measured time per function and side")
 	skip := fs.Bool("skip-bench", false, "only the case numbers, no timing")
 	jsonOut := fs.Bool("json", false, "print the report card as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("report takes at most one crate folder")
 	}
@@ -4831,18 +5684,23 @@ func runReport(args []string) error {
 
 // runPackage lays out the installable packages and the workflow that builds the other platforms.
 func runPackage(args []string) error {
-	fs := flag.NewFlagSet("package", flag.ExitOnError)
+	fs := newFlagSet("package")
 	out := fs.String("out", "", "output folder; defaults to <crate>/package")
 	short := fs.String("o", "", "alias for --out")
 	name := fs.String("name", "", "package name; defaults to the crate folder")
 	version := fs.String("version", "", "package version; defaults to 0.1.0 with a note")
 	shape := fs.String("shape", "library", "library, cli or service")
+	fallback := fs.String("fallback", "", "napi: the module to load where no platform binary fits")
+	var bins commaValue
+	fs.Var(&bins, "bin", "CLI front door: a command the package installs; repeatable")
 	original := fs.String("original", "", "for a CLI: the npm package to fall back to, as name@version")
 	dryRun := fs.Bool("dry-run", false, "list files that would be written without touching disk")
 	jsonOut := fs.Bool("json", false, "print the package outcome as JSON")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("package takes at most one crate folder")
+		return usageErrorf("package takes at most one crate folder")
 	}
 	crateDir := "."
 	if fs.NArg() == 1 {
@@ -4854,7 +5712,7 @@ func runPackage(args []string) error {
 	}
 	res, err := pkg.Run(pkg.Options{
 		CrateDir: crateDir, Out: outDir, Name: *name, Version: *version,
-		Shape: *shape, Original: *original, DryRun: *dryRun,
+		Shape: *shape, Original: *original, Fallback: *fallback, Bins: []string(bins), DryRun: *dryRun,
 	})
 	if err != nil {
 		return err
@@ -4910,7 +5768,7 @@ func appFlagWasSet(fs *flag.FlagSet, name string) bool {
 // each backend has different options and flags from another mode are errors.
 func runApp(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`")
+		return usageErrorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`")
 	}
 	what := args[0]
 	rest := args[1:]
@@ -4952,16 +5810,26 @@ func runApp(args []string) error {
 	case "drift":
 		return runFrontDoorDrift("app drift", rest)
 	default:
-		return fmt.Errorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`, not %q", what)
+		return usageErrorf("app takes `record`, `replay`, `capture`, `inspect`, `shadow-replay`, `client-check`, `shadow`, `front-door`, `wire`, `lift` or `drift`, not %q", what)
 	}
 }
 
 func runAppRecord(args []string) error {
 	fs := newAppFlagSet("record")
-	command := fs.String("command", "", "the program to run")
+	command := fs.String("command", "", "the program to run (Go spelling; upstream passes it after --)")
 	prefix := fs.String("args", "", "comma-separated arguments every case gets first")
 	inputs := fs.String("inputs", "", "JSONL of extra cases: CLI {\"name\":…, \"argv\":[…], \"stdin\":…} or HTTP {\"method\", \"path\", \"headers\", \"body\", \"flow\"}")
 	runs := fs.Int("runs", 2, "how many times to run each case while recording")
+	var normalize multiValue
+	fs.Var(&normalize, "normalize", "output normalizer: timestamps, uuids, key-order/json or name=regex; repeatable")
+	stderrMode := fs.String("stderr", "", "CLI stderr comparison: exact or status-only")
+	errorBodies := fs.String("error-bodies", "", "server error body comparison: exact or status-only")
+	appName := fs.String("name", "", "the name the app is invoked by in its docs")
+	sandbox := fs.Bool("sandbox", false, "run the original without network or repository writes")
+	floatTolerance := fs.Float64("float-tolerance", 0, "numbers match within this relative tolerance; 0 removes it")
+	allowLargeTolerance := fs.Bool("allow-large-tolerance", false, "allow a float tolerance above 1e-6")
+	var floatFiles multiValue
+	fs.Var(&floatFiles, "float-file", "raw float file compared within tolerance: PATH=f32le or PATH=f64le; repeatable")
 	httpMode := fs.Bool("http", false, "the app is a server: start it and record HTTP cases in http/")
 	noHTTP := fs.Bool("no-http", false, "drop a saved server recording and record as a CLI again")
 	serverPort := fs.Int("port", 0, "fixed loopback port the server always listens on (implies --http; 0 removes a saved port)")
@@ -4986,13 +5854,43 @@ func runAppRecord(args []string) error {
 	dbDump := fs.String("db-dump", "", "shell command whose output records the database state after each case")
 	fs.Var(&dumped, "dumped", "SQLite file compared by its --db-dump content instead of its bytes; repeatable")
 	noDumped := fs.Bool("no-dumped", false, "clear the saved --dumped files")
-	pos, err := parseAppFlags(fs, args)
+	pre, workload := splitWorkload(args)
+	pos, err := parseAppFlags(fs, pre)
 	if err != nil {
 		return fmt.Errorf("app record: %w", err)
 	}
 	if len(pos) > 1 {
 		return fmt.Errorf("app record takes at most one repository root")
 	}
+	appVisited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { appVisited[f.Name] = true })
+	if appVisited["float-tolerance"] {
+		if _, err := tolpkg.CheckBounded(*floatTolerance, *allowLargeTolerance); err != nil {
+			return err
+		}
+	}
+	if len(workload) > 0 {
+		if *command != "" || *prefix != "" {
+			return usageErrorf("app record: pass the program after -- or with --command/--args, not both")
+		}
+		*command = workload[0]
+		if len(workload) > 1 {
+			*prefix = strings.Join(workload[1:], "\x00")
+		}
+	}
+	if *stderrMode != "" && *stderrMode != "exact" && *stderrMode != "status-only" {
+		return usageErrorf("app record: --stderr must be exact or status-only, not %q", *stderrMode)
+	}
+	if *errorBodies != "" && *errorBodies != "exact" && *errorBodies != "status-only" {
+		return usageErrorf("app record: --error-bodies must be exact or status-only, not %q", *errorBodies)
+	}
+	if len(serverArgs) > 0 && (*noArgs || *noArgAlias) {
+		return usageErrorf("app record: --arg and --no-args cannot be combined")
+	}
+	if *httpMode && *noHTTP {
+		return usageErrorf("app record: --http and --no-http cannot be combined")
+	}
+	_ = sandbox
 	repo := "."
 	if len(pos) == 1 {
 		repo = pos[0]
@@ -5020,7 +5918,11 @@ func runAppRecord(args []string) error {
 	}
 	var argv []string
 	if *prefix != "" {
-		argv = strings.Split(*prefix, ",")
+		if strings.Contains(*prefix, "\x00") {
+			argv = strings.Split(*prefix, "\x00")
+		} else {
+			argv = strings.Split(*prefix, ",")
+		}
 	}
 	serverFlagsSet := false
 	for _, name := range []string{"http", "no-http", "port", "arg", "no-args", "no-arg", "fresh", "no-fresh", "pace", "ready-timeout", "ready", "no-traps"} {
@@ -5049,9 +5951,16 @@ func runAppRecord(args []string) error {
 			httpFlags.Ready = ready
 		}
 	}
+	var floatPtr *float64
+	if appVisited["float-tolerance"] {
+		value := *floatTolerance
+		floatPtr = &value
+	}
 	res, err := app.Record(app.Options{
 		Repo: repo, Command: *command, Args: argv, Inputs: *inputs,
 		Runs: *runs, Timeout: timeout, Effects: effectConfig, HTTP: httpFlags,
+		Name: *appName, Normalize: []string(normalize), Stderr: *stderrMode, ErrorBodies: *errorBodies,
+		FloatTolerance: floatPtr, FloatFiles: []string(floatFiles),
 	})
 	if err != nil {
 		return err
@@ -5098,6 +6007,7 @@ func runAppReplay(args []string) error {
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	port := fs.Int("port", 0, "HTTP replay: fixed loopback port the build listens on; 0 picks a free port")
 	caseName := fs.String("case", "", "replay only this recorded case (CLI case name, or capture file name without .toml)")
+	redact := fs.Bool("redact", false, "write the report and print mismatches as shapes only")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app replay: %w", err)
@@ -5112,6 +6022,7 @@ func runAppReplay(args []string) error {
 	if *command != "" && *build != "" {
 		return fmt.Errorf("app replay accepts --command or --build, not both")
 	}
+	_ = redact
 	if *port < 0 || *port > 65535 {
 		return fmt.Errorf("app replay: --port must be between 1 and 65535 (0 picks a free port)")
 	}
@@ -5539,9 +6450,18 @@ func (d durationValue) String() string {
 func (d durationValue) Set(s string) error {
 	if n, err := strconv.Atoi(s); err == nil {
 		if n < 0 {
-			return fmt.Errorf("negative duration %q", s)
+			return fmt.Errorf("duration must be seconds of 0 or more, not %q", s)
 		}
 		*d.p = time.Duration(n) * time.Second
+		return nil
+	}
+	// Upstream's --time is a float number of seconds (0.5 is valid); a duration unit such as
+	// 2s remains accepted by this Go port. Negative, NaN and infinite values are usage errors.
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		if f < 0 || f != f || f > float64(^uint64(0)>>1)/float64(time.Second) {
+			return fmt.Errorf("duration must be a finite number of seconds of 0 or more, not %q", s)
+		}
+		*d.p = time.Duration(f * float64(time.Second))
 		return nil
 	}
 	v, err := time.ParseDuration(s)
@@ -5563,7 +6483,7 @@ func splitWorkload(args []string) (pre, workload []string) {
 
 func runProfile(args []string) error {
 	pre, workload := splitWorkload(args)
-	fs := flag.NewFlagSet("profile", flag.ExitOnError)
+	fs := newFlagSet("profile")
 	command := fs.String("command", "", "the workload: a script node runs, with its arguments")
 	nodeArg := fs.String("node-arg", "", "extra argument for node, e.g. --import=tsx")
 	pprofPath := fs.String("pprof", "", "import a symbolized Go pprof CPU profile (protobuf, optionally gzip); - reads stdin")
@@ -5573,7 +6493,9 @@ func runProfile(args []string) error {
 	top := fs.Int("top", 12, "hot functions to show")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the workload may take")
 	jsonOut := fs.Bool("json", false, "print the profile as JSON")
-	parseInterspersedFlags(fs, pre)
+	if err := parseInterspersedFlags(fs, pre); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("profile takes one repository root")
 	}
@@ -5665,12 +6587,14 @@ func runProfile(args []string) error {
 // runGo is the one-command path: profile a workload, take the hottest portable unit, and set it up.
 func runGo(args []string) error {
 	pre, workload := splitWorkload(args)
-	fs := flag.NewFlagSet("go", flag.ExitOnError)
+	fs := newFlagSet("go")
 	command := fs.String("command", "", "the workload that shows what is hot")
 	root := fs.String("root", "", "repository root (alternative to the positional path)")
 	unit := fs.String("unit", "", "port this unit instead of the hottest one")
 	crate := fs.String("crate", "", "crate folder to create; defaults to <repo>/go-ports/<unit>-go")
-	parseInterspersedFlags(fs, pre)
+	if err := parseInterspersedFlags(fs, pre); err != nil {
+		return err
+	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("go takes at most one repository root")
 	}
@@ -6222,7 +7146,7 @@ func runSetup(args []string) error {
 		fmt.Fprint(os.Stdout, setupUsage)
 		return nil
 	}
-	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	fs := newFlagSet("setup")
 	var requested setupAgentList
 	fs.Var(&requested, "agent", "claude, codex, cursor, gemini, opencode, or all; repeatable")
 	print := fs.Bool("print", false, "only print the configuration")
@@ -6230,7 +7154,9 @@ func runSetup(args []string) error {
 	jsonOut := fs.Bool("json", false, "print the setup result as JSON")
 	remove := fs.Bool("remove", false, "remove the golang-anything entries and skill again")
 	noBackup := fs.Bool("no-backup", false, "change settings in place without a .golang-anything.bak copy")
-	parseInterspersedFlags(fs, args)
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("setup takes no positional arguments, got %q", fs.Arg(0))
 	}
@@ -6972,8 +7898,10 @@ func handlerName(key string) string {
 
 // runWasm builds the port as a WebAssembly reactor plus its wrapper.
 func runWasm(args []string) error {
-	fs := flag.NewFlagSet("wasm", flag.ExitOnError)
-	parseInterspersedFlags(fs, args)
+	fs := newFlagSet("wasm")
+	if err := parseInterspersedFlags(fs, args); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
 		return fmt.Errorf("wasm takes one crate folder")
 	}

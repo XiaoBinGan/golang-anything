@@ -31,14 +31,24 @@ import (
 type Options struct {
 	CrateDir string
 	Count    int
+	// CountSet distinguishes an explicit --cases 0 from the library default: zero generated
+	// cases is then a valid request, not the old "fill in 50" fallback.
+	CountSet bool
 	Seed     int64
 	// TimeBudget keeps starting rounds with the next seed until this much time has passed.
 	// Zero (or negative) runs exactly one round. A round that starts before the budget expires
 	// is always finished, so a tight budget still runs one complete round.
 	TimeBudget time.Duration
 	Keep       bool
-	Tolerance  float64
-	Shown      int
+	// KeepAll appends every fresh comparable case, not only mismatches (--keep=all).
+	KeepAll       bool
+	ResolveFrom   string
+	NodeArgs      []string
+	Sandbox       bool
+	ExploreStates int
+	ExploreDepth  int
+	Tolerance     float64
+	Shown         int
 	// Generator is an external command whose JSONL stdout supplies the calls (`{"fn":...,"args":[...]}`).
 	// It runs with GOLANG_ANYTHING_SEED/GOLANG_ANYTHING_CASES (and the upstream RUST_ANYTHING_
 	// names) set to this run's seed and per-export count, so it can replay a run exactly.
@@ -361,7 +371,7 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 	if len(opts.Calls) > 0 && (opts.Journal != "" || len(opts.Generator) > 0 || opts.TimeBudget > 0) {
 		return Result{}, fmt.Errorf("prepared held-out calls take no `--journal`, `--generator` or `--time`")
 	}
-	if opts.Count <= 0 {
+	if !opts.CountSet && opts.Count <= 0 {
 		opts.Count = 50
 	}
 	seen := map[string]bool{}
@@ -981,10 +991,18 @@ func runRound(opts roundOptions) (result Result, err error) {
 		if err := os.WriteFile(script, []byte(originalJSScript()), 0o644); err != nil {
 			return Result{}, err
 		}
-		args := append(nodeflags.Args(), "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
+		args := append(nodeflags.Args(), opts.NodeArgs...)
+		args = append(args, "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
 		runner = &originalHarness{
 			command:    func() *exec.Cmd { return exec.Command("node", args...) },
 			writesFile: true,
+		}
+		if opts.ResolveFrom != "" {
+			resolved, err := filepath.Abs(opts.ResolveFrom)
+			if err != nil {
+				return Result{}, err
+			}
+			runner.env = append(runner.env, "NODE_PATH="+resolved)
 		}
 	}
 	if runner == nil {
@@ -1083,6 +1101,9 @@ func runRound(opts roundOptions) (result Result, err error) {
 			out.Skipped++
 			continue
 		}
+		if opts.KeepAll {
+			keepList = append(keepList, w)
+		}
 		got, ok := byCall[key]
 		if !ok {
 			got = cases.Case{Fn: w.Fn, Args: w.Args, Err: "the port did not answer"}
@@ -1109,7 +1130,9 @@ func runRound(opts roundOptions) (result Result, err error) {
 				})
 			}
 		}
-		keepList = append(keepList, w)
+		if !opts.KeepAll {
+			keepList = append(keepList, w)
+		}
 	}
 
 	if opts.Keep && len(keepList) > 0 {
