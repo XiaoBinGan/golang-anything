@@ -61,6 +61,9 @@ type HTTPReplayOptions struct {
 	Context      context.Context
 	Port         uint16
 	Case         string
+	// Redact writes and returns failures as shapes only: fixture names are
+	// hashed and the reason keeps only its category, never a path or value.
+	Redact bool
 }
 
 type httpReplayManifest struct {
@@ -250,6 +253,9 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 	}
 	if len(fixtures) == 0 {
 		outcome.Seconds = time.Since(started).Seconds()
+		if opts.Redact {
+			redactOutcomeFailures(&outcome)
+		}
 		return writeReplayReportAndReturn(outcome)
 	}
 	steps := make([]httpflow.Step, 0, len(fixtures))
@@ -423,6 +429,9 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 		outcome.Passed++
 	}
 	outcome.Seconds = time.Since(started).Seconds()
+	if opts.Redact {
+		redactOutcomeFailures(&outcome)
+	}
 	return writeReplayReportAndReturn(outcome)
 }
 

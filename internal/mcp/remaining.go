@@ -290,7 +290,11 @@ func shadowTool(args map[string]any) (string, error) {
 			names = append(names, export.Name)
 		}
 	}
-	path, err := shadow.Run(shadow.Options{CrateDir: crate, Unit: manifest.Unit, Exports: names, Out: argString(args, "out")})
+	sample, _ := args["sample"].(float64)
+	path, err := shadow.Run(shadow.Options{
+		CrateDir: crate, Unit: manifest.Unit, Exports: names, Out: argString(args, "out"),
+		Sample: sample, Until: argString(args, "until"), SideEffects: argStrings(args, "side_effects"),
+	})
 	if err != nil {
 		return "", err
 	}
@@ -348,8 +352,18 @@ func appRecordTool(args map[string]any) (string, error) {
 	} else if command, ok := recordedRun(opts.Repo); ok {
 		opts.Command = command
 	}
-	// Arguments every run gets after its command append to the command prefix.
-	opts.Args = append(opts.Args, argStrings(args, "args")...)
+	// Server args belong to every server start and are saved in the HTTP config,
+	// not appended to the command prefix of each CLI case. Only a CLI recording
+	// uses `args` as a prefix.
+	httpFlags, hasHTTPFlags, err := appRecordHTTPFlags(opts.Repo, args)
+	if err != nil {
+		return "", err
+	}
+	if hasHTTPFlags {
+		opts.HTTP = httpFlags
+	} else {
+		opts.Args = append(opts.Args, argStrings(args, "args")...)
+	}
 	if seconds, ok := argInt(args, "timeout"); ok {
 		opts.Timeout = time.Duration(seconds) * time.Second
 	}
@@ -377,6 +391,81 @@ func appRecordTool(args map[string]any) (string, error) {
 	return jsonText(out)
 }
 
+// appRecordHTTPFlags maps app_record's server options onto the same flag shape
+// the CLI record command builds. Presence matters: an omitted option keeps the
+// saved value, while an explicit 0 or [] clears it in the backend.
+func appRecordHTTPFlags(repo string, args map[string]any) (*app.HTTPRecordFlags, bool, error) {
+	// http/port/pace/ready-timeout/ready always select or change server mode.
+	// args, fresh and traps are shared with CLI recordings: they are server
+	// options only when the stored recording is already an HTTP one, or when
+	// one of the server-selecting options above is present too.
+	present := false
+	for _, name := range []string{"http", "port", "pace", "ready_timeout", "ready"} {
+		if _, ok := args[name]; ok {
+			present = true
+			break
+		}
+	}
+	if !present {
+		if config, err := app.LoadConfig(repo); err == nil && config != nil && len(bytes.TrimSpace(config.HTTP)) > 0 {
+			for _, name := range []string{"args", "fresh", "traps"} {
+				if _, ok := args[name]; ok {
+					present = true
+					break
+				}
+			}
+		}
+	}
+	if !present {
+		return nil, false, nil
+	}
+	flags := &app.HTTPRecordFlags{}
+	if value, ok := args["http"].(bool); ok {
+		if value {
+			flags.HTTP = true
+		} else {
+			flags.NoHTTP = true
+		}
+	}
+	if _, ok := args["port"]; ok {
+		port, _ := argInt(args, "port")
+		if port < 0 || port > 65535 {
+			return nil, false, fmt.Errorf("invalid arguments: `port` must be between 0 and 65535")
+		}
+		flags.Port = &port
+	}
+	if _, ok := args["args"]; ok {
+		flags.Args = argStrings(args, "args")
+	}
+	if _, ok := args["fresh"]; ok {
+		flags.Fresh = argStrings(args, "fresh")
+	}
+	if _, ok := args["pace"]; ok {
+		pace, _ := argInt(args, "pace")
+		if pace < 0 {
+			return nil, false, fmt.Errorf("invalid arguments: `pace` must not be negative")
+		}
+		value := uint64(pace)
+		flags.PaceMS = &value
+	}
+	if _, ok := args["ready_timeout"]; ok {
+		seconds, _ := argInt(args, "ready_timeout")
+		if seconds < 0 {
+			return nil, false, fmt.Errorf("invalid arguments: `ready_timeout` must not be negative")
+		}
+		value := uint64(seconds)
+		flags.ReadySecs = &value
+	}
+	if _, ok := args["ready"]; ok {
+		value := argString(args, "ready")
+		flags.Ready = &value
+	}
+	if value, ok := args["traps"].(bool); ok && !value {
+		flags.NoTraps = true
+	}
+	return flags, true, nil
+}
+
 // appReplayTool chooses the recorded backend (library, HTTP or CLI) and replays it.
 func appReplayTool(args map[string]any) (string, error) {
 	repo := argString(args, "repo")
@@ -387,7 +476,7 @@ func appReplayTool(args map[string]any) (string, error) {
 		timeout = time.Duration(seconds) * time.Second
 	}
 	if state, err := frontdoor.LoadState(repo); err == nil && state.Kind == frontdoor.AppLibrary {
-		out, err := frontdoor.ReplayLibrary(repo, frontdoor.LibraryReplayOptions{Unit: caseName})
+		out, err := frontdoor.ReplayLibrary(repo, frontdoor.LibraryReplayOptions{Unit: caseName, Redact: argBool(args, "redact", false)})
 		if err != nil {
 			return "", err
 		}
@@ -398,13 +487,14 @@ func appReplayTool(args map[string]any) (string, error) {
 		port, _ := argInt(args, "port")
 		out, err := app.ReplayHTTP(repo, app.HTTPReplayOptions{
 			Build: build, Timeout: timeout, Port: uint16(port), Case: caseName,
+			Redact: argBool(args, "redact", false),
 		})
 		if err != nil {
 			return "", err
 		}
 		return jsonText(appReplayResult(out))
 	}
-	opts := app.Options{Repo: repo, Timeout: timeout, Case: caseName}
+	opts := app.Options{Repo: repo, Timeout: timeout, Case: caseName, Redact: argBool(args, "redact", false)}
 	if build != "" {
 		parts := strings.Fields(build)
 		if len(parts) == 0 {
@@ -470,12 +560,11 @@ func appFrontDoorTool(args map[string]any) (string, error) {
 	if library && len(argStrings(args, "commands")) > 0 {
 		return "", fmt.Errorf("invalid arguments: `commands` does not apply to a library front door")
 	}
-	out, err := frontdoor.Scaffold(frontdoor.Options{Repo: repo, Library: library, Check: check})
+	out, err := frontdoor.Scaffold(frontdoor.Options{
+		Repo: repo, Library: library, Check: check, Commands: argStrings(args, "commands"),
+	})
 	if err != nil {
 		return "", err
-	}
-	if commands := argStrings(args, "commands"); len(commands) > 0 {
-		out.Notes = append(out.Notes, "explicit commands were not filtered; the Go scaffold uses the recorded commands")
 	}
 	return jsonText(out)
 }
@@ -526,8 +615,9 @@ func appWireTool(args map[string]any) (string, error) {
 	}
 	routes := argStrings(args, "routes")
 	commands := argStrings(args, "commands")
+	portModule, portFunc := resolveWireTarget(repo, unit)
 	if len(routes) > 0 {
-		_, wired, err := frontdoor.WireRoutes(dir, routes, "WiredHandler", unit, unit, "Run")
+		_, wired, err := frontdoor.WireRoutes(dir, routes, "WiredHandler", unit, portModule, portFunc)
 		if err != nil {
 			return "", err
 		}
@@ -535,16 +625,112 @@ func appWireTool(args map[string]any) (string, error) {
 		for _, route := range wired {
 			keys = append(keys, route.Key())
 		}
-		return jsonText(map[string]any{"routes": keys, "unit": unit, "replay": nil})
+		var replay any
+		if check {
+			checked, err := frontdoor.CheckFrontDoor(repo, dir)
+			if err != nil {
+				return "", err
+			}
+			replay = checked
+		}
+		return jsonText(map[string]any{"routes": keys, "unit": unit, "replay": replay})
 	}
 	if len(commands) > 0 {
-		path, err := frontdoor.Wire(dir, commands[0], "WiredHandler", unit, unit, "Run")
-		if err != nil {
-			return "", err
+		known := make(map[string]bool, len(state.Commands))
+		for _, command := range state.Commands {
+			known[command] = true
 		}
-		return jsonText(map[string]any{"commands": commands[:1], "unit": unit, "state": path, "replay": nil})
+		for _, command := range commands {
+			if !known[command] {
+				return "", fmt.Errorf("no recorded command %q in %s: run `golang-anything app record` for it first", command, dir)
+			}
+		}
+		path := ""
+		for _, command := range commands {
+			path, err = frontdoor.Wire(dir, command, "WiredHandler", unit, portModule, portFunc)
+			if err != nil {
+				return "", err
+			}
+		}
+		var replay any
+		if check {
+			checked, err := frontdoor.CheckFrontDoor(repo, dir)
+			if err != nil {
+				return "", err
+			}
+			replay = checked
+		}
+		return jsonText(map[string]any{"commands": commands, "unit": unit, "state": path, "replay": replay})
 	}
 	return "", fmt.Errorf("app_wire: %s has no library kind; pass `commands` or `routes` for a command or HTTP front door", repo)
+}
+
+// resolveWireTarget turns app_wire's unit crate folder, crate name or unit id
+// into the Go import path the generated hook imports. When the crate manifest
+// names an export, that export is the Call name; "Run" remains the fallback
+// for a path that names an external package directly.
+func resolveWireTarget(repo, unit string) (portModule, portFunc string) {
+	portModule, portFunc = unit, "Run"
+	crateDir := resolveUnitCrate(repo, unit)
+	if crateDir == "" {
+		return portModule, portFunc
+	}
+	if raw, err := os.ReadFile(filepath.Join(crateDir, "go.mod")); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == "module" {
+				portModule = strings.Trim(fields[1], "\"")
+				break
+			}
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json")); err == nil {
+		var manifest struct {
+			Exports []struct {
+				Name    string `json:"name"`
+				Blocked string `json:"blocked"`
+			} `json:"exports"`
+		}
+		if json.Unmarshal(raw, &manifest) == nil {
+			for _, export := range manifest.Exports {
+				if export.Blocked == "" && export.Name != "" {
+					portFunc = export.Name
+					break
+				}
+			}
+		}
+	}
+	return portModule, portFunc
+}
+
+func resolveUnitCrate(repo, unit string) string {
+	if unit == "" {
+		return ""
+	}
+	candidates := []string{unit, filepath.Join(repo, unit), filepath.Join(repo, "go-ports", unit), filepath.Join(repo, "go-ports", unit+"-go")}
+	for _, candidate := range candidates {
+		absolute, err := filepath.Abs(candidate)
+		if err != nil {
+			continue
+		}
+		if info, err := os.Stat(absolute); err == nil && info.IsDir() {
+			return absolute
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(repo, "go-ports"))
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name == unit || strings.TrimSuffix(name, "-go") == unit {
+			return filepath.Join(repo, "go-ports", name)
+		}
+	}
+	return ""
 }
 
 // obligationsCheckTool reports the standing without treating blockers as a tool failure.

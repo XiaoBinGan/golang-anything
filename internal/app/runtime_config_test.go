@@ -174,7 +174,7 @@ func TestConfigTimeoutResolutionAndReplay(t *testing.T) {
 
 func TestOutputNormalizerBuiltinsAndErrors(t *testing.T) {
 	config := NewConfig("builtins")
-	config.Normalize = []string{"timestamps", "json"}
+	config.Normalize = []string{"timestamps", "uuids", "key-order"}
 	normalizer, err := NewOutputNormalizer(&config)
 	if err != nil {
 		t.Fatal(err)
@@ -183,10 +183,27 @@ func TestOutputNormalizerBuiltinsAndErrors(t *testing.T) {
 		t.Fatalf("timestamp normalization=%q want %q", got, want)
 	}
 	if got, want := normalizer.Apply(`{"b":1,"a":[2,3]}`), `{"a":[2,3],"b":1}`; got != want {
-		t.Fatalf("json normalization=%q want %q", got, want)
+		t.Fatalf("key-order normalization=%q want %q", got, want)
+	}
+	if got, want := normalizer.Apply("id 550e8400-e29b-41d4-a716-446655440000 done"), "id <uuids> done"; got != want {
+		t.Fatalf("uuid normalization=%q want %q", got, want)
+	}
+	if got, want := normalizer.Apply("Mon Jan 02 2006 15:04:05 GMT-0700 (MST)"), "<timestamp>"; got != want {
+		t.Fatalf("legacy timestamp normalization=%q want %q", got, want)
 	}
 	if got := normalizer.Apply("not json"); got != "not json" {
 		t.Fatalf("invalid json was changed: %q", got)
+	}
+
+	// "json" remains an alias of key-order, as it is upstream.
+	alias := NewConfig("builtins")
+	alias.Normalize = []string{"json"}
+	jsonAlias, err := NewOutputNormalizer(&alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := jsonAlias.Apply(`{"z":0,"a":{"y":1,"x":2}}`), `{"a":{"x":2,"y":1},"z":0}`; got != want {
+		t.Fatalf("json alias normalization=%q want %q", got, want)
 	}
 
 	config.Normalize = []string{"missing"}
@@ -249,5 +266,24 @@ func TestErrorTextEqual(t *testing.T) {
 	}
 	if reflect.ValueOf(ErrorTextExact).IsZero() {
 		t.Fatal("unexpected zero value")
+	}
+}
+
+func TestReplayAppliesUUIDAndKeyOrderNormalizers(t *testing.T) {
+	repo := t.TempDir()
+	config := NewConfig("normalized")
+	config.Normalize = []string{"uuids", "key-order"}
+	saveTestConfig(t, repo, config)
+	first := `{"id":"550e8400-e29b-41d4-a716-446655440000","b":1,"a":{"y":2,"x":3}}`
+	if _, err := Record(Options{Repo: repo, Command: scriptOutput(t, first)}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	second := `{"a":{"x":3,"y":2},"b":1,"id":"123e4567-e89b-12d3-a456-426614174000"}`
+	out, err := Replay(Options{Repo: repo, Command: scriptOutput(t, second)})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if out.Passed != out.Cases || len(out.Failed) != 0 {
+		t.Fatalf("uuid/key-order normalizers did not make the outputs equivalent: %+v", out)
 	}
 }

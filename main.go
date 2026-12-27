@@ -6034,7 +6034,7 @@ func runAppReplay(args []string) error {
 	jsonOut := fs.Bool("json", false, "print the outcome as JSON")
 	port := fs.Int("port", 0, "HTTP replay: fixed loopback port the build listens on; 0 picks a free port")
 	caseName := fs.String("case", "", "replay only this recorded case (CLI case name, or capture file name without .toml)")
-	redact := fs.Bool("redact", false, "write the report and print mismatches as shapes only")
+	redact := fs.Bool("redact", false, "write the report and return failures as shapes only, with case names hashed and no outputs, arguments or request paths")
 	pos, err := parseAppFlags(fs, args)
 	if err != nil {
 		return fmt.Errorf("app replay: %w", err)
@@ -6077,7 +6077,7 @@ func runAppReplay(args []string) error {
 		if appFlagWasSet(fs, "args") || *prefix != "" {
 			return fmt.Errorf("app replay: --args applies to recorded CLI cases, not library units")
 		}
-		res, err := frontdoor.ReplayLibrary(repo, frontdoor.LibraryReplayOptions{Unit: *caseName})
+		res, err := frontdoor.ReplayLibrary(repo, frontdoor.LibraryReplayOptions{Unit: *caseName, Redact: *redact})
 		if err != nil {
 			return err
 		}
@@ -6102,7 +6102,7 @@ func runAppReplay(args []string) error {
 			b = *command
 		}
 		res, err := app.ReplayHTTP(repo, app.HTTPReplayOptions{
-			Build: b, Timeout: timeout, Port: uint16(*port), Case: *caseName,
+			Build: b, Timeout: timeout, Port: uint16(*port), Case: *caseName, Redact: *redact,
 		})
 		if err != nil {
 			return err
@@ -6127,7 +6127,7 @@ func runAppReplay(args []string) error {
 		argv = strings.Split(*prefix, ",")
 	}
 	res, err := app.Replay(app.Options{
-		Repo: repo, Command: *command, Args: argv, Timeout: timeout, Case: *caseName,
+		Repo: repo, Command: *command, Args: argv, Timeout: timeout, Case: *caseName, Redact: *redact,
 	})
 	if err != nil {
 		return err

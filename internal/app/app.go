@@ -67,6 +67,9 @@ type Options struct {
 	Aliases []string
 	// Case replays only the recorded case with this exact name. Empty replays every case.
 	Case string
+	// Redact writes and returns failures as shapes only: case names are hashed
+	// and the reason keeps only its category, never an output or argument.
+	Redact bool
 	// Effects is the invocation's effect configuration. Record merges it with
 	// the saved effects object and saves the result when it is non-nil.
 	Effects *effects.EffectsConfig
@@ -435,6 +438,9 @@ func Replay(opts Options) (Outcome, error) {
 		out.Passed++
 	}
 	out.Seconds = time.Since(started).Seconds()
+	if opts.Redact {
+		redactOutcomeFailures(&out)
+	}
 	return writeReplayReportAndReturn(out)
 }
 

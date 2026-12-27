@@ -56,11 +56,13 @@ type OutputNormalizer struct {
 	steps []func(string) string
 }
 
-var timestampNormalizer = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b`)
+var timestampNormalizer = regexp.MustCompile(`\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4}(?: \([^)\n]*\))?|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b`)
+var uuidNormalizer = regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
 
 // NewOutputNormalizer compiles the named normalization steps listed in the
-// configuration. Built-in steps are "timestamps" and "json"; other names must
-// name a regular expression in normalizers, whose matches become <name>.
+// configuration. Built-in steps are "timestamps", "uuids", "key-order" and
+// "json" (an alias of key-order); other names must name a regular expression
+// in normalizers, whose matches become <name>.
 func NewOutputNormalizer(config *Config) (*OutputNormalizer, error) {
 	normalizer := &OutputNormalizer{}
 	if config == nil {
@@ -72,7 +74,14 @@ func NewOutputNormalizer(config *Config) (*OutputNormalizer, error) {
 			normalizer.steps = append(normalizer.steps, func(text string) string {
 				return timestampNormalizer.ReplaceAllString(text, "<timestamp>")
 			})
-		case "json":
+		case "uuids":
+			normalizer.steps = append(normalizer.steps, func(text string) string {
+				return uuidNormalizer.ReplaceAllString(text, "<uuids>")
+			})
+		case "key-order", "json":
+			// encoding/json orders object keys, recursively, with arrays kept in
+			// their original order. "json" remains an alias, as upstream's
+			// builtin normalizer list defines it.
 			normalizer.steps = append(normalizer.steps, normalizeJSONText)
 		default:
 			pattern, ok := config.Normalizers[name]

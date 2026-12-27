@@ -14,8 +14,9 @@ import (
 // by its wired name, API unit id or generated module name; empty replays every
 // wired unit.
 type LibraryReplayOptions struct {
-	Unit  string
-	Shown int
+	Unit   string
+	Shown  int
+	Redact bool
 }
 
 // LibraryReplaySelection records how much of the library was selected.
@@ -163,6 +164,9 @@ func ReplayLibrary(frontDoor string, opts LibraryReplayOptions) (LibraryReplayOu
 		Total: exports,
 		Rate:  float64(len(names)) / float64(denominator),
 		Names: names,
+	}
+	if opts.Redact {
+		outcome = redactLibraryReplay(outcome)
 	}
 	outcome.Report = filepath.Join(dir, "replay-report.md")
 	if err := os.WriteFile(outcome.Report, []byte(outcome.Markdown()), 0o644); err != nil {

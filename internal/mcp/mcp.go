@@ -555,7 +555,7 @@ func tools() []tool {
 				"repo":                  str("repository root"),
 				"run":                   stringArray("command that runs the original, paths relative to repo: [\"python3\", \"cli.py\"]"),
 				"inputs":                str("JSONL of extra cases: {name, argv, stdin, env}"),
-				"normalize":             stringArray("normalizers: timestamps, json, or name=regex"),
+				"normalize":             stringArray("normalizers: timestamps, uuids, key-order (or json), or name=regex"),
 				"stderr":                enum("how stderr is compared", "exact", "status-only"),
 				"error_bodies":          enum("how HTTP error bodies are compared", "exact", "status-only"),
 				"name":                  str("name the app is invoked by in its docs"),
@@ -1024,9 +1024,25 @@ func verdictFailed(name string, object map[string]any) (failed, hasVerdict bool)
 	case "spec_check":
 		return object["done"] == false, true
 	case "app_front_door", "app_wire":
-		replay, _ := object["replay"].(map[string]any)
-		failures, _ := replay["failures"].([]any)
-		return len(failures) > 0, true
+		// Replay outcomes use `failures` (library) or `failed` (CLI/HTTP check);
+		// the generated scaffold puts its replay under `check`. Any nonempty
+		// failure list, or a pass count below its total, is a failed verdict.
+		for _, key := range []string{"replay", "check"} {
+			result, _ := object[key].(map[string]any)
+			for _, list := range []string{"failures", "failed"} {
+				if failures, ok := result[list].([]any); ok && len(failures) > 0 {
+					return true, true
+				}
+			}
+			if passed, ok := numberValue(result["passed"]); ok {
+				for _, total := range []string{"cases", "total"} {
+					if count, ok := numberValue(result[total]); ok && passed < count {
+						return true, true
+					}
+				}
+			}
+		}
+		return false, true
 	case "app_replay":
 		failures, _ := object["failures"].([]any)
 		return len(failures) > 0, true

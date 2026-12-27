@@ -37,6 +37,10 @@ type Options struct {
 	Original string
 	Name     string
 	Out      string
+	// Commands explicitly list the CLI dispatches instead of inferring them
+	// from the recorded cases. Each entry is one command key, such as
+	// "--version" or "add"; library and HTTP front doors take no such list.
+	Commands []string
 	// Library scaffolds a public-API crate instead of a CLI or server front door.
 	Library bool
 	// Check builds and replays the generated library crate after writing it.
@@ -70,6 +74,9 @@ func Scaffold(opts Options) (Outcome, error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
 		return Outcome{}, err
+	}
+	if opts.Library && len(opts.Commands) > 0 {
+		return Outcome{}, fmt.Errorf("explicit commands do not apply to a library front door")
 	}
 	if opts.Library {
 		return ScaffoldLibrary(LibraryFrontDoorOptions{
@@ -125,16 +132,36 @@ func Scaffold(opts Options) (Outcome, error) {
 	var commands []Command
 	argvs := map[string][]string{}
 	seen := map[string]bool{}
-	for _, c := range evidence.Cases {
-		key := strings.Join(c.Argv, " ")
-		if seen[key] {
-			continue
+	if len(opts.Commands) > 0 {
+		// Explicit commands skip inference from recorded cases. The first word is
+		// the dispatched command and the rest, when present, are its recorded
+		// arguments so a wired handler still receives them through argv.
+		for _, raw := range opts.Commands {
+			command := strings.TrimSpace(raw)
+			if command == "" {
+				return Outcome{}, fmt.Errorf("an explicit command must not be empty")
+			}
+			argv := strings.Fields(command)
+			key := strings.Join(argv, " ")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			argvs[key] = argv
+			commands = append(commands, Command{Key: key})
 		}
-		seen[key] = true
-		argvs[key] = c.Argv
-		commands = append(commands, Command{Key: key})
+	} else {
+		for _, c := range evidence.Cases {
+			key := strings.Join(c.Argv, " ")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			argvs[key] = c.Argv
+			commands = append(commands, Command{Key: key})
+		}
+		sort.Slice(commands, func(i, j int) bool { return commands[i].Key < commands[j].Key })
 	}
-	sort.Slice(commands, func(i, j int) bool { return commands[i].Key < commands[j].Key })
 
 	files := map[string]string{
 		"go.mod":      fmt.Sprintf("module %s\n\ngo 1.24\n", module),
@@ -375,6 +402,13 @@ func Wire(frontDoor, key, handlerName, unit string, portModule, portFunc string)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return "", err
 	}
+	// A local port package starts as a compiling glue stub. The generated hook
+	// imports it as portstore and calls Call, so the door builds before the port
+	// is written; a replay then fails on the stub instead of on a missing
+	// package. User-written Go files in that package are never replaced.
+	if err := ensureLocalPortGlue(dir, portModule); err != nil {
+		return "", err
+	}
 	if hasState {
 		if err := saveStateDir(dir, stateWithWiring(state, key, handlerName, unit, portModule)); err != nil {
 			return "", err
@@ -578,6 +612,89 @@ func liftMain(text string) string {
 	// The fallback was the only user of os/exec: leaving the import breaks the build.
 	lifted = strings.Replace(lifted, "\t\"os/exec\"\n", "", 1)
 	return lifted
+}
+
+// ensureLocalPortGlue writes the generated Call stub when portModule names a
+// package inside this front door's own module. An external module is the
+// caller's package, not one this command may create.
+func ensureLocalPortGlue(frontDoor, portModule string) error {
+	raw, err := os.ReadFile(filepath.Join(frontDoor, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	module := moduleOf(string(raw))
+	if module == "" || portModule != module && !strings.HasPrefix(portModule, module+"/") {
+		return nil
+	}
+	rel := strings.TrimPrefix(portModule, module)
+	rel = strings.TrimPrefix(rel, "/")
+	packageDir := frontDoor
+	packageName := goPackageName(filepath.Base(frontDoor))
+	if rel != "" {
+		clean := filepath.Clean(filepath.FromSlash(rel))
+		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
+			return fmt.Errorf("port package %q is outside the front door in %s", portModule, frontDoor)
+		}
+		packageDir = filepath.Join(frontDoor, clean)
+		packageName = goPackageName(filepath.Base(clean))
+	}
+	entries, err := os.ReadDir(packageDir)
+	if err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+				return nil
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(packageDir, 0o755); err != nil {
+		return err
+	}
+	body := fmt.Sprintf(`package %s
+
+import "fmt"
+
+// Call is the generated front door glue. Replace its body with a call into the
+// wired port; until then a replay reports this stub's error as a mismatch.
+func Call(name string, args []any) (string, error) {
+	return "", fmt.Errorf("front door: glue for %%s (%%v) is not implemented", name, args)
+}
+`, packageName)
+	path := filepath.Join(packageDir, "glue.go")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if os.IsExist(err) {
+			return nil
+		}
+		return err
+	}
+	if _, err := file.WriteString(body); err != nil {
+		file.Close()
+		os.Remove(path)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return err
+	}
+	return nil
+}
+
+func goPackageName(base string) string {
+	var out strings.Builder
+	for i, r := range base {
+		valid := r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9'
+		if valid {
+			out.WriteRune(r)
+		} else {
+			out.WriteByte('_')
+		}
+	}
+	if out.Len() == 0 {
+		return "portstore"
+	}
+	return out.String()
 }
 
 // moduleOf reads the module path from a go.mod.
