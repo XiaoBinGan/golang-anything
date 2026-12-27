@@ -25,6 +25,30 @@
 
 <p align="center"><sub>在样例 crate 上跑这三条：端口「完成」的标准是原式的答案都被复现，而不是它能编译。</sub></p>
 
+
+## 为什么
+
+**开始转换很容易，难的是相信转换后的 Go 和原式一样。** golang-anything 把重写变成一条可验证的转换流水线：规划工作、记录原式行为、生成或补全 Go，再逐条证明结果。
+
+- **先规划再迁移** — `analyze` 按可移植度和风险给单元排序，先知道哪些能转、哪些有坑。
+- **用行为证明** — `record`、held-out 输入和 `gate` 把 Go 端口和原式放在同一批输入上比较；`check` 走真实桥接复核，`shadow` 在切换前并行跑两边。
+- **不用一次性重写** — 一次一个单元，原 API 保持不变，`disable` 按字节回滚。
+- **数据和代码留在本机** — 分析和录制都在你的机器上跑；不需要账号、没有遥测、不上传代码。
+
+### 架构一眼看懂
+
+<p align="center"><img src="../assets/readme/pipeline.svg" alt="转换流水线：分析、录制、转换、桥接、构建、gate 与上线" width="1080" /></p>
+
+<p align="center"><sub>一条流水线，产物可检查：计划、录制、Go 端口、桥接和 gate 结果都留在你的仓库里。</sub></p>
+
+<p align="center"><img src="../assets/readme/verification.svg" alt="验证闭环：原式和 Go 端口接收同一批输入，由 gate 比较行为" width="1080" /></p>
+
+<p align="center"><sub>验证闭环：录制用例与新的 held-out 输入同时发给原式和 Go 端口；差异会变成有名字的失败用例，而不是一句模糊的结论。</sub></p>
+
+<p align="center"><img src="../assets/readme/architecture.svg" alt="系统架构：编码助手、CLI、MCP 服务器、引擎模块与语言运行时" width="1080" /></p>
+
+<p align="center"><sub>引擎由一组本地小工具组成，共享同一个契约：来自原式的证据。</sub></p>
+
 <details>
 <summary>同一段会话的文本（可复制、可复现）</summary>
 
@@ -60,18 +84,6 @@ gate: every case matches, every export is in the port, and every function with a
 `enable` 才让调用方真的走 Go，`disable` 按字节回滚。**分析在你自己的机器上跑**，每条结论都带得出证据与限制。
 
 它**不是**整程序翻译器：`synth` 处理它翻得动的纯函数或按调用建表的端口，其余由你的助手写；golang-anything 负责证明端口和原式一样——或者明确告诉你哪里还没证明。
-
-## 为什么
-
-编码助手让「重写」变便宜了。难的是它之后那个问题：Go 版本是同一个东西吗？同样的输出、同样的报错、同样的边界？
-
-- **完成看行为，不看你的测试。** `gate` 只在那四件事都成立时通过：每一例都对上、每个导出至少有一例、每个含抛错路径的函数至少有一条会失败的用例、每个「留在原式」的导出都带理由。
-- **一次一个单元。** 调用方看到同一个 API，其余代码原地不动，`disable` 按字节回滚。
-- **整程序也能做，范围是录到的 CLI 命令/HTTP 路由。** `front-door` 接管已录制的命令与路由（也能绑定 library unit），未接管的流量回落到原式，`serve` 可代理环回原式；`app record`/`replay` 与 `app capture` 覆盖 CLI 和 HTTP 录制。生成的前门语义仍不完整。
-- **跑在你机器上。** 没有遥测、不要账号；`analyze` 不需要模型，不烧 token。
-- **在别人写的真实代码上核过。** `Pester` 13/13、`click` 28/28 与 31/31、`commons-lang` 10/10 与 6/6、
-  `Newtonsoft.Json` 16/16 与 17/17、`rack` 35/35 与 30/30、`escape-string-regexp` 10/10、`symfony/console` 29/29。
-  见 [结果](#结果)。
 
 ## 安装
 

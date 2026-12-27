@@ -25,6 +25,30 @@ and proves the result matches case by case — not "it compiles". Free and open 
 
 <p align="center"><sub>Three commands on the sample crate: a port is done when the original's answers are reproduced, not when it compiles.</sub></p>
 
+
+## Why
+
+**Converting code is cheap to start. Trusting the converted Go is the expensive part.** golang-anything turns a rewrite into a verifiable conversion pipeline: map the work, record the original's behavior, generate or complete the Go, and prove the result case by case.
+
+- **Plan the migration** — `analyze` ranks units by readiness and risk, so you know what is portable before changing code.
+- **Prove behavior** — `record`, held-out inputs and `gate` compare the Go port with the original; `check` replays through the real bridge and `shadow` runs both sides before rollout.
+- **Ship without a big-bang rewrite** — one unit at a time, the original API stays stable, and `disable` rolls back byte for byte.
+- **Keep control locally** — the analysis and recording run on your machine; no account, no telemetry, no code upload.
+
+### Architecture at a glance
+
+<p align="center"><img src="docs/assets/readme/pipeline.svg" alt="Conversion pipeline: analyze, record, convert, bridge, build, gate and rollout" width="1080" /></p>
+
+<p align="center"><sub>One pipeline, inspectable artifacts: the plan, the recording, the Go port, the bridge and the gate result all stay in your repository.</sub></p>
+
+<p align="center"><img src="docs/assets/readme/verification.svg" alt="Verification loop: original code and the Go port receive the same inputs and gate compares behavior" width="1080" /></p>
+
+<p align="center"><sub>The verification loop: recorded and fresh held-out inputs are sent to both sides; a difference becomes a named failing case, not a vague claim.</sub></p>
+
+<p align="center"><img src="docs/assets/readme/architecture.svg" alt="System architecture: coding agent, CLI, MCP server, engine modules and language runtimes" width="1080" /></p>
+
+<p align="center"><sub>The engine is a set of small local tools sharing one contract: evidence from the original.</sub></p>
+
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>
 
@@ -62,16 +86,6 @@ every function with a throw path has a failing case); `enable` is what actually 
 
 It is **not** a whole-program translator: `synth` covers the pure functions it can translate or table from the calls, your agent writes the rest, and golang-anything proves it behaves the same — or says exactly what
 is still unproven.
-
-## Why
-
-Coding agents made rewriting cheap. The hard part is the question after: is the Go version the same thing? Same output, same errors, same edge cases.
-
-- **Done means behaviour, not your test suite.** `gate` passes only when four things hold: every case matches, every export has at least one case, every function with a throw path has a failing case, and every export left in the original carries a reason.
-- **One unit at a time.** Callers keep the same API, the rest of the app stays where it is, and `disable` rolls back byte for byte.
-- **Whole apps too, within the recorded surface.** `front-door` owns recorded CLI commands and HTTP routes (and library-unit bindings), hands unrouted traffic to the original, and can proxy a loopback original with `serve`; `app record`/`replay` and `app capture` cover CLI and HTTP recordings. The generated front door is not full upstream parity.
-- **Runs on your machine.** No telemetry, no account; `analyze` needs no model and costs no tokens.
-- **Checked on code someone else wrote.** Pester 13/13, click 28/28 and 31/31, commons-lang 10/10 and 6/6, Newtonsoft.Json 16/16 and 17/17, rack 35/35 and 30/30, escape-string-regexp 10/10, symfony/console 29/29, Google.Protobuf CodedOutputStream.ComputeSize 2,682/2,682, zlib adler32_combine 2,754/2,754, commons-lang ClassPathUtils 2,482/2,482, strsim-rs 2,784/2,784, Arrow String.escaped 2,391/2,391, PEAR Validate 2,361/2,361, WireFormat.GetTagFieldNumber 2,316/2,316, swift-string-similarity 3,030/3,030, fmt foo 1/1, zlib crc32 combine 3,615/3,615, rust-levenshtein 2,360/2,360, klevenshtein 2,421/2,421, swift-text-diff JaroWinkler 2,542/2,542, kv levenshtein 2,421/2,421, fast-levenshtein 2,360/2,360, swift-text-diff Levenshtein 2,542/2,542, klevenshtein-distance-sample 2,421/2,421, Clair3 levenshtein 2,421/2,421, f3d levenshtein 2,421/2,421. See [Results](#results).
 
 ## Install
 
