@@ -24,6 +24,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/pin"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
+	"github.com/XiaoBinGan/golang-anything/internal/process"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
 )
 
@@ -218,6 +219,8 @@ type originalHarness struct {
 	// printing it on stdout.
 	writesFile bool
 	env        []string
+	// sandbox, when set, runs the original with no network and a read-only repository.
+	sandbox *process.Sandbox
 }
 
 // answer runs the harness once and returns the JSONL it wrote or printed. A file-writing harness
@@ -236,6 +239,11 @@ func (h originalHarness) answer(outPath string, pinned *pin.Pin) ([]byte, error)
 		env = pin.ApplyEnviron(env, pinned)
 	}
 	cmd.Env = env
+	if h.sandbox != nil {
+		if err := h.sandbox.Wrap(cmd, true); err != nil {
+			return nil, fmt.Errorf("answering on the original: %w", err)
+		}
+	}
 	cmd.Stderr = os.Stderr
 	var stdout bytes.Buffer
 	if h.writesFile {
@@ -364,6 +372,11 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 		return Result{}, err
 	} else if msg != "" {
 		fmt.Fprintln(os.Stderr, msg)
+	}
+	if opts.Sandbox {
+		if _, err := process.SandboxReady(); err != nil {
+			return Result{}, err
+		}
 	}
 	if opts.Journal != "" && (len(opts.Generator) > 0 || opts.Seed != 0 || opts.TimeBudget > 0) {
 		return Result{}, fmt.Errorf("`--journal` replays the calls a shadow journaled: it takes no `--generator`, `--seed` or `--time`")
@@ -560,6 +573,20 @@ func runRound(opts roundOptions) (result Result, err error) {
 	work := filepath.Join(dir, "work")
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return Result{}, err
+	}
+	var sandbox *process.Sandbox
+	if opts.Sandbox {
+		scratch := filepath.Join(work, "fuzz-sandbox")
+		if err := os.MkdirAll(scratch, 0o755); err != nil {
+			return Result{}, err
+		}
+		writable := []string{work}
+		for _, extra := range []string{filepath.Join(root, "target")} {
+			if info, err := os.Stat(extra); err == nil && info.IsDir() {
+				writable = append(writable, extra)
+			}
+		}
+		sandbox = &process.Sandbox{ReadOnly: root, Scratch: scratch, Writable: writable}
 	}
 
 	callsPath := filepath.Join(work, "fuzz-calls.jsonl")
@@ -1007,6 +1034,9 @@ func runRound(opts roundOptions) (result Result, err error) {
 	}
 	if runner == nil {
 		return Result{}, fmt.Errorf("no fuzz runner was built for %s", m.Unit)
+	}
+	if sandbox != nil {
+		runner.sandbox = sandbox
 	}
 	pinned, err := pin.Load(opts.CrateDir)
 	if err != nil {

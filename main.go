@@ -953,6 +953,7 @@ func runRecord(args []string) error {
 	timeout := fs.Duration("timeout", 0, "overall recording timeout")
 	pinClock := fs.Bool("pin-clock", false, "pin the recorder clock and random seed")
 	noPinClock := fs.Bool("no-pin-clock", false, "stop pinning the clock and random numbers")
+	sandbox := fs.Bool("sandbox", false, "run the original with no network and a read-only repository")
 	profile := fs.String("profile", "host", "record profile: host or android")
 	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
 	allowDropped := fs.Int("allow-dropped", 0, "Android only: accept this many generated inputs without a recorded outcome")
@@ -969,7 +970,6 @@ func runRecord(args []string) error {
 	fs.Bool("no-ignore-key-order", false, "keep the original's key order")
 	fs.Bool("messages", false, "compare full error messages")
 	fs.Bool("no-messages", false, "compare only the error class, not its text")
-	sandbox := fs.Bool("sandbox", false, "run the original without network or repository writes")
 	exploreStates := fs.Int("explore-states", 100, "states to explore per class")
 	exploreDepth := fs.Int("explore-depth", 8, "longest call sequence state exploration follows")
 	again := fs.Bool("again", false, "run record again with the flags saved by the last run; takes no other flag")
@@ -1037,6 +1037,9 @@ func runRecord(args []string) error {
 	}
 	if *profile == "host" && (*device != "" || *allowDropped != 0) {
 		return fmt.Errorf("record: --device and --allow-dropped need --profile android")
+	}
+	if *profile == "android" && *sandbox {
+		return fmt.Errorf("record: --sandbox runs the original on this host and does not apply to --profile android")
 	}
 	if *profile == "android" && *tests != "" {
 		return fmt.Errorf("record: --test-coverage is not wired for --profile android; record on the device and use the host suite separately")

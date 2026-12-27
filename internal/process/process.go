@@ -5,9 +5,8 @@
 // It ports the core of upstream's src/process.rs and src/process/drain_io.rs:
 // bounded tail retention (Keep), the shutdown-aware stream Drain, and the
 // piped stdout/stderr capture with a time limit and a cleanup for descendants
-// that keep the pipes open after the command exits. Sandboxing, progress
-// watching and process tracking are outside this core; see the gaps noted in
-// the port report.
+// that keep the pipes open after the command exits. Progress watching lives in
+// extras.go and the record/fuzz sandbox lives in sandbox.go.
 package process
 
 import (

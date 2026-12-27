@@ -277,9 +277,19 @@ type Summary struct {
 
 // Run writes the driver, runs it, and stores cases.jsonl plus the source fingerprint.
 func Run(opts Options) (Summary, error) {
+	crateDir, err := filepath.Abs(opts.CrateDir)
+	if err != nil {
+		return Summary{}, err
+	}
+	opts.CrateDir = crateDir
 	work := filepath.Join(opts.CrateDir, "work")
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return Summary{}, err
+	}
+	if opts.Sandbox {
+		if _, err := process.SandboxReady(); err != nil {
+			return Summary{}, err
+		}
 	}
 	script := filepath.Join(work, "record.mjs")
 	text := strings.Replace(driver, "%STRING_TABLE%", pool.JSValues(), 1)
@@ -377,7 +387,9 @@ func Run(opts Options) (Summary, error) {
 	// The recorder writes a temporary file and the finished recording is renamed into place: a reader
 	// (a `diff` or a `gate` running at the same time) sees the old recording or the new one, never half
 	// of one.
-	staged := out + ".staged"
+	// Keep the unfinished recording inside work so a sandboxed original can
+	// write it without making the crate folder writable.
+	staged := filepath.Join(work, "cases.jsonl.staged")
 	var cmd *exec.Cmd
 	var nodeCovDir string
 	var pyCovPath string
@@ -448,6 +460,9 @@ func Run(opts Options) (Summary, error) {
 			"RUST_ANYTHING_PROGRESS="+progressPath,
 		)
 		perCase := process.CaseTimeout(10 * time.Second)
+		if err := prepareRecordCommand(cmd, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if runErr := runRecordToStagedWatched(cmd, staged, progressPath, perCase); runErr != nil {
 			if ctx.Err() != nil {
 				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Go case runs too long, "+
@@ -498,6 +513,9 @@ func Run(opts Options) (Summary, error) {
 		rustProfPath := filepath.Join(work, "rust.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+rustProfPath)
+		if err := prepareRecordCommand(run, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -624,6 +642,9 @@ func Run(opts Options) (Summary, error) {
 		profPath := filepath.Join(work, "c.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
+		if err := prepareRecordCommand(run, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -678,6 +699,9 @@ func Run(opts Options) (Summary, error) {
 		}
 		javaArgs = append(javaArgs, "-cp", classes, "Recorder")
 		cmd = exec.CommandContext(ctx, "java", javaArgs...)
+		if err := prepareRecordCommand(cmd, opts, work); err != nil {
+			return Summary{}, err
+		}
 		// The harness prints to stdout: stream it into the staged file itself.
 		if err := runRecordToStaged(cmd, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
@@ -795,6 +819,9 @@ func Run(opts Options) (Summary, error) {
 		if root := dotnetRoot(); root != "" {
 			run.Env = append(os.Environ(), "DOTNET_ROOT="+root)
 		}
+		if err := prepareRecordCommand(run, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -847,6 +874,9 @@ func Run(opts Options) (Summary, error) {
 		profPath := filepath.Join(work, "swift.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
+		if err := prepareRecordCommand(run, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if err := runRecordToStaged(run, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -915,6 +945,9 @@ func Run(opts Options) (Summary, error) {
 		}
 		javaArgs = append(javaArgs, "-jar", filepath.Join(work, "recorder.jar"))
 		javaRun := exec.CommandContext(ctx, "java", javaArgs...)
+		if err := prepareRecordCommand(javaRun, opts, work); err != nil {
+			return Summary{}, err
+		}
 		if err := runRecordToStaged(javaRun, staged, 0); err != nil {
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
@@ -1002,6 +1035,9 @@ func Run(opts Options) (Summary, error) {
 			env = os.Environ()
 		}
 		cmd.Env = pin.ApplyEnviron(env, pinCfg)
+	}
+	if err := prepareRecordCommand(cmd, opts, work); err != nil {
+		return Summary{}, err
 	}
 	if _, err := runRecordCommand(cmd, nil, os.Stderr, 0); err != nil {
 		if ctx.Err() != nil {
@@ -1581,6 +1617,9 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 	rustProfPath := filepath.Join(dir, "rust.profraw")
 	run := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
 	run.Env = append(os.Environ(), "RUSTFLAGS=-C instrument-coverage", "LLVM_PROFILE_FILE="+rustProfPath)
+	if err := prepareRecordCommand(run, opts, filepath.Join(opts.CrateDir, "work")); err != nil {
+		return Summary{}, err
+	}
 	if err := runRecordToStaged(run, staged, 0); err != nil {
 		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", err)
 	}

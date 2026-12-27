@@ -64,9 +64,9 @@ func TestUpstreamInputSchemasAreAdvertised(t *testing.T) {
 func TestFuzzOptionsUseUpstreamNames(t *testing.T) {
 	options := fuzzOptions(map[string]any{
 		"crate": "/c", "cases": float64(12), "seed": float64(7), "keep": "all",
-		"time": float64(1.5), "generator": "mygen --flag", "journal": "/tmp/j.jsonl",
+		"time": float64(1.5), "generator": "mygen --flag", "journal": "/tmp/j.jsonl", "sandbox": true,
 	})
-	if options.Count != 12 || options.Seed != 7 || !options.Keep {
+	if options.Count != 12 || options.Seed != 7 || !options.Keep || !options.Sandbox {
 		t.Errorf("fuzz options = %+v", options)
 	}
 	if options.TimeBudget != 1500*time.Millisecond || options.Journal != "/tmp/j.jsonl" {
@@ -90,9 +90,9 @@ func TestRecordOptionsWireTheSupportedRecorderFields(t *testing.T) {
 	unit := analyze.Unit{ID: "src/math.ts"}
 	options := recordOptions(map[string]any{
 		"crate": "/c", "inputs": "/tmp/cases.jsonl", "test_command": []any{"pytest", "-q"},
-		"pin_clock": true, "timeout": float64(9),
+		"pin_clock": true, "timeout": float64(9), "sandbox": true,
 	}, "/c", unit)
-	if options.Inputs != "/tmp/cases.jsonl" || options.PinClock != true || options.Timeout != 9*time.Second {
+	if options.Inputs != "/tmp/cases.jsonl" || options.PinClock != true || options.Timeout != 9*time.Second || !options.Sandbox {
 		t.Errorf("record options = %+v", options)
 	}
 	if strings.Join(options.TestCommand, " ") != "pytest -q" || options.CrateDir != "/c" || options.Unit.ID != "src/math.ts" {

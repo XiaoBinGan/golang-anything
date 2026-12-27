@@ -1803,6 +1803,7 @@ func recordOptions(args map[string]any, crate string, u analyze.Unit) record.Opt
 	opts := record.Options{
 		CrateDir: crate, Unit: u, Inputs: argString(args, "inputs"),
 		TestCommand: argStrings(args, "test_command"), PinClock: argBool(args, "pin_clock", false),
+		Sandbox: argBool(args, "sandbox", false),
 	}
 	if seconds, present := argInt(args, "timeout"); present && seconds > 0 {
 		opts.Timeout = time.Duration(seconds) * time.Second
@@ -1831,7 +1832,7 @@ func fuzzOptions(args map[string]any) fuzz.Options {
 	seed, _ := argInt(args, "seed")
 	options := fuzz.Options{
 		CrateDir: argString(args, "crate"), Count: count, Seed: int64(seed), Keep: keep,
-		Journal: argString(args, "journal"),
+		Journal: argString(args, "journal"), Sandbox: argBool(args, "sandbox", false),
 	}
 	if seconds, ok := args["time"].(float64); ok && seconds > 0 {
 		options.TimeBudget = time.Duration(seconds * float64(time.Second))
