@@ -448,11 +448,13 @@ web.register_blueprint(api, url_prefix='/v1')
 func TestUnsupportedImportsAreUnresolvedSites(t *testing.T) {
 	scan := scanPython(t, `import docopt
 import tornado.web
-import environs
+import dotenv
+tornado.web.Application()
+dotenv.load_dotenv()
 `)
 	for _, family := range []Family{FamilyCommand, FamilyFlag, FamilyRoute, FamilyEnv} {
 		if got := pythonSites(scan, family); len(got) == 0 {
-			t.Errorf("%s: unsupported import left no unresolved site", family)
+			t.Errorf("%s: unsupported use left no unresolved site", family)
 		}
 	}
 }

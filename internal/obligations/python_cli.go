@@ -33,6 +33,7 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 	}
 	// Environment reads can contain nested calls; walking continues below so those are visited too.
 	c.envFromCall(n, scope)
+	c.expansionCall(n)
 	c.configCall(n)
 	if q == "os.environ.copy" {
 		c.recognised(FamilyEnv, "os")
@@ -41,6 +42,7 @@ func (c *pythonContext) call(n *sitter.Node, scope uintptr, inMain bool) {
 	c.typerCallSite(n, scope, inMain)
 	c.qualifiedRouteCall(n, scope)
 	c.handCall(n)
+	c.libraryCall(n)
 	// A supported web object's registration methods are either enumerated or filed as an
 	// unenumerated route. Decorators are the common form; these calls cover add_url_rule,
 	// add_api_route, include_router and mount.

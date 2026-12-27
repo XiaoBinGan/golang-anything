@@ -82,6 +82,10 @@ type pythonContext struct {
 	// seenUnresolvedOnePerFunction prevents one dynamic call from being reported at every nested
 	// traversal. It is keyed by scope and family/reason, not by a count.
 	reported map[string]bool
+	// libraryReported holds the environment helpers and other servers already filed as sites.
+	libraryReported map[string]bool
+	// environs holds variables assigned `environs.Env()` (or attribute chains), as libs.rs does.
+	environs map[string]bool
 }
 
 type pythonVarKind uint8
@@ -113,20 +117,22 @@ type pythonClickDef struct {
 
 func newPythonContext(path string, source []byte, root *sitter.Node) *pythonContext {
 	return &pythonContext{
-		path:      path,
-		source:    source,
-		root:      root,
-		imports:   map[string]string{},
-		vars:      map[uintptr]map[string]pythonVar{},
-		parents:   map[uintptr]uintptr{},
-		scopes:    readPythonScopes(root, source),
-		config:    newPythonConfigState(),
-		clickDefs: map[string]pythonClickDef{},
-		functions: map[string]*sitter.Node{},
-		typer:     newPyTyperState(),
-		hand:      newPythonHandState(),
-		leaks:     newPythonLeakState(root, source),
-		reported:  map[string]bool{},
+		path:            path,
+		source:          source,
+		root:            root,
+		imports:         map[string]string{},
+		vars:            map[uintptr]map[string]pythonVar{},
+		parents:         map[uintptr]uintptr{},
+		scopes:          readPythonScopes(root, source),
+		config:          newPythonConfigState(),
+		clickDefs:       map[string]pythonClickDef{},
+		functions:       map[string]*sitter.Node{},
+		typer:           newPyTyperState(),
+		hand:            newPythonHandState(),
+		leaks:           newPythonLeakState(root, source),
+		reported:        map[string]bool{},
+		libraryReported: map[string]bool{},
+		environs:        map[string]bool{},
 	}
 }
 
@@ -383,6 +389,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 		}
 	case "assignment":
 		c.handAssign(n)
+		c.libraryAssign(n)
 		c.assignment(n, scope)
 	case "comparison_operator":
 		c.handCompare(n)
@@ -401,6 +408,7 @@ func (c *pythonContext) walk(n *sitter.Node, scope uintptr, inMain bool) {
 			c.environObjectUse(n, scope)
 		}
 		c.trackedReference(n, scope)
+		c.libraryReference(n)
 	}
 	for _, child := range pyNamed(n) {
 		c.walk(child, scope, inMain)
@@ -606,8 +614,9 @@ func pyFirstErrorLine(root *sitter.Node) uint32 {
 	return pyLine(found)
 }
 
-// noteUnsupportedImport records a module the bounded reader knows declares a surface but does not
-// enumerate. argparse, click and Typer are followed; the remaining parsers and servers are sites.
+// noteUnsupportedImport records import-only parser sites, as upstream OTHER_PARSERS does. An
+// environment helper or other server is reported when a reference uses it (python_libs.go), not
+// when it is imported: importing dotenv reads no variable by itself.
 func (c *pythonContext) noteUnsupportedImport(module string, line uint32) {
 	head := pythonModuleHead(module)
 	for _, parser := range pythonUnsupportedParsers {
@@ -617,17 +626,5 @@ func (c *pythonContext) noteUnsupportedImport(module string, line uint32) {
 		reason := "arguments are parsed by " + parser + ", which this bounded detector does not follow"
 		c.unresolved(FamilyCommand, line, reason)
 		c.unresolved(FamilyFlag, line, reason)
-	}
-	for _, server := range pythonUnsupportedRoutes {
-		if head != server || head == "django" || head == "starlette" || head == "aiohttp" {
-			continue
-		}
-		c.unresolved(FamilyRoute, line, "routes are declared with "+server+", which this bounded detector does not follow")
-	}
-	for _, helper := range pythonUnsupportedEnv {
-		if head != helper {
-			continue
-		}
-		c.unresolved(FamilyEnv, line, "environment helper "+helper+" is not followed by this bounded detector")
 	}
 }
