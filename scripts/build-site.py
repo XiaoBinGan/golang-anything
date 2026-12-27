@@ -415,12 +415,12 @@ $body
 ''')
 
 TITLES = {
-    'en': ('golang-anything — port anything to Go, proven case by case',
-           'Port a codebase into Go one piece at a time: record what the original does, write the Go, and let gate prove the port behaves the same.'),
-    'zh': ('golang-anything —— 把任何代码移植成 Go，每一步都被原式核对过',
-           '把代码一块一块移植到 Go：录下原式的行为，写 Go 端口，由 gate 证明行为一致。'),
-    'zh-TW': ('golang-anything —— 把任何程式碼移植成 Go，每一步都被原式核對過',
-              '把程式碼一塊一塊移植到 Go：錄下原式的行為，寫 Go 埠，由 gate 證明行為一致。'),
+    'en': ('golang-anything — convert code to Go, proven case by case',
+           'Convert a codebase into Go with a coding agent: map the work, record the original, port and bridge it, and prove the Go result matches case by case.'),
+    'zh': ('golang-anything —— 把代码转换成 Go，每一步都被原式核对过',
+           '把代码库按计划转换成 Go：规划工作、记录原式行为、生成并连接 Go 端口，由 gate 证明行为一致。'),
+    'zh-TW': ('golang-anything —— 把程式碼轉換成 Go，每一步都被原式核對過',
+              '把程式碼庫按計畫轉換成 Go：規劃工作、記錄原式行為、產生並連接 Go 埠，由 gate 證明行為一致。'),
     'ja': ('golang-anything — あらゆるコードを Go へ、ケースごとに証明',
            'コードを Go へ一つずつ移植。元の振る舞いを記録し、Go を書き、gate が同じ振る舞いを証明します。'),
     'ko': ('golang-anything — 무엇이든 Go로, 케이스마다 증명',

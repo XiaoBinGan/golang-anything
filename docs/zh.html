@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>golang-anything —— 把任何代码移植成 Go，每一步都被原式核对过</title>
-<meta name="description" content="把代码一块一块移植到 Go：录下原式的行为，写 Go 端口，由 gate 证明行为一致。">
+<title>golang-anything —— 把代码转换成 Go，每一步都被原式核对过</title>
+<meta name="description" content="把代码库按计划转换成 Go：规划工作、记录原式行为、生成并连接 Go 端口，由 gate 证明行为一致。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128057;</text></svg>">
 <style>
 :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--brand:#b34a1a;
@@ -80,12 +80,12 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 </div></header>
 <main><div class="wrap">
 <div class="hero">
-<h1>golang-anything: 把任何代码移植成 Go</h1>
+<h1>golang-anything: 把代码转换成 Go</h1>
 <p>
-<strong>把代码一块一块移植到 Go，每一步都被原式的真实行为核对过。</strong>
+<strong>把代码库按计划转换成 Go，每个转换单元都用原式的行为逐条核对。</strong>
 </p>
 <p>
-你的编码助手写 Go。golang-anything 记录原式做什么，把每条录下来的用例重放到端口上，<br>
+你的编码助手负责转换代码。golang-anything 规划工作、记录原式行为、生成并连接 Go 端口，再逐条证明结果一致，<br>
 <strong>全对上才算完成</strong>——不是「编译过了」，是「行为一样」。免费开源，跑在你自己的机器上，不需要账号。
 </p>
 <p class="center"><a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>

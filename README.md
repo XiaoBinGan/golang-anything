@@ -1,11 +1,11 @@
 <div align="center">
 
-# golang-anything: port anything to Go
+# golang-anything: convert code to Go
 
-**Port a codebase into Go one piece at a time, with every step checked against what the original really does.**
+**Convert a codebase into Go on a plan, with every converted unit checked against the original.**
 
-Your coding agent writes the Go. golang-anything records what the original does and replays every case against the port,<br />
-so **done means the same behaviour** — not "it compiles". Free and open source, runs on your machine, no account.
+Your coding agent converts the code. golang-anything maps the work, records the original's behavior, scaffolds and connects the Go port,<br />
+and proves the result matches case by case — not "it compiles". Free and open source, runs on your machine, no account.
 
 <p align="center">
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
