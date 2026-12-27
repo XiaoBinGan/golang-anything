@@ -27,6 +27,9 @@ func TestRepositoryGoFilesAreGofmtClean(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
+			if path == "benchmarks/fixtures" {
+				return filepath.SkipDir
+			}
 			if path != "." && (strings.HasPrefix(entry.Name(), ".") || entry.Name() == "testdata" || entry.Name() == "vendor" || entry.Name() == "node_modules") {
 				return filepath.SkipDir
 			}
