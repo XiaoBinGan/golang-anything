@@ -3037,3 +3037,74 @@ func Spin(n int) int {
 		t.Fatalf("a stopped recorder reported end: %q", progress)
 	}
 }
+
+// A local replace must carry the major version named by the module path, including gopkg.in's
+// .vN form; otherwise Go rejects the generated driver before it can import the unit.
+func TestGoDriverLocalReplaceUsesModuleMajorVersion(t *testing.T) {
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "\ufeffmodule \"gopkg.in/yaml.\\x76\\x33\" // local module\n\ngo\t1.24\n")
+	writeGoFile(t, filepath.Join(root, "pkg", "p.go"), "package pkg\n\nfunc Value() int { return 1 }\n")
+	work := filepath.Join(root, "work")
+	sigs, err := goSignatures(root, []string{"pkg/p.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = prepareGoRecorder(work, Options{
+		CrateDir: root,
+		Unit:     analyze.Unit{Files: []string{"pkg/p.go"}},
+	}, filepath.Join(root, "pkg"), root, map[string]planEntry{"Value": {Path: "pkg.Value"}}, sigs, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(work, "go-recorder", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"require gopkg.in/yaml.v3 v3.0.0",
+		"replace gopkg.in/yaml.v3 => ",
+		"go 1.24",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("generated go.mod does not contain %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestGoDriverModuleVersionNegativeControls(t *testing.T) {
+	for module, want := range map[string]string{
+		"example.com/v2ray":       "v0.0.0",
+		"gopkg.in/yaml.v3-beta":   "v0.0.0",
+		"example.com/m/v2/extra":  "v0.0.0",
+		"gopkg.in/check.v1-extra": "v0.0.0",
+	} {
+		if got := goModuleVersion(module); got != want {
+			t.Errorf("goModuleVersion(%q) = %q, want %q", module, got, want)
+		}
+	}
+	path, version := parseGoMod([]byte("module \"bad\\xZZ\"\ngo 1.24\n"))
+	if path != "" || version != "1.24" {
+		t.Errorf("invalid quoted module = %q with go %q; want no module and go 1.24", path, version)
+	}
+}
+
+// A nearest go.mod with no usable module directive is refused, as upstream module_of does. It
+// must not silently climb to a one-directive parent module and generate a different driver import.
+func TestGoDriverRefusesMalformedNearestGoMod(t *testing.T) {
+	root := t.TempDir()
+	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/parent\n\ngo 1.24\n")
+	writeGoFile(t, filepath.Join(root, "nested", "go.mod"), "go 1.24\n")
+	writeGoFile(t, filepath.Join(root, "nested", "pkg", "p.go"), "package pkg\n\nfunc Value() int { return 1 }\n")
+	sigs, err := goSignatures(root, []string{"nested/pkg/p.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = prepareGoRecorder(filepath.Join(root, "work"), Options{
+		CrateDir: root,
+		Unit:     analyze.Unit{Files: []string{"nested/pkg/p.go"}},
+	}, filepath.Join(root, "nested", "pkg"), root, map[string]planEntry{"Value": {Path: "pkg.Value"}}, sigs, nil)
+	if err == nil || !strings.Contains(err.Error(), "no `module` line in "+filepath.Join(root, "nested", "go.mod")) {
+		t.Fatalf("prepareGoRecorder error = %v, want the malformed nearest go.mod", err)
+	}
+}

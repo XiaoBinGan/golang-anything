@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -22,6 +23,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/fingerprint"
 	"github.com/XiaoBinGan/golang-anything/internal/gotypes"
+	"github.com/XiaoBinGan/golang-anything/internal/harness"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
 )
 
@@ -240,21 +242,7 @@ func goDriverModulePath(modPath, importPath, packageDir string) string {
 }
 
 func goModuleVersion(modPath string) string {
-	parts := strings.Split(modPath, "/")
-	last := parts[len(parts)-1]
-	if len(last) > 1 && last[0] == 'v' {
-		allDigits := true
-		for _, r := range last[1:] {
-			if r < '0' || r > '9' {
-				allDigits = false
-				break
-			}
-		}
-		if allDigits {
-			return last + ".0.0"
-		}
-	}
-	return "v0.0.0"
+	return harness.LocalModuleVersion(modPath)
 }
 
 type goModuleInfo struct {
@@ -264,41 +252,39 @@ type goModuleInfo struct {
 }
 
 func parseGoMod(raw []byte) (string, string) {
-	path, version := "", ""
-	for _, line := range strings.Split(string(raw), "\n") {
-		if i := strings.Index(line, "//"); i >= 0 {
-			line = line[:i]
-		}
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) < 2 {
-			continue
-		}
-		switch fields[0] {
-		case "module":
-			path = strings.Trim(fields[1], `"`)
-		case "go":
-			version = fields[1]
-		}
-	}
+	text := string(raw)
+	version, _ := harness.GoModDirective(text, "go")
+	path, _ := harness.GoModulePath(text)
 	return path, version
 }
 
-func findGoModule(start string) (goModuleInfo, bool) {
+var errNoGoModule = errors.New("no go.mod above the package")
+
+// findGoModule reads the nearest go.mod. A go.mod without a usable module line is
+// an error, not permission to climb to an enclosing module, as upstream
+// harness_go::module_of refuses it. A package with no go.mod at all keeps the
+// recorder's standalone-copy path.
+func findGoModule(start string) (goModuleInfo, error) {
 	dir, err := filepath.Abs(start)
 	if err != nil {
-		return goModuleInfo{}, false
+		return goModuleInfo{}, err
 	}
 	for {
-		raw, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil {
+		goMod := filepath.Join(dir, "go.mod")
+		raw, readErr := os.ReadFile(goMod)
+		if readErr == nil {
 			path, version := parseGoMod(raw)
-			if path != "" {
-				return goModuleInfo{Root: dir, Path: path, GoVersion: version}, true
+			if path == "" {
+				return goModuleInfo{}, fmt.Errorf("no `module` line in %s", goMod)
 			}
+			return goModuleInfo{Root: dir, Path: path, GoVersion: version}, nil
+		}
+		if !os.IsNotExist(readErr) {
+			return goModuleInfo{}, fmt.Errorf("reading %s: %w", goMod, readErr)
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return goModuleInfo{}, false
+			return goModuleInfo{}, errNoGoModule
 		}
 		dir = parent
 	}
@@ -342,7 +328,11 @@ func prepareGoRecorder(work string, opts Options, packageDir, sourceRoot string,
 
 	driverModule := ""
 	importPath := ""
-	mod, inModule := findGoModule(packageDir)
+	mod, moduleErr := findGoModule(packageDir)
+	inModule := moduleErr == nil
+	if moduleErr != nil && !errors.Is(moduleErr, errNoGoModule) {
+		return "", moduleErr
+	}
 	if inModule {
 		var err error
 		importPath, err = goPackageImportPath(mod, packageDir)
