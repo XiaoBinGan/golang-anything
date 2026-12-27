@@ -23,7 +23,7 @@ test:
 # today, so this is the cheapest moment to make them a gate rather than a habit. `testdata/` is generated crates, not
 # this repository's own source.
 vet:
-	@unformatted="$$(git ls-files '*.go' | grep -v '^testdata/' | xargs gofmt -l)"; \
+	@unformatted="$$(git ls-files '*.go' | grep -v -e '^testdata/' -e '^benchmarks/fixtures/' | xargs gofmt -l)"; \
 	 test -z "$$unformatted" || (echo "gofmt wants to change:"; echo "$$unformatted"; exit 1)
 	. ./scripts/env.sh && CGO_ENABLED=1 $(GO) vet ./...
 

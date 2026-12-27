@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（835 条）
+## 四、让检查本身可信（836 条）
 
+- **test: exclude generated benchmark fixtures from gofmt**
+  - 测试：benchmarks/fixtures 的生成 helper 属于 gate 字节模板对照范围，排除出 gofmt 检查并保留生成原样。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: align negative controls with parity wording**
   - 测试：negative 控制匹配现行 gate/fuzz 检查名称与 npm fallback loader 模板，136 项控制全部通过。
   - 文档：CHANGELOG 新增 +1；站点重建。

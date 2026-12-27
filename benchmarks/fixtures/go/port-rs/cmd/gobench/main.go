@@ -40,20 +40,14 @@ func toInt(v any) int {
 }
 
 var typedPrepare = map[string]func([]any) func() error{
-	"add": func(args []any) func() error {
-		v0 := args[0].(float64)
+	"add": func(args []any) func() error { v0 := args[0].(float64);
 		v1 := args[1].(float64)
-		return func() error { _, err := port.Add(v0, v1); return err }
-	},
-	"spaces": func(args []any) func() error {
-		v0 := args[0].(string)
-		return func() error { _, err := port.Spaces(v0); return err }
-	},
-	"ratio": func(args []any) func() error {
-		v0 := args[0].(float64)
+		return func() error { _, err := port.Add(v0, v1); return err } },
+	"spaces": func(args []any) func() error { v0 := args[0].(string)
+		return func() error { _, err := port.Spaces(v0); return err } },
+	"ratio": func(args []any) func() error { v0 := args[0].(float64);
 		v1 := args[1].(float64)
-		return func() error { _, err := port.Ratio(v0, v1); return err }
-	},
+		return func() error { _, err := port.Ratio(v0, v1); return err } },
 }
 
 func main() {
