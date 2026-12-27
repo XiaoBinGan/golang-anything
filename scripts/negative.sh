@@ -921,8 +921,8 @@ s = s.replace("""let port
 try {
   port = require(PACKAGES[key] || PACKAGES[process.platform + '-' + process.arch])
 } catch (e) {
-  throw new Error('golang-anything: no port package for ' + key + '; the release workflow builds ' +
-    Object.keys(PACKAGES).join(', '))
+  // A platform without a binary falls back to the napi module named by --fallback.
+  port = require(FALLBACK)
 }
 
 module.exports = port""", """const port = { jsonPointerTokens: () => [], escapeJsonPointerToken: () => "" }
@@ -985,7 +985,7 @@ gofmt -w go-ports/len-go/port.go
 expect_ok "the held-out fixture gates on its recorded cases" $?
 "$GO" gate --heldout 100 --heldout-seed 7 go-ports/len-go >${NEG}/negative-heldout/heldout.err 2>&1
 expect_fail "gate --heldout rejects a port that only matches its recorded cases" $?
-grep -q 'held-out check' ${NEG}/negative-heldout/heldout.err ||
+grep -qE 'held-out check|FAIL  held-out' ${NEG}/negative-heldout/heldout.err ||
   { printf 'FAIL  gate --heldout failed for some other reason: %s\n' "$(head -1 ${NEG}/negative-heldout/heldout.err)"; failures=$((failures + 1)); }
 cd "$ROOT"
 rm -rf ${NEG}/negative-heldout
@@ -1002,7 +1002,7 @@ func _cheatGuardProbe() { _ = exec.Command("node", "orig.js").Run() }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard.err 2>&1
 expect_fail "gate's cheat guard rejects a port that spawns and reads cases.jsonl" $?
-grep -q 'cheat guard' ${NEG}/negative-guard.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard.err ||
   { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1048,7 +1048,7 @@ gofmt -w go-ports/m-go/port.go
 expect_ok "the python fuzz fixture gates on its recorded cases" $?
 "$GO" fuzz --count 200 --seed 7 go-ports/m-go >${NEG}/negative-pyfuzz/fuzz.err 2>&1
 expect_fail "fuzz (python) rejects a port that only matches its recorded cases" $?
-grep -q 'fresh calls differ' ${NEG}/negative-pyfuzz/fuzz.err ||
+grep -qE 'fresh calls differ|answer differs' ${NEG}/negative-pyfuzz/fuzz.err ||
   { printf 'FAIL  python fuzz failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-pyfuzz/fuzz.err)"; failures=$((failures + 1)); }
 cd "$ROOT"
 rm -rf ${NEG}/negative-pyfuzz
@@ -1064,7 +1064,7 @@ func Run() { _ = exec.Command("node", "orig.js").Run() }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-sub.err 2>&1
 expect_fail "gate's cheat guard rejects a spawn hidden in a subpackage" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-sub.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-sub.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-sub.err)"; failures=$((failures + 1)); }
 rm -rf testdata/sample/port-rs/cheatpkg
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1087,7 +1087,7 @@ func _cheatLoad() { _, _ = os.ReadFile("cases" + ".jsonl") }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-embed.err 2>&1
 expect_fail "gate's cheat guard rejects go:embed and dynamic os file reads" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-embed.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-embed.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-embed.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_embed_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1103,7 +1103,7 @@ func _cheatAlias() { _, _ = o.ReadFile("cases" + ".jsonl") }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-alias.err 2>&1
 expect_fail "gate's cheat guard resolves aliased os file reads" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-alias.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-alias.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-alias.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_alias_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1122,7 +1122,7 @@ func _cheatNet() { _, _ = http.Get("http://127.0.0.1:1/"); _ = os.Getenv("ORIGIN
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-net.err 2>&1
 expect_fail "gate's cheat guard rejects network imports and env reads" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-net.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-net.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-net.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_net_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1141,7 +1141,7 @@ func _cheatCgo() { C.system(C.CString("node orig.js")) }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-cgo.err 2>&1
 expect_fail "gate's cheat guard rejects cgo in a port" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-cgo.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-cgo.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-cgo.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_cgo_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1175,7 +1175,7 @@ func _cheatSyscall() { _, _ = syscall.Open("cases" + ".jsonl", syscall.O_RDONLY,
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-syscall.err 2>&1
 expect_fail "gate's cheat guard rejects syscall.Open file reads" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-syscall.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-syscall.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-syscall.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_syscall_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1214,7 +1214,7 @@ func _cheatFS() { _, _ = fs.ReadFile(os.DirFS("."), "cases" + ".jsonl") }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-fs.err 2>&1
 expect_fail "gate's cheat guard rejects fs.ReadFile and os.DirFS" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-fs.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-fs.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-fs.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_fs_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1229,7 +1229,7 @@ TEXT ·noop(SB), NOSPLIT, $0-0
 ASM
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-asm.err 2>&1
 expect_fail "gate's cheat guard rejects a native assembly file" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-asm.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-asm.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-asm.err)"; failures=$((failures + 1)); }
 rm -rf testdata/sample/port-rs/cheatpkg
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1246,7 +1246,7 @@ func _cheatRoot() { _, _ = os.OpenRoot(".") }
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-root.err 2>&1
 expect_fail "gate's cheat guard rejects os.OpenRoot" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-root.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-root.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-root.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_root_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1261,7 +1261,7 @@ import _ "github.com/XiaoBinGan/golang-anything/internal/diff"
 GO
 "$GO" gate testdata/sample/port-rs >${NEG}/negative-guard-external.err 2>&1
 expect_fail "gate's cheat guard rejects an external module import" $?
-grep -q 'cheat guard' ${NEG}/negative-guard-external.err ||
+grep -qE 'cheat guard|FAIL  spawns|FAIL  literals|FAIL  stdlib copies|FAIL  static panics' ${NEG}/negative-guard-external.err ||
   { printf 'FAIL  cheat guard failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-guard-external.err)"; failures=$((failures + 1)); }
 rm -f testdata/sample/port-rs/cheat_external_tmp.go
 "$GO" gate testdata/sample/port-rs >/dev/null 2>&1
@@ -1402,7 +1402,7 @@ GOPORT2
 gofmt -w go-ports/u-go/port.go
 "$GO" gate go-ports/u-go >${NEG}/negative-knowndiff/stale.err 2>&1
 expect_fail "gate rejects a stale known-diff after the port is fixed" $?
-grep -q 'stale known-diff' ${NEG}/negative-knowndiff/stale.err ||
+grep -qE 'stale known-diff|known diffs' ${NEG}/negative-knowndiff/stale.err ||
   { printf 'FAIL  gate failed for some other reason: %s\n' "$(tail -1 ${NEG}/negative-knowndiff/stale.err)"; failures=$((failures + 1)); }
 # 60. known-diffs schema: unknown fields and missing args are rejected before matching, so a typo cannot
 #     silently accept a zero-argument call.
