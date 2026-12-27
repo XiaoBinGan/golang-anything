@@ -304,24 +304,15 @@ func runDriver(crateDir string) ([]cases.Case, error) {
 		// in the generated driver rather than a missing step.
 		return nil, fmt.Errorf("%s has no answer.go yet: run `golang-anything bridge %s` once (it writes the driver's helpers)", crateDir, crateDir)
 	}
-	// A driver binary `build` already made is what runs: `go run` compiles on every call and costs ten
-	// milliseconds before a single case is compared.
-	cmd, built := driverCommand(abs)
-	if built {
-		// The rebuild runs first and on its own: the case paths are arguments to the driver, not to the
-		// compiler, and handing them to `go build` made it complain about a package that is a file.
-		cmd.Dir = abs
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return nil, fmt.Errorf("rebuilding the driver after a source change: %w", err)
-		}
-		cmd, _ = driverCommand(abs)
-		cmd.Args = append(cmd.Args, filepath.Join(abs, "cases.jsonl"), filepath.Join(abs, "work", "answers.jsonl"))
-		cmd.Dir = abs
-	} else {
-		cmd.Args = append(cmd.Args, filepath.Join(abs, "cases.jsonl"), filepath.Join(abs, "work", "answers.jsonl"))
-		cmd.Dir = abs
+	// A content-addressed cache turns the driver compile into a one-time cost. The key covers every
+	// build input and the manifest covers the binary itself, so a changed source or replaced binary
+	// is rebuilt instead of trusted.
+	cmd, err := driverCommand(abs)
+	if err != nil {
+		return nil, err
 	}
+	cmd.Args = append(cmd.Args, filepath.Join(abs, "cases.jsonl"), filepath.Join(abs, "work", "answers.jsonl"))
+	cmd.Dir = abs
 	if p, err := pin.Load(abs); err != nil {
 		return nil, err
 	} else if p != nil {
@@ -639,38 +630,4 @@ func goHint(err error) string {
 			"installation the `go` binary came from, e.g. export GOROOT=$(brew --prefix go)/libexec)"
 	}
 	return ""
-}
-
-// driverCommand always compiles the generated cmd/godriver from source through `go run`. A prebuilt
-// work/godriver binary could be replaced or simply predate the checked source, and gate's driver hash only
-// covers cmd/godriver/main.go; compiling from source removes that stale-binary path. Go's build cache keeps
-// the repeated cost small.
-func driverCommand(crateDir string) (*exec.Cmd, bool) {
-	return exec.Command(toolchain.Go(), "run", "./cmd/godriver"), false
-}
-
-// sourcesNewerThan reports whether any .go file in the crate changed after the driver was built.
-func sourcesNewerThan(crateDir string, built time.Time) (bool, error) {
-	newer := false
-	err := filepath.WalkDir(crateDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			// work/ holds the driver itself and the answers; the rest is source.
-			if d.Name() == "work" && filepath.Dir(path) == crateDir {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		if info, err := d.Info(); err == nil && info.ModTime().After(built) {
-			newer = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return newer, err
 }

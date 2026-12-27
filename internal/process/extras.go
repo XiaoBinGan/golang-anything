@@ -49,6 +49,22 @@ func RunCargoBuildOutput(cmd *exec.Cmd) (*Output, error) {
 // case, so writing the summary is not timed as part of that last case.
 const ProgressEnd = "end"
 
+// The watchdog polls the progress file, but a short driver finishes in a few milliseconds.
+// Starting at one millisecond and backing off to 20 keeps fast comparisons from paying a full
+// poll interval while long runs still cost almost nothing to watch.
+const (
+	watchPollStart = time.Millisecond
+	watchPollMax   = 20 * time.Millisecond
+)
+
+func nextWatchPoll(poll time.Duration) time.Duration {
+	poll *= 2
+	if poll > watchPollMax {
+		return watchPollMax
+	}
+	return poll
+}
+
 // Watched is how a driver run under RunOutputWatched ended: either Done with
 // the captured Output, or Stuck when the case whose index is StuckIndex was
 // still running at the per-case limit and the driver was stopped.
@@ -139,6 +155,7 @@ func RunOutputWatched(cmd *exec.Cmd, input []byte, progressPath string, perCase 
 	var currentLine string
 	var currentSince time.Time
 	hasCurrent := false
+	poll := watchPollStart
 	for {
 		select {
 		case waitErr = <-waitCh:
@@ -180,7 +197,8 @@ func RunOutputWatched(cmd *exec.Cmd, input []byte, progressPath string, perCase 
 				return zero, fmt.Errorf("`%s` started no case in %ss and was stopped", shown(cmd), SecondsText(loading))
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(poll)
+		poll = nextWatchPoll(poll)
 	}
 
 finished:
@@ -271,6 +289,7 @@ func RunFileWatched(cmd *exec.Cmd, stdoutPath, progressPath string, perCase time
 	var currentLine string
 	var currentSince time.Time
 	hasCurrent := false
+	poll := watchPollStart
 	for {
 		select {
 		case waitErr = <-waitCh:
@@ -303,7 +322,8 @@ func RunFileWatched(cmd *exec.Cmd, stdoutPath, progressPath string, perCase time
 				return zero, fmt.Errorf("`%s` started no case in %ss and was stopped", shown(cmd), SecondsText(loading))
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(poll)
+		poll = nextWatchPoll(poll)
 	}
 
 finished:

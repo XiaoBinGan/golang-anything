@@ -1018,7 +1018,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 		if err := os.WriteFile(script, []byte(originalJSScript()), 0o644); err != nil {
 			return Result{}, err
 		}
-		args := append(nodeflags.Args(), opts.NodeArgs...)
+		args := append(nodeflags.ArgsCached(work), opts.NodeArgs...)
 		args = append(args, "--import", hooksPath, script, filepath.Join(root, m.Unit), callsPath, origOut)
 		runner = &originalHarness{
 			command:    func() *exec.Cmd { return exec.Command("node", args...) },
