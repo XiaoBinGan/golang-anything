@@ -1,0 +1,8 @@
+{
+  "schema": "golang-anything/port@1",
+  "unit": "src/calc.ts",
+  "crate": "bench.local/gofix",
+  "files": ["src/calc.ts"],
+  "exports": [{"name":"add","params":["number","number"],"returns":"number","line":1,"throw_lines":[],"blocked":"","receiver":""},{"name":"spaces","params":["string"],"returns":"number","line":5,"throw_lines":[],"blocked":"","receiver":""},{"name":"ratio","params":["number","number"],"returns":"number","line":13,"throw_lines":[14],"blocked":"","receiver":""}],
+  "wire": "json"
+}

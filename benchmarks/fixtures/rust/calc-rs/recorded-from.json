@@ -1,0 +1,68 @@
+{
+  "unit": "src/calc.ts",
+  "files": 1,
+  "fingerprint": "7091c30fdf019eb7",
+  "file_sha256": {
+    "src/calc.ts": "b53a560f5ea4e40477e68be9dca8e87722bdf3cce1c662189e236b0ff8c5e62c"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Shanghai"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "C.UTF-8"
+  },
+  "cases": 181,
+  "cases_hash": "313c3cd606957123",
+  "coverage": {
+    "lines": 14,
+    "reached": 14,
+    "files": [
+      {
+        "file": "src/calc.ts",
+        "lines": 14,
+        "reached": 14,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 181,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "ran": [
+    "src/calc.ts"
+  ],
+  "runtime": {
+    "program": "node",
+    "version": "v22.22.3",
+    "v8": "12.4.254.21-node.56",
+    "icu": "78.2",
+    "unicode": "17.0",
+    "tz": "2026a",
+    "cldr": "48.0",
+    "intl_locale": "en-US"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "benchmarks/fixtures/rust/calc-rs",
+      "--count",
+      "42",
+      "--inputs",
+      "benchmarks/fixtures/rust/inputs.jsonl"
+    ],
+    "cwd": "../../../.."
+  }
+}

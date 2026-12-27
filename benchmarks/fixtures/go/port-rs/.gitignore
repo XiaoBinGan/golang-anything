@@ -1,0 +1,6 @@
+# Per-run recorder, fuzz and gate state; regenerated on demand.
+work/
+.golang-anything/
+__pycache__/
+*.wasm
+*.node

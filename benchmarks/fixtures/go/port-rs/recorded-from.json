@@ -1,0 +1,8 @@
+{
+  "cases_sha256": "e093308b66647064",
+  "driver_sha256": "406161a68de6f64b",
+  "manifest_sha256": "25a58ce8e54241cc",
+  "sha256": "f7fd4180219fdb6a",
+  "throws": 1,
+  "unit": "src/calc.ts"
+}

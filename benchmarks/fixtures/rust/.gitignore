@@ -1,0 +1,2 @@
+# Upstream gate writes its audit log at <fixture-root>/rust/audit.jsonl.
+rust/
