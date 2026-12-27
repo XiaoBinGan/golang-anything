@@ -310,10 +310,11 @@ func runDriverMode(crateDir string, cached bool) ([]cases.Case, error) {
 		// in the generated driver rather than a missing step.
 		return nil, fmt.Errorf("%s has no answer.go yet: run `golang-anything bridge %s` once (it writes the driver's helpers)", crateDir, crateDir)
 	}
-	// A content-addressed cache turns the driver compile into a one-time cost. The key covers every
-	// build input and the manifest covers the binary itself, so a changed source or replaced binary
-	// is rebuilt instead of trusted.
-	cmd, err := driverCommand(abs)
+	// Build the driver only when the content-addressed cache has no executable for the current
+	// sources. Gate and fuzz call this several times in one run, and `go run` paid the Go command's
+	// startup/compile path on every call. A changed source changes the key, so a prebuilt binary
+	// with a familiar filename can never answer for a different port.
+	cmd, err := driverExecutionCommand(abs)
 	if err != nil {
 		return nil, err
 	}

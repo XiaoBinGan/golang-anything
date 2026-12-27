@@ -277,3 +277,17 @@ func TestCaseTimeoutEnvironmentAndDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestNextWatchPollStartsFastAndBacksOff(t *testing.T) {
+	now := time.Now()
+	if got := nextWatchPoll(now, watchFastPoll); got != watchFastPoll {
+		t.Fatalf("young command poll = %s, want %s", got, watchFastPoll)
+	}
+	old := now.Add(-watchFastWindow - time.Millisecond)
+	if got := nextWatchPoll(old, watchFastPoll); got != watchSlowPoll {
+		t.Fatalf("old command poll = %s, want %s", got, watchSlowPoll)
+	}
+	if got := nextWatchPoll(old, watchSlowPoll); got != watchSlowPoll {
+		t.Fatalf("poll grew past backoff cap: %s", got)
+	}
+}

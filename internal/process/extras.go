@@ -49,18 +49,19 @@ func RunCargoBuildOutput(cmd *exec.Cmd) (*Output, error) {
 // case, so writing the summary is not timed as part of that last case.
 const ProgressEnd = "end"
 
-// The watchdog polls the progress file, but a short driver finishes in a few milliseconds.
-// Starting at one millisecond and backing off to 20 keeps fast comparisons from paying a full
-// poll interval while long runs still cost almost nothing to watch.
+// Watched drivers finish quickly in the common case. Polling only every 20 ms
+// added that delay to every diff, and gate runs the driver more than once.
+// Poll tightly while the command is young, then back off so a long recording
+// or a deliberately looping case does not pay for hundreds of reads a second.
 const (
-	watchPollStart = time.Millisecond
-	watchPollMax   = 20 * time.Millisecond
+	watchFastPoll   = 2 * time.Millisecond
+	watchSlowPoll   = 20 * time.Millisecond
+	watchFastWindow = 100 * time.Millisecond
 )
 
-func nextWatchPoll(poll time.Duration) time.Duration {
-	poll *= 2
-	if poll > watchPollMax {
-		return watchPollMax
+func nextWatchPoll(start time.Time, poll time.Duration) time.Duration {
+	if poll < watchSlowPoll && time.Since(start) > watchFastWindow {
+		return watchSlowPoll
 	}
 	return poll
 }
@@ -151,11 +152,11 @@ func RunOutputWatched(cmd *exec.Cmd, input []byte, progressPath string, perCase 
 
 	overall := Limit(time.Duration(math.MaxInt64))
 	start := time.Now()
+	poll := watchFastPoll
 	var waitErr error
 	var currentLine string
 	var currentSince time.Time
 	hasCurrent := false
-	poll := watchPollStart
 	for {
 		select {
 		case waitErr = <-waitCh:
@@ -198,7 +199,7 @@ func RunOutputWatched(cmd *exec.Cmd, input []byte, progressPath string, perCase 
 			}
 		}
 		time.Sleep(poll)
-		poll = nextWatchPoll(poll)
+		poll = nextWatchPoll(start, poll)
 	}
 
 finished:
@@ -285,11 +286,11 @@ func RunFileWatched(cmd *exec.Cmd, stdoutPath, progressPath string, perCase time
 	go func() { waitCh <- cmd.Wait() }()
 
 	start := time.Now()
+	poll := watchFastPoll
 	var waitErr error
 	var currentLine string
 	var currentSince time.Time
 	hasCurrent := false
-	poll := watchPollStart
 	for {
 		select {
 		case waitErr = <-waitCh:
@@ -323,7 +324,7 @@ func RunFileWatched(cmd *exec.Cmd, stdoutPath, progressPath string, perCase time
 			}
 		}
 		time.Sleep(poll)
-		poll = nextWatchPoll(poll)
+		poll = nextWatchPoll(start, poll)
 	}
 
 finished:

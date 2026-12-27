@@ -4,8 +4,10 @@ import (
 	"go/build"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -41,20 +43,70 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 		exports     []Export
 		parseErrors bool
 	}
+	// Go files are independent until their package is assembled. build.Context.MatchFile only
+	// reads its receiver and the named file, and ts.Parse's Go path is the in-process go/parser
+	// (it never touches the non-cgo helper's shared pipe), so both are safe to fan out. Results
+	// are consumed in sorted file order afterwards, keeping unit order and the first parse error
+	// deterministic.
+	type fileResult struct {
+		rel     string
+		parsed  *ts.File
+		err     error
+		include bool
+	}
+	results := make([]fileResult, len(files))
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 16 {
+		workers = 16
+	}
+	if workers > len(files) {
+		workers = len(files)
+	}
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				rel := files[i]
+				r := &results[i]
+				r.rel = rel
+				if strings.HasSuffix(rel, "_test.go") || goPathSkipped(rel) {
+					continue
+				}
+				full := filepath.Join(root, filepath.FromSlash(rel))
+				matches, err := build.Default.MatchFile(filepath.Dir(full), filepath.Base(full))
+				if err == nil && !matches {
+					continue
+				}
+				parsed, err := ts.Parse(full)
+				if err != nil {
+					r.err = err
+					continue
+				}
+				r.parsed, r.include = parsed, true
+			}
+		}()
+	}
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+
 	groups := map[string]*group{}
-	for _, rel := range files {
-		if strings.HasSuffix(rel, "_test.go") || goPathSkipped(rel) {
+	for _, r := range results {
+		if r.err != nil {
+			return nil, r.err
+		}
+		if !r.include {
 			continue
 		}
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		matches, err := build.Default.MatchFile(filepath.Dir(full), filepath.Base(full))
-		if err == nil && !matches {
-			continue
-		}
-		parsed, err := ts.Parse(full)
-		if err != nil {
-			return nil, err
-		}
+		rel, parsed := r.rel, r.parsed
 		dir := path.Dir(rel)
 		g := groups[dir]
 		if g == nil {

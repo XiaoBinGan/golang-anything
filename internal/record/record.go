@@ -443,11 +443,17 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		cmd = exec.CommandContext(ctx, "go", "run", "-mod=mod", ".")
-		cmd.Dir = driverDir
+		// Reuse the recorder compiled for this exact generated module, unit package, module files
+		// and build environment. `go run` paid the Go command's startup/compile path for every
+		// recording; a changed input changes the key and rebuilds, while the cached file is always
+		// one this tool built from the checked sources.
+		cmd, err = goRecorderCommand(ctx, driverDir, work, filepath.Dir(unitPath))
+		if err != nil {
+			return Summary{}, err
+		}
 		// A go.work above the package would otherwise replace the original module with a workspace copy,
 		// hiding the exact source files the fingerprint was taken from.
-		cmd.Env = append(os.Environ(), "GOWORK=off")
+		cmd.Env = append(cmd.Env, "GOWORK=off")
 		// The Go driver writes JSONL to stdout while every other language writes the path it was
 		// handed. Stream it into the same staged file and watch its per-case progress, so one
 		// looping generated input is stopped and named instead of holding the whole run open.

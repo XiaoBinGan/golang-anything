@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func writeDriverCacheFixture(t *testing.T, answer string) string {
+func writeCachedDriverCacheFixture(t *testing.T, answer string) string {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(rel, body string) {
@@ -69,7 +69,7 @@ func answerFromCache(t *testing.T, dir string) (string, os.FileInfo) {
 // The cache is reused while the compiled sources and the binary still match. Changing only the
 // recording must not invalidate it: fuzz replaces cases.jsonl before every driver run.
 func TestCachedDriverReusesAnUnchangedBinaryAndIgnoresRecordedCases(t *testing.T) {
-	dir := writeDriverCacheFixture(t, "one")
+	dir := writeCachedDriverCacheFixture(t, "one")
 	got, first := answerFromCache(t, dir)
 	if got != "one" {
 		t.Fatalf("first run answered %q", got)
@@ -88,7 +88,7 @@ func TestCachedDriverReusesAnUnchangedBinaryAndIgnoresRecordedCases(t *testing.T
 
 // A source edit must rebuild, and a hand-replaced binary must no longer match its seal.
 func TestCachedDriverRebuildsAfterSourceOrBinaryTampering(t *testing.T) {
-	dir := writeDriverCacheFixture(t, "one")
+	dir := writeCachedDriverCacheFixture(t, "one")
 	if got, _ := answerFromCache(t, dir); got != "one" {
 		t.Fatalf("seed run answered %q", got)
 	}
