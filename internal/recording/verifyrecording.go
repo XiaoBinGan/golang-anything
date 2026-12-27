@@ -80,6 +80,13 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 		return v
 	}
 	text := string(data)
+	// Upstream checks the verification depth before parsing any row. A recording deeper than
+	// the bound is a readable JSON value to encoding/json, but verification still refuses it
+	// instead of risking a stack-heavy inspect or accepting evidence upstream rejects.
+	if problem := verificationDepthProblem(text); problem != "" {
+		v.Problems = append(v.Problems, problem)
+		return v
+	}
 	inspected := InspectCases(text, manifest.InspectionManifest, opts.PerExport, crateDir)
 	v.Problems = append(v.Problems, inspected.Problems...)
 	v.Cases = inspected.Cases
@@ -157,8 +164,10 @@ func Verify(crateDir string, manifest VerifyManifest, opts VerifyOptions) Verifi
 		v.Problems = append(v.Problems, fmt.Sprintf(
 			"`record` could not record %d of the %s cases it generated (the driver could not "+
 				"encode, decode or finish them), so the port is not checked on them: change the "+
-				"inputs or the original so they record, then `rust-anything record %s` again",
-			*v.Dropped, generated, crateDir,
+				"inputs or the original so they record, then `rust-anything record %s` again; if you "+
+				"have looked at them and they cannot be recorded, `gate --accept-dropped %d` says so "+
+				"in the verdict and the audit log",
+			*v.Dropped, generated, crateDir, *v.Dropped,
 		))
 	}
 	if v.Legacy {

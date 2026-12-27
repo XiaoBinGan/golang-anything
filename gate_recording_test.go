@@ -221,3 +221,32 @@ func TestGateRejectsAShrunkRecordingEndToEnd(t *testing.T) {
 		t.Fatalf("accepted gate notes = %v, want the acceptance note", accepted.Notes)
 	}
 }
+
+func TestSaveGateBaselineRecordsAndClearsAcceptedDropped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "known-diffs.json"), []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeRecordingCases(t, dir, `{"fn":"f","args":[1],"ok":2}`)
+
+	accepted := uint64(3)
+	if err := saveGateBaselineWithDropped(dir, nil, nil, 0, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	baseline := readKnownDiffBaseline(dir)
+	if baseline == nil || baseline.DroppedAccepted == nil || *baseline.DroppedAccepted != 3 {
+		t.Fatalf("saved baseline = %+v, want dropped_accepted 3", baseline)
+	}
+	if baseline.KnownDiffsAccepted != nil {
+		t.Fatalf("saved baseline = %+v, want no known-diffs count", baseline)
+	}
+
+	// A later passing gate without --accept-dropped replaces the review, as upstream does.
+	if err := saveGateBaseline(dir, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	baseline = readKnownDiffBaseline(dir)
+	if baseline == nil || baseline.DroppedAccepted != nil {
+		t.Fatalf("saved baseline = %+v, want the earlier dropped acceptance cleared", baseline)
+	}
+}

@@ -101,6 +101,12 @@ func InspectCases(text string, manifest InspectionManifest, perExport bool, dir 
 				problem = "python_initialized requires a Python recording"
 			} else if outcome := OutcomeProblem(fields); outcome != "" {
 				problem = outcome
+			} else if _, present := fields["python_initialized"]; present {
+				if scenario, err := parseJSONNode([]byte(row.Text)); err == nil &&
+					!pythonInitializedOrderOK(scenario) {
+					problem = "python_initialized must match the original arguments and preserve each imported " +
+						"class and module (requires a loaded dataclass)"
+				}
 			}
 		}
 		if problem != "" {

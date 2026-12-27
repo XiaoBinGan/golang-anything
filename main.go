@@ -2067,9 +2067,13 @@ func runDiff(args []string, gate bool) error {
 		apiCheck.Detail = "no port for " + strings.Join(checks.Missing, ", ")
 		apiCheck.Fix = "add the missing exports to the Go port"
 	}
-	coverageCheck := audit.GateCheck{Name: "coverage", Passed: len(checks.Untested) == 0, Detail: "every export has a recorded case"}
+	coverageCheck := audit.GateCheck{
+		Name: "coverage", Passed: len(checks.Untested) == 0,
+		Detail: gateCoverageDetail(crate, "every export has a recorded case"),
+	}
 	if len(checks.Untested) > 0 {
-		coverageCheck.Detail = "no recorded case for " + strings.Join(checks.Untested, ", ") + ": nothing proved it"
+		coverageCheck.Detail = gateCoverageDetail(crate,
+			"no recorded case for "+strings.Join(checks.Untested, ", ")+": nothing proved it")
 		coverageCheck.Fix = "record a case for each export listed"
 	}
 	errorCheck := audit.GateCheck{Name: "error cases", Passed: len(checks.Uncovered) == 0, Detail: "every function with a throw path has a recorded failing case"}
@@ -2497,7 +2501,12 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	if passed {
-		if err := saveGateBaseline(crate, knownIDs, failureIDs, bankedAcceptedKnown); err != nil {
+		var acceptedDroppedReceipt *uint64
+		if *acceptDropped > 0 {
+			value := uint64(*acceptDropped)
+			acceptedDroppedReceipt = &value
+		}
+		if err := saveGateBaselineWithDropped(crate, knownIDs, failureIDs, bankedAcceptedKnown, acceptedDroppedReceipt); err != nil {
 			baselineCheck := audit.GateCheck{
 				Name: "tests baseline", Passed: false, Detail: err.Error(),
 				Fix: "rerun gate after the known-diffs.json and known-failures.txt changes settle",
@@ -2525,6 +2534,21 @@ func runDiff(args []string, gate bool) error {
 		}
 	}
 	return verdictErrorf("gate: %s", strings.Join(failed, "; "))
+}
+
+// gateCoverageDetail prefixes the coverage check with the original line coverage record saved,
+// matching upstream coverage_check. A recording without a usable coverage object keeps the plain
+// sentence. The prefix is evidence, not a second failure condition.
+func gateCoverageDetail(crateDir, detail string) string {
+	coverage, ok := recording.SavedCoverage(crateDir)
+	if !ok {
+		return detail
+	}
+	line, ok := recording.CoverageLine(coverage)
+	if !ok {
+		return detail
+	}
+	return line + "; " + detail
 }
 
 // printDiffJSON writes the complete diff/gate outcome as indented JSON on stdout.

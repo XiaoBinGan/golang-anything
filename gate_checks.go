@@ -28,11 +28,14 @@ type knownDiffBaseline struct {
 	KnownDiffs         *int      `json:"known_diffs,omitempty"`
 	KnownDiffIDs       *[]string `json:"known_diff_ids,omitempty"`
 	KnownDiffsAccepted *int      `json:"known_diffs_accepted,omitempty"`
-	KnownFailures      *[]string `json:"known_failures,omitempty"`
-	Tests              *int      `json:"tests,omitempty"`
-	Asserts            *int      `json:"asserts,omitempty"`
-	Ignored            *int      `json:"ignored,omitempty"`
-	PanicRecoveries    *int      `json:"panic_recoveries,omitempty"`
+	// DroppedAccepted is the --accept-dropped count the passing gate reviewed, so later trust
+	// checks can tell that the owner accepted inputs record could not store.
+	DroppedAccepted *uint64   `json:"dropped_accepted,omitempty"`
+	KnownFailures   *[]string `json:"known_failures,omitempty"`
+	Tests           *int      `json:"tests,omitempty"`
+	Asserts         *int      `json:"asserts,omitempty"`
+	Ignored         *int      `json:"ignored,omitempty"`
+	PanicRecoveries *int      `json:"panic_recoveries,omitempty"`
 	// RecordedCases and SourceCases let the next gate notice a recording that shrank. SourceCases
 	// is kept even when zero so the lost-only-source-cases exception can be decided later.
 	RecordedCases *int `json:"recorded_cases,omitempty"`
@@ -154,6 +157,15 @@ func sameStrings(a, b []string) bool {
 // saveGateBaseline records the identities the passing gate reviewed. It re-reads both lists
 // first, as upstream does, so an edit made while the gate ran is not silently banked.
 func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, accepted int) error {
+	return saveGateBaselineWithDropped(crateDir, reviewed, reviewedFailures, accepted, nil)
+}
+
+// saveGateBaselineWithDropped records the same reviewed identities plus the dropped-input
+// acceptance the owner named. A gate run without --accept-dropped clears an earlier count, as
+// upstream's write_baseline does.
+func saveGateBaselineWithDropped(
+	crateDir string, reviewed, reviewedFailures []string, accepted int, acceptedDropped *uint64,
+) error {
 	current, err := loadKnownDiffIDs(crateDir)
 	if err != nil {
 		return err
@@ -186,6 +198,10 @@ func saveGateBaseline(crateDir string, reviewed, reviewedFailures []string, acce
 	}
 	if accepted > 0 {
 		baseline.KnownDiffsAccepted = &accepted
+	}
+	if acceptedDropped != nil && *acceptedDropped > 0 {
+		value := *acceptedDropped
+		baseline.DroppedAccepted = &value
 	}
 	return state.Write(crateDir, knownDiffBaselineFile, baseline)
 }
