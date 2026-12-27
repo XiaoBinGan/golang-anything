@@ -162,12 +162,42 @@ func Run(root string) (*Report, error) {
 	// folder and report zero units, which reads as "nothing here" rather than "nothing supported".
 	seenLang := map[string]bool{}
 	unsupportedSeen := map[string]int{}
-	// Start the parser while the walk below is still looking for files: a build without cgo pays a
-	// process start for it, and this is the one moment it costs nothing.
-	ts.Warm()
 	var units []Unit
 	var goFiles []string
 	byPath := map[string]int{}
+	// Imports come from the parse that already produced the unit. Parsing each file a second time
+	// for its import list doubled the helper round trips and was never needed: ts.File carries them.
+	importsByPath := map[string][]string{}
+	// Non-Go parses are collected and sent as one batch after the walk. The batch parser gives each
+	// file its own parser/tree and returns answers in this order; on a build without cgo one helper
+	// process parses them concurrently instead of one synchronous round trip per file.
+	type pendingParse struct {
+		rel, path string
+		lang      ts.Lang
+	}
+	var pending []pendingParse
+	warmed := false
+	addParsed := func(job pendingParse, parsed *ts.File) {
+		if len(parsed.Fns) == 0 {
+			return
+		}
+		rel := job.rel
+		unit := unitOf(rel, parsed)
+		if job.lang == ts.Python {
+			if raw, readErr := os.ReadFile(job.path); readErr == nil {
+				addAlreadyCompiledRisks(&unit, rel, string(raw))
+			}
+		}
+		units = append(units, unit)
+		byPath[rel] = len(units) - 1
+		rep.Files++
+		rep.Lines += parsed.Loc
+		imports := make([]string, 0, len(parsed.Imports))
+		for _, imp := range parsed.Imports {
+			imports = append(imports, imp.Specifier)
+		}
+		importsByPath[rel] = imports
+	}
 	err = filepath.WalkDir(abs, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -210,27 +240,43 @@ func Run(root string) (*Report, error) {
 			goFiles = append(goFiles, rel)
 			return nil
 		}
-		parsed, err := ts.Parse(path)
-		if err != nil {
-			return err
+		if !warmed {
+			// A build without cgo pays a helper process start. Start it as soon as the first file
+			// that needs it is found, so the rest of the walk hides that cost. Go-only trees never
+			// start a helper they do not use.
+			ts.Warm()
+			warmed = true
 		}
-		if len(parsed.Fns) == 0 {
-			return nil
-		}
-		unit := unitOf(rel, parsed)
-		if lang == ts.Python {
-			if raw, readErr := os.ReadFile(path); readErr == nil {
-				addAlreadyCompiledRisks(&unit, rel, string(raw))
-			}
-		}
-		units = append(units, unit)
-		byPath[rel] = len(units) - 1
-		rep.Files++
-		rep.Lines += parsed.Loc
+		pending = append(pending, pendingParse{rel: rel, path: path, lang: lang})
 		return nil
 	})
 	if err != nil {
+		// Before batching, each parse happened in walk order. If the walk itself failed, replay the
+		// files seen so far one at a time so an earlier parse error still wins over the walk error.
+		for _, job := range pending {
+			parsed, parseErr := ts.Parse(job.path)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			addParsed(job, parsed)
+		}
 		return nil, err
+	}
+	if len(pending) > 0 {
+		paths := make([]string, len(pending))
+		for i, job := range pending {
+			paths[i] = job.path
+		}
+		parsedFiles, parseErrs := ts.ParseBatch(paths)
+		for i, job := range pending {
+			if parseErrs[i] != nil {
+				return nil, parseErrs[i]
+			}
+			if parsedFiles[i] == nil {
+				return nil, fmt.Errorf("parser answered nothing for %s", job.path)
+			}
+			addParsed(job, parsedFiles[i])
+		}
 	}
 	if len(goFiles) > 0 {
 		goUnits, err := goUnitsByPackage(abs, goFiles)
@@ -260,7 +306,7 @@ func Run(root string) (*Report, error) {
 	if len(units) == 0 {
 		return rep, nil
 	}
-	resolveDeps(abs, units, byPath)
+	resolveDeps(abs, units, byPath, importsByPath)
 	orderWaves(units, byPath)
 	for i := range units {
 		units[i].Readiness, units[i].Priority, units[i].Density = score(units[i])
@@ -432,8 +478,10 @@ func unitOf(rel string, f *ts.File) Unit {
 	return u
 }
 
-// resolveDeps keeps the imports that land on another unit of this repository.
-func resolveDeps(root string, units []Unit, byPath map[string]int) {
+// resolveDeps keeps the imports that land on another unit of this repository. parsedImports is
+// optional: when Run supplies it, each unit's imports come from the parse that already read the
+// file. A caller without that cache falls back to reading the file again.
+func resolveDeps(root string, units []Unit, byPath map[string]int, parsedImports ...map[string][]string) {
 	for i := range units {
 		deps := map[string]bool{}
 		unitPath := filepath.Join(root, units[i].ID)
@@ -441,7 +489,14 @@ func resolveDeps(root string, units []Unit, byPath map[string]int) {
 			// A Go unit is a package directory, not a source file; its imports are resolved elsewhere.
 			continue
 		}
-		for _, imp := range importsOf(unitPath) {
+		imports, cached := []string(nil), false
+		if len(parsedImports) > 0 {
+			imports, cached = parsedImports[0][units[i].ID]
+		}
+		if !cached {
+			imports = importsOf(unitPath)
+		}
+		for _, imp := range imports {
 			if !strings.HasPrefix(imp, ".") {
 				continue
 			}

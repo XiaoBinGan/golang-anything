@@ -126,6 +126,13 @@ func readStoredFallbacks(root string) ([]FallbackEntry, error) {
 // loadStandingWorld reads the repository the way World::load does. Decisions come first so a
 // bad file fails before any computation.
 func loadStandingWorld(repo string) (StandingWorld, error) {
+	return loadStandingWorldWithLedger(repo, nil)
+}
+
+// loadStandingWorldWithLedger is loadStandingWorld with a ledger the caller already built.
+// CheckFor needs the ledger to decide whether anything is listed at all, then needs the same
+// standing world; rebuilding it there analyzed every source file twice.
+func loadStandingWorldWithLedger(repo string, ledger *Ledger) (StandingWorld, error) {
 	root, err := canonicalRepositoryRoot(repo)
 	if err != nil {
 		return StandingWorld{}, err
@@ -134,9 +141,11 @@ func loadStandingWorld(repo string) (StandingWorld, error) {
 	if err != nil {
 		return StandingWorld{}, err
 	}
-	ledger, err := Build(root)
-	if err != nil {
-		return StandingWorld{}, err
+	if ledger == nil {
+		ledger, err = Build(root)
+		if err != nil {
+			return StandingWorld{}, err
+		}
 	}
 	evidence, err := EvidenceFor(root, ledger)
 	if err != nil {

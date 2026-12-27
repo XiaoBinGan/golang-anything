@@ -284,6 +284,12 @@ func Compare(want, got cases.Case, tolerance float64) string {
 
 // runDriver executes the generated Go driver in the crate folder.
 func runDriver(crateDir string) ([]cases.Case, error) {
+	return runDriverMode(crateDir, false)
+}
+
+// runDriverMode is runDriver with an optional sealed, reusable build for callers that run the same
+// generated driver repeatedly, such as fuzz. Without it the command is always `go run` from source.
+func runDriverMode(crateDir string, cached bool) ([]cases.Case, error) {
 	out := filepath.Join(crateDir, "work", "answers.jsonl")
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return nil, err

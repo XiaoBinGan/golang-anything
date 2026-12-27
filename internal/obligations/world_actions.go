@@ -50,7 +50,7 @@ func CheckFor(repo string) (Standing, error) {
 	if refusal := ListedRefusal(root, ledger, "check", repo); refusal != "" {
 		return Standing{}, fmt.Errorf("%s", refusal)
 	}
-	world, err := loadStandingWorld(root)
+	world, err := loadStandingWorldWithLedger(root, ledger)
 	if err != nil {
 		return Standing{}, err
 	}

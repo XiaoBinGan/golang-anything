@@ -9,24 +9,18 @@
 package main
 
 import (
-	"fmt"
-
-	"github.com/XiaoBinGan/golang-anything/internal/version"
+	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 
 	"github.com/XiaoBinGan/golang-anything/internal/usage"
+	"github.com/XiaoBinGan/golang-anything/internal/version"
 )
 
 func main() {
-	// This binary prints a constant or execs, so it has no use for the scheduler's threads. Leaving the
-	// default costs a thread pool proportional to the number of cores, which on a loaded machine is time
-	// spent waiting rather than working.
-	runtime.GOMAXPROCS(1)
 	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage.Text)
+		os.Stderr.WriteString(usage.Text)
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -34,35 +28,55 @@ func main() {
 		os.Stdout.WriteString(usage.Text)
 		return
 	case "--version", "-version", "version":
-		fmt.Println(version.String())
+		os.Stdout.WriteString(version.String() + "\n")
 		return
 	}
 
 	engine, err := findEngine()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "golang-anything:", err)
+		os.Stderr.WriteString("golang-anything: " + err.Error() + "\n")
 		os.Exit(1)
 	}
 	// exec, so there is no second process to wait for and no signal forwarding to get wrong.
 	if err := syscall.Exec(engine, append([]string{engine}, os.Args[1:]...), os.Environ()); err != nil {
-		fmt.Fprintln(os.Stderr, "golang-anything: cannot start the engine:", err)
+		os.Stderr.WriteString("golang-anything: cannot start the engine: " + err.Error() + "\n")
 		os.Exit(1)
 	}
 }
 
-// findEngine looks beside this binary first, then on PATH.
+// parserHeavyCommands read source trees and must pay for a parser anyway. The cgo build parses
+// them in-process, with all cores available to one batch; the no-cgo build starts the same cgo
+// executable as a helper and pays its startup plus an IPC round trip. For these commands the
+// in-process build wins wall time, while help/diff/fuzz still take the small no-cgo engine.
+var parserHeavyCommands = map[string]bool{"map": true, "profile": true}
+
+// findEngine looks beside this binary for the build that matches the command. The ordinary
+// engine is non-cgo; map and profile prefer the cgo build when it is installed and fall back to the
+// ordinary engine when a distribution ships only one of them.
 func findEngine() (string, error) {
+	names := []string{"golang-anything-engine"}
+	if len(os.Args) > 1 && parserHeavyCommands[os.Args[1]] {
+		names = []string{"golang-anything-cgo", "golang-anything-engine"}
+	}
 	if self, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(self), "golang-anything-engine")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
+		if found := engineBeside(filepath.Dir(self), names); found != "" {
+			return found, nil
 		}
 	}
 	if path, err := filepath.Abs(os.Args[0]); err == nil {
-		candidate := filepath.Join(filepath.Dir(path), "golang-anything-engine")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
+		if found := engineBeside(filepath.Dir(path), names); found != "" {
+			return found, nil
 		}
 	}
-	return "", fmt.Errorf("cannot find golang-anything-engine beside %s", os.Args[0])
+	return "", errors.New("cannot find golang-anything-engine beside " + os.Args[0])
+}
+
+func engineBeside(dir string, names []string) string {
+	for _, name := range names {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	return ""
 }

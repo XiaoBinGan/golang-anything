@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"unicode"
 
 	sitter "github.com/smacker/go-tree-sitter"
@@ -376,6 +377,39 @@ func normalizeType(t string) string {
 		return "boolean"
 	}
 	return t
+}
+
+// ParseBatch parses files concurrently and returns one result per path in the caller's order.
+// Analyze reads every file of a repository at once; with the parser in this process, parsing
+// them one after another leaves all but one core idle. Each result and error belongs to the
+// index it came from, including a read or parse failure.
+func ParseBatch(paths []string) ([]*File, []error) {
+	files := make([]*File, len(paths))
+	errs := make([]error, len(paths))
+	if len(paths) == 0 {
+		return files, errs
+	}
+	// Tree-sitter creates a parser and tree per call, so separate calls share no mutable parser
+	// state. The fan-out policy lives in BatchWorkers so the helper and this in-process parser
+	// make the same choice for a small, medium or large repository.
+	workers := BatchWorkers(len(paths))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				files[i], errs[i] = Parse(paths[i])
+			}
+		}()
+	}
+	for i := range paths {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return files, errs
 }
 
 // ParserPath answers where a separate parser would be. This build is the parser, so there is none: the

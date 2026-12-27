@@ -7,10 +7,8 @@
 package bench
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -19,10 +17,9 @@ import (
 	"strings"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/gobuildcache"
 	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/record"
-
-	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 )
 
 // Options is one bench run.
@@ -661,25 +658,26 @@ func Run(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	portOut := filepath.Join(work, "bench-port.json")
-	run := exec.Command(toolchain.Go(), "run", "./cmd/gobench", casesPath, portOut,
-		fmt.Sprint(minMS), fmt.Sprint(repeat))
-	run.Dir = dir
-	var buildErr bytes.Buffer
-	run.Stderr = io.MultiWriter(os.Stderr, &buildErr)
-	err = run.Run()
-	if err != nil && strings.Contains(buildErr.String(), "undefined: port.") {
+	runPort := func() error {
+		run, err := gobuildcache.Command(dir, "./cmd/gobench", "gobench-cache")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return err
+		}
+		run.Args = append(run.Args, casesPath, portOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
+		run.Dir = dir
+		run.Stderr = os.Stderr
+		return run.Run()
+	}
+	err = runPort()
+	if err != nil && strings.Contains(err.Error(), "undefined: port.") {
 		// A port that only fills `Registry` (a synth-generated table, or a hand-written port) has no typed entry
 		// points. The driver then measures the registry path, which is what every crate did before the typed
 		// wrappers existed; say nothing extra, just measure the shape the crate has.
 		if err := os.WriteFile(filepath.Join(benchDir, "main.go"), []byte(GobenchPlainSource(m.Crate, m.Unit)), 0o644); err != nil {
 			return Result{}, err
 		}
-		run = exec.Command(toolchain.Go(), "run", "./cmd/gobench", casesPath, portOut,
-			fmt.Sprint(minMS), fmt.Sprint(repeat))
-		run.Dir = dir
-		buildErr.Reset()
-		run.Stderr = io.MultiWriter(os.Stderr, &buildErr)
-		err = run.Run()
+		err = runPort()
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("timing the port: %w", err)

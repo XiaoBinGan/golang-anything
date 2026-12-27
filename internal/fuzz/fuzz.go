@@ -1042,6 +1042,15 @@ func runRound(opts roundOptions) (result Result, err error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// A cold Go driver build is the largest fixed cost in a fuzz round. It does not depend on the
+	// fresh cases or on the original's answers, so build the sealed cache while Node observes the
+	// original twice. The later cached run re-checks the seal; a build failure falls back to `go run`.
+	driverPrepared := make(chan struct{})
+	go func() {
+		_ = diff.PrepareDriverCached(dir)
+		close(driverPrepared)
+	}()
+	defer func() { <-driverPrepared }()
 	observe := func() ([]cases.Case, error) {
 		raw, err := runner.answer(origOut, pinned)
 		if err != nil {
@@ -1092,7 +1101,8 @@ func runRound(opts roundOptions) (result Result, err error) {
 	if err := cases.Write(casesPath, calls); err != nil {
 		return Result{}, err
 	}
-	portAnswers, runErr := diff.RunDriver(dir)
+	<-driverPrepared
+	portAnswers, runErr := diff.RunDriverCached(dir)
 	// Put the recording back before anything else can see a fuzz file in its place.
 	if restoreErr := point.restore(); restoreErr != nil {
 		if runErr != nil {

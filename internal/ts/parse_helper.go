@@ -20,9 +20,10 @@ import (
 
 // request is one parse, or one parse of bytes the caller already has.
 type request struct {
-	Path string `json:"path"`
-	Lang string `json:"lang,omitempty"`
-	Src  []byte `json:"src,omitempty"`
+	Path  string    `json:"path"`
+	Lang  string    `json:"lang,omitempty"`
+	Src   []byte    `json:"src,omitempty"`
+	Batch []request `json:"batch,omitempty"`
 }
 
 // helper is the process and the pipe to it, started the first time a parse is asked for.
@@ -110,29 +111,9 @@ func (h *helper) ask(req request) (*File, error) {
 	if h.err != nil {
 		return nil, h.err
 	}
-	line, err := json.Marshal(req)
+	answer, err := h.roundTrip(req, req.Path)
 	if err != nil {
 		return nil, err
-	}
-	if _, err := h.in.Write(append(line, '\n')); err != nil {
-		return nil, fmt.Errorf("parser helper: %w", err)
-	}
-	if err := h.in.Flush(); err != nil {
-		return nil, fmt.Errorf("parser helper: %w", err)
-	}
-	reply, err := h.out.ReadBytes('\n')
-	if err != nil {
-		return nil, fmt.Errorf("parser helper stopped: %w", err)
-	}
-	var answer struct {
-		File *File  `json:"file"`
-		Err  string `json:"error"`
-	}
-	if err := json.Unmarshal(reply, &answer); err != nil {
-		return nil, fmt.Errorf("parser helper sent %q: %w", reply, err)
-	}
-	if answer.Err != "" {
-		return nil, fmt.Errorf("%s", answer.Err)
 	}
 	if answer.File == nil {
 		return nil, fmt.Errorf("parser helper answered nothing for %s", req.Path)
@@ -140,9 +121,78 @@ func (h *helper) ask(req request) (*File, error) {
 	return answer.File, nil
 }
 
-// Warm starts the helper now, before the caller has anything to parse. The walk that finds the files
-// is the head start: 3.2 ms of process start hides behind a directory tree instead of being paid after
-// the work that found it.
+type helperAnswer struct {
+	File   *File    `json:"file,omitempty"`
+	Err    string   `json:"error,omitempty"`
+	Files  []*File  `json:"files,omitempty"`
+	Errors []string `json:"errors,omitempty"`
+}
+
+// roundTrip is the one place that speaks the helper's request/reply protocol. Parse and ParseBatch
+// share it so a connection error, malformed reply or helper-side error keeps the same wording.
+func (h *helper) roundTrip(req request, path string) (helperAnswer, error) {
+	var answer helperAnswer
+	h.once.Do(h.start)
+	if h.err != nil {
+		return answer, h.err
+	}
+	line, err := json.Marshal(req)
+	if err != nil {
+		return answer, err
+	}
+	if _, err := h.in.Write(append(line, '\n')); err != nil {
+		return answer, fmt.Errorf("parser helper: %w", err)
+	}
+	if err := h.in.Flush(); err != nil {
+		return answer, fmt.Errorf("parser helper: %w", err)
+	}
+	reply, err := h.out.ReadBytes('\n')
+	if err != nil {
+		return answer, fmt.Errorf("parser helper stopped: %w", err)
+	}
+	if err := json.Unmarshal(reply, &answer); err != nil {
+		return answer, fmt.Errorf("parser helper sent %q: %w", reply, err)
+	}
+	if answer.Err != "" {
+		return answer, fmt.Errorf("%s", answer.Err)
+	}
+	return answer, nil
+}
+
+// askBatch sends one group of parse requests. The helper answers them in input order while parsing
+// the files on several goroutines; a read failure for one path is attached to that path only.
+func (h *helper) askBatch(reqs []request) ([]*File, []error, error) {
+	answer, err := h.roundTrip(request{Batch: reqs}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(answer.Files) == 0 && len(answer.Errors) == 0 && answer.File != nil {
+		// An older helper ignores the additive batch field and answers the single request path as
+		// empty. Fall back to its one-request protocol so an engine and sidecar upgraded separately
+		// still work instead of misreading the reply as a failed batch.
+		files := make([]*File, len(reqs))
+		errs := make([]error, len(reqs))
+		for i := range reqs {
+			files[i], errs[i] = h.ask(reqs[i])
+		}
+		return files, errs, nil
+	}
+	if len(answer.Files) != len(reqs) || len(answer.Errors) != len(reqs) {
+		return nil, nil, fmt.Errorf("parser helper answered %d files and %d errors for %d requests", len(answer.Files), len(answer.Errors), len(reqs))
+	}
+	files := make([]*File, len(reqs))
+	errs := make([]error, len(reqs))
+	for i := range reqs {
+		files[i] = answer.Files[i]
+		if answer.Errors[i] != "" {
+			errs[i] = fmt.Errorf("%s", answer.Errors[i])
+		}
+	}
+	return files, errs, nil
+}
+
+// Warm starts the helper now, before the caller has anything to parse. Analyze calls it as soon
+// as the walk finds its first non-Go source, so the rest of the walk hides the process start.
 func Warm() { shared.once.Do(shared.start) }
 
 // Parse reads and parses one file, through the helper. Go is the exception: go/parser is in the
@@ -174,6 +224,57 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 		return parseGoSource(src, path), nil
 	}
 	return shared.ask(request{Path: path, Lang: string(lang), Src: src})
+}
+
+// parseBatchChunk bounds one helper request. Paths are small, but their parsed File answers carry
+// every export and risk; a bounded group keeps the reply line and the helper's transient memory
+// modest on a repository with thousands of files while still giving several cores work at once.
+const parseBatchChunk = 64
+
+// ParseBatch parses files and returns one result per path in the caller's order. Go and unknown
+// extensions are answered in this process, as Parse does; the remaining parses go to the helper
+// in bounded batches, which it parses concurrently. Each error belongs to the index it came from.
+func ParseBatch(paths []string) ([]*File, []error) {
+	files := make([]*File, len(paths))
+	errs := make([]error, len(paths))
+	var remoteAt []int
+	var remote []request
+	for i, path := range paths {
+		lang, ok := LangOf(path)
+		if !ok {
+			files[i] = &File{Path: path}
+			continue
+		}
+		if lang == Go {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				errs[i] = err
+				continue
+			}
+			files[i] = parseGoSource(src, path)
+			continue
+		}
+		remoteAt = append(remoteAt, i)
+		remote = append(remote, request{Path: path})
+	}
+	for start := 0; start < len(remote); start += parseBatchChunk {
+		end := start + parseBatchChunk
+		if end > len(remote) {
+			end = len(remote)
+		}
+		got, gotErrs, err := shared.askBatch(remote[start:end])
+		if err != nil {
+			for _, i := range remoteAt[start:] {
+				errs[i] = err
+			}
+			break
+		}
+		for j := range got {
+			i := remoteAt[start+j]
+			files[i], errs[i] = got[j], gotErrs[j]
+		}
+	}
+	return files, errs
 }
 
 // ParserPath is where the parser would be found, asked of the code that will actually start it. doctor

@@ -13,14 +13,79 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
 type request struct {
-	Path string `json:"path"`
-	Lang string `json:"lang,omitempty"`
-	Src  []byte `json:"src,omitempty"`
+	Path  string    `json:"path"`
+	Lang  string    `json:"lang,omitempty"`
+	Src   []byte    `json:"src,omitempty"`
+	Batch []request `json:"batch,omitempty"`
+}
+
+// answer parses one request exactly as a single helper call always has. Go and unknown extensions
+// are handled in the caller before a request reaches the helper, but Parse uses them too, so a
+// request forwarded with such a path still gets the same answer.
+func answer(req request) (*ts.File, error) {
+	if len(req.Src) > 0 {
+		lang := ts.Lang(req.Lang)
+		if lang == "" {
+			lang, _ = ts.LangOf(req.Path)
+		}
+		return ts.ParseSource(req.Src, lang, req.Path)
+	}
+	return ts.Parse(req.Path)
+}
+
+func writeAnswer(out *bufio.Writer, file *ts.File, err error) {
+	reply := struct {
+		File *ts.File `json:"file,omitempty"`
+		Err  string   `json:"error,omitempty"`
+	}{File: file}
+	if err != nil {
+		reply.Err = err.Error()
+	}
+	body, _ := json.Marshal(reply)
+	out.Write(append(body, '\n'))
+	out.Flush()
+}
+
+// answerBatch parses a batch concurrently and writes files and errors in request order. Each
+// request has its own tree-sitter parser and tree, so the calls share no mutable parser state.
+func answerBatch(out *bufio.Writer, requests []request) {
+	files := make([]*ts.File, len(requests))
+	errs := make([]string, len(requests))
+	// Use the same fan-out policy as the in-process parser: more workers on a small tree add
+	// tree-sitter setup and scheduler work without reducing wall time.
+	workers := ts.BatchWorkers(len(requests))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				file, err := answer(requests[i])
+				files[i] = file
+				if err != nil {
+					errs[i] = err.Error()
+				}
+			}
+		}()
+	}
+	for i := range requests {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	body, _ := json.Marshal(struct {
+		Files  []*ts.File `json:"files"`
+		Errors []string   `json:"errors"`
+	}{Files: files, Errors: errs})
+	out.Write(append(body, '\n'))
+	out.Flush()
 }
 
 // Serve answers parse requests on stdin until it closes.
@@ -44,28 +109,11 @@ func Serve() {
 			out.Flush()
 			continue
 		}
-		var (
-			file *ts.File
-			err  error
-		)
-		if len(req.Src) > 0 {
-			lang := ts.Lang(req.Lang)
-			if lang == "" {
-				lang, _ = ts.LangOf(req.Path)
-			}
-			file, err = ts.ParseSource(req.Src, lang, req.Path)
-		} else {
-			file, err = ts.Parse(req.Path)
+		if len(req.Batch) > 0 {
+			answerBatch(out, req.Batch)
+			continue
 		}
-		answer := struct {
-			File *ts.File `json:"file,omitempty"`
-			Err  string   `json:"error,omitempty"`
-		}{File: file}
-		if err != nil {
-			answer.Err = err.Error()
-		}
-		body, _ := json.Marshal(answer)
-		out.Write(append(body, '\n'))
-		out.Flush()
+		file, err := answer(req)
+		writeAnswer(out, file, err)
 	}
 }

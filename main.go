@@ -2714,6 +2714,12 @@ func runBuild(args []string) error {
 	if err := buildDriver.Run(); err != nil {
 		return fmt.Errorf("building the driver: %w", err)
 	}
+	// fuzz reuses a sealed build of this same driver. Seal it now while its sources are already
+	// warm, so the first fuzz run does not pay a second compile. An advisory failure only means
+	// fuzz keeps its original `go run`-first behaviour.
+	if err := diff.PrepareDriverCached(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: caching the driver for fuzz: %v\n", err)
+	}
 	fmt.Printf("Built %s: `diff` now runs the comparison without compiling first.\n", driver)
 	if *fast {
 		return buildFast(dir, *nodeInclude)

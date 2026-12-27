@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
+	"github.com/XiaoBinGan/golang-anything/internal/gobuildcache"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 )
 
@@ -221,4 +223,23 @@ func driverCommand(crateDir string) (*exec.Cmd, error) {
 		return nil, err
 	}
 	return exec.Command(binary), nil
+}
+
+// A sealed cached build is an optional fast path for callers that can reuse it.
+const driverCacheBinary = "godriver-cache"
+
+func cachedDriverCommand(crateDir string) (*exec.Cmd, error) {
+	return gobuildcache.Command(crateDir, "./cmd/godriver", driverCacheBinary)
+}
+
+func PrepareDriverCached(crateDir string) error {
+	_, err := cachedDriverCommand(crateDir)
+	return err
+}
+
+func RunDriverCached(crateDir string) ([]cases.Case, error) {
+	if cmd, err := cachedDriverCommand(crateDir); err == nil && cmd != nil {
+		return runDriverMode(crateDir, true)
+	}
+	return runDriver(crateDir)
 }

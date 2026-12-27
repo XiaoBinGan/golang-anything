@@ -5,7 +5,6 @@
 package version
 
 import (
-	"fmt"
 	"runtime"
 	"runtime/debug"
 )
@@ -31,5 +30,5 @@ func String() string {
 	if v == "" || v == "(devel)" {
 		v = "devel"
 	}
-	return fmt.Sprintf("golang-anything %s (%s)", v, runtime.Version())
+	return "golang-anything " + v + " (" + runtime.Version() + ")"
 }
