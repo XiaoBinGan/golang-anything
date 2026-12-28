@@ -56,14 +56,14 @@ Measured on the same 16-line TypeScript fixture, each tool using its own crate a
 
 | Command | golang-anything median | rust-anything median | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 19.31 ms | 9.90 ms | 1.95 |
-| `record` | 127.52 ms | 233.31 ms | 0.55 |
-| `gate` | 233.18 ms | 1243.63 ms | 0.19 |
-| `diff` | 19.38 ms | 180.32 ms | 0.11 |
-| `bench` | 925.76 ms | 2958.71 ms | 0.31 |
-| `fuzz` | 176.15 ms | 235.16 ms | 0.75 |
+| `analyze` | 9.75 ms | 10.15 ms | 0.96 |
+| `record` | 127.87 ms | 236.97 ms | 0.54 |
+| `gate` | 231.56 ms | 1150.25 ms | 0.20 |
+| `diff` | 20.06 ms | 181.38 ms | 0.11 |
+| `bench` | 932.91 ms | 2965.83 ms | 0.31 |
+| `fuzz` | 178.79 ms | 236.14 ms | 0.76 |
 
-Five of six commands are faster in golang-anything on this fixture; `analyze` remains the next optimization target. The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
+On this run all six command medians are faster in golang-anything; `analyze` is now close (0.96) and is still being tuned. The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
 
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>

@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（837 条）
+## 四、让检查本身可信（838 条）
 
+- **perf: route analyze through the cgo engine**
+  - 性能：front 选择器将 analyze 直接交给 cgo 引擎，避免小仓库启动独立 parser helper；实测 analyze 9.75ms vs 10.15ms（0.96x），六个命令本轮均更快。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **test: skip generated benchmark fixtures in gofmt test**
   - 测试：gofmt 回归测试与 Makefile 一致，跳过 gate 字节模板约束的 benchmarks/fixtures 生成 helper。
   - 文档：CHANGELOG 新增 +1；站点重建。

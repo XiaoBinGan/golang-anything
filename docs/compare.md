@@ -19,14 +19,14 @@ The table below is the measured CLI comparison from the repository's reproducibl
 
 | Command | golang-anything median | rust-anything 6.3.0 median | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 19.31 ms | 9.90 ms | 1.95 |
-| `record` | 127.52 ms | 233.31 ms | 0.55 |
-| `gate` | 233.18 ms | 1243.63 ms | 0.19 |
-| `diff` | 19.38 ms | 180.32 ms | 0.11 |
-| `bench` | 925.76 ms | 2958.71 ms | 0.31 |
-| `fuzz` | 176.15 ms | 235.16 ms | 0.75 |
+| `analyze` | 9.75 ms | 10.15 ms | 0.96 |
+| `record` | 127.87 ms | 236.97 ms | 0.54 |
+| `gate` | 231.56 ms | 1150.25 ms | 0.20 |
+| `diff` | 20.06 ms | 181.38 ms | 0.11 |
+| `bench` | 932.91 ms | 2965.83 ms | 0.31 |
+| `fuzz` | 178.79 ms | 236.14 ms | 0.76 |
 
-Lower is better. Five of six commands are faster in golang-anything on this fixture; `analyze` is the remaining optimization target. This is one small fixture, not a large-repository or per-call bridge benchmark. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
+Lower is better. On this run all six command medians are faster in golang-anything; `analyze` is now close (0.96) and remains under optimization. This is one small fixture, not a large-repository or per-call bridge benchmark. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
 
 ## Validation
 

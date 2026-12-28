@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **perf: route analyze through the cgo engine**：front 选择器将 analyze 直接交给 cgo 引擎，避免小仓库启动独立 parser helper；实测 analyze 9.75ms vs 10.15ms（0.96x），六个命令本轮均更快。
 - **test: skip generated benchmark fixtures in gofmt test**：gofmt 回归测试与 Makefile 一致，跳过 gate 字节模板约束的 benchmarks/fixtures 生成 helper。
 - **test: exclude generated benchmark fixtures from gofmt**：benchmarks/fixtures 的生成 helper 属于 gate 字节模板对照范围，排除出 gofmt 检查并保留生成原样。
 - **test: align negative controls with parity wording**：negative 控制匹配现行 gate/fuzz 检查名称与 npm fallback loader 模板，136 项控制全部通过。

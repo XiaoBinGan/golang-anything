@@ -44,11 +44,13 @@ func main() {
 	}
 }
 
-// parserHeavyCommands read source trees and must pay for a parser anyway. The cgo build parses
+// parserHeavyCommands read source trees and must pay for a parser anyway. Analyze starts the
+// cgo build directly so a small TypeScript repository does not pay for a separate parser helper.
+// The cgo build parses
 // them in-process, with all cores available to one batch; the no-cgo build starts the same cgo
 // executable as a helper and pays its startup plus an IPC round trip. For these commands the
 // in-process build wins wall time, while help/diff/fuzz still take the small no-cgo engine.
-var parserHeavyCommands = map[string]bool{"map": true, "profile": true}
+var parserHeavyCommands = map[string]bool{"analyze": true, "map": true, "profile": true}
 
 // findEngine looks beside this binary for the build that matches the command. The ordinary
 // engine is non-cgo; map and profile prefer the cgo build when it is installed and fall back to the
