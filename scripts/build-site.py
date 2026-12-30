@@ -623,6 +623,27 @@ def build_page(code, path):
                             compare_href='compare-zh.html' if code in ('zh', 'zh-TW') else 'compare.html')
 
 
+HOME_TEMPLATE = os.path.join(ROOT, 'site', 'home.html')
+
+
+def build_home_page(code):
+    """The redesigned home page (en/zh) lives in site/home.html with both languages
+    embedded. The Chinese copy is the template default; the English page switches the
+    default-language marker so the initial render is English. Other language pages keep
+    the README-driven shell until their copy is translated."""
+    page = open(HOME_TEMPLATE, encoding='utf-8').read()
+    if code == 'en':
+        page = page.replace(
+            '<html lang="zh-CN" data-lang="zh" data-default-lang="zh">',
+            '<html lang="en" data-lang="en" data-default-lang="en">', 1)
+        page = page.replace(
+            '<title>golang-anything — 把代码转换成 Go，而不是“差不多能跑”</title>',
+            '<title>golang-anything — convert code to Go, not “almost working”</title>', 1)
+        page = page.replace(
+            '<meta name="description" content="golang-anything 把代码转换成 Go：编码助手写 Go，工具负责记录、桥接、逐例证明。">',
+            '<meta name="description" content="golang-anything converts code to Go: your coding agent writes Go; the tool records, bridges and proves it case by case.">', 1)
+    return page
+
 DOC_TITLES = {
     'install.md': 'Install golang-anything',
     'manual.md': 'The manual — every command, its arguments and the traps',
@@ -658,7 +679,10 @@ def main():
     changed = []
     for code, _, path in LANGS:
         out = os.path.join(DOCS, page_name(code))
-        page = build_page(code, path)
+        if code in ('en', 'zh'):
+            page = build_home_page(code)
+        else:
+            page = build_page(code, path)
         old = open(out, encoding='utf-8').read() if os.path.exists(out) else ''
         if old != page:
             changed.append(os.path.relpath(out, ROOT))
