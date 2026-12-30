@@ -544,7 +544,7 @@ func Replay(opts Options) (Outcome, error) {
 	}
 	timeout := config.Timeout(opts.Timeout)
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
-	if opts.Command != "" && config != nil && len(config.Run) > 1 {
+	if opts.Command != "" && len(opts.Args) == 0 && config != nil && len(config.Run) > 1 {
 		// An explicit --command swaps the program under test; the recorded leading arguments
 		// remain part of the original command line, just as upstream keeps run args separate
 		// from each case's examples.
