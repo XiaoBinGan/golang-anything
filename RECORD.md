@@ -507,7 +507,86 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（841 条）
+## 四、让检查本身可信（880 条）
+
+- **fix: cover front-door fallback door**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **chore: ignore generated test artifacts**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **docs: archive homepage design notes**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: retry recording after per-case timeouts**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **feat: support sandboxed app record**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: close security regression gaps**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align CLI flags with upstream**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **feat: read Python manifest entry points**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align MCP tool schemas**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align gate JUnit reporting**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: cover profile hotpath parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: cover Android device parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **perf: cut engine startup for analyze**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **feat: account for dropped record inputs**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align explore behavior**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align library front-door parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: close recording race gaps**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **perf: speed up large-repo analyze**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align gate held-out parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **perf: optimize command caches**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: retry JVM recorders after per-case timeouts**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align general profile parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: add performance regression harness**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: support enable partial and force**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: retry native recorders after per-case timeouts**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align app capture parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align Go record/shadow parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align app freshness parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align diff prebuild parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: close fuzz parity gaps**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: break recording test import cycle**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align PowerShell parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align Swift parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align Java replay parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align CLI JSON output parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align packaging parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **docs: document new conversion safeguards and flags**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **docs: update parity ledger after closures**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: write modern recording metadata**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
 
 - **perf: add a lean analyze binary**
   - 性能：analyze 命令提取到 internal/analyzecli 并新增只链接 analyze 的 cmd/analyze / golang-anything-analyze；front 对 analyze 优先 exec 精简二进制，输出与 engine 一致；analyze 默认 GOGC=400。
