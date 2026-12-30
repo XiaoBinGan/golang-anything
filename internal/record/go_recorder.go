@@ -500,6 +500,9 @@ func writeCase(c recordCase) {
 }
 
 func emit(fn string, args []any, value any, err error, from map[string]any) {
+	if !recordWanted {
+		return
+	}
 	if err != nil {
 		msg := err.Error()
 		if msg == "" {
@@ -512,7 +515,9 @@ func emit(fn string, args []any, value any, err error, from map[string]any) {
 }
 
 func runFrom(fn string, args []any, from map[string]any, call func() (any, error)) {
-	startRecordCase(fn)
+	if !startRecordCase(fn) {
+		return
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprint(r)
@@ -544,8 +549,23 @@ func fromJSON(raw string) map[string]any {
 var recordProgress *os.File
 var recordProgressIndex int
 
+// The resume flags are written by record between attempts. A fresh recorder
+// replays the calls before From without emitting them and skips Omit, the
+// inputs that ran past the per-case limit, so the original's state is restored
+// without recording the stopped call again.
+type recordResumeFlags struct {
+	From int   ` + "`json:\"from\"`" + `
+	Omit []int ` + "`json:\"omit\"`" + `
+}
+
+var recordFlags recordResumeFlags
+var recordFlagsLoaded bool
+var recordOmit map[int]bool
+var recordWanted bool
+
 // startRecordCase reports the call about to run so record can stop it on a per-case limit.
-func startRecordCase(name string) {
+// It reports false for an input left out after an earlier attempt timed out on it.
+func startRecordCase(name string) bool {
 	if recordProgress == nil {
 		path := os.Getenv("GOLANG_ANYTHING_PROGRESS")
 		if path == "" {
@@ -557,11 +577,29 @@ func startRecordCase(name string) {
 			}
 		}
 	}
+	if !recordFlagsLoaded {
+		recordFlagsLoaded = true
+		if path := os.Getenv("GOLANG_ANYTHING_RECORD_FLAGS"); path != "" {
+			if raw, err := os.ReadFile(path); err == nil {
+				if json.Unmarshal(raw, &recordFlags) == nil {
+					recordOmit = map[int]bool{}
+					for _, index := range recordFlags.Omit {
+						recordOmit[index] = true
+					}
+				}
+			}
+		}
+	}
 	index := recordProgressIndex
 	recordProgressIndex++
+	if recordOmit[index] {
+		return false
+	}
 	if recordProgress != nil {
 		fmt.Fprintf(recordProgress, "%d %s\n", index, name)
 	}
+	recordWanted = index >= recordFlags.From
+	return true
 }
 
 func endRecordCases() {

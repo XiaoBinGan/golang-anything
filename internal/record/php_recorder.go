@@ -104,9 +104,28 @@ if ($extra_path) {
 
 // phpdbg's SAPI exposes phpdbg_start_oplog/phpdbg_end_oplog: the opcode log gives line -> exec count per file.
 if ($cov_path !== '' && function_exists('phpdbg_start_oplog')) { phpdbg_start_oplog(); }
+// record writes resume flags between attempts: cases before from are replayed
+// without being recorded, and omit names inputs left out after a timeout.
+$flags_path = getenv('GOLANG_ANYTHING_RECORD_FLAGS') ?: '';
+$flags = [];
+if ($flags_path !== '') {
+    $decoded = json_decode(@file_get_contents($flags_path), true);
+    if (is_array($decoded)) { $flags = $decoded; }
+}
+$from_index = intval($flags['from'] ?? 0);
+$omit = [];
+foreach (($flags['omit'] ?? []) as $i) { $omit[intval($i)] = true; }
+$progress_path = getenv('GOLANG_ANYTHING_PROGRESS') ?: (getenv('RUST_ANYTHING_PROGRESS') ?: '');
+$progress = $progress_path !== '' ? fopen($progress_path, 'a') : false;
+
 $out = fopen($out_path, 'w');
 $written = 0;
-foreach ($calls as [$name, $target, $args]) {
+foreach ($calls as $index => [$name, $target, $args]) {
+    if (isset($omit[$index])) { continue; }
+    if ($progress) {
+        fwrite($progress, $index . "\n");
+        fflush($progress);
+    }
     // Class.method is not a callable name; Class::method is. function_exists was false for every method, so the
     // recorder wrote zero cases and said nothing else.
     if (strpos($target, '.') !== false) { $target = str_replace('.', '::', $target); }
@@ -119,10 +138,16 @@ foreach ($calls as [$name, $target, $args]) {
     } catch (Throwable $e) {
         $case['error'] = get_class($e) . ': ' . $e->getMessage();
     }
+    if ($index < $from_index) { continue; }
     fwrite($out, json_encode($case, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION) . "\n");
+    fflush($out);
     $written++;
 }
 fclose($out);
+if ($progress) {
+    fwrite($progress, "end\n");
+    fclose($progress);
+}
 if ($cov_path !== '' && function_exists('phpdbg_end_oplog')) {
     file_put_contents($cov_path, json_encode(phpdbg_end_oplog()));
 }

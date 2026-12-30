@@ -1,15 +1,30 @@
 package record
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/process"
 )
+
+// recordFlagsEnv names the file a recorder reads to resume a recording after a
+// per-case timeout. The file is JSON: {"from": N, "omit": [indices...]}. Cases
+// before from are replayed to restore the original's state without recording;
+// omitted inputs are not run again, and the first new line is for index from.
+const recordFlagsEnv = "GOLANG_ANYTHING_RECORD_FLAGS"
+
+type recordAttemptFlags struct {
+	From int   `json:"from"`
+	Omit []int `json:"omit"`
+}
 
 // runRecordCommand runs one recorder, compiler or probe command with bounded
 // stdout/stderr tails while forwarding the streams to stdout/stderr. The
@@ -96,4 +111,138 @@ func runRecordToStagedWatched(cmd *exec.Cmd, staged, progress string, perCase ti
 		return fmt.Errorf("the Go recorder failed: %s", watched.Done.Status)
 	}
 	return nil
+}
+
+// runRecordToStagedRetry runs a recorder with the per-case watchdog and, when
+// one input runs past the limit, keeps the lines written before it, leaves
+// that input out and starts a fresh recorder for the remaining inputs. The
+// fresh recorder replays the earlier inputs (without recording them) so its
+// state is what one uninterrupted process would have had. It returns the
+// input indices left out. newCmd must build a fresh, already prepared command
+// for the output part path each time.
+func runRecordToStagedRetry(ctx context.Context, staged, work string, perCase time.Duration, stdoutIsCases bool, newCmd func(part string) (*exec.Cmd, error)) ([]int, error) {
+	flagsPath := filepath.Join(work, "record-flags.json")
+	progressPath := filepath.Join(work, "record-progress")
+	part := filepath.Join(work, "record-part.jsonl")
+	out, err := os.OpenFile(staged, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		_ = out.Close()
+		if !committed {
+			_ = os.Remove(staged)
+		}
+	}()
+	var omitted []int
+	omitSet := map[int]bool{}
+	from := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return omitted, err
+		}
+		flags, err := json.Marshal(recordAttemptFlags{From: from, Omit: omitted})
+		if err != nil {
+			return omitted, err
+		}
+		if err := os.WriteFile(flagsPath, flags, 0o644); err != nil {
+			return omitted, err
+		}
+		_ = os.Remove(part)
+		cmd, err := newCmd(part)
+		if err != nil {
+			return omitted, err
+		}
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = append(env,
+			process.ProgressEnv+"="+progressPath,
+			process.UpstreamProgressEnv+"="+progressPath,
+			recordFlagsEnv+"="+flagsPath,
+		)
+		var watched process.Watched
+		if stdoutIsCases {
+			watched, err = process.RunFileWatched(cmd, part, progressPath, perCase)
+		} else {
+			// Script recorders write cases to the path argument. Their stdout is diagnostics,
+			// which the old unwatched runner left on this process's stdout; sending it to the
+			// part file would corrupt the recording.
+			watched, err = process.RunOutputWatched(cmd, nil, progressPath, perCase)
+		}
+		if err != nil {
+			return omitted, err
+		}
+		if watched.Stuck {
+			if err := appendCompleteLines(out, part); err != nil {
+				return omitted, err
+			}
+			index := watched.StuckIndex
+			if index < from || omitSet[index] {
+				return omitted, fmt.Errorf("recorder stopped on input %d after the recording had already moved past it", index)
+			}
+			omitSet[index] = true
+			omitted = append(omitted, index)
+			from = index + 1
+			continue
+		}
+		if watched.Done == nil {
+			return omitted, fmt.Errorf("recorder stopped without an exit status")
+		}
+		if len(watched.Done.Stdout) > 0 {
+			_, _ = os.Stdout.Write(watched.Done.Stdout)
+		}
+		if len(watched.Done.Stderr) > 0 {
+			_, _ = os.Stderr.Write(watched.Done.Stderr)
+		}
+		if err := appendCompleteLines(out, part); err != nil {
+			return omitted, err
+		}
+		if !watched.Done.Success() {
+			return omitted, &exec.ExitError{ProcessState: watched.Done.Status}
+		}
+		if err := out.Close(); err != nil {
+			return omitted, err
+		}
+		committed = true
+		return omitted, nil
+	}
+}
+
+// appendCompleteLines appends the lines in part that reached a newline. A
+// recorder killed during a write may have left a partial final line, which
+// must not become part of the recording.
+func appendCompleteLines(out io.Writer, part string) error {
+	raw, err := os.ReadFile(part)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if end := bytes.LastIndexByte(raw, '\n'); end >= 0 {
+		if _, err := out.Write(raw[:end+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cloneRecordCommand copies a prepared-argument command with a fresh output
+// path and context. The returned command has no process attached yet.
+func cloneRecordCommand(ctx context.Context, base *exec.Cmd, out string, outArg int) *exec.Cmd {
+	args := append([]string(nil), base.Args...)
+	if outArg >= 0 && outArg < len(args) {
+		args[outArg] = out
+	}
+	cmd := exec.CommandContext(ctx, base.Path, args[1:]...)
+	cmd.Args = args
+	cmd.Env = append([]string(nil), base.Env...)
+	if base.Env == nil {
+		cmd.Env = nil
+	}
+	cmd.Dir = base.Dir
+	return cmd
 }

@@ -1020,6 +1020,15 @@ func runRecord(args []string) error {
 	}
 	fmt.Printf("Recorded %d cases for %d functions (%s) from %s; %d throw paths need a failing case each.\n",
 		sum.Cases, sum.Functions, sum.Fingerprint, u.ID, sum.Throws)
+	if sum.TimedOut > 0 {
+		noun := "inputs"
+		if sum.TimedOut == 1 {
+			noun = "input"
+		}
+		fmt.Printf("Left out %d %s the original ran too long on (over the per-case limit, "+
+			"GOLANG_ANYTHING_CASE_TIMEOUT seconds, 10 by default). The original does this itself, "+
+			"so the port need not match it there.\n", sum.TimedOut, noun)
+	}
 	if len(sum.Untested) > 0 {
 		fmt.Printf("No test touches: %s\n", strings.Join(sum.Untested, ", "))
 	}

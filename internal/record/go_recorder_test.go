@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
@@ -2991,16 +2992,17 @@ func TestTypedNestedStructSignaturesCompile(t *testing.T) {
 	}
 }
 
-// One generated Go case that loops is stopped and named at the per-case limit; the whole script
-// clock and the staged recording do not outlive it.
-func TestGoRecordStopsALoopingCaseAtThePerCaseLimit(t *testing.T) {
+// One generated Go case that loops is stopped at the per-case limit, left out, and the remaining
+// cases are recorded in a fresh driver after replaying the earlier ones. The lines written before
+// the stopped input survive, and the whole-run clock does not outlive the stopped case.
+func TestGoRecordRetriesAfterALoopingCase(t *testing.T) {
 	requireGo(t)
 	root := t.TempDir()
 	writeGoFile(t, filepath.Join(root, "go.mod"), "module example.com/goloop\n\ngo 1.21\n")
 	writeGoFile(t, filepath.Join(root, "calc", "calc.go"), `package calc
 
 func Spin(n int) int {
-	if n == 0 {
+	if n == 1<<20 {
 		for {
 		}
 	}
@@ -3014,27 +3016,58 @@ func Spin(n int) int {
 	}
 	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.3")
 	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
-	_, err := Run(Options{CrateDir: crate, Unit: unit})
-	if err == nil {
-		t.Fatal("record did not stop the looping original")
+	start := time.Now()
+	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	if err != nil {
+		t.Fatalf("record did not retry after the looping case: %v", err)
 	}
-	for _, want := range []string{"Spin", "was still running after 0.3s", "record was stopped", "GOLANG_ANYTHING_CASE_TIMEOUT"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("record timeout error does not contain %q: %v", want, err)
+	if elapsed := time.Since(start); elapsed > 60*time.Second {
+		t.Fatalf("record waited %s for the stopped case", elapsed)
+	}
+	if sum.TimedOut != 1 {
+		t.Fatalf("timed-out inputs = %d, want 1", sum.TimedOut)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatalf("reading the recording: %v", err)
+	}
+	var early, late, loop bool
+	for _, c := range list {
+		n, ok := c.Args[0].(float64)
+		if !ok {
+			continue
+		}
+		switch {
+		case n == 0:
+			early = true
+		case n == 1<<20:
+			loop = true
+		case n == -(1<<20) || n == float64(int64(1)<<62):
+			late = true
 		}
 	}
-	if _, statErr := os.Stat(filepath.Join(crate, "cases.jsonl")); !os.IsNotExist(statErr) {
-		t.Fatalf("a timed-out recording published cases.jsonl: %v", statErr)
+	if loop {
+		t.Fatalf("the looping input was recorded: %+v", list)
+	}
+	if !early || !late {
+		t.Fatalf("expected lines before and after the looping input: early=%v late=%v cases=%+v", early, late, list)
+	}
+	timedOut, readErr := os.ReadFile(filepath.Join(crate, "work", "timed-out.json"))
+	if readErr != nil {
+		t.Fatalf("reading timed-out.json: %v", readErr)
+	}
+	if !strings.Contains(string(timedOut), `"index":7`) {
+		t.Fatalf("timed-out.json does not name the stopped input: %s", timedOut)
 	}
 	progress, readErr := os.ReadFile(filepath.Join(crate, "work", "record-progress"))
 	if readErr != nil {
 		t.Fatalf("reading record progress: %v", readErr)
 	}
-	if !strings.Contains(string(progress), " Spin\n") {
-		t.Fatalf("record progress does not name Spin: %q", progress)
+	if !strings.Contains(string(progress), "8 Spin\n") {
+		t.Fatalf("the final driver did not report the case after the stopped one: %q", progress)
 	}
-	if strings.Contains(string(progress), "end\n") {
-		t.Fatalf("a stopped recorder reported end: %q", progress)
+	if !strings.Contains(string(progress), "end\n") {
+		t.Fatalf("the final driver did not report end: %q", progress)
 	}
 }
 

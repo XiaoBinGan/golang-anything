@@ -100,9 +100,31 @@ unless extra_path.empty?
   end
 end
 
+# record writes resume flags between attempts: cases before from are replayed
+# without being recorded, and omit names inputs left out after a timeout.
+flags = {}
+flags_path = ENV['GOLANG_ANYTHING_RECORD_FLAGS']
+if flags_path && !flags_path.empty?
+  begin
+    flags = JSON.parse(File.read(flags_path))
+  rescue StandardError
+    flags = {}
+  end
+end
+from_index = (flags['from'] || 0).to_i
+omit = {}
+(flags['omit'] || []).each { |i| omit[i.to_i] = true }
+progress_path = ENV['GOLANG_ANYTHING_PROGRESS'] || ENV['RUST_ANYTHING_PROGRESS']
+progress = progress_path && !progress_path.empty? ? File.open(progress_path, 'a') : nil
+
 written = 0
 File.open(out_path, 'w') do |out|
-  calls.each do |name, path, args, kwargs, origin|
+  calls.each_with_index do |(name, path, args, kwargs, origin), index|
+    next if omit[index]
+    if progress
+      progress.puts index
+      progress.flush
+    end
     kwargs = {} unless kwargs.is_a?(Hash)
     # A dotted path is Owner.method: the owner is a constant, the last segment is the method.
     target = if path.include?('.')
@@ -133,9 +155,15 @@ File.open(out_path, 'w') do |out|
     rescue StandardError, TypeError => e
       case_['error'] = "#{e.class}: #{e.message}"
     end
+    next if index < from_index
     out.puts(JSON.generate(case_))
+    out.flush
     written += 1
   end
+end
+if progress
+  progress.puts 'end'
+  progress.close
 end
 warn "#{written} cases from #{unit_path}"
 `

@@ -32,7 +32,8 @@ import (
 
 // driver is the JS the tool writes into the work folder and runs with node.
 const driver = `import { pathToFileURL } from 'node:url'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { appendFileSync, closeSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
 
 const [unitPath, outPath, planPath, extraPath, only] = process.argv.slice(2)
 const mod = await import(pathToFileURL(unitPath).href)
@@ -93,8 +94,10 @@ const decode = v => {
   return v
 }
 
+// write holds the cases recorded by this attempt; seen also holds replayed
+// cases so a supplied call that repeats an earlier one stays deduplicated.
 const write = []
-const seen = new Set()
+const seen = new Map()
 // A call that takes longer than this is a sign the case is pathological, not that the code is slow:
 // stop generating for that function and say so, instead of hanging the recording.
 const BUDGET_MS = 250
@@ -109,19 +112,24 @@ const MAX_BYTES = 64 * 1024
 const PAIRWISE_HEAD = 6
 // How many oversized answers a function may produce before its remaining cases are dropped.
 const MAX_OVERSIZED = 3
-const push = c => {
+const push = (c, record) => {
   const key = c.fn + '|' + JSON.stringify(c.args)
   if (seen.has(key)) {
+    const prior = seen.get(key)
     // A test call can repeat a value the generator already recorded. Attach its source to that
     // case instead of writing a second, identical case or losing where the call came from.
-    if (c.from) {
-      const prior = write.find(x => x.fn === c.fn && JSON.stringify(x.args) === JSON.stringify(c.args))
-      if (prior && !prior.from) prior.from = c.from
+    if (c.from && !prior.from) {
+      prior.from = c.from
+      if (record && write.includes(prior)) {
+        writeFileSync(outPath, write.map(x => JSON.stringify(x)).join('\n') + '\n')
+      }
     }
     return
   }
-  seen.add(key)
+  seen.set(key, c)
+  if (!record) return
   write.push(c)
+  appendFileSync(outPath, JSON.stringify(c) + '\n')
 }
 // canCarry decides whether an answer can cross the wire at all: primitives, arrays of them, dates,
 // typed arrays, and objects whose prototype is Object. A class instance carries its behaviour in its
@@ -137,10 +145,13 @@ const canCarry = v => {
   return Object.values(v).every(canCarry)
 }
 
-let caseIndex = 0
 const withFrom = (item, from) => from && typeof from === 'object' ? { ...item, from } : item
-const call = (fn, args, from = null) => {
-  pinCase(caseIndex++)
+// Calls are collected first and run after the resume flags are read, so an omitted
+// input can be skipped entirely and early inputs replayed without being recorded.
+const queue = []
+const call = (fn, args, from = null) => { queue.push([fn, args, from]) }
+const execute = (caseIndex, fn, args, from, record) => {
+  pinCase(caseIndex)
   if (slow.has(fn)) return
   const target = resolve(plan[fn]?.path ?? fn)
   const started = performance.now()
@@ -163,10 +174,10 @@ const call = (fn, args, from = null) => {
         JSON.stringify(decode(args)) + '; that case is skipped\n')
       return
     }
-    push(withFrom({ fn, args: decode(args), ok }, from))
+    push(withFrom({ fn, args: decode(args), ok }, from), record)
   } catch (e) {
     const type = e && e.constructor ? e.constructor.name : 'Error'
-    push(withFrom({ fn, args: decode(args), error: type + ': ' + String(e.message ?? e) }, from))
+    push(withFrom({ fn, args: decode(args), error: type + ': ' + String(e.message ?? e) }, from), record)
   }
   // The first calls of a function pay for the module: node's loader, a lazily built table, a JIT that has not
   // run yet. Judging them against the budget marked the function slow on a busy machine and cut the paired walk
@@ -235,8 +246,28 @@ for (const c of extra) {
   call(c.fn, c.args ?? [], c.from)
 }
 
-// A function that hit the budget is reported on stderr; its recorded cases are still valid.
-await writeFile(outPath, write.map(c => JSON.stringify(c)).join('\n') + '\n')
+// record writes resume flags between attempts: cases before from are replayed
+// without being recorded, and omit names inputs left out after a timeout.
+const flagsPath = process.env.GOLANG_ANYTHING_RECORD_FLAGS || ''
+let flags = { from: 0, omit: [] }
+if (flagsPath) {
+  try { flags = JSON.parse(readFileSync(flagsPath, 'utf8')) } catch {}
+}
+const from = Number(flags.from || 0)
+const omitted = new Set((flags.omit || []).map(Number))
+const progressPath = process.env.GOLANG_ANYTHING_PROGRESS || process.env.RUST_ANYTHING_PROGRESS || ''
+writeFileSync(outPath, '')
+const progressFd = progressPath ? openSync(progressPath, 'a') : null
+for (let index = 0; index < queue.length; index++) {
+  if (omitted.has(index)) continue
+  if (progressFd !== null) writeSync(progressFd, index + '\n')
+  const [fn, args, origin] = queue[index]
+  execute(index, fn, args, origin, index >= from)
+}
+if (progressFd !== null) {
+  writeSync(progressFd, 'end\n')
+  closeSync(progressFd)
+}
 `
 
 // Options is one recording run.
@@ -272,6 +303,7 @@ type Summary struct {
 	Functions   int      `json:"functions"`
 	Fingerprint string   `json:"fingerprint"`
 	Throws      int      `json:"throw_paths"`
+	TimedOut    int      `json:"timed_out,omitempty"`
 	Untested    []string `json:"untested,omitempty"`
 }
 
@@ -290,6 +322,9 @@ func Run(opts Options) (Summary, error) {
 		if _, err := process.SandboxReady(); err != nil {
 			return Summary{}, err
 		}
+	}
+	if err := harness.ClearTimedOut(work); err != nil {
+		return Summary{}, err
 	}
 	script := filepath.Join(work, "record.mjs")
 	text := strings.Replace(driver, "%STRING_TABLE%", pool.JSValues(), 1)
@@ -391,6 +426,10 @@ func Run(opts Options) (Summary, error) {
 	// write it without making the crate folder writable.
 	staged := filepath.Join(work, "cases.jsonl.staged")
 	var cmd *exec.Cmd
+	// retryOutArg is the argument each runtime's driver takes its output path
+	// in. A runtime that reports per-case progress and resumes from the flags
+	// file sets it; the others keep the whole-run clock.
+	retryOutArg := -1
 	var nodeCovDir string
 	var pyCovPath string
 	var rbCovPath string
@@ -414,6 +453,7 @@ func Run(opts Options) (Summary, error) {
 		pyCovPath = filepath.Join(work, "python-lines.json")
 		cmd = exec.CommandContext(ctx, "python3", wrapper, pyCovPath, unitPath, pyScript,
 			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","))
+		retryOutArg = 6
 		// A Python module in a package is imported by name, so its relative imports resolve; that needs the
 		// root the package sits under, which is the plan root this tool already knows.
 		if root := planRoot(opts.CrateDir, opts.Unit.Files[0]); root != "" {
@@ -447,34 +487,33 @@ func Run(opts Options) (Summary, error) {
 		// and build environment. `go run` paid the Go command's startup/compile path for every
 		// recording; a changed input changes the key and rebuilds, while the cached file is always
 		// one this tool built from the checked sources.
-		cmd, err = goRecorderCommand(ctx, driverDir, work, filepath.Dir(unitPath))
-		if err != nil {
-			return Summary{}, err
-		}
-		// A go.work above the package would otherwise replace the original module with a workspace copy,
-		// hiding the exact source files the fingerprint was taken from.
-		cmd.Env = append(cmd.Env, "GOWORK=off")
-		// The Go driver writes JSONL to stdout while every other language writes the path it was
-		// handed. Stream it into the same staged file and watch its per-case progress, so one
-		// looping generated input is stopped and named instead of holding the whole run open.
-		progressPath, err := filepath.Abs(filepath.Join(work, "record-progress"))
-		if err != nil {
-			return Summary{}, err
-		}
-		cmd.Env = append(cmd.Env,
-			"GOLANG_ANYTHING_PROGRESS="+progressPath,
-			"RUST_ANYTHING_PROGRESS="+progressPath,
-		)
 		perCase := process.CaseTimeout(10 * time.Second)
-		if err := prepareRecordCommand(cmd, opts, work); err != nil {
-			return Summary{}, err
+		newCmd := func(part string) (*exec.Cmd, error) {
+			c, err := goRecorderCommand(ctx, driverDir, work, filepath.Dir(unitPath))
+			if err != nil {
+				return nil, err
+			}
+			// A go.work above the package would otherwise replace the original module with a workspace copy,
+			// hiding the exact source files the fingerprint was taken from.
+			c.Env = append(c.Env, "GOWORK=off")
+			if err := prepareRecordCommand(c, opts, work); err != nil {
+				return nil, err
+			}
+			return c, nil
 		}
-		if runErr := runRecordToStagedWatched(cmd, staged, progressPath, perCase); runErr != nil {
+		// The Go driver writes JSONL to stdout. The retry runner streams each attempt into a part and
+		// keeps the complete lines, stops one looping input at the per-case limit, then replays the
+		// earlier calls in a fresh driver and records the remaining inputs.
+		omitted, runErr := runRecordToStagedRetry(ctx, staged, work, perCase, true, newCmd)
+		if runErr != nil {
 			if ctx.Err() != nil {
 				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Go case runs too long, "+
 					"so add real inputs with --inputs instead", limit)
 			}
 			return Summary{}, fmt.Errorf("recording the Go package failed: %w", runErr)
+		}
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -486,7 +525,12 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		return summarise(list, unitPath, opts, work, throws)
+		sum, err := summarise(list, unitPath, opts, work, throws)
+		if err != nil {
+			return Summary{}, err
+		}
+		sum.TimedOut = len(omitted)
+		return sum, nil
 	case "rust":
 		// A Rust unit that sits in a crate is recorded through cargo, so `use serde_json::Value` and
 		// `use crate::Engine` resolve the way they do in the project; a standalone file still goes through
@@ -740,6 +784,7 @@ func Run(opts Options) (Summary, error) {
 		psCovPath = filepath.Join(work, "powershell-lines.txt")
 		cmd = exec.CommandContext(ctx, "pwsh", "-NoLogo", "-NoProfile", "-File", script,
 			unitPath, staged, planPath, extra, strings.Join(opts.Only, ","), psCovPath)
+		retryOutArg = 6
 	case "csharp":
 		// The C# recorder is generated source, not a driver that reads a file at run time: --inputs calls are
 		// written into Recorder.cs at generation time.
@@ -985,6 +1030,10 @@ func Run(opts Options) (Summary, error) {
 			cmd = exec.CommandContext(ctx, "php", script, unitPath, staged, planPath, extra,
 				strings.Join(opts.Only, ","))
 		}
+		retryOutArg = 3
+		if phpCovPath != "" {
+			retryOutArg = 4
+		}
 	case "ruby":
 		rb := filepath.Join(work, "record.rb")
 		if err := os.WriteFile(rb, []byte(rubyDriver), 0o644); err != nil {
@@ -998,6 +1047,7 @@ func Run(opts Options) (Summary, error) {
 		rbCovPath = filepath.Join(work, "ruby-lines.json")
 		cmd = exec.CommandContext(ctx, "ruby", rbWrapper, rbCovPath, unitPath, rb, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
+		retryOutArg = 6
 	default:
 		args := append(nodeflags.Args(), opts.NodeArgs...)
 		args = append(args, "--import", hooksPath, script, unitPath, staged, planPath, extra,
@@ -1006,6 +1056,7 @@ func Run(opts Options) (Summary, error) {
 		_ = os.RemoveAll(nodeCovDir)
 		_ = os.MkdirAll(nodeCovDir, 0o755)
 		cmd = exec.CommandContext(ctx, "node", args...)
+		retryOutArg = len(cmd.Args) - 4
 		// V8 writes one coverage file per process; reading it after the run says how much of the unit the
 		// recorded cases actually reached.
 		cmd.Env = append(os.Environ(), "NODE_V8_COVERAGE="+nodeCovDir)
@@ -1042,15 +1093,38 @@ func Run(opts Options) (Summary, error) {
 		}
 		cmd.Env = pin.ApplyEnviron(env, pinCfg)
 	}
-	if err := prepareRecordCommand(cmd, opts, work); err != nil {
-		return Summary{}, err
-	}
-	if _, err := runRecordCommand(cmd, nil, os.Stderr, 0); err != nil {
-		if ctx.Err() != nil {
-			return Summary{}, fmt.Errorf("recording did not finish in %s: one generated case runs too long, "+
-				"so add real inputs with --inputs instead", limit)
+	var omitted []int
+	if retryOutArg >= 0 {
+		perCase := process.CaseTimeout(10 * time.Second)
+		newCmd := func(part string) (*exec.Cmd, error) {
+			c := cloneRecordCommand(ctx, cmd, part, retryOutArg)
+			if err := prepareRecordCommand(c, opts, work); err != nil {
+				return nil, err
+			}
+			return c, nil
 		}
-		return Summary{}, fmt.Errorf("recording failed: %w", err)
+		omitted, err = runRecordToStagedRetry(ctx, staged, work, perCase, false, newCmd)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated case runs too long, "+
+					"so add real inputs with --inputs instead", limit)
+			}
+			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
+		}
+	} else {
+		if err := prepareRecordCommand(cmd, opts, work); err != nil {
+			return Summary{}, err
+		}
+		if _, err := runRecordCommand(cmd, nil, os.Stderr, 0); err != nil {
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated case runs too long, "+
+					"so add real inputs with --inputs instead", limit)
+			}
+			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
 	}
 	if err := os.Rename(staged, out); err != nil {
 		return Summary{}, fmt.Errorf("moving the finished recording into place: %w", err)
@@ -1090,7 +1164,27 @@ func Run(opts Options) (Summary, error) {
 		return Summary{}, err
 	}
 
-	return summarise(list, unitPath, opts, work, throws)
+	sum, err := summarise(list, unitPath, opts, work, throws)
+	if err != nil {
+		return Summary{}, err
+	}
+	sum.TimedOut = len(omitted)
+	return sum, nil
+}
+
+// writeTimedOut records the inputs left out after running past the per-case
+// limit. Drivers report only the input index, so each entry names that index;
+// the count is what the drop accounting reads.
+func writeTimedOut(work string, indices []int) error {
+	entries := make([]map[string]any, 0, len(indices))
+	for _, index := range indices {
+		entries = append(entries, map[string]any{"index": index})
+	}
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(work, harness.TimedOutFile), raw, 0o644)
 }
 
 // allInputsHaveSource reports whether every non-blank input line carries a source. It lets a gate

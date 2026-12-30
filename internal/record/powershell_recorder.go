@@ -75,8 +75,38 @@ function Wire($value) {
   return (ConvertTo-Json ([string]$value) -Compress)
 }
 
-$lines = New-Object System.Collections.Generic.List[string]
-$written = 0
+# record writes resume flags between attempts: cases before from are replayed
+# without being recorded, and omit names inputs left out after a timeout.
+$flags = @{ from = 0; omit = @() }
+if ($env:GOLANG_ANYTHING_RECORD_FLAGS) {
+  try { $flags = Get-Content $env:GOLANG_ANYTHING_RECORD_FLAGS -Raw | ConvertFrom-Json } catch {}
+}
+$fromIndex = 0
+if ($null -ne $flags.from) { $fromIndex = [int]$flags.from }
+$omit = @{}
+foreach ($i in @($flags.omit)) { if ($null -ne $i) { $omit[[int]$i] = $true } }
+$progressPath = $env:GOLANG_ANYTHING_PROGRESS
+if (-not $progressPath) { $progressPath = $env:RUST_ANYTHING_PROGRESS }
+$progress = if ($progressPath) { [System.IO.StreamWriter]::new($progressPath, $true) } else { $null }
+$out = [System.IO.StreamWriter]::new($OutPath, $false)
+$script:caseIndex = 0
+$script:written = 0
+function Begin-Case {
+  $index = $script:caseIndex
+  $script:caseIndex++
+  if ($omit.ContainsKey($index)) { return -1 }
+  if ($progress) {
+    $progress.WriteLine($index)
+    $progress.Flush()
+  }
+  return $index
+}
+function Write-Case([int]$index, [string]$line) {
+  if ($index -lt 0 -or $index -lt $fromIndex) { return }
+  $out.WriteLine($line)
+  $out.Flush()
+  $script:written++
+}
 foreach ($entry in $plan.PSObject.Properties) {
   $name = $entry.Name
   if ($onlyList.Count -gt 0 -and $onlyList -notcontains $name) { continue }
@@ -105,6 +135,8 @@ foreach ($entry in $plan.PSObject.Properties) {
   }
 
   foreach ($call in $calls) {
+    $index = Begin-Case
+    if ($index -lt 0) { continue }
     $lits = @()
     $wires = @()
     for ($k = 0; $k -lt $call.Count; $k++) {
@@ -117,13 +149,11 @@ foreach ($entry in $plan.PSObject.Properties) {
     # $Text and left $Limit at 0 — every case then looked like "limit must be positive".
     try {
       $answer = & $name @call
-      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
-      $written++
+      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
     } catch {
       $kind = $_.Exception.GetType().Name
       $msg = $_.Exception.Message.Replace('\', '\\').Replace('"', '\"').Replace([string][char]10, '\n')
-      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
-      $written++
+      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
     }
   }
 }
@@ -133,6 +163,8 @@ if ($ExtraPath -and (Test-Path $ExtraPath)) {
     $case = $line | ConvertFrom-Json
     $name = [string]$case.fn
     if ($onlyList.Count -gt 0 -and $onlyList -notcontains $name) { continue }
+    $index = Begin-Case
+    if ($index -lt 0) { continue }
     $call = @()
     if ($null -ne $case.args) { $call = @($case.args) }
     $wires = @()
@@ -140,13 +172,11 @@ if ($ExtraPath -and (Test-Path $ExtraPath)) {
     $argsJson = '[' + ($wires -join ',') + ']'
     try {
       $answer = & $name @call
-      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
-      $written++
+      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
     } catch {
       $kind = $_.Exception.GetType().Name
       $msg = $_.Exception.Message.Replace('\', '\\').Replace('"', '\"').Replace([string][char]10, '\n')
-      $lines.Add('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
-      $written++
+      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
     }
   }
 }
@@ -154,6 +184,10 @@ if ($CovPath) {
   Get-PSBreakpoint | Remove-PSBreakpoint
   Set-Content -Path $CovPath -Value ($global:__gaHitLines | Sort-Object -Unique) -Encoding utf8
 }
-Set-Content -Path $OutPath -Value $lines -Encoding utf8
-[Console]::Error.WriteLine("$written cases from $Unit")
+$out.Close()
+if ($progress) {
+  $progress.WriteLine('end')
+  $progress.Close()
+}
+[Console]::Error.WriteLine("$script:written cases from $Unit")
 `

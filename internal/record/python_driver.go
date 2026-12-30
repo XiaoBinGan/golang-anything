@@ -154,9 +154,30 @@ def main():
                 case = json.loads(line)
                 calls.append((case.get('fn', ''), case.get('fn', ''), case.get('args', []), case.get('kwargs') or {}, case.get('from')))
 
+    # record writes the resume flags between attempts: cases before from are
+    # replayed without being recorded and omit names inputs left out after a
+    # timeout. The progress file names each input just before it runs.
+    flags_path = os.environ.get('GOLANG_ANYTHING_RECORD_FLAGS', '')
+    flags = {}
+    if flags_path:
+        try:
+            with open(flags_path) as f:
+                flags = json.load(f)
+        except Exception:
+            flags = {}
+    from_index = int(flags.get('from') or 0)
+    omit = {int(i) for i in (flags.get('omit') or [])}
+    progress_path = os.environ.get('GOLANG_ANYTHING_PROGRESS') or os.environ.get('RUST_ANYTHING_PROGRESS') or ''
+    progress = open(progress_path, 'a') if progress_path else None
+
     written = 0
     with open(out_path, 'w') as out:
         for index, (name, path, args, kwargs, origin) in enumerate(calls):
+            if index in omit:
+                continue
+            if progress is not None:
+                progress.write('%d\n' % index)
+                progress.flush()
             fn = module
             for part in path.split('.'):
                 fn = getattr(fn, part, None)
@@ -178,8 +199,14 @@ def main():
                 case['ok'] = marked
             except Exception as exc:  # the original's failure is part of its behaviour
                 case['error'] = type(exc).__name__ + ': ' + str(exc)
+            if index < from_index:
+                continue
             out.write(json.dumps(case) + '\n')
+            out.flush()
             written += 1
+    if progress is not None:
+        progress.write('end\n')
+        progress.close()
     print(f'{written} cases from {unit}', file=sys.stderr)
 
 
