@@ -95,3 +95,34 @@ func TestRunNewKeepsExistingShadowAndReportsExists(t *testing.T) {
 		t.Fatalf("RunNew changed the existing shadow:\n%s", after)
 	}
 }
+
+// Go is a source language for analyze and P1 record, but the generated shadow drivers are the
+// TypeScript/JavaScript and Python ones: upstream go_shadow.rs (a Go shadow package over the
+// original and the port, counting calls and mismatches) has no counterpart here yet. The refusal
+// must name Go and point at the recorded-case path instead of writing a wrapper that cannot load.
+func TestRunRefusesAGoUnitAndNamesTheRecordedCasePath(t *testing.T) {
+	root := t.TempDir()
+	crate := filepath.Join(root, "port-go")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pkg", "text.go"),
+		[]byte("package pkg\n\nfunc Count(s string) int { return len(s) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Run(Options{CrateDir: crate, Unit: "pkg/text.go", Exports: []string{"Count"}})
+	if err == nil {
+		t.Fatal("shadow accepted a Go unit it has no wrapper for")
+	}
+	for _, want := range []string{"shadow has no go wrapper yet", "gate", "diff", "check"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Go shadow refusal lacks %q: %v", want, err)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(crate, "shadow.cjs")); !os.IsNotExist(statErr) {
+		t.Errorf("a failed Go shadow left a wrapper behind: %v", statErr)
+	}
+}

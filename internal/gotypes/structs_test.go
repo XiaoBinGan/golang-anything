@@ -119,3 +119,46 @@ type Row struct { `+c.field+` }
 		})
 	}
 }
+
+// Upstream audit2_go_c.rs: a json:",string" option changes the wire type, duplicate JSON names are
+// dropped by encoding/json, and a look-alike tag key is not the json key at all. The first two
+// block the struct with a reason; the third keeps the Go field name as the JSON key.
+func TestParseStructsRefusesUnsafeJSONTags(t *testing.T) {
+	cases := []struct {
+		name, field, want string
+	}{
+		{"string-option", "N int `json:\"n,string\"`", "option \"string\""},
+		{"string-option-on-slice", "Xs []string `json:\"xs,string\"`", "option \"string\""},
+		{"omitempty", "N int `json:\"n,omitempty\"`", "option \"omitempty\""},
+		{"ignored", "N int `json:\"-\"`", "json:\"-\""},
+		{"duplicate-name", "A int `json:\"n\"`\n\tB int `json:\"n\"`", "two fields with JSON name n"},
+		{"duplicate-predeclared-name", "N int `json:\"N\"`\n\tN int", "two fields with JSON name N"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			file := parseStructTestFile(t, "package p\n\ntype Row struct {\n\t"+c.field+"\n}\n")
+			set := ParseStructs(file)
+			if set.Supports("Row") {
+				t.Fatalf("Row with %s is supported", c.name)
+			}
+			if issue := set.Issue("Row"); !strings.Contains(issue, c.want) {
+				t.Errorf("Row issue = %q, want %q", issue, c.want)
+			}
+		})
+	}
+
+	// A field tag under a look-alike key (jsonx, or JSON) is not read as the json tag, so the field
+	// keeps its Go name; an empty json name keeps it too.
+	file := parseStructTestFile(t, "package p\n\ntype Row struct {\n\tA int `jsonx:\"renamed\"`\n\tB int `JSON:\"upper\"`\n\tD int `json:\"\"`\n}\n")
+	set := ParseStructs(file)
+	st, ok := set.Structs["Row"]
+	if !ok {
+		t.Fatalf("Row was refused: %s", set.Issue("Row"))
+	}
+	want := map[string]string{"A": "A", "B": "B", "D": "D"}
+	for _, field := range st.Fields {
+		if want[field.Name] != field.JSONName {
+			t.Errorf("field %s JSON name = %q, want %q", field.Name, field.JSONName, want[field.Name])
+		}
+	}
+}

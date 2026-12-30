@@ -404,10 +404,10 @@ type goSignature struct {
 	ReturnsError      bool
 	HasResult         bool
 	Valid             bool
-	// Named maps same-file defined scalar types to the scalar they wrap. It is set only for names
+	// Named maps package-defined scalar types to the scalar they wrap. It is set only for names
 	// the generated port can declare without colliding with its fixed helpers.
 	Named map[string]string
-	// Structs are the same-file bounded-field structs this signature may name. Their declarations
+	// Structs are the package-defined bounded-field structs this signature may name. Their declarations
 	// are rendered into the scaffold so the native stubs compile.
 	Structs gotypes.Set
 }
@@ -423,14 +423,16 @@ func goSourceUnit(files []string) bool {
 }
 
 // scaffoldGoSignatures finds the original package root by walking up from the crate (the same layout
-// record uses) and reads the declarations there. When the source is not reachable the optional fields
-// and the native typed stub are simply omitted; scaffold still produces a valid generic port.
+// record uses) and reads the declarations there. Every file of the package is parsed before its
+// signatures are read, so a function may name a defined scalar type or bounded struct declared in a
+// sibling file. When the source is not reachable the optional fields and the native typed stub are
+// simply omitted; scaffold still produces a valid generic port.
 func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSignature {
 	root := findGoSourceRoot(crateDir, unit.Files)
 	if root == "" {
 		return nil
 	}
-	out := map[string]goSignature{}
+	var parsed []*ast.File
 	for _, rel := range unit.Files {
 		full := filepath.Join(root, filepath.FromSlash(rel))
 		fset := token.NewFileSet()
@@ -438,8 +440,15 @@ func scaffoldGoSignatures(crateDir string, unit analyze.Unit) map[string]goSigna
 		if file == nil {
 			continue
 		}
-		named := scaffoldNamedTypes(file)
-		structs := gotypes.ParseStructs(file)
+		parsed = append(parsed, file)
+	}
+	if len(parsed) == 0 {
+		return nil
+	}
+	named := scaffoldNamedTypes(parsed)
+	structs := gotypes.PackageStructs(parsed)
+	out := map[string]goSignature{}
+	for _, file := range parsed {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
@@ -515,32 +524,14 @@ func scaffoldGoSignatureOf(fn *ast.FuncDecl, named map[string]string, structs go
 	return sig
 }
 
-// scaffoldNamedTypes mirrors the analyzer for the bounded defined scalar type chunk: exported,
-// non-generic type declarations in this file wrapping one JSON-safe scalar. It also drops names
-// that collide with identifiers the generated port always defines; those exports stay generic.
-func scaffoldNamedTypes(file *ast.File) map[string]string {
-	out := map[string]string{}
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.TYPE {
-			continue
-		}
-		for _, item := range gen.Specs {
-			spec, ok := item.(*ast.TypeSpec)
-			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) || isGoPortReserved(spec.Name.Name) {
-				continue
-			}
-			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
-				continue
-			}
-			underlying, ok := spec.Type.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			switch underlying.Name {
-			case "int", "int64", "uint8", "byte", "string", "bool":
-				out[spec.Name.Name] = underlying.Name
-			}
+// scaffoldNamedTypes resolves the bounded defined scalar types across every file of the package,
+// then drops names that collide with identifiers the generated port always defines; those exports
+// stay generic. It reads the same rule as analyze and record through gotypes.
+func scaffoldNamedTypes(files []*ast.File) map[string]string {
+	out := gotypes.PackageNamedScalars(files)
+	for name := range out {
+		if isGoPortReserved(name) {
+			delete(out, name)
 		}
 	}
 	return out

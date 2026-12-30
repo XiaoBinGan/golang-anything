@@ -37,13 +37,13 @@ type goSignature struct {
 	ReturnsError      bool
 	HasResult         bool
 	Valid             bool
-	// Structs are the same-file bounded-field structs this function may use. The recorder builds
+	// Structs are the package-defined bounded-field structs this function may use. The recorder builds
 	// their sample values and qualified composite literals from these fields.
 	Structs gotypes.Set
 }
 
 // goSignatureParam keeps the source spelling and the scalar it crosses as. They differ only for
-// same-file defined scalar types, where the generated driver must cast samples back to the type.
+// package-defined scalar types, where the generated driver must cast samples back to the type.
 type goSignatureParam struct {
 	Name       string
 	Type       string
@@ -93,7 +93,10 @@ func FingerprintSources(root string, files []string) ([]SourceFingerprint, strin
 // goSignatures reads the package files and returns the declarations by function name. It accepts a
 // syntactically imperfect file: the Go driver build will report the real compile error.
 func goSignatures(root string, files []string) (map[string]goSignature, error) {
-	out := map[string]goSignature{}
+	// Parse the whole package before reading signatures: a function may name a defined scalar type
+	// or bounded struct declared in a sibling file, and the driver has to build samples and casts
+	// for it exactly as analyze accepted it.
+	var parsed []*ast.File
 	for _, rel := range files {
 		full := filepath.Join(root, filepath.FromSlash(rel))
 		src, err := os.ReadFile(full)
@@ -108,8 +111,12 @@ func goSignatures(root string, files []string) (map[string]goSignature, error) {
 			}
 			return nil, fmt.Errorf("parsing Go source %s: %w", rel, parseErr)
 		}
-		named := goSignatureNamedTypes(file)
-		structs := gotypes.ParseStructs(file)
+		parsed = append(parsed, file)
+	}
+	named := gotypes.PackageNamedScalars(parsed)
+	structs := gotypes.PackageStructs(parsed)
+	out := map[string]goSignature{}
+	for _, file := range parsed {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || fn.Name == nil || !ast.IsExported(fn.Name.Name) {
@@ -182,43 +189,13 @@ func goSignatureOf(fn *ast.FuncDecl, named map[string]string, structs gotypes.Se
 	return sig
 }
 
-// goSignatureUnderlying resolves a same-file defined scalar type to the scalar used for sample
+// goSignatureUnderlying resolves a package-defined scalar type to the scalar used for sample
 // values. Built-ins and unsupported spellings map to themselves.
 func goSignatureUnderlying(typ string, named map[string]string) string {
 	if underlying := named[typ]; underlying != "" {
 		return underlying
 	}
 	return typ
-}
-
-// goSignatureNamedTypes mirrors the analyzer's bounded named-type rule: exported, non-generic
-// defined types wrapping one JSON-safe scalar declared in this file. Aliases and chains stay out.
-func goSignatureNamedTypes(file *ast.File) map[string]string {
-	out := map[string]string{}
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.TYPE {
-			continue
-		}
-		for _, item := range gen.Specs {
-			spec, ok := item.(*ast.TypeSpec)
-			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) {
-				continue
-			}
-			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
-				continue
-			}
-			underlying, ok := spec.Type.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			switch underlying.Name {
-			case "int", "int64", "uint8", "byte", "string", "bool":
-				out[spec.Name.Name] = underlying.Name
-			}
-		}
-	}
-	return out
 }
 
 // goDriverImport describes the module that will import the original package. The driver module path
@@ -736,7 +713,7 @@ func goAllScalarTypes(params []string, sig goSignature) bool {
 }
 
 // goAllSignatureTypes validates the scalar shape of every parameter and result, using the
-// underlying scalar for same-file defined types while leaving their source spelling for casts.
+// underlying scalar for package-defined types while leaving their source spelling for casts.
 func goAllSignatureTypes(sig goSignature) bool {
 	for _, p := range sig.Params {
 		underlying := p.Underlying
@@ -765,7 +742,7 @@ func goAllSignatureTypes(sig goSignature) bool {
 	return true
 }
 
-// goRecorderNamedScalar is the bounded underlying set for same-file defined scalar types. It is
+// goRecorderNamedScalar is the bounded underlying set for package-defined scalar types. It is
 // narrower than the full scalar recorder set because named float recordings would need special
 // non-finite handling at every boundary.
 func goRecorderNamedScalar(t string) bool {
@@ -875,7 +852,7 @@ func goPlanCalls(types []string) [][]any {
 	return goPlanCallsFor(types, gotypes.Set{})
 }
 
-// goPlanCallsFor is goPlanCalls with same-file structs available to expand their fields.
+// goPlanCallsFor is goPlanCalls with package-defined structs available to expand their fields.
 func goPlanCallsFor(types []string, structs gotypes.Set) [][]any {
 	if len(types) == 0 {
 		return [][]any{{}}

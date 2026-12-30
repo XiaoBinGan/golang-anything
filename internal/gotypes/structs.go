@@ -20,7 +20,7 @@ type Field struct {
 	Type     string `json:"type"`
 }
 
-// Struct is one exported, non-generic, same-file defined struct.
+// Struct is one exported, non-generic, package-defined struct.
 type Struct struct {
 	Name   string  `json:"name"`
 	Fields []Field `json:"fields"`
@@ -51,44 +51,76 @@ func (s Set) Issue(name string) string {
 // byte slices, fixed arrays, options such as omitempty/string, json:"-", unexported fields,
 // duplicates, generics, aliases and custom codecs stay blocked.
 func ParseStructs(file *ast.File) Set {
-	out := Set{Structs: map[string]Struct{}, Issues: map[string]string{}}
 	if file == nil {
-		return out
+		return Set{Structs: map[string]Struct{}, Issues: map[string]string{}}
 	}
-	custom := customCodecTypes(file)
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.TYPE {
+	return parseStructs([]*ast.File{file})
+}
+
+// PackageStructs reads the exported struct declarations across every file of one Go package. A
+// codec method declared on a type in a sibling file blocks that type just as one in its own file
+// does, so the analyzer, recorder and scaffold agree on which declarations the package provides.
+func PackageStructs(files []*ast.File) Set {
+	return parseStructs(files)
+}
+
+func parseStructs(files []*ast.File) Set {
+	out := Set{Structs: map[string]Struct{}, Issues: map[string]string{}}
+	custom := CodecTypes(files)
+	for _, file := range files {
+		if file == nil {
 			continue
 		}
-		for _, item := range gen.Specs {
-			spec, ok := item.(*ast.TypeSpec)
-			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) {
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.TYPE {
 				continue
 			}
-			st, ok := unparen(spec.Type).(*ast.StructType)
-			if !ok {
-				continue
+			for _, item := range gen.Specs {
+				spec, ok := item.(*ast.TypeSpec)
+				if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) {
+					continue
+				}
+				st, ok := unparen(spec.Type).(*ast.StructType)
+				if !ok {
+					continue
+				}
+				name := spec.Name.Name
+				if isReservedPortName(name) {
+					out.Issues[name] = "struct " + name + " collides with a fixed identifier in the generated Go port"
+					continue
+				}
+				if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
+					out.Issues[name] = "struct " + name + " is generic: P0 carries concrete structs only"
+					continue
+				}
+				if custom[name] {
+					out.Issues[name] = "struct " + name + " declares a custom JSON/text codec: its wire shape is not the plain struct"
+					continue
+				}
+				fields, issue := structFields(name, st)
+				if issue != "" {
+					out.Issues[name] = issue
+					continue
+				}
+				out.Structs[name] = Struct{Name: name, Fields: fields}
 			}
-			name := spec.Name.Name
-			if isReservedPortName(name) {
-				out.Issues[name] = "struct " + name + " collides with a fixed identifier in the generated Go port"
-				continue
-			}
-			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
-				out.Issues[name] = "struct " + name + " is generic: P0 carries concrete structs only"
-				continue
-			}
-			if custom[name] {
-				out.Issues[name] = "struct " + name + " declares a custom JSON/text codec: its wire shape is not the plain struct"
-				continue
-			}
-			fields, issue := structFields(name, st)
-			if issue != "" {
-				out.Issues[name] = issue
-				continue
-			}
-			out.Structs[name] = Struct{Name: name, Fields: fields}
+		}
+	}
+	return out
+}
+
+// CodecTypes reports every receiver type in these files that declares MarshalJSON, UnmarshalJSON,
+// MarshalText or UnmarshalText. A method may live in another file of the package than its type,
+// so callers that resolve package-wide declarations pass every file to this one function.
+func CodecTypes(files []*ast.File) map[string]bool {
+	out := map[string]bool{}
+	for _, file := range files {
+		if file == nil {
+			continue
+		}
+		for name := range customCodecTypes(file) {
+			out[name] = true
 		}
 	}
 	return out

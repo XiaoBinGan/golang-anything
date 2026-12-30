@@ -155,3 +155,64 @@ func TestGoPackageWithNoExportsIsNotAUnit(t *testing.T) {
 		t.Fatalf("a package with no exported free function is not a bridge unit: %+v", rep.Units)
 	}
 }
+
+// One package is one unit even when the exported function and the types it uses are split across
+// files, as upstream's two-file Go package case requires: api.go may name the ID and Point that
+// types.go declares. A codec method in a third file blocks that type for the package.
+func TestGoPackageSiblingTypesResolveInsideOneUnit(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/demo\n\ngo 1.22\n")
+	write("types.go", "package demo\n\ntype ID string\n\ntype Point struct {\n\tX int `json:\"x\"`\n\tY int `json:\"y\"`\n}\n")
+	write("api.go", "package demo\n\nfunc Echo(id ID) ID { return id }\n\nfunc Move(p Point, dx int) Point {\n\tp.X += dx\n\treturn p\n}\n")
+
+	rep, err := Run(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Units) != 1 || rep.Units[0].ID != "." {
+		t.Fatalf("units = %+v, want one package unit at the root", rep.Units)
+	}
+	unit := rep.Units[0]
+	if got, want := unit.Files, []string{"api.go", "types.go"}; !equalStrings(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+	if unit.Bridgeable != 2 || unit.ParseErrors {
+		t.Fatalf("unit = %+v, want two bridgeable functions over the sibling types", unit)
+	}
+	exports := map[string]Export{}
+	for _, e := range unit.Exports {
+		exports[e.Name] = e
+	}
+	if e := exports["Echo"]; e.Blocked != "" || len(e.Params) != 1 || e.Params[0].Type != "ID" || e.Returns != "ID" {
+		t.Errorf("Echo = %+v, want bridgeable (ID) ID", e)
+	}
+	if e := exports["Move"]; e.Blocked != "" || len(e.Params) != 2 || e.Params[0].Type != "Point" || e.Returns != "Point" {
+		t.Errorf("Move = %+v, want bridgeable (Point, int) Point", e)
+	}
+
+	// A JSON codec on ID in another file now blocks ID for Echo, matching Go's package scope.
+	write("codec.go", "package demo\n\nfunc (ID) MarshalJSON() ([]byte, error) { return []byte(\"x\"), nil }\n")
+	rep, err = Run(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Units) != 1 {
+		t.Fatalf("units after codec = %+v", rep.Units)
+	}
+	blocked := map[string]string{}
+	for _, e := range rep.Units[0].Exports {
+		blocked[e.Name] = e.Blocked
+	}
+	if blocked["Echo"] == "" || !strings.Contains(blocked["Echo"], "ID") {
+		t.Errorf("Echo after sibling codec = %q, want a blocked reason naming ID", blocked["Echo"])
+	}
+	if blocked["Move"] != "" {
+		t.Errorf("Move after sibling codec = %q, want Point still bridgeable", blocked["Move"])
+	}
+}

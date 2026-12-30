@@ -46,14 +46,14 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 		exports     []Export
 		parseErrors bool
 	}
-	// Go files are independent until their package is assembled. build.Context.MatchFile only
-	// reads its receiver and the named file, and ts.Parse's Go path is the in-process go/parser
-	// (it never touches the non-cgo helper's shared pipe), so both are safe to fan out. Results
-	// are consumed in sorted file order afterwards, keeping unit order and the first parse error
-	// deterministic.
+	// Reading and build-constraint selection are per file and safe to fan out. Parsing needs the
+	// whole package: a function may use a defined scalar type or bounded struct declared in a
+	// sibling file, which only package-wide resolution can see. So this first pass only reads and
+	// matches; the next groups by directory and parses each package together, still concurrently
+	// across packages.
 	type fileResult struct {
 		rel     string
-		parsed  *ts.File
+		src     []byte
 		err     error
 		include bool
 	}
@@ -68,50 +68,54 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 	if workers > len(files) {
 		workers = len(files)
 	}
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for w := 0; w < workers; w++ {
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				rel := files[i]
-				r := &results[i]
-				r.rel = rel
-				if strings.HasSuffix(rel, "_test.go") || goPathSkipped(rel) {
-					continue
+	if workers > 0 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					rel := files[i]
+					r := &results[i]
+					r.rel = rel
+					if strings.HasSuffix(rel, "_test.go") || goPathSkipped(rel) {
+						continue
+					}
+					full := filepath.Join(root, filepath.FromSlash(rel))
+					base := filepath.Base(full)
+					// Read once: MatchFile used to open and read the header, then the parser read the whole
+					// file again. Most files have neither a build constraint nor a GOOS/GOARCH filename
+					// suffix, so MatchFile can only accept them and can be skipped. The answer for every
+					// other file still comes from MatchFile, fed the bytes already in hand.
+					src, readErr := os.ReadFile(full)
+					matches, matchErr := matchGoFile(filepath.Dir(full), base, full, src, readErr)
+					if matchErr == nil && !matches {
+						continue
+					}
+					if readErr != nil {
+						r.err = readErr
+						continue
+					}
+					r.src, r.include = src, true
 				}
-				full := filepath.Join(root, filepath.FromSlash(rel))
-				base := filepath.Base(full)
-				// Read once: MatchFile used to open and read the header, then ts.Parse read the whole
-				// file again. Most files have neither a build constraint nor a GOOS/GOARCH filename
-				// suffix, so MatchFile can only accept them and can be skipped. The answer for every
-				// other file still comes from MatchFile, fed the bytes already in hand.
-				src, readErr := os.ReadFile(full)
-				matches, matchErr := matchGoFile(filepath.Dir(full), base, full, src, readErr)
-				if matchErr == nil && !matches {
-					continue
-				}
-				if readErr != nil {
-					r.err = readErr
-					continue
-				}
-				parsed, err := ts.ParseSource(src, ts.Go, full)
-				if err != nil {
-					r.err = err
-					continue
-				}
-				r.parsed, r.include = parsed, true
-			}
-		}()
+			}()
+		}
+		for i := range files {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
 	}
-	for i := range files {
-		jobs <- i
+	// Results are consumed in sorted file order, keeping unit file order and the first read error
+	// deterministic regardless of which worker finished first.
+	type packageSource struct {
+		id      string
+		rels    []string
+		sources []ts.GoSource
 	}
-	close(jobs)
-	wg.Wait()
-
-	groups := map[string]*group{}
+	grouped := map[string]*packageSource{}
+	var order []string
 	for _, r := range results {
 		if r.err != nil {
 			return nil, r.err
@@ -119,19 +123,72 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 		if !r.include {
 			continue
 		}
-		rel, parsed := r.rel, r.parsed
-		dir := path.Dir(rel)
-		g := groups[dir]
+		dir := path.Dir(r.rel)
+		p := grouped[dir]
+		if p == nil {
+			p = &packageSource{id: dir}
+			grouped[dir] = p
+			order = append(order, dir)
+		}
+		p.rels = append(p.rels, r.rel)
+		p.sources = append(p.sources, ts.GoSource{Path: filepath.Join(root, filepath.FromSlash(r.rel)), Src: r.src})
+	}
+	sort.Strings(order)
+	type packageResult struct {
+		id     string
+		rels   []string
+		parsed []*ts.File
+	}
+	parsed := make([]packageResult, len(order))
+	workers = runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 16 {
+		workers = 16
+	}
+	if workers > len(order) {
+		workers = len(order)
+	}
+	if workers > 0 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					p := grouped[order[i]]
+					// ts.ParseGoPackage runs the in-process go/parser (it never touches the non-cgo
+					// helper's shared pipe), so parsing separate packages concurrently is safe.
+					parsed[i] = packageResult{id: p.id, rels: p.rels, parsed: ts.ParseGoPackage(p.sources)}
+				}
+			}()
+		}
+		for i := range order {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+	}
+
+	groups := map[string]*group{}
+	for _, p := range parsed {
+		g := groups[p.id]
 		if g == nil {
-			g = &group{id: dir}
-			groups[dir] = g
+			g = &group{id: p.id}
+			groups[p.id] = g
 		}
-		g.files = append(g.files, rel)
-		g.loc += parsed.Loc
-		if !parsed.ParseOK {
-			g.parseErrors = true
+		// Files are already in sorted relative order from the results loop.
+		for i, parsedFile := range p.parsed {
+			rel := p.rels[i]
+			g.files = append(g.files, rel)
+			g.loc += parsedFile.Loc
+			if !parsedFile.ParseOK {
+				g.parseErrors = true
+			}
+			g.exports = append(g.exports, exportsOf(rel, parsedFile)...)
 		}
-		g.exports = append(g.exports, exportsOf(rel, parsed)...)
 	}
 	units := make([]Unit, 0, len(groups))
 	for _, g := range groups {
