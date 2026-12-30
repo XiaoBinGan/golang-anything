@@ -28,8 +28,12 @@ func main() {
 		os.Stdout.WriteString(usage.Text)
 		return
 	case "--version", "-version", "version":
-		os.Stdout.WriteString(version.String() + "\n")
-		return
+		// `--version --json` is a different answer (the schema bundle), so only the
+		// one-word form is fast-pathed; multi-argument forms go to the engine.
+		if len(os.Args) == 2 {
+			os.Stdout.WriteString(version.String() + "\n")
+			return
+		}
 	}
 
 	engine, err := findEngine()

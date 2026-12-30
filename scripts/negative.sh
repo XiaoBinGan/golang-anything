@@ -2017,6 +2017,193 @@ cp "$NEG/negative-version.go" internal/version/version.go
 make vet >/dev/null 2>&1 ||
   { printf 'FAIL  make vet does not pass again after restoring version.go\n'; failures=$((failures + 1)); }
 
+
+# 109. record --allow-dropped: a negative allowance is a usage error, and an allowance smaller
+#      than the inputs the original lost is still a refusal. The refusal must name the real
+#      number, and a failed record must leave the previous cases.jsonl byte-for-byte alone.
+mkdir -p "$NEG/qa-allow/port"
+cat > "$NEG/qa-allow/spin.py" <<'PYSPIN'
+def spin(n: int) -> int:
+    if n == 1000000:
+        while True:
+            pass
+    return n + 1
+PYSPIN
+cat > "$NEG/qa-allow/port/golang-anything.json" <<'JSONALLOW'
+{"schema":"golang-anything/port@1","unit":"spin.py","crate":"example.com/allow","files":["spin.py"],"exports":[{"name":"spin","params":["int"],"returns":"int","line":1,"throw_lines":[],"blocked":"","receiver":""}],"wire":"json"}
+JSONALLOW
+printf '{"fn":"spin","args":[1000000]}\n' > "$NEG/qa-allow/inputs.jsonl"
+printf '{"fn":"spin","args":[1],"ok":2}\n' > "$NEG/qa-allow/port/cases.jsonl"
+cp "$NEG/qa-allow/port/cases.jsonl" "$NEG/qa-allow/old-cases.jsonl"
+"$GO" record --allow-dropped -1 "$NEG/qa-allow/port" >"$NEG/qa-allow-negative.err" 2>&1
+expect_fail "record rejects a negative --allow-dropped allowance" $?
+grep -q -- '--allow-dropped must be 0 or more' "$NEG/qa-allow-negative.err" ||
+  { printf 'FAIL  record did not name the invalid allowance: %s\n' "$(head -1 "$NEG/qa-allow-negative.err")"; failures=$((failures + 1)); }
+GOLANG_ANYTHING_CASE_TIMEOUT=0.2 "$GO" record --unit spin.py --inputs "$NEG/qa-allow/inputs.jsonl" \
+  --allow-dropped 1 "$NEG/qa-allow/port" >"$NEG/qa-allow-refusal.err" 2>&1
+expect_fail "record refuses a loss above --allow-dropped" $?
+grep -q 'not in the recording' "$NEG/qa-allow-refusal.err" &&
+  grep -q -- '--allow-dropped 2' "$NEG/qa-allow-refusal.err" ||
+  { printf 'FAIL  the drop refusal did not name the lost inputs and allowance: %s\n' "$(head -2 "$NEG/qa-allow-refusal.err" | tail -1)"; failures=$((failures + 1)); }
+cmp -s "$NEG/qa-allow/old-cases.jsonl" "$NEG/qa-allow/port/cases.jsonl" ||
+  { printf 'FAIL  a refused --allow-dropped recording changed the old cases.jsonl\n'; failures=$((failures + 1)); }
+
+# 110. app record --sandbox: the same probe writes its repository without the flag and is refused
+#      with it. The unsandboxed run is the guard; the sandboxed case is the control.
+mkdir -p "$NEG/qa-appsandbox"
+cat > "$NEG/qa-appsandbox/probe.sh" <<'SHAPPSANDBOX'
+#!/bin/sh
+if [ "$1" = "--help" ]; then echo help; exit 0; fi
+if [ "$1" = "--version" ]; then echo v1; exit 0; fi
+echo x > "$(dirname "$0")/marker.txt"
+echo ran
+SHAPPSANDBOX
+chmod +x "$NEG/qa-appsandbox/probe.sh"
+"$GO" app record "$NEG/qa-appsandbox" -- "$NEG/qa-appsandbox/probe.sh" >"$NEG/qa-appsandbox/plain.out" 2>"$NEG/qa-appsandbox/plain.err"
+if [ $? -eq 0 ] && [ -f "$NEG/qa-appsandbox/marker.txt" ]; then
+  printf 'ok    guard: app record runs the repository-writing probe unsandboxed\n'
+else
+  printf 'FAIL  app record could not run the unsandboxed probe: %s\n' "$(tail -1 "$NEG/qa-appsandbox/plain.err")"
+  failures=$((failures + 1))
+fi
+rm -f "$NEG/qa-appsandbox/marker.txt"
+"$GO" app record --sandbox "$NEG/qa-appsandbox" -- "$NEG/qa-appsandbox/probe.sh" >"$NEG/qa-appsandbox/sandbox.out" 2>"$NEG/qa-appsandbox/sandbox.err"
+app_sandbox_status=$?
+if [ "$app_sandbox_status" -ne 0 ]; then
+  if grep -qE 'sandbox-exec.*missing|bubblewrap|--sandbox runs on' "$NEG/qa-appsandbox/sandbox.err"; then
+    printf 'skip  app record --sandbox is unavailable on this host: %s\n' "$(head -1 "$NEG/qa-appsandbox/sandbox.err")"
+  else
+    printf 'FAIL  app record --sandbox failed before the probe could be judged: %s\n' "$(tail -3 "$NEG/qa-appsandbox/sandbox.err" | head -1)"
+    failures=$((failures + 1))
+  fi
+elif [ -e "$NEG/qa-appsandbox/marker.txt" ]; then
+  printf 'FAIL  app record --sandbox let the probe write its repository\n'
+  failures=$((failures + 1))
+elif ! grep -qE 'Operation not permitted|Read-only file system|Permission denied' "$NEG/qa-appsandbox/golang-anything-cases/cases.json"; then
+  printf 'FAIL  app record --sandbox recorded no repository-write refusal for the probe\n'
+  failures=$((failures + 1))
+else
+  printf 'ok    app record --sandbox blocks the probe writing its repository\n'
+fi
+
+# 111. enable --partial: --only conflicts before any crate is read, and a crate whose recordings
+#      all differ makes --partial refuse without editing the original.
+mkdir -p "$NEG/qa-enable-conflict"
+"$GO" enable --partial --only f "$NEG/qa-enable-conflict" >"$NEG/qa-enable-conflict.err" 2>&1
+expect_fail "enable rejects --partial combined with --only" $?
+grep -q 'cannot be combined with --only' "$NEG/qa-enable-conflict.err" ||
+  { printf 'FAIL  enable did not name the --partial/--only conflict: %s\n' "$(head -1 "$NEG/qa-enable-conflict.err")"; failures=$((failures + 1)); }
+cp -R testdata/sample "$NEG/qa-enable-none"
+printf 'module github.com/XiaoBinGan/golang-anything/testdata/sample/port-rs\n\ngo 1.24\n' > "$NEG/qa-enable-none/port-rs/go.mod"
+grep '"fn":"count"' "$NEG/qa-enable-none/port-rs/cases.jsonl" > "$NEG/qa-enable-none/count-cases.tmp"
+mv "$NEG/qa-enable-none/count-cases.tmp" "$NEG/qa-enable-none/port-rs/cases.jsonl"
+python3 - "$NEG/qa-enable-none/port-rs/port.go" <<'PYENABLE'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = 'return float64(n), nil'
+if old not in s:
+    sys.exit('count body changed; update negative control 111')
+open(p, 'w').write(s.replace(old, 'return float64(n+1), nil', 1))
+PYENABLE
+[ $? -eq 0 ] || { printf 'FAIL  negative control 111 did not apply its break to count\n'; failures=$((failures + 1)); }
+cp "$NEG/qa-enable-none/src/text.ts" "$NEG/qa-enable-none/before-text.ts"
+"$GO" enable --partial "$NEG/qa-enable-none/port-rs" >"$NEG/qa-enable-none.err" 2>&1
+expect_fail "enable --partial refuses when no recorded case matches" $?
+grep -q 'no functions in' "$NEG/qa-enable-none.err" &&
+  grep -q 'count: 0/80 match' "$NEG/qa-enable-none.err" ||
+  { printf 'FAIL  enable --partial did not name the functions without a match: %s\n' "$(tail -1 "$NEG/qa-enable-none.err")"; failures=$((failures + 1)); }
+cmp -s "$NEG/qa-enable-none/before-text.ts" "$NEG/qa-enable-none/src/text.ts" ||
+  { printf 'FAIL  a refused enable --partial modified the original source\n'; failures=$((failures + 1)); }
+
+# 112. explore validation: not even a live-capable crate accepts zero states, an unknown class is
+#      named against the manifest's explorable classes, and a Go class is refused before running.
+mkdir -p "$NEG/qa-explore-ts" "$NEG/qa-explore-go"
+printf '{"unit":"src/counter.ts","language":"ts","classes":[{"name":"Counter"}]}\n' > "$NEG/qa-explore-ts/golang-anything.json"
+printf '{"unit":"lib.go","language":"go","classes":[{"name":"Box"}]}\n' > "$NEG/qa-explore-go/golang-anything.json"
+"$GO" explore --states 0 "$NEG/qa-explore-ts" >"$NEG/qa-explore-zero.err" 2>&1
+expect_fail "explore rejects --states 0" $?
+grep -q '`--states` must be at least 1' "$NEG/qa-explore-zero.err" ||
+  { printf 'FAIL  explore did not name the zero-state limit: %s\n' "$(head -1 "$NEG/qa-explore-zero.err")"; failures=$((failures + 1)); }
+"$GO" explore --classes --class Nope "$NEG/qa-explore-ts" >"$NEG/qa-explore-class.err" 2>&1
+expect_fail "explore rejects an unknown class" $?
+grep -q 'is not a class' "$NEG/qa-explore-class.err" && grep -q 'Counter' "$NEG/qa-explore-class.err" ||
+  { printf 'FAIL  explore did not name the unknown class and the known classes: %s\n' "$(head -1 "$NEG/qa-explore-class.err")"; failures=$((failures + 1)); }
+"$GO" explore --classes "$NEG/qa-explore-go" >"$NEG/qa-explore-live.err" 2>&1
+expect_fail "explore refuses live state exploration for a Go class" $?
+grep -q 'state exploration runs for TS/JS and Python classes' "$NEG/qa-explore-live.err" &&
+  grep -q 'this unit is Go' "$NEG/qa-explore-live.err" ||
+  { printf 'FAIL  explore did not name the unsupported language: %s\n' "$(head -1 "$NEG/qa-explore-live.err")"; failures=$((failures + 1)); }
+
+# 113. --version --json: the schema bundle has exactly name, version and schemas; every schema is
+#      the command's own @1 name. The plain --version line stays a one-line text version.
+"$GO" --version --json >"$NEG/qa-version.json" 2>"$NEG/qa-version.err"
+expect_ok "guard: --version --json prints a schema bundle" $?
+if python3 - "$NEG/qa-version.json" <<'PYVERSION'
+import json, sys
+raw = open(sys.argv[1]).read()
+d = json.loads(raw)
+assert set(d) == {"name", "version", "schemas"}, sorted(d)
+assert d["name"] == "golang-anything"
+assert isinstance(d["version"], str) and d["version"]
+s = d["schemas"]
+assert isinstance(s, dict) and len(s) == 25, len(s)
+for k, v in s.items():
+    assert v == "golang-anything/%s@1" % k, (k, v)
+for k in ("analyze", "explore", "gate", "enable", "error"):
+    assert k in s, k
+assert raw.count("\n") == 1, raw.count("\n")
+PYVERSION
+then
+  printf 'ok    --version --json carries the schema shape\n'
+else
+  printf 'FAIL  --version --json is not the expected schema bundle\n'
+  failures=$((failures + 1))
+fi
+
+# 114. gate --junit-from: invalid input is non-zero with no partial XML, and a complete but failed
+#      saved diff still maps to exit 0 with a JUnit failure. The converter reports the verdict; the
+#      Command's exit only says whether it could convert the input.
+printf '{}\n' > "$NEG/qa-junit-bad.json"
+"$GO" gate --junit-from "$NEG/qa-junit-bad.json" >"$NEG/qa-junit-bad.out" 2>"$NEG/qa-junit-bad.err"
+expect_fail "gate --junit-from rejects a JSON object that is not a report" $?
+grep -q 'is not diff/gate JSON' "$NEG/qa-junit-bad.err" || { printf 'FAIL  gate --junit-from did not name the invalid input: %s\n' "$(head -1 "$NEG/qa-junit-bad.err")"; failures=$((failures + 1)); }
+[ ! -s "$NEG/qa-junit-bad.out" ] || { printf 'FAIL  gate --junit-from wrote XML for an invalid input\n'; failures=$((failures + 1)); }
+printf '{"schema":"golang-anything/gate@1"}\n' > "$NEG/qa-junit-incomplete.json"
+"$GO" gate --junit-from "$NEG/qa-junit-incomplete.json" >"$NEG/qa-junit-incomplete.out" 2>"$NEG/qa-junit-incomplete.err"
+expect_fail "gate --junit-from rejects an incomplete gate verdict" $?
+grep -q 'invalid or incomplete gate JSON' "$NEG/qa-junit-incomplete.err" || { printf 'FAIL  gate --junit-from did not name the incomplete verdict: %s\n' "$(head -1 "$NEG/qa-junit-incomplete.err")"; failures=$((failures + 1)); }
+[ ! -s "$NEG/qa-junit-incomplete.out" ] || { printf 'FAIL  gate --junit-from wrote XML for an incomplete verdict\n'; failures=$((failures + 1)); }
+printf '{"cases":1,"matched":0,"missing":[],"mismatches":[{"fn":"f","args":[1],"expected":"2","got":"3","why":"x"}]}\n' > "$NEG/qa-junit-diff.json"
+"$GO" gate --junit-from "$NEG/qa-junit-diff.json" >"$NEG/qa-junit-diff.xml" 2>"$NEG/qa-junit-diff.err"
+expect_ok "guard: gate --junit-from maps a failed diff to JUnit" $?
+grep -q 'failures="1"' "$NEG/qa-junit-diff.xml" && grep -q '<failure' "$NEG/qa-junit-diff.xml" ||
+  { printf 'FAIL  gate --junit-from did not map the failed diff to failure XML\n'; failures=$((failures + 1)); }
+
+# 115. analyze keeps its exit and both output shapes. The plan and JSON are read from the untouched
+#      sample tree, not from any crate a previous control worked in.
+"$GO" analyze "$ROOT/testdata/sample" >"$NEG/qa-analyze.txt" 2>"$NEG/qa-analyze.err"
+expect_ok "guard: analyze exits 0 on the sample tree" $?
+grep -q '^# Port plan: sample ' "$NEG/qa-analyze.txt" &&
+  grep -q '| `src/text.ts` | 25 | 4 |' "$NEG/qa-analyze.txt" ||
+  { printf 'FAIL  analyze changed its human-readable plan\n'; failures=$((failures + 1)); }
+"$GO" analyze --json "$ROOT/testdata/sample" >"$NEG/qa-analyze.json" 2>"$NEG/qa-analyze-json.err"
+if python3 - "$NEG/qa-analyze.json" <<'PYANALYZE'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("schema") == "golang-anything/analyze@1", d.get("schema")
+assert set(d) >= {"schema", "root", "units"}, sorted(d)
+assert len(d["units"]) == 3, len(d["units"])
+ids = {u["id"] for u in d["units"]}
+assert ids == {"src/text.ts", "src/strings.py", "src/strings.rb"}, sorted(ids)
+PYANALYZE
+then
+  printf 'ok    analyze --json keeps its schema and units\n'
+else
+  printf 'FAIL  analyze --json changed its schema or units\n'
+  failures=$((failures + 1))
+fi
+
 echo
 # CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what

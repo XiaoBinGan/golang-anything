@@ -1618,6 +1618,36 @@ echo "== agents =="
 try "setup --print is JSON with the server entry" bash -c "$GO setup --print | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if \"golang-anything\" in d[\"mcpServers\"] else 1)'"
 try "mcp answers tools/list"    bash -c "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}' | $GO mcp | python3 -c 'import json,sys; d=json.loads(sys.stdin.readline()); assert d[\"result\"][\"tools\"]'"
 
+
+echo
+echo "== parity refusals, version JSON and JUnit =="
+try "--version --json lists name, version and schemas" bash -c "$GO --version --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert sorted(d)==[\"name\",\"schemas\",\"version\"]; s=d[\"schemas\"]; assert d[\"name\"]==\"golang-anything\" and isinstance(d[\"version\"],str) and s; assert all(v==\"golang-anything/\"+k+\"@1\" for k,v in s.items()); assert all(k in s for k in (\"analyze\",\"gate\",\"explore\",\"enable\"))'"
+try "record rejects a negative --allow-dropped" bash -c "out=\$($GO record --allow-dropped -1 '$WORK' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'allow-dropped must be 0 or more'"
+# The unsandboxed run is the guard: the same probe writes its repository, then the sandboxed run
+# must leave no marker and record the refusal in the case's stderr.
+mkdir -p "$WORK/app-sandbox"
+cat > "$WORK/app-sandbox/probe.sh" <<'SH'
+#!/bin/sh
+if [ "$1" = "--help" ]; then echo help; exit 0; fi
+if [ "$1" = "--version" ]; then echo v1; exit 0; fi
+echo x > "$(dirname "$0")/marker.txt"
+echo ran
+SH
+chmod +x "$WORK/app-sandbox/probe.sh"
+try "app record --sandbox blocks its probe" bash -c "cd '$WORK/app-sandbox' && $GO app record . -- ./probe.sh >/dev/null 2>&1 && [ -f marker.txt ] && rm -f marker.txt && $GO app record --sandbox . -- ./probe.sh >/dev/null 2>&1 && [ ! -e marker.txt ] && grep -Eq 'Operation not permitted|Read-only file system|Permission denied' golang-anything-cases/cases.json"
+try "enable --partial rejects --only" bash -c "out=\$($GO enable --partial --only f '$WORK' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'cannot be combined with --only'"
+mkdir -p "$WORK/smoke-explore-ts" "$WORK/smoke-explore-go"
+printf '{"unit":"src/counter.ts","language":"ts","classes":[{"name":"Counter"}]}\n' > "$WORK/smoke-explore-ts/golang-anything.json"
+printf '{"unit":"lib.go","language":"go","classes":[{"name":"Box"}]}\n' > "$WORK/smoke-explore-go/golang-anything.json"
+try "explore rejects --states 0" bash -c "out=\$($GO explore --states 0 '$WORK/smoke-explore-ts' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'must be at least 1'"
+try "explore rejects an unknown class" bash -c "out=\$($GO explore --classes --class Nope '$WORK/smoke-explore-ts' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'is not a class'"
+try "explore refuses a Go class live" bash -c "out=\$($GO explore --classes '$WORK/smoke-explore-go' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'state exploration runs for TS/JS and Python classes'"
+printf '{}\n' > "$WORK/smoke-junit-bad.json"
+try "gate --junit-from rejects a non-report object" bash -c "out=\$($GO gate --junit-from '$WORK/smoke-junit-bad.json' 2>&1); [ \$? -ne 0 ] && echo \"\$out\" | grep -q 'not diff/gate JSON'"
+printf '{"cases":1,"matched":0,"missing":[],"mismatches":[{"fn":"f","args":[1],"expected":"2","got":"3","why":"x"}]}\n' > "$WORK/smoke-junit-diff.json"
+try "gate --junit-from maps a failed diff to failure XML" bash -c "$GO gate --junit-from '$WORK/smoke-junit-diff.json' | grep -q '<failure'"
+try "analyze keeps its output and exit" bash -c "$GO analyze '$SRC' > '$WORK/analyze-stable.txt' && grep -q '^# Port plan: sample ' '$WORK/analyze-stable.txt' && $GO analyze --json '$SRC' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"schema\"]==\"golang-anything/analyze@1\"; assert len(d[\"units\"])==3'"
+
 echo
 printf '%d passed, %d failed\n' "$pass" "$failed"
 exit $((failed > 0))
