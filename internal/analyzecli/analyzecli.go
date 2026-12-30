@@ -153,11 +153,12 @@ func Run(args []string) error {
 	if fs.NArg() == 1 {
 		root = fs.Arg(0)
 	}
-	// A CLI analyze is one short-lived process and allocates heavily in go/parser. Let the heap
-	// grow four times before collecting instead of the default twice; the process exits right after
-	// printing. Respect an explicit GOGC from the caller.
+	// A CLI analyze is one short-lived process and allocates heavily in go/parser. Go and non-Go
+	// parses now overlap, so more syntax trees are live at once than the old sequential walk held.
+	// Two is the Go default; the old four was tuned for that sequential walk and let the overlap's
+	// peak grow past it. Respect an explicit GOGC from the caller.
 	if os.Getenv("GOGC") == "" {
-		previous := debug.SetGCPercent(400)
+		previous := debug.SetGCPercent(200)
 		defer debug.SetGCPercent(previous)
 	}
 	rep, err := analyze.Run(root)

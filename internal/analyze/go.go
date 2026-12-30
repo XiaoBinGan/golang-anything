@@ -1,7 +1,10 @@
 package analyze
 
 import (
+	"bytes"
 	"go/build"
+	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -79,11 +82,21 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 					continue
 				}
 				full := filepath.Join(root, filepath.FromSlash(rel))
-				matches, err := build.Default.MatchFile(filepath.Dir(full), filepath.Base(full))
-				if err == nil && !matches {
+				base := filepath.Base(full)
+				// Read once: MatchFile used to open and read the header, then ts.Parse read the whole
+				// file again. Most files have neither a build constraint nor a GOOS/GOARCH filename
+				// suffix, so MatchFile can only accept them and can be skipped. The answer for every
+				// other file still comes from MatchFile, fed the bytes already in hand.
+				src, readErr := os.ReadFile(full)
+				matches, matchErr := matchGoFile(filepath.Dir(full), base, full, src, readErr)
+				if matchErr == nil && !matches {
 					continue
 				}
-				parsed, err := ts.Parse(full)
+				if readErr != nil {
+					r.err = readErr
+					continue
+				}
+				parsed, err := ts.ParseSource(src, ts.Go, full)
 				if err != nil {
 					r.err = err
 					continue
@@ -145,4 +158,28 @@ func goUnitsByPackage(root string, files []string) ([]Unit, error) {
 	}
 	sort.Slice(units, func(i, j int) bool { return units[i].ID < units[j].ID })
 	return units, nil
+}
+
+// matchGoFile applies go/build's file selection to bytes the caller has already read. A name with
+// no GOOS/GOARCH suffix and a header with no build constraint is always selected, so the common case
+// returns without opening the file a second time. Everything else goes through MatchFile with an
+// OpenFile that serves the bytes in hand; the returned error is MatchFile's, for the caller to
+// ignore exactly as before.
+func matchGoFile(dir, base, full string, src []byte, readErr error) (bool, error) {
+	name, _, _ := strings.Cut(base, ".")
+	if readErr == nil && !strings.HasPrefix(base, ".") && !strings.Contains(name, "_") &&
+		!bytes.Contains(src, []byte("//go:build")) && !bytes.Contains(src, []byte("// +build")) {
+		return true, nil
+	}
+	ctxt := build.Default
+	ctxt.OpenFile = func(path string) (io.ReadCloser, error) {
+		if path == full {
+			if readErr != nil {
+				return nil, readErr
+			}
+			return io.NopCloser(bytes.NewReader(src)), nil
+		}
+		return os.Open(path)
+	}
+	return ctxt.MatchFile(dir, base)
 }

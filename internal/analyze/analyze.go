@@ -263,6 +263,22 @@ func Run(root string) (*Report, error) {
 		}
 		return nil, err
 	}
+	// Go packages and the tree-sitter files are independent: goUnitsByPackage only reads goFiles and
+	// the shared parser batch only reads pending. Start the Go parse alongside the batch so a mixed
+	// repository pays for the slower half instead of their sum. A Go error is only returned after
+	// the non-Go batch has answered, so the first error is still the one walk order would report.
+	type goParseResult struct {
+		units []Unit
+		err   error
+	}
+	var goDone chan goParseResult
+	if len(goFiles) > 0 && len(pending) > 0 {
+		goDone = make(chan goParseResult, 1)
+		go func() {
+			goUnits, err := goUnitsByPackage(abs, goFiles)
+			goDone <- goParseResult{goUnits, err}
+		}()
+	}
 	if len(pending) > 0 {
 		paths := make([]string, len(pending))
 		for i, job := range pending {
@@ -271,16 +287,29 @@ func Run(root string) (*Report, error) {
 		parsedFiles, parseErrs := ts.ParseBatch(paths)
 		for i, job := range pending {
 			if parseErrs[i] != nil {
+				if goDone != nil {
+					<-goDone
+				}
 				return nil, parseErrs[i]
 			}
 			if parsedFiles[i] == nil {
+				if goDone != nil {
+					<-goDone
+				}
 				return nil, fmt.Errorf("parser answered nothing for %s", job.path)
 			}
 			addParsed(job, parsedFiles[i])
 		}
 	}
 	if len(goFiles) > 0 {
-		goUnits, err := goUnitsByPackage(abs, goFiles)
+		var goUnits []Unit
+		if goDone != nil {
+			res := <-goDone
+			goUnits = res.units
+			err = res.err
+		} else {
+			goUnits, err = goUnitsByPackage(abs, goFiles)
+		}
 		if err != nil {
 			return nil, err
 		}

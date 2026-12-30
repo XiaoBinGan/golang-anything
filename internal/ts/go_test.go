@@ -593,3 +593,27 @@ func TestGoSyntaxErrorsAreMarkedNotFatal(t *testing.T) {
 		t.Error("broken source reported ParseOK")
 	}
 }
+
+// Loc used to be counted by copying the source to a string and trimming trailing newlines twice.
+// The byte scan must keep the same answer for empty, newline-only and ordinary files.
+func TestGoLocMatchesTrimRightCount(t *testing.T) {
+	cases := []struct {
+		src string
+		loc int
+	}{
+		{"", 0},
+		{"\n", 1},
+		{"\n\n\n", 1},
+		{"package p\n", 1},
+		{"package p", 1},
+		{"package p\n\n", 1},
+		{"package p\n\nfunc x() {}\n", 3},
+		{"package p\n\nfunc x() {}\n\n", 3},
+	}
+	for _, tc := range cases {
+		f := parseGoSource([]byte(tc.src), "x.go")
+		if f.Loc != tc.loc {
+			t.Errorf("Loc(%q) = %d, want %d", tc.src, f.Loc, tc.loc)
+		}
+	}
+}

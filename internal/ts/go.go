@@ -1,6 +1,7 @@
 package ts
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -64,7 +65,14 @@ var goNamedScalarUnderlying = map[string]bool{
 func parseGoSource(src []byte, path string) *File {
 	out := &File{Path: path, Fns: []Fn{}, Imports: []Import{}, Risks: []Risk{}}
 	if len(src) > 0 {
-		out.Loc = 1 + strings.Count(strings.TrimRight(string(src), "\n"), "\n")
+		// Count lines without copying the whole source to string and trimming another copy: large
+		// repositories parse thousands of files and Loc only needs the newline count before the
+		// trailing run, which is what TrimRight + Count measured.
+		end := len(src)
+		for end > 0 && src[end-1] == '\n' {
+			end--
+		}
+		out.Loc = 1 + bytes.Count(src[:end], []byte{'\n'})
 	}
 	fset := token.NewFileSet()
 	astFile, err := parser.ParseFile(fset, path, src, parser.AllErrors|parser.SkipObjectResolution)
