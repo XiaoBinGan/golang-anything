@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
 )
 
 // hostAndroidTools installs only the pieces an Android device would provide:
@@ -356,6 +357,173 @@ fun Trap(n: Int): Int = throw IllegalArgumentException("bad\tline\r" + '\u0001' 
 		var row map[string]any
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			t.Fatalf("generated Kotlin recorder line %d is not JSON: %v\n%s", i+1, err, line)
+		}
+	}
+}
+
+// TestRunAndroidKotlinFixtureOnHostJVM ports the Kotlin recording from upstream
+// tests/android_device.rs. The fake adb runs the generated recorder on the host
+// JVM, so no physical device is required. The fixture's two collection-returning
+// functions and its Kotlin object's class scenarios are not part of Go's
+// function-only recorder, so the unbounded run keeps upstream's more-than-20
+// assertion while a second bounded run checks the per-function case limit.
+func TestRunAndroidKotlinFixtureOnHostJVM(t *testing.T) {
+	if _, err := exec.LookPath("kotlinc"); err != nil {
+		t.Skip("kotlinc is not installed")
+	}
+	hostAndroidTools(t)
+
+	root := t.TempDir()
+	unitPath := filepath.Join(root, "src", "main", "kotlin", "com", "example", "text", "Strings.kt")
+	if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := `package com.example.text
+
+fun slugify(text: String, max: Int): String {
+    val out = StringBuilder()
+    var dash = false
+    for (c in text.lowercase()) {
+        if (c.isLetterOrDigit()) {
+            out.append(c)
+            dash = false
+        } else if (!dash && out.isNotEmpty()) {
+            out.append('-')
+            dash = true
+        }
+    }
+    var slug = out.toString()
+    if (slug.endsWith("-")) {
+        slug = slug.dropLast(1)
+    }
+    if (max > 0 && slug.length > max) {
+        slug = slug.substring(0, max)
+    }
+    return slug
+}
+
+fun words(text: String): List<String> =
+    text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+fun frequencies(text: String): Map<String, Int> {
+    val counts = LinkedHashMap<String, Int>()
+    for (w in words(text)) {
+        val key = w.lowercase()
+        counts[key] = (counts[key] ?: 0) + 1
+    }
+    return counts
+}
+
+object Nums {
+    @JvmStatic
+    fun gcd(a: Long, b: Long): Long {
+        var x = if (a < 0) -a else a
+        var y = if (b < 0) -b else b
+        while (y != 0L) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return x
+    }
+
+    @JvmStatic
+    fun pages(total: Int, perPage: Int): Int = (total + perPage - 1) / perPage
+}
+`
+	if err := os.WriteFile(unitPath, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := analyze.Run(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unit analyze.Unit
+	for _, candidate := range report.Units {
+		if candidate.ID == "src/main/kotlin/com/example/text/Strings.kt" {
+			unit = candidate
+		}
+	}
+	if unit.ID == "" {
+		t.Fatalf("Kotlin fixture unit not analyzed: %+v", report.Units)
+	}
+	crate := filepath.Join(root, "crate")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(count int) (Summary, []cases.Case) {
+		t.Helper()
+		sum, err := RunAndroid(AndroidOptions{
+			Options: Options{CrateDir: crate, Unit: unit, Count: count},
+			Device:  "serial-host",
+		})
+		if err != nil {
+			t.Fatalf("RunAndroid(count=%d): %v", count, err)
+		}
+		list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum, list
+	}
+
+	// Like upstream's record_android call with the full generated case set: no
+	// inputs file, no --only filter, and the result installed as cases.jsonl.
+	sum, list := run(0)
+	if sum.Cases <= 20 {
+		t.Fatalf("recorded %d cases, want more than 20: %+v", sum.Cases, sum)
+	}
+	dest := filepath.Join(crate, "cases.jsonl")
+	if info, err := os.Stat(dest); err != nil || info.IsDir() {
+		t.Fatalf("recording path %s = %v, %v", dest, info, err)
+	}
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines++
+		}
+	}
+	if lines != sum.Cases || len(list) != sum.Cases {
+		t.Fatalf("cases = %d, nonempty lines = %d, parsed cases = %d", sum.Cases, lines, len(list))
+	}
+	perFunction := map[string]int{}
+	for _, recorded := range list {
+		perFunction[recorded.Fn]++
+	}
+	total := 0
+	for _, n := range perFunction {
+		total += n
+	}
+	if total != sum.Cases || sum.Functions != len(perFunction) {
+		t.Fatalf("per-function counts = %v (total %d), summary = %+v", perFunction, total, sum)
+	}
+
+	// The fixture's generated inputs are bounded per function when Count is set.
+	bounded, boundedCases := run(3)
+	if bounded.Cases == 0 || len(boundedCases) != bounded.Cases {
+		t.Fatalf("bounded summary = %+v, parsed cases = %d", bounded, len(boundedCases))
+	}
+	boundedPerFunction := map[string]int{}
+	for _, recorded := range boundedCases {
+		boundedPerFunction[recorded.Fn]++
+	}
+	for name, n := range boundedPerFunction {
+		if n > 3 {
+			t.Fatalf("%s recorded %d cases, want at most 3: %v", name, n, boundedPerFunction)
+		}
+	}
+
+	logged, err := os.ReadFile(os.Getenv("ADB_LOG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"shell mkdir ", "push ", "RecorderKt", "shell rm -rf "} {
+		if !strings.Contains(string(logged), want) {
+			t.Errorf("adb calls lack %q:\n%s", want, logged)
 		}
 	}
 }
