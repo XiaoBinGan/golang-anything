@@ -3024,32 +3024,82 @@ func runExplore(args []string) error {
 	if *max < 0 {
 		return usageErrorf("explore: --states must not be negative")
 	}
+	if *max == 0 {
+		return usageErrorf("explore: `--states` must be at least 1")
+	}
 	if *depth < 0 {
 		return usageErrorf("explore: --depth must not be negative")
 	}
-	if *dot != "" {
-		if _, err := os.Stat(*dot); err == nil {
-			return fmt.Errorf("explore: %s exists; --dot writes only a new file", *dot)
-		}
+	if err := checkExploreDOT(*dot); err != nil {
+		return err
 	}
-	_ = resolveFrom
-	_ = sandbox
-	_ = nodeArgs
 	dir := "."
 	if fs.NArg() == 1 {
 		dir = fs.Arg(0)
+	}
+	// The live path runs the original, so the Node-only flags and the language refusal are checked
+	// before anything is written or locked, as upstream explore_crate does.
+	manifest, err := explore.Inspect(dir)
+	if err != nil {
+		return err
+	}
+	if manifest != nil {
+		if err := harness.CheckNodeFlags(harness.RecordOptions{
+			ResolveFrom: *resolveFrom,
+			NodeArgs:    nodeArgs,
+		}, harness.Manifest{Root: manifest.Root, Unit: manifest.Unit, Language: recording.Language(manifest.Language)}); err != nil {
+			return err
+		}
+		if why := manifest.Unsupported(); why != "" {
+			return fmt.Errorf("explore: %s", why)
+		}
+		classes := manifest.Explorable()
+		if len(classes) == 0 {
+			return fmt.Errorf("explore: %s exports no class that crosses the bridge: state exploration calls the methods of the unit's classes", manifest.Unit)
+		}
+		if *class != "" {
+			found := false
+			for _, candidate := range classes {
+				if candidate.Name == *class {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("explore: `%s` is not a class of %s (its classes: %s)", *class, manifest.Unit, strings.Join(manifest.ClassNames(), ", "))
+			}
+		}
 	}
 	unlockRecording, err := restore.TakeRecovered(dir)
 	if err != nil {
 		return err
 	}
 	defer unlockRecording()
-	if *classes || *class != "" {
-		graphs, err := explore.Graphs(fs.Arg(0), *max)
+	// Upstream explore always explores classes; --classes remains accepted as an explicit request
+	// and a crate with a manifest is treated the same way even without the flag.
+	useClassGraphs := *classes || *class != ""
+	if manifest != nil && len(manifest.Explorable()) > 0 {
+		useClassGraphs = true
+	}
+	if useClassGraphs {
+		var graphs []explore.Graph
+		if manifest != nil && manifest.IsNode() && manifest.CanRunLive() {
+			graphs, err = explore.LiveGraphs(explore.LiveOptions{
+				CrateDir:    dir,
+				Class:       *class,
+				States:      *max,
+				Depth:       *depth,
+				ResolveFrom: *resolveFrom,
+				NodeArgs:    nodeArgs,
+				Sandbox:     *sandbox,
+			})
+		} else {
+			graphs, err = explore.Graphs(dir, *max)
+		}
 		if err != nil {
 			return err
 		}
-		if *class != "" {
+		if manifest == nil && *class != "" {
 			filtered := graphs[:0]
 			for _, g := range graphs {
 				if g.Class == *class {
@@ -3087,7 +3137,7 @@ func runExplore(args []string) error {
 		}
 		return nil
 	}
-	states, err := explore.Run(fs.Arg(0), *max)
+	states, err := explore.Run(dir, *max)
 	if err != nil {
 		return err
 	}
@@ -3106,6 +3156,26 @@ func runExplore(args []string) error {
 	}
 	for _, s := range states {
 		fmt.Printf("%s\t%s\t%s\tx%d\n", s.Fn, s.Args, s.Outcome, s.Count)
+	}
+	return nil
+}
+
+// checkExploreDOT mirrors upstream explore check_new_file: the destination must name a file, its
+// folder must already exist and an existing file is never replaced.
+func checkExploreDOT(path string) error {
+	if path == "" {
+		return nil
+	}
+	if filepath.Base(path) == "." || filepath.Base(path) == string(filepath.Separator) {
+		return fmt.Errorf("explore: %s names no file", path)
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return fmt.Errorf("explore: the folder %s does not exist: create it first, nothing is created for you", dir)
+		}
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("explore: %s already exists: remove it or name another file", path)
 	}
 	return nil
 }
@@ -6748,6 +6818,15 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			}
 			if dot := str(a, "dot"); dot != "" {
 				args = append(args, "--dot", dot)
+			}
+			if resolveFrom := str(a, "resolve_from"); resolveFrom != "" {
+				args = append(args, "--resolve-from", resolveFrom)
+			}
+			if value, _ := a["sandbox"].(bool); value {
+				args = append(args, "--sandbox")
+			}
+			for _, nodeArg := range stringList(a, "node_args") {
+				args = append(args, "--node-arg="+nodeArg)
 			}
 			args = append(args, str(a, "crate"))
 			return captured(func() error { return runExplore(args) })

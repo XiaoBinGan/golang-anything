@@ -37,7 +37,7 @@ const Text = `golang-anything: port a codebase into Go, one unit at a time.
   golang-anything spec approve|check [dir] [--case NAME]      approve/check spec cases
   golang-anything selftest [--json]                      run built-in evidence self checks
   golang-anything result <id> [--pointer P] [--offset N] [--limit N] [--dir DIR]  read a saved JSON result
-  golang-anything explore [--states N] [--classes] [--dot FILE] [--json] [crate]  summarize distinct recorded states
+  golang-anything explore [--states N] [--depth N] [--class CLASS] [--dot FILE] [--json] [crate]  explore class states (live TS/JS; recorded fallback)
   golang-anything equiv [crate] --reference FILE [--json]  compare current and reference ports on cases
   golang-anything mutate [crate] [--limit N] [--variant FILE] [--json]  mutate port.go and check cases kill it
   golang-anything map      [root] [--dry-run]        write PORT-MAP.md: every unit, its crate, its last diff
