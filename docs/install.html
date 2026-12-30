@@ -112,6 +112,9 @@ golang-anything doctor        # 九项：go、node、python3、clang、node 能�
 <p>
 <code>doctor</code> 每一项都给修法；有一项 MISS 就说明某个命令会在你这里失败，而不是「可能有点问题」。
 </p>
+<p>
+每条命令的 flags 以 <code>golang-anything &lt;command&gt; --help</code> 为准（<code>app record --help</code>、<code>build --help</code>、<code>enable --help</code> 等都列全已接线的选项）。<code>record --sandbox</code>、<code>fuzz --sandbox</code> 与 <code>app record --sandbox</code> 还需要宿主机沙箱：Linux 上是 PATH 里的 <code>bubblewrap</code>（<code>bwrap</code>），macOS 上是系统自带的 <code>/usr/bin/sandbox-exec</code>；缺少时对应命令会报出安装/平台原因，其余录制不受影响。Linux 沙箱不共享 loopback，带本地 HTTP/effects 的 app 录制要关掉 <code>--sandbox</code>。
+</p>
 <h2>给 agent 用</h2>
 <pre><code>golang-anything setup                 # 已经装了的 agent 才写：claude (~/.claude.json)、cursor (~/.cursor/mcp.json)
 golang-anything setup --agent claude  # 只装一个；指定了就写，不管它装没装

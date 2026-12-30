@@ -23,9 +23,9 @@ golang-anything gate    go-ports/text-go             # 完成的定义
 | --- | --- | --- |
 | `analyze <repo>` | 仓库根 | 波次、readiness、priority、风险（带 `file:line`）、`start_here` |
 | `scaffold --unit U <crate>` | 单元 id + crate 目录；未传 `--crate` 时优先从最近 `go.mod` 推导模块路径 + 相对目录，否则 `example.com/<base>` | 写 `port.go` 桩、`wire.go`、`cmd/godriver`、`golang-anything.json` |
-| `record --unit U <crate>` | 同上；可选 `--inputs f.jsonl`、`--test-coverage "npx jest"`、`--only a,b` | `Recorded N cases for M functions (fingerprint) from U`；record 先核对 manifest 的 crate/unit 非空、crate 与最近 go.mod 计算的模块路径一致、unit/files 路径必须相对且不越界、files 不含重复项、exports 名称非空、无首尾空白且不重复、unit/files/exports（unit 必须在 files 中）及每个 export 的参数/返回/行号/Blocked/Receiver 与当前分析出的 unit 一致 |
+| `record --unit U <crate>` | 同上；可选 `--inputs f.jsonl`、`--test-coverage "npx jest"`、`--only a,b`、`--sandbox`、`--allow-dropped N` | `Recorded N cases for M functions (fingerprint) from U`；逐例超时或丢例时另报；丢例超过 `--allow-dropped N` 就拒绝安装新录制；record 先核对 manifest 的 crate/unit 非空、crate 与最近 go.mod 计算的模块路径一致、unit/files 路径必须相对且不越界、files 不含重复项、exports 名称非空、无首尾空白且不重复、unit/files/exports（unit 必须在 files 中）及每个 export 的参数/返回/行号/Blocked/Receiver 与当前分析出的 unit 一致 |
 | `diff <crate>` | crate 目录 | 逐例比对，按**调用**配对（不是行号） |
-| `gate <crate>` | crate 目录；可选 `--heldout N --heldout-seed S`；crate 根可放 `known-diffs.json` | 四件事都成立才通过；record 在 `recorded-from.json` 记录原式 unit 指纹、cases.jsonl 与 golang-anything.json 的 sha256，gate 在 diff 前核对：有 cases 但缺 `recorded-from.json` 报 `missing recorded-from`；原式改了或 recorded-from.unit 是绝对/越界路径报 `stale recording`、cases 被改报 `stale cases`、manifest 被改、无 crate、crate 与 go.mod 模块路径不一致、unit 与 recorded-from 不一致、unit/files 含绝对/越界路径、files 或 exports 重复、export 名为空/有首尾空白或不含 unit 报 `stale manifest`、`cmd/godriver/main.go` 与生成模板不一致或哈希不符报 `stale driver`、`answer.go`/`wire.go`/`cmd/portctl/main.go`/`wasm_support.go`/`cmd/portwasm/main.go`/`index.wasm.mjs`/`index.cjs`/`port.py`/`port.rb`/`port.sh`/`port.lua`/`port.php`/`Port.cs`/`Port.java`/`Port.kt`/`port.ps1`/`Port.swift`/`port.exs`/`Port.scala`/`cmd/gobench/main.go`/`cmd/portlib/main.go`/`work/addon.c` 与生成模板不一致报 `stale generated file`：每例对上 / 每个导出至少一例 / 每个含抛错路径的函数至少有一条失败用例 / 留在原式的导出带理由；另外 cheat guard 递归拒绝在端口及其本地子包里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec`/`ForkExec`、读 `cases.jsonl`、运行时 `os.ReadFile`/`os.Open`/`ioutil.ReadFile` 等文件读取，以及 `//go:embed`/`//go:linkname`/`//go:cgo_*` 指令；`os.DirFS`/`os.OpenRoot` 与 `io/fs.ReadFile`/`ReadDir`/`WalkDir`/`Glob` 同样被拒绝；`.s`/`.S`/`.syso` 原生汇编/目标文件也直接拒绝（可绕过所有 Go import 检查直接发 syscall）；端口只允许标准库（经 `go/build` 确认为 GOROOT 包）与自身 crate 路径的 import，外部模块 import（含无点本地 replace 模块）直接拒绝；gate 的 diff 驱动始终从 `cmd/godriver` 源码用 `go run` 编译，不执行可能被替换的 `work/godriver` 预编译二进制；低层 `syscall.Open`/`Openat`/`Read`/`Syscall`/`RawSyscall`/`Socket`/`Connect` 等系列与 `golang.org/x/sys/...` 导入也被拒绝；导入别名会解析回原包（`import o "os"` 的 `o.ReadFile` 仍被拦截，`import . "os"` 直接拒绝）；网络包 `net`/`net/http`/`net/rpc`/`net/smtp`/`golang.org/x/net/...` 的 import、`import "C"`（cgo 可调 libc 的 system/open 绕过 Go 规则）与 `os.Getenv`/`LookupEnv`/`Environ`/`ExpandEnv` 与 `syscall.Getenv`/`Environ` 读取、`syscall.Setenv`/`Unsetenv` 修改环境也被拒绝（端口只由参数计算）（用 `go/parser` 带注释扫端口与生成文件 `answer.go`/`wire.go`/`wasm_support.go`，仅跳过 `cmd/`、`work/`、`vendor/`、`.git/` 与 `_test.go`）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，全部被原式跳过（0 个可比较调用）也报 `no fresh call was compared` 失败，没有 fresh-input runner 的语言打印 `held-out: skipped`；node 单元录制时收集 V8 覆盖、Python 单元与 Ruby 单元走行 tracer、PHP 单元走 phpdbg 的 opcode log、C/C++ 单元走 clang `-fprofile-instr-generate -fcoverage-mapping` 加 `llvm-profdata`/`llvm-cov export -format=lcov`，Java 单元与 Kotlin 单元共用内置 ASM 的 `-javaagent`（`GaCoverageAgent` 的 `visitLineNumber` 插桩 + 关闭钩子导出），PowerShell 单元走 `Set-PSBreakpoint` 逐行断点（`GetNewClosure` 捕获行号、含 BOM/CRLF 解析），Rust 单元走 rustc `-C instrument-coverage`（standalone 用 `rustc`，cargo crate 用 `RUSTFLAGS`）+ 与 rustc 匹配的 rustup `llvm-tools` 的 `llvm-profdata`/`llvm-cov`，Lua 单元走 `debug.sethook(...,"l")` 且只记 unit chunk，Bash 单元走 `BASH_XTRACEFD` 的 xtrace（`PS4` 带 `BASH_SOURCE` 与 `LINENO`），`coverage.json` 记录源文件 sha256（不写绝对路径以保证快照可复现）；原式改动后 hash 不符，或 manifest 的 unit 找不到/读不了时 gate 都报 `stale coverage` 失败，没有 sha256 的旧文件保持兼容；`coverage.json` 存在且 measured 时 gate 打印 `original coverage: X% (N/M non-blank lines)`；`known-diffs.json` 列出接受的差异（`fn`/`args`/`why`，三项必填，未知字段/缺 args/重复 JSON 键在匹配前报错；零参调用写 `[]`；端口的 panic 不能被 known-diff 接受），命中的 mismatch 计为 accepted 并打印数量，条目不再失配则报 `stale known-diff` 失败 |
+| `gate <crate>` | crate 目录；可选 `--held-out-cases N --held-out-seed S`（默认 50；0 关闭）、`--accept-dropped N`、`--junit-out FILE`，或 `--junit-from FILE` 只转换已存 gate/diff JSON；crate 根可放 `known-diffs.json` | 四件事都成立才通过；record 在 `recorded-from.json` 记录原式 unit 指纹、cases.jsonl 与 golang-anything.json 的 sha256，gate 在 diff 前核对：有 cases 但缺 `recorded-from.json` 报 `missing recorded-from`；原式改了或 recorded-from.unit 是绝对/越界路径报 `stale recording`、cases 被改报 `stale cases`、manifest 被改、无 crate、crate 与 go.mod 模块路径不一致、unit 与 recorded-from 不一致、unit/files 含绝对/越界路径、files 或 exports 重复、export 名为空/有首尾空白或不含 unit 报 `stale manifest`、`cmd/godriver/main.go` 与生成模板不一致或哈希不符报 `stale driver`、`answer.go`/`wire.go`/`cmd/portctl/main.go`/`wasm_support.go`/`cmd/portwasm/main.go`/`index.wasm.mjs`/`index.cjs`/`port.py`/`port.rb`/`port.sh`/`port.lua`/`port.php`/`Port.cs`/`Port.java`/`Port.kt`/`port.ps1`/`Port.swift`/`port.exs`/`Port.scala`/`cmd/gobench/main.go`/`cmd/portlib/main.go`/`work/addon.c` 与生成模板不一致报 `stale generated file`：每例对上 / 每个导出至少一例 / 每个含抛错路径的函数至少有一条失败用例 / 留在原式的导出带理由；另外 cheat guard 递归拒绝在端口及其本地子包里 `import "os/exec"` / 调 `os.StartProcess`、`syscall.Exec`/`ForkExec`、读 `cases.jsonl`、运行时 `os.ReadFile`/`os.Open`/`ioutil.ReadFile` 等文件读取，以及 `//go:embed`/`//go:linkname`/`//go:cgo_*` 指令；`os.DirFS`/`os.OpenRoot` 与 `io/fs.ReadFile`/`ReadDir`/`WalkDir`/`Glob` 同样被拒绝；`.s`/`.S`/`.syso` 原生汇编/目标文件也直接拒绝（可绕过所有 Go import 检查直接发 syscall）；端口只允许标准库（经 `go/build` 确认为 GOROOT 包）与自身 crate 路径的 import，外部模块 import（含无点本地 replace 模块）直接拒绝；gate 的 diff 驱动始终从 `cmd/godriver` 源码用 `go run` 编译，不执行可能被替换的 `work/godriver` 预编译二进制；低层 `syscall.Open`/`Openat`/`Read`/`Syscall`/`RawSyscall`/`Socket`/`Connect` 等系列与 `golang.org/x/sys/...` 导入也被拒绝；导入别名会解析回原包（`import o "os"` 的 `o.ReadFile` 仍被拦截，`import . "os"` 直接拒绝）；网络包 `net`/`net/http`/`net/rpc`/`net/smtp`/`golang.org/x/net/...` 的 import、`import "C"`（cgo 可调 libc 的 system/open 绕过 Go 规则）与 `os.Getenv`/`LookupEnv`/`Environ`/`ExpandEnv` 与 `syscall.Getenv`/`Environ` 读取、`syscall.Setenv`/`Unsetenv` 修改环境也被拒绝（端口只由参数计算）（用 `go/parser` 带注释扫端口与生成文件 `answer.go`/`wire.go`/`wasm_support.go`，仅跳过 `cmd/`、`work/`、`vendor/`、`.git/` 与 `_test.go`）；`--heldout N` 再从新种子向原式与端口各问 N 次/导出，分歧即红，全部被原式跳过（0 个可比较调用）也报 `no fresh call was compared` 失败，没有 fresh-input runner 的语言打印 `held-out: skipped`；node 单元录制时收集 V8 覆盖、Python 单元与 Ruby 单元走行 tracer、PHP 单元走 phpdbg 的 opcode log、C/C++ 单元走 clang `-fprofile-instr-generate -fcoverage-mapping` 加 `llvm-profdata`/`llvm-cov export -format=lcov`，Java 单元与 Kotlin 单元共用内置 ASM 的 `-javaagent`（`GaCoverageAgent` 的 `visitLineNumber` 插桩 + 关闭钩子导出），PowerShell 单元走 `Set-PSBreakpoint` 逐行断点（`GetNewClosure` 捕获行号、含 BOM/CRLF 解析），Rust 单元走 rustc `-C instrument-coverage`（standalone 用 `rustc`，cargo crate 用 `RUSTFLAGS`）+ 与 rustc 匹配的 rustup `llvm-tools` 的 `llvm-profdata`/`llvm-cov`，Lua 单元走 `debug.sethook(...,"l")` 且只记 unit chunk，Bash 单元走 `BASH_XTRACEFD` 的 xtrace（`PS4` 带 `BASH_SOURCE` 与 `LINENO`），`coverage.json` 记录源文件 sha256（不写绝对路径以保证快照可复现）；原式改动后 hash 不符，或 manifest 的 unit 找不到/读不了时 gate 都报 `stale coverage` 失败，没有 sha256 的旧文件保持兼容；`coverage.json` 存在且 measured 时 gate 打印 `original coverage: X% (N/M non-blank lines)`；`known-diffs.json` 列出接受的差异（`fn`/`args`/`why`，三项必填，未知字段/缺 args/重复 JSON 键在匹配前报错；零参调用写 `[]`；端口的 panic 不能被 known-diff 接受），命中的 mismatch 计为 accepted 并打印数量，条目不再失配则报 `stale known-diff` 失败 |
 | `check <crate>` | crate 目录 | 从**真 wrapper**（`index.cjs`、`portctl`）复核，而不是 `diff` 的替身 |
 | `fuzz --count N --seed S <crate>` | 可选 `--keep` | 新种子找录不到的分歧；`--seed` 固定就能重放；原式 runner 支持 node、ruby、python3、php、java、c#、kotlin、c/c++、powershell、swift；Rust 独立 `.rs` 走 `rustc` 生成源码 harness，cargo crate 里的单元走 `record.RustHarnessManifest` 生成的 cargo 包（`.golang-anything/fuzz`） |
 
@@ -45,10 +45,26 @@ $ golang-anything fuzz --count 30 --seed 7 --keep testdata/sample/port-rs
 kept 4 failing call(s) in cases.jsonl: `diff` and `gate` now check them.
 ```
 
+### 录制保护、丢例与重试
+
+`record` 给每个输入单独计时（默认 10 秒，`GOLANG_ANYTHING_CASE_TIMEOUT`，也认上游拼写 `RUST_ANYTHING_CASE_TIMEOUT`）。某条输入超时不会作废整次录制：保留此前已完成的用例，停掉当前进程，换一个新进程先不打印地重放之前的调用以恢复原式状态，再从下一条继续。重试路径覆盖 Python、Go、JS/TS、Ruby、PHP、PowerShell、Java、Kotlin、C#、Swift、Rust（standalone 与 cargo）与 C/C++；Scala、Bash、Elixir、Lua 仍只有整次录制的时钟，没有逐例重试。
+
+被跳过、无法编码、原式提前退出、超时或参数类型不匹配的输入会按函数与输入摘要记账（不写输入值），结果里的 `generated`/`dropped`/inapplicable 数量写进 `recorded-from.json`。丢例数超过 `--allow-dropped N` 时，新录制不安装，`cases.jsonl` 保持旧内容；允许的丢例仍需在 `gate` 用 `--accept-dropped N` 明确接受。只报告进度或写丢例清单的录制器才有实测计数；没有这些信息的录制器不虚构计数。
+
+`--sandbox` 把原式放进宿主机沙箱：仓库只读、无网络，临时目录和一个私有可写 scratch 供原式使用。Linux 用 bubblewrap，macOS 用 `sandbox-exec`；不支持的平台或缺少工具会直接报出原因。
+
+### 探索类状态（explore）
+
+manifest 有 `root` 与 `unit` 时，TS/JS crate 的 `explore` 直接运行原式探索导出的类：`--states`（默认 100）、`--depth`（默认 8）、`--class`、`--dot FILE`（文件必须尚不存在）、`--json`、`--resolve-from DIR`（Node 的模块解析目录）、可重复的 `--node-arg ARG`、`--sandbox`。`--node-arg` 和 `--resolve-from` 是 Node/TS 选项，传给别的语言会报错；`--states 0`、负数 states/depth、未知类、manifest 无类或语言不支持都会在写文件前报错。Python manifest 通过校验后、缺少 `root`/`unit` 的 TS/JS manifest、以及没有 manifest 的旧夹具都回落到已录类图。
+
+这是有界的实现：构造参数池最多 3 组、每个方法参数池最多 6 组，状态数与深度由参数封顶，另有一次运行 30,000 次调用的上限与 180 秒批次上限；没有上游的分离式状态识别计划，也不写草稿录制。探索的是原式的真实类行为，不是对录到的用例做回放。
+
 ## 接管调用方
 
 `enable` 在原式里插一段**有标记**的块，调用方拿到的签名不变；`disable` 删掉它，文件**按字节**回到原样。
 切之前想先观察，用 `shadow`：同一调用跑两边，**返回原式的答案**，差异记进 `shadow.jsonl`。
+
+`--only NAME` 可重复（`--only a --only b`）也可用逗号分隔，只切列出的导出；名字不存在会报错并列出真实导出。`--partial` 在完整 diff 后只切「录到的用例全部匹配」的导出，其余留在原式并逐条说明原因；一个都不匹配时报错且不改源文件。`--partial` 与 `--only`、`--force` 都不能同时给。`--force` 跳过 diff，把 `forced: the recorded cases were not diffed first` 写进输出、审计条目的 notes，并标记 `Forced`；与 `--only` 同用时只校验名字并按选择切换，也不跑 diff。
 
 ```sh
 golang-anything shadow testdata/sample/port-rs        # 切之前：并行跑，返回原式答案
@@ -87,6 +103,8 @@ golang-anything app capture --upstream 127.0.0.1:3000 --out /tmp/capture --liste
 golang-anything app inspect /tmp/capture --method GET --status 200 --limit 20 --json
 golang-anything app inspect /tmp/appcli --name login --exit 0 --json
 ```
+
+`app record --sandbox` 只约束原式进程，录制器、HTTP 驱动、effect sink 与数据库辅助命令留在沙箱外；原式看到的仓库只读，可写的是本次私有临时目录。Linux 的 sandbox 不共享 loopback，所以带 `--http` 或 localhost effect sink 的 app 录制不能加 `--sandbox`，macOS 则保留 loopback。平台不支持或缺少 bubblewrap/`sandbox-exec` 时命令直接说明原因。
 
 每个 CLI 用例跑两次；两次之间输出不同（时间戳、pid）就标 `noisy`，回放只比退出码并说明原因。程序路径规范成
 `<prog>`，否则换个构建路径会被误判成行为变化。
@@ -167,6 +185,12 @@ $ golang-anything profile --command workload.mjs --top 5 testdata/sample
 
 三种桥：默认 stdio 长驻进程；`build --fast` 额外编 c-shared 与 addon（进程内）；`wasm` 出第三种产物。
 口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 [PERF](../PERF.md)。
+
+已量到的启动与缓存改善（方法、样本和注意事项在 [benchmarks/README](../benchmarks/README.md)）：在这台机器的仓库根工作负载上，精简 `golang-anything-analyze` 的 `analyze --json .` 中位数是 60.9 ms（13 次交替测量，56.8–76.8 ms），rust-anything 6.3.0 是 1145.2 ms（1023.8–1145.2 ms）；当时主机负载约 8。同一精简二进制把 GOGC 从 400 改回 100 测得 88.8 ms，说明该工作负载上 GOGC=400 约省 31% 墙钟时间。小夹具上精简 analyze 启动 7.32 ms，对完整引擎 8.53 ms，但用户入口会多一次 exec（9.16 ms），所以已发布的六命令表仍采用完整引擎的保守数字。`record`、`bench`、`fuzz` 共用 `<crate>/work/nodeflags.json`：冷缓存或 node 可执行文件路径/大小/mtime 变化时才跑一次 `node --help` 选 TypeScript flag，热缓存直接读；benchmark 的 `record` 每次都换新夹具（冷），`bench`/`fuzz` 沿用同一 crate（热），不要把它们当成同一缓存状态对比。`analyze` 不用这个缓存。
+
+## obligations：源码导出与 Python 清单入口点
+
+`golang-anything obligations [repo] [--json] [--write FILE]` 把源码 exports 列为 obligations。Python 仓库除了源码里的定义，还会读 `setup.py` 的 `scripts`/`entry_points`、`setup.cfg` 的 `[options] scripts`/`[options.entry_points]`，以及 `pyproject.toml` 的 `[project.scripts]`、`[project.gui-scripts]`、`[project.entry-points.*]`、`[tool.poetry.scripts]`、`[tool.setuptools] script-files` 声明的命令入口点；无扩展名但首行是 Python shebang 的文件与 `.pyw` 也会被读。入口点指向的文件会进入命令/参数/环境变量 obligations 的扫描；指向不存在模块、非 Python 文件、仓库外路径或无法静态读取的声明（变量、`file:`、`attr:`、非字符串）会变成带位置与原因的 unresolved site，不猜测内容。指向仓库外的符号链接不会被打开。
 
 ## 交付
 
@@ -285,9 +309,13 @@ tools → ['analyze', 'map', 'diff', 'gate', 'record', 'fuzz', 'profile']
 协议按规范：通知不回包、未知方法回 `-32601`、非 JSON 回 `-32700`、**工具自己出错**回 `isError` 内容
 （agent 读得到原因，而不是一个协议错误）。
 
+MCP 的参数转发与上游对齐：`record` 在省略 `unit` 时读 crate manifest 的 unit，并转发 `count`、`module`、`resolve_from`、`node_args`、`sandbox`；`diff` 转发 `all`、`messages`、`fn` 等选项；`enable` 转发 `only`/`partial`/`force`；`explore` 转发 `class`/`depth`/`resolve_from`/`sandbox`/`node_args`；`fuzz` 转发 `keep: "all"`、`explore_states`、`explore_depth`、`resolve_from`、`node_args`、`sandbox`；`analyze` 应用 `lang`/`package`/`include`/`exclude`，`profile` 支持 `pprof` 导入，`next` 支持重复 `intervals`，`bench`、`package`、`rules` 也转发各自的选项。上游拒绝的参数组合（如 `partial` 与 `only`/`force`、`sandbox` 与 `test_command`、`device` 非 Android、`pprof` 与 `command`、`profile` 的 `pprof` 与 `strip_prefix` 等）在任何工作开始前返回 `invalid_arguments`，不再静默忽略。
+
 ## 常见坑
 
-- **`record` 会真跑原式**：在副本上工作，服务指向测试库。它只写 `<repo>/<crate>/`，`clean` 负责清掉。
+- **`record` 会真跑原式**：在副本上工作，服务指向测试库。它只写 `<repo>/<crate>/`，`clean` 负责清掉。`record --sandbox` 需要 Linux 的 bubblewrap 或 macOS 的 `sandbox-exec`；Linux 沙箱没有 loopback，带本地 HTTP/effect 的 app 录制不要加。
+- **逐例超时只丢掉那一条输入**：默认 10 秒，`GOLANG_ANYTHING_CASE_TIMEOUT`/`RUST_ANYTHING_CASE_TIMEOUT` 可调；Scala、Bash、Elixir、Lua 没有逐例重试。丢例被 `--allow-dropped N` 允许后，`gate` 仍需 `--accept-dropped N`；不要为了变绿把这两个数随手加大。
+- **`gate` 的 held-out 默认是每导出 50 条**：`--held-out-cases 0` 才关闭，`--held-out-seed S` 精确重放一次抽取；`--held-out-cases 0` 与 seed 同时给会报错。`gate --junit-out FILE` 正常跑并写 JUnit；`gate --junit-from FILE` 只转换已存 gate/diff JSON 到 stdout，不重跑、不碰 crate 状态，拒绝不完整或自相矛盾的报告，带 gate 失败结论的完整 JSON 仍能成功转换。`gate` 的 JUnit 只写检查名与通过/失败/skipped 状态，不复制 detail/fix 中的私有输入或命令。
 - **已知 flags 可以混排**：顶层命令与 `app` 子命令的已知 flags 可以出现在位置参数前后；未知 flags 和 `--` 之后的参数保持原顺序（workload 参数放 `--` 后）。
 - **`--inputs` 所有已接线的录制器都读**：驱动器式（Python / Ruby / JavaScript 等）在运行时读 `inputs.jsonl`，生成源码式（Java / C# / Kotlin / Swift / Rust / C / C++ / PowerShell 等）在生成时把调用写进 harness。
 - **`--only` 拼错名字会报错**并列出真实导出名（`record --only` 会**重写** `cases.jsonl`，其他函数的用例会消失）。

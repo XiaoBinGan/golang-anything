@@ -40,6 +40,8 @@ golang-anything doctor        # 九项：go、node、python3、clang、node 能�
 
 `doctor` 每一项都给修法；有一项 MISS 就说明某个命令会在你这里失败，而不是「可能有点问题」。
 
+每条命令的 flags 以 `golang-anything <command> --help` 为准（`app record --help`、`build --help`、`enable --help` 等都列全已接线的选项）。`record --sandbox`、`fuzz --sandbox` 与 `app record --sandbox` 还需要宿主机沙箱：Linux 上是 PATH 里的 `bubblewrap`（`bwrap`），macOS 上是系统自带的 `/usr/bin/sandbox-exec`；缺少时对应命令会报出安装/平台原因，其余录制不受影响。Linux 沙箱不共享 loopback，带本地 HTTP/effects 的 app 录制要关掉 `--sandbox`。
+
 ## 给 agent 用
 
 ```sh

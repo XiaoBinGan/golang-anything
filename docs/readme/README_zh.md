@@ -175,6 +175,8 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 **它不做什么**：`gate` 不跑你的测试、不跑 gofmt/vet——那是这个仓库自己的 `make check`。
 
+**录制有保护，不是全有或全无。** 逐例超时（默认 10 秒，`GOLANG_ANYTHING_CASE_TIMEOUT`）只停掉卡住的那条输入：保留之前已完成的用例，换新进程重放之前的调用恢复状态，再继续后面的输入。重试覆盖 Python、Go、JS/TS、Ruby、PHP、PowerShell、Java、Kotlin、C#、Swift、Rust 与 C/C++；Scala、Bash、Elixir、Lua 仍受整次录制时钟约束。超时或其它原因没录到的输入按函数与输入摘要记账，写进 `recorded-from.json`；超过 `--allow-dropped N` 就拒绝安装新录制，`gate` 对被接受的丢例还需要 `--accept-dropped N`。`record --sandbox`、`fuzz --sandbox` 与 `app record --sandbox` 把原式放进宿主机沙箱（Linux bubblewrap、macOS `sandbox-exec`；Linux 沙箱不共享 loopback，因此带 HTTP/effects 的 app 录制要关掉它）。
+
 **一次只动一个单元。** `analyze` 只报告（排序后的计划）；未给 `--unit` 时 `go` 先 profile 再挑单元，然后依次 scaffold → record → synth → bridge → gate → build → check → report。生成的端口只覆盖 `synth` 能证明的部分；`gate` 失败时 `go` 停止，仍要你修端口，全部用例对上后才 `enable`；`disable` 按字节回滚。
 
 **桥有三种，快的那个不带 cgo。** 长驻 stdio 进程（任何 runtime 都能 spawn，每次调用几十微秒）、`c-shared`
@@ -182,7 +184,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。同样在该基线上，**单次调用落后 napi 约 3 倍**
 （0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../../PERF.md)。
 
-**整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它仍有未覆盖的边界。
+**整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；`--sandbox` 只约束原式进程；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它仍有未覆盖的边界。
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
@@ -265,11 +267,11 @@ Go 侧顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report
 | `golang-anything analyze <repo>` | 排序后的移植计划：单元、导出、可移植度、风险 |
 | `golang-anything profile <repo> -- <workload>` | 真实负载下哪些函数热，该先移植谁 |
 | `golang-anything scaffold --unit U <crate>` | 生成 crate 骨架与 `port.go` 桩（含类型化入口） |
-| `golang-anything record --unit U <crate>` | 录制原式每一例的返回、异常、输出（`--inputs` 回放真实调用） |
+| `golang-anything record --unit U <crate>` | 录制原式每一例的返回、异常、输出（`--inputs`、`--only`、`--sandbox`）；逐例超时只丢掉那条输入并继续，丢例记账后用 `--allow-dropped N` 接受 |
 | `golang-anything bridge <crate>` / `build <crate>` / `fast <crate>` | 写 `answer.go` / 编出 stdio 桥与进程内桥 / 只建进程内桥 |
 | `golang-anything diff <crate>` / `bench <crate>` / `fuzz <crate>` | 逐例比对 / 计时 / 新种子找分歧 |
-| `golang-anything gate <crate>` | 完成的定义 |
-| `golang-anything enable` / `disable <crate>` | 把调用方切到 Go，或按字节回滚 |
+| `golang-anything gate <crate>` | 完成的定义；`--held-out-cases N`（默认 50，0 关闭）、`--accept-dropped N`、`--junit-out FILE`，以及不重跑 gate 的 `--junit-from FILE` |
+| `golang-anything enable` / `disable <crate>` | 把调用方切到 Go，或按字节回滚；`--only` 可重复或逗号分隔，`--partial` 只切录到用例全对的导出，`--force` 越过 diff 门禁并在审计里记下强制（`--partial` 与 `--only`/`--force` 冲突） |
 | `golang-anything shadow` / `shadow-report <crate>` | 切之前先并行跑，返回原式答案并记差异 |
 | `golang-anything promote --unit U [--revert] <repo>` | 给不碰状态的实例方法写入口（Ruby/PHP/Java/Kotlin/C#） |
 | `golang-anything report` / `map` / `refresh` / `package <crate>` | `REPORT.md`+卡片 / `PORT-MAP.md` / 重生成绑定 / 打包给别人装 |
@@ -284,11 +286,11 @@ Go 侧顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report
 | `golang-anything confidence [crate]` | 汇总已录制证据覆盖（`--json`）；会校验 `coverage.json` 自洽 |
 | `golang-anything new <dir>` | 创建带 `spec/` 的 Go app 骨架；拒绝非法名称并固定生成文件顺序 |
 | `golang-anything worth-it <repo> -- <workload>` | profile 后推荐可移植热点单元（`--target`、`--json`） |
-| `golang-anything obligations [repo]` | 列出源码 exports 作为 obligations（`--json`、`--write`） |
+| `golang-anything obligations [repo]` | 列出源码 exports 作为 obligations（`--json`、`--write`）；Python 还会读 `setup.py`、`setup.cfg`、`pyproject.toml` 声明的命令入口点及 shebang 脚本、`.pyw` 文件 |
 | `golang-anything spec approve/check [dir]` | 审批/检查 `spec/cases/*.json`（`--case`、`--json`）；`check --json` 输出单个结构化文档（审批结果 + 可选运行结果），审批失败时不执行 cases |
 | `golang-anything selftest` | 运行内建证据自检（`--json`）；临时目录错误会返回，不再把文件漏进工作目录 |
 | `golang-anything result <id>` | 读取保存的 JSON 结果（`--pointer`、`--offset`、`--limit`、`--dir`）；拒绝路径穿越、尾随 JSON 和负切片，并正确处理 RFC 6901 空 key |
-| `golang-anything explore [crate]` | 汇总不同的 args/outcome 状态（`--states`、`--dot`、`--json`）；拒绝负的 states 并稳定排序 |
+| `golang-anything explore [crate]` | manifest 有 `root` 与 `unit` 时直接跑 TS/JS 原式探索类状态（`--states`、`--depth`、`--class`、`--dot`、`--json`、`--resolve-from`、`--node-arg`、`--sandbox`）；Python、缺少 `root`/`unit` 的 TS/JS 与没有 manifest 的 crate 回落到已录类图；参数池、状态/深度/运行预算有上限，states 为 0 或负数会被拒绝 |
 | `golang-anything equiv <crate> --reference FILE` | 在 recorded cases 上比较当前端口与参考端口 |
 | `golang-anything mutate <crate>` | 变异 `port.go` 整数字面量并用 cases 检查是否杀死（`--limit`、`--variant`、`--json`） |
 | `golang-anything app record` / `replay` / `capture` / `inspect` / `shadow-replay` / `client-check` / `shadow` / `front-door` / `wire` / `lift` / `drift` | CLI 按 argv/stdin/env 录制/回放并比对退出码、stdout、stderr（不记录文件写入），`replay` 也可回放 captured HTTP 与 library cases / 环回 HTTP 抓包代理及 trace/fixture 检查 / 依赖调用 trace 回放 / 7 个 suite 或本地 client 检查 / 实时 HTTP shadow 并输出脱敏差异 / 最后四个委派到顶层 `front-door` |
@@ -306,7 +308,7 @@ Go 侧顶层入口共十条：`check` `fast` `promote` `scaffold` `shadow-report
 
 `profile` 与 `go` 都接受两种 workload 写法：`--command CMD` 或 `-- <workload>`；两种都已实现。
 
-顶层命令与 `app` 子命令的已知 flags 可以出现在位置参数前后；未知 flags 和 `--` 之后的参数保持原始顺序。
+顶层命令与 `app` 子命令的已知 flags 可以出现在位置参数前后；未知 flags 和 `--` 之后的参数保持原始顺序。每条命令的 `--help` 会列全已接线的 flags（包括 `build --profile/--abi/--api/--ndk/--jni-libs/--fast`、`profile --json/--lang/--hotpath/--pprof/--strip-prefix`、`app replay --build/--command/--timeout/--port/--case/--redact/--json`、`enable --only/--partial/--force/--async/--json`、`disable --json`）。
 
 ## 安全与隐私
 

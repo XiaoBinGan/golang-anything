@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **docs: document new conversion safeguards and flags**：同步用户文档：record 丢例记账与逐例超时重试（含未覆盖的录制器）、record/fuzz/app record `--sandbox` 及平台边界、explore 实时 TS/JS 类探索与参数/运行预算、enable `--partial`/`--force`/可重复 `--only` 及冲突、MCP 选项转发与 `invalid_arguments`、gate `--junit-out`/`--junit-from` 与 held-out 默认 50/seed/0 关闭、obligations 的 Python 清单入口点，以及有实测出处的 analyze/缓存性能说明。
 - **perf: add a lean analyze binary**：analyze 命令提取到 internal/analyzecli 并新增只链接 analyze 的 cmd/analyze / golang-anything-analyze；front 对 analyze 优先 exec 精简二进制，输出与 engine 一致；analyze 默认 GOGC=400。
 - **fix: normalize the driver cache crate path**：driverExecutionCommand 先转绝对路径，避免相对 crate 的 build --fast 将 -o 路径二次拼接导致找不到临时 driver。
 - **perf: cut startup and share the driver cache**：whole-app/personal-data regex 延迟编译；diff/fuzz/build 共用单个带校验的内容寻址 driver cache，build 不再重复编译 legacy work/godriver。
