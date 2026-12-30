@@ -135,3 +135,15 @@ func languageHasASTErrors(lang Language) bool {
 	}
 	return true
 }
+
+// languageIncludes reports whether one of the "+"-joined language parts is key. The Python
+// manifest reader runs for a repository that contains Python even when analyze also reported a
+// shell or other language beside it.
+func languageIncludes(lang Language, key string) bool {
+	for _, part := range languageParts(lang) {
+		if part == key {
+			return true
+		}
+	}
+	return false
+}

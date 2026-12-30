@@ -3,6 +3,7 @@ package obligations
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -13,11 +14,22 @@ type scannedPython struct {
 	scan pythonScan
 }
 
+// pythonRepositoryScan is the bounded surface of a Python repository, plus the sites of manifest
+// declarations that could not be read and whether a manifest or shebang declares a command.
+type pythonRepositoryScan struct {
+	files    []scannedPython
+	gaps     []Site
+	cli      bool
+	declared bool
+}
+
 // scanPythonRepository walks a Python project and returns the combined surface per file. It is
-// shared by cgo and no-cgo builds; scanPythonSurface's bool is false when no parser is available,
-// so a no-cgo build leaves all four families unknown instead of reporting an empty surface.
-func scanPythonRepository(root string) ([]scannedPython, bool) {
-	var files []string
+// shared by cgo and no-cgo builds; the bool is false when no parser is available, so a no-cgo
+// build leaves all four families unknown instead of reporting an empty surface. The manifest and
+// shebang entry points of upstream manifest.rs add files to read and sites for what cannot be
+// read.
+func scanPythonRepository(root string) (pythonRepositoryScan, bool) {
+	seen := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -38,13 +50,25 @@ func scanPythonRepository(root string) ([]scannedPython, bool) {
 		if err != nil || strings.HasPrefix(rel, "..") {
 			return nil
 		}
-		files = append(files, filepath.ToSlash(rel))
+		seen[filepath.ToSlash(rel)] = true
 		return nil
 	})
 	if err != nil {
-		return nil, false
+		return pythonRepositoryScan{}, false
 	}
-	var out []scannedPython
+	entries := pythonManifestEntries(root)
+	for _, file := range entries.files {
+		seen[file] = true
+	}
+	files := make([]string, 0, len(seen))
+	for rel := range seen {
+		files = append(files, rel)
+	}
+	sort.Strings(files)
+	var out pythonRepositoryScan
+	out.gaps = entries.gaps
+	out.cli = entries.cli
+	out.declared = entries.declared
 	for _, rel := range files {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
@@ -56,14 +80,14 @@ func scanPythonRepository(root string) ([]scannedPython, bool) {
 					Reason: "the file could not be read; its surface is not enumerated",
 				})
 			}
-			out = append(out, scannedPython{path: rel, scan: scan})
+			out.files = append(out.files, scannedPython{path: rel, scan: scan})
 			continue
 		}
 		scan, ok := scanPythonSurface(rel, string(raw))
 		if !ok {
-			return nil, false
+			return pythonRepositoryScan{}, false
 		}
-		out = append(out, scannedPython{path: rel, scan: scan})
+		out.files = append(out.files, scannedPython{path: rel, scan: scan})
 	}
 	return out, true
 }

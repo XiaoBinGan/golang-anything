@@ -45,16 +45,20 @@ func BuildFor(repo string, lang *Language) (*Ledger, error) {
 	if effective != "" {
 		ctx.Language = effective
 	}
-	if plan != nil && effective == LangPython {
+	if plan != nil && languageIncludes(effective, string(LangPython)) {
 		scan, scanned := scanPythonRepository(plan.Root)
 		if scanned {
-			for _, s := range scan {
+			for _, s := range scan.files {
 				addPythonScan(&inv, s.path, s.scan)
 			}
-			addPythonUnknownPackages(&inv, scan, pythonPackageResolver(plan.Root, scan))
+			inv.Sites = append(inv.Sites, scan.gaps...)
+			addPythonUnknownPackages(&inv, scan.files, pythonPackageResolver(plan.Root, scan.files))
 			ctx.Reader = "py-surface"
-			ctx.HasCLI = scanHasCLI(scan)
-			ctx.HasServer = scanHasServer(scan)
+			ctx.HasCLI = scanHasCLI(scan.files) || scan.cli
+			ctx.HasServer = scanHasServer(scan.files)
+			if scan.declared && ctx.Shape == "library" {
+				ctx.Shape = "cli"
+			}
 		}
 	}
 	if plan != nil && effective == LangTS {
