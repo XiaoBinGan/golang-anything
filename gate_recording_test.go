@@ -165,6 +165,8 @@ func TestGateRejectsAShrunkRecordingEndToEnd(t *testing.T) {
 	if err := recording.SaveCrateRecording(crate, nil); err != nil {
 		t.Fatal(err)
 	}
+	// A re-record also rewrites the modern case receipt and snapshot fields.
+	refreshModernRecordedFrom(t, crate)
 	err = runDiff([]string{"--accept-smaller-recording", crate}, false)
 	if err == nil || !strings.Contains(err.Error(), "diff does not support --accept-smaller-recording") {
 		t.Fatalf("diff accepted the gate-only flag: %v", err)

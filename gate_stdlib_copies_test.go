@@ -226,6 +226,9 @@ func TestGateReportsStdlibCopiesAndFailsWhenBlocked(t *testing.T) {
 	if err := recording.SaveCrateRecording(crate, nil); err != nil {
 		t.Fatal(err)
 	}
+	// The modern recording verification compares the full snapshot, not only the legacy unit
+	// fingerprint, so a re-record of the changed original refreshes that receipt too.
+	refreshModernRecordedFrom(t, crate)
 	covPath := filepath.Join(crate, "coverage.json")
 	covRaw, err := os.ReadFile(covPath)
 	if err != nil {

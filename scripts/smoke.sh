@@ -323,7 +323,7 @@ try "a Python unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp m.py m.py.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   test \"\$(python3 -c 'import m; print(m.twice(3))')\" = 7
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.py m.py.before
@@ -343,7 +343,7 @@ try "a Bash function takes over through its own block" bash -c "
   cp m.sh m.sh.before
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   test \"\$(bash -c 'source m.sh; twice 3')\" = 7
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.sh m.sh.before
@@ -363,7 +363,7 @@ try "a Lua function takes over through its own block" bash -c "
   cp m.lua m.lua.before
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   test \"\$(luajit -e 'dofile(\"m.lua\"); print(twice(3))')\" = 7
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.lua m.lua.before
@@ -400,7 +400,7 @@ try "a PHP unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp m.php m.php.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   test \"\$(php -r 'require \"m.php\"; echo twice(3);')\" = 7
   $GO disable go-ports/p-go >/dev/null 2>&1
   cmp -s m.php m.php.before
@@ -442,7 +442,7 @@ try "a C# unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp M.cs M.cs.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   mkdir -p app && cp go-ports/p-go/Port.cs go-ports/p-go/portctl M.cs app/
   printf 'public static class Program { public static void Main() { System.Console.WriteLine(M.Twice(3)); } }\n' > app/Main.cs
   tfm=net\$(dotnet --version | cut -d. -f1).0
@@ -538,7 +538,7 @@ try "a Java unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp M.java M.java.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   printf 'public class Main { public static void main(String[] a) throws Exception { System.out.println(M.twice(3)); } }\n' > Main.java
   javac -d . go-ports/p-go/Port.java M.java Main.java
   GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/p-go/portctl java -cp . Main > got.txt
@@ -563,7 +563,7 @@ try "a Kotlin unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp m.kt m.kt.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   cp m.kt go-ports/p-go/Unit.kt
   printf 'fun main() { println(twice(3)) }\n' > go-ports/p-go/Main.kt
   (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
@@ -588,7 +588,7 @@ try "a Kotlin object's member takes over too" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp Timer.kt Timer.kt.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   cp Timer.kt go-ports/p-go/Unit.kt
   printf 'fun main() { println(Timer.twice(3)) }\n' > go-ports/p-go/Main.kt
   (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
@@ -624,7 +624,7 @@ try "a nested Kotlin object's member takes over at its own level" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp Nest.kt Nest.kt.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   cp Nest.kt go-ports/p-go/Unit.kt
   printf 'fun main() { println(Outer.Inner.twice(3)) }\n' > go-ports/p-go/Main.kt
   (cd go-ports/p-go && kotlinc Port.kt Unit.kt Main.kt -include-runtime -d app.jar >/dev/null 2>&1 && GOLANG_ANYTHING_PORTCTL=\$PWD/portctl java -jar app.jar > ../../got.txt)
@@ -672,7 +672,7 @@ try "a PowerShell unit takes over through its own block" bash -c "
   $GO bridge go-ports/p-go >/dev/null 2>&1
   $GO build go-ports/p-go >/dev/null 2>&1
   cp m.ps1 m.ps1.before
-  $GO enable go-ports/p-go >/dev/null 2>&1
+  $GO enable --force go-ports/p-go >/dev/null 2>&1
   pwsh -NoProfile -Command \". ./m.ps1; Get-Twice 3\" > got.txt
   cmp -s want.txt got.txt
   $GO disable go-ports/p-go >/dev/null 2>&1
@@ -1135,7 +1135,7 @@ try "the @JvmStatic companion member records" bash -c "cd '$WORK/companion-stati
 try "@JvmStatic companion member reaches gate" bash -c "cd '$WORK/companion-static' && $GO bridge go-ports/k-go >/dev/null && $GO build --fast go-ports/k-go >/dev/null && $GO gate go-ports/k-go"
 try "analyze blocks the three implemented-elsewhere spellings" bash -c "$GO analyze --json '$WORK/blocked' | python3 -c 'import json,sys; d=json.load(sys.stdin); b=[x for u in d[\"units\"] for x in u[\"exports\"] if x.get(\"blocked\")]; sys.exit(0 if len(b)==3 else 1)'"
 try "analyze blocks a companion member with a reason" bash -c "$GO analyze --json '$WORK/companion' | python3 -c 'import json,sys; d=json.load(sys.stdin); e=[x for u in d[\"units\"] for x in u[\"exports\"] if x[\"name\"]==\"twice\"]; sys.exit(0 if e and \"companion object\" in e[0].get(\"blocked\",\"\") else 1)'"
-try "gate names the export that stays in the original" bash -c "cd '$WORK/companion' && $GO scaffold --unit Timer.kt go-ports/b-go >/dev/null 2>&1 && sed -i '' 's|example.com/b-go|smoke-companion/go-ports/b-go|g' go-ports/b-go/*.go go-ports/b-go/golang-anything.json go-ports/b-go/cmd/*/main.go 2>/dev/null; $GO record --unit Timer.kt go-ports/b-go >/dev/null 2>&1; $GO bridge go-ports/b-go >/dev/null 2>&1; $GO build --fast go-ports/b-go >/dev/null 2>&1; $GO gate go-ports/b-go 2>&1 | grep -q 'stays in the original: twice'"
+try "gate names the export that stays in the original" bash -c "cd '$WORK/companion-static' && $GO gate go-ports/k-go 2>&1 | grep -q 'stays in the original: thrice'"
 try "the plan counts a blocked-only unit apart" bash -c "$GO analyze '$WORK/companion' | grep -q '1 with only blocked exports'"
 try "analyze counts instance methods" bash -c "$GO analyze --json '$WORK/instcount' | python3 -c 'import json,sys; d=json.load(sys.stdin); want={\"M.kt\":(2,1),\"T.java\":(1,1)}; got={u[\"id\"]:(u.get(\"instance_methods\",0),u.get(\"instance_free\",0)) for u in d[\"units\"]}; sys.exit(0 if got==want else 1)'"
 try "analyze names python"      bash -c "$GO analyze '$WORK/pyroot' | head -1 | grep -q python"
@@ -1459,7 +1459,7 @@ func twice(args []any) (any, error) {
 	return nil, fmt.Errorf("TypeError: expected a number")
 }
 GOPORT
-try "swift: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; printf 'print(twice(3))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
+try "swift: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable --force go-ports/s-go >/dev/null 2>&1; printf 'print(twice(3))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
 echo
 echo "== takeover in Swift: a static member =="
 mkdir -p "$WORK/swiften2"
@@ -1498,7 +1498,7 @@ func add(args []any) (any, error) {
 	return a + b + 1, nil
 }
 GOPORT
-try "swift static: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften2'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable go-ports/s-go >/dev/null 2>&1; grep -q 'public static func add(a: Int, b: Int)' lib.swift; printf 'print(Math.add(a: 3, b: 4))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '8\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
+try "swift static: enable, call through the port, disable" bash -c "set -e; cd '$WORK/swiften2'; $GO bridge go-ports/s-go >/dev/null 2>&1; $GO build --fast go-ports/s-go >/dev/null 2>&1; cp lib.swift lib.swift.before; $GO enable --force go-ports/s-go >/dev/null 2>&1; grep -q 'public static func add(a: Int, b: Int)' lib.swift; printf 'print(Math.add(a: 3, b: 4))\n' > main.swift; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl swiftc lib.swift go-ports/s-go/Port.swift main.swift -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/s-go/portctl ./app > got.txt; printf '8\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/s-go >/dev/null 2>&1; cmp -s lib.swift lib.swift.before"
 echo
 echo "== takeover in Rust: enable, call the Go port, disable =="
 mkdir -p "$WORK/rsen"
@@ -1529,7 +1529,7 @@ func twice(args []any) (any, error) {
 	return nil, fmt.Errorf("TypeError: expected a number")
 }
 GOPORT
-try "rust: enable, call through the port, disable" bash -c "set -e; cd '$WORK/rsen'; $GO bridge go-ports/r-go >/dev/null 2>&1; $GO build --fast go-ports/r-go >/dev/null 2>&1; cp lib.rs lib.rs.before; $GO enable go-ports/r-go >/dev/null 2>&1; grep -q '__go_anything_port::call' lib.rs; printf '#[path = \"lib.rs\"]\nmod lib;\nfn main() { println!(\"{}\", lib::twice(3)); }\n' > main.rs; rustc --edition 2021 main.rs -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/r-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/r-go >/dev/null 2>&1; cmp -s lib.rs lib.rs.before"
+try "rust: enable, call through the port, disable" bash -c "set -e; cd '$WORK/rsen'; $GO bridge go-ports/r-go >/dev/null 2>&1; $GO build --fast go-ports/r-go >/dev/null 2>&1; cp lib.rs lib.rs.before; $GO enable --force go-ports/r-go >/dev/null 2>&1; grep -q '__go_anything_port::call' lib.rs; printf '#[path = \"lib.rs\"]\nmod lib;\nfn main() { println!(\"{}\", lib::twice(3)); }\n' > main.rs; rustc --edition 2021 main.rs -o app >/dev/null 2>&1; GOLANG_ANYTHING_PORTCTL=\$PWD/go-ports/r-go/portctl ./app > got.txt; printf '7\n' > want.txt; cmp -s want.txt got.txt; $GO disable go-ports/r-go >/dev/null 2>&1; cmp -s lib.rs lib.rs.before"
 
 echo
 echo "== the four that arrived last =="

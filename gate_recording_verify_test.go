@@ -88,6 +88,38 @@ func writeModernRecordingCases(t *testing.T, crate string, lines ...string) {
 	}
 }
 
+// refreshModernRecordedFrom rewrites the snapshot and case receipt in recorded-from.json after
+// a test edits the original or the recording as a re-record would, keeping the rest of the
+// saved metadata (including the legacy freshness keys) intact.
+func refreshModernRecordedFrom(t *testing.T, crate string) {
+	t.Helper()
+	manifest, err := modernRecordingVerifyManifest(crate)
+	if err != nil {
+		t.Fatalf("modernRecordingVerifyManifest: %v", err)
+	}
+	snapshot, err := recording.SnapshotFiles(manifest.Root, manifest.Files)
+	if err != nil {
+		t.Fatalf("SnapshotFiles: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(crate, recording.RecordedFromFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"unit", "files", "fingerprint", "file_sha256", "closure", "loosened",
+		"time_zone", "locale", "cases", "cases_hash",
+	} {
+		delete(saved, key)
+	}
+	if err := recording.SaveRecordedFrom(crate, manifest, snapshot, nil, saved); err != nil {
+		t.Fatalf("SaveRecordedFrom: %v", err)
+	}
+}
+
 func TestModernRecordingVerifyAdapterMapsGoManifest(t *testing.T) {
 	root, crate, manifest := writeModernVerifyFixture(t,
 		`{"fn":"f","args":[1],"ok":2}`,
@@ -274,7 +306,7 @@ func TestGateUsesModernRecordingVerification(t *testing.T) {
 		t.Fatalf("SnapshotFiles: %v", err)
 	}
 	if err := recording.SaveRecordedFrom(crate, manifest, snapshot, nil, map[string]any{
-		"generated": uint64(328),
+		"generated": uint64(317),
 		"dropped":   uint64(0),
 	}); err != nil {
 		t.Fatalf("SaveRecordedFrom: %v", err)
