@@ -551,7 +551,7 @@ JSON
 : > ${NEG}/negative-takeover/index.cjs
 : > ${NEG}/negative-takeover/addon.node
 cp ${NEG}/negative-takeover/src/text.c ${NEG}/negative-takeover/original.c
-"$GO" enable ${NEG}/negative-takeover >${NEG}/negative-takeover/enable.err 2>&1
+"$GO" enable --force ${NEG}/negative-takeover >${NEG}/negative-takeover/enable.err 2>&1
 expect_fail "enable refuses a language with no block" $?
 grep -q 'no takeover' ${NEG}/negative-takeover/enable.err ||
   { printf 'FAIL  enable refused for some other reason: %s\n' "$(head -1 ${NEG}/negative-takeover/enable.err)"; failures=$((failures + 1)); }
@@ -820,7 +820,7 @@ sed -i '' "s|example.com/p-go|negrenameline/go-ports/p-go|g" go-ports/p-go/*.go 
 "$GO" bridge go-ports/p-go >/dev/null 2>&1
 "$GO" build go-ports/p-go >/dev/null 2>&1
 before=$failures
-"$GO" enable go-ports/p-go >/dev/null 2>&1
+"$GO" enable --force go-ports/p-go >/dev/null 2>&1
 python3 -c "p='m.php';s=open(p).read();open(p,'w').write(s.replace('// golang-anything renamed: twice\n',''))"
 "$GO" disable go-ports/p-go >${NEG}/negative-renameline/disable.err 2>&1
 expect_fail "disable refuses a rename block whose list was deleted" $?
@@ -890,7 +890,7 @@ sed -i '' "s|example.com/u-go|negrb/go-ports/u-go|g" go-ports/u-go/*.go go-ports
 "$GO" bridge go-ports/u-go >/dev/null 2>&1
 "$GO" build go-ports/u-go >/dev/null 2>&1
 cp util.rb ${NEG}/negative-rb/original.rb
-"$GO" enable go-ports/u-go >/dev/null 2>&1
+"$GO" enable --force go-ports/u-go >/dev/null 2>&1
 # A silent enable failure would make the rest of this control test nothing: say so here.
 grep -q '^# >>> golang-anything' util.rb || { printf 'FAIL  enable did not write a block\n'; failures=$((failures + 1)); }
 cp util.rb ${NEG}/negative-rb/on.rb
@@ -1765,9 +1765,11 @@ expect_fail "result rejects a non-canonical array index" $?
 grep -q 'bad index' "$NEG/qa-result-pointer.err" ||
   { printf 'FAIL  result failed for some other reason: %s\n' "$(head -1 "$NEG/qa-result-pointer.err")"; failures=$((failures + 1)); }
 
-# 98. explore: a negative --states limit is an error (F1-FIX).
-"$GO" explore "$sample" >/dev/null 2>&1
-expect_ok "guard: explore summarizes the sample cases" $?
+# 98. explore: state exploration needs a class, and a negative --states limit is an error (F1-FIX).
+"$GO" explore "$sample" >"$NEG/qa-explore-classless.err" 2>&1
+expect_fail "explore refuses a unit with no explorable class" $?
+grep -q 'exports no class that crosses the bridge' "$NEG/qa-explore-classless.err" ||
+  { printf 'FAIL  explore refused for some other reason: %s\n' "$(head -1 "$NEG/qa-explore-classless.err")"; failures=$((failures + 1)); }
 "$GO" explore --states -1 "$sample" >"$NEG/qa-explore.err" 2>&1
 expect_fail "explore rejects a negative state limit" $?
 grep -q 'states must not be negative' "$NEG/qa-explore.err" ||
