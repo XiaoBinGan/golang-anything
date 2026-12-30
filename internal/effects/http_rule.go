@@ -179,7 +179,9 @@ func ParseHTTPResponseRule(spec, repo string) (HttpResponseRule, error) {
 	if !strings.HasPrefix(path, "/") {
 		return HttpResponseRule{}, fmt.Errorf("--effect-response `%s`: path `%s` must start with `/`", spec, path)
 	}
-	status, err := strconv.ParseUint(statusText, 10, 16)
+	// Rust's u16 parse accepts a leading `+`; JSON saved statuses cannot carry it, but the
+	// command-line form can, so the parse must accept the same spellings as upstream.
+	status, err := strconv.ParseInt(statusText, 10, 32)
 	if err != nil || status < 200 || status > 599 {
 		return HttpResponseRule{}, fmt.Errorf("--effect-response `%s`: invalid HTTP status `%s` (expected 200-599)", spec, statusText)
 	}
@@ -199,10 +201,7 @@ func ParseHTTPResponseRule(spec, repo string) (HttpResponseRule, error) {
 		if err != nil {
 			return HttpResponseRule{}, fmt.Errorf("--effect-response `%s`: cannot read `%s`: %w", spec, filePath, err)
 		}
-		ext := ""
-		if dot := strings.LastIndex(filePath, "."); dot >= 0 && dot > strings.LastIndexAny(filePath, `/\`) {
-			ext = asciiLower(filePath[dot+1:])
-		}
+		ext := ruleFileExtension(filePath)
 		if utf8.Valid(raw) {
 			text := string(raw)
 			ct := inferContentType(ext, text)
@@ -228,6 +227,20 @@ func ParseHTTPResponseRule(spec, repo string) (HttpResponseRule, error) {
 		rule.ContentType = &ct
 	}
 	return rule, nil
+}
+
+// ruleFileExtension is Rust Path::extension in lower case: a file name that starts with a
+// dot and has no other dot has no extension, while a trailing dot yields the empty extension.
+func ruleFileExtension(path string) string {
+	base := path
+	if slash := strings.LastIndexAny(base, `/\`); slash >= 0 {
+		base = base[slash+1:]
+	}
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 {
+		return ""
+	}
+	return asciiLower(base[dot+1:])
 }
 
 func stripHTTPScheme(target string) (string, bool) {

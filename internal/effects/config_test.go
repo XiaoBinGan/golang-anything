@@ -179,6 +179,30 @@ func TestMergeKeepsUnspecifiedEffects(t *testing.T) {
 	}
 }
 
+func TestMergeEnvironmentTurnsOnAndUpdatesOnlyItsSink(t *testing.T) {
+	// A saved HTTP recording plus an smtp-host mapping turns SMTP on with decoded parts.
+	saved, _ := FromArgs([]string{"http"}, nil, nil, nil)
+	given, _ := FromArgs(nil, []string{"MAIL=smtp-host"}, nil, nil)
+	merged := Merge(saved, given)
+	if merged == nil || !merged.HTTP || !merged.SMTP || !merged.SMTPParts {
+		t.Fatalf("environment mapping did not add its sink: %#v", merged)
+	}
+	// Updating one variable keeps the other mappings and both sinks.
+	saved, _ = FromArgs([]string{"http"}, []string{"HOOK=http-url", "MAIL=smtp-host"}, nil, nil)
+	given, _ = FromArgs(nil, []string{"HOOK=smtp-url"}, nil, nil)
+	merged = Merge(saved, given)
+	if merged == nil || len(merged.Env) != 2 || merged.Env["HOOK"] != "smtp-url" || merged.Env["MAIL"] != "smtp-host" || !merged.HTTP || !merged.SMTP {
+		t.Fatalf("environment update changed unrelated mappings: %#v", merged)
+	}
+	// A saved raw mail mode survives an environment-only update that names no kind.
+	saved, _ = FromArgs([]string{"http", "smtp-raw"}, nil, nil, nil)
+	given, _ = FromArgs(nil, []string{"HOOK=http-url"}, nil, nil)
+	merged = Merge(saved, given)
+	if merged == nil || !merged.HTTP || !merged.SMTP || merged.SMTPParts {
+		t.Fatalf("environment-only update changed the saved raw mail mode: %#v", merged)
+	}
+}
+
 func TestMergeResponsesReplaceAndOtherFlagsSurvive(t *testing.T) {
 	saved, _ := FromArgsWithResponses([]string{"http"}, nil, []string{"GET /a=404"}, ".", nil, nil)
 	envOnly, _ := FromArgs(nil, []string{"HOOK=http-url"}, nil, nil)

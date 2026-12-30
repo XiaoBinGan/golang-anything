@@ -2,9 +2,12 @@ package effects
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,6 +133,59 @@ func TestHTTPSinkRulesRecordingAndDrain(t *testing.T) {
 	}
 	if got := sinks.Drain(); got != "" {
 		t.Fatalf("second drain = %q, want empty", got)
+	}
+}
+
+// The response body is saved in the configuration, not read from the fixture again, so a
+// recording replays after the fixture that produced it is gone.
+func TestSavedHTTPResponseRulesReplayAfterFixtureDeleted(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "fixtures"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(repo, "fixtures", "charge.json")
+	if err := os.WriteFile(fixture, []byte(`{"id":"ch_42","status":"paid"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config, err := FromArgsWithResponses(nil,
+		[]string{"PAY_API=http-url"},
+		[]string{"POST /v1/charges=201 @fixtures/charge.json", "POST /hooks/*=410"}, repo, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved EffectsConfig
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(fixture); err != nil {
+		t.Fatal(err)
+	}
+	sinks, port := startHTTP(t, &saved)
+	reply := sendRaw(t, port, "POST /v1/charges HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}")
+	if !strings.HasPrefix(reply, "HTTP/1.1 201 Created\r\n") || !strings.HasSuffix(reply, `{"id":"ch_42","status":"paid"}`) {
+		t.Fatalf("saved fixture response = %q", reply)
+	}
+	reply = sendRaw(t, port, "POST /hooks/dead HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}")
+	if !strings.HasPrefix(reply, "HTTP/1.1 410 Gone\r\n") {
+		t.Fatalf("saved status-only response = %q", reply)
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d", port)
+	seen := false
+	for _, pair := range sinks.Env() {
+		if pair.Name != "PAY_API" {
+			continue
+		}
+		seen = true
+		if pair.Value != url {
+			t.Fatalf("PAY_API = %q, want %q", pair.Value, url)
+		}
+	}
+	if !seen {
+		t.Fatal("the PAY_API=http-url mapping was not emitted")
 	}
 }
 

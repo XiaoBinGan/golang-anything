@@ -615,6 +615,14 @@ func Replay(opts Options) (Outcome, error) {
 			out.Failed = append(out.Failed, fmt.Sprintf("%s: %s", want.Name, why))
 			continue
 		}
+		// A dump that failed records no database state. Identical failure text is not a
+		// comparison, so a replay must say the state was not compared even when the bytes match.
+		if captured != nil {
+			if failure, failed := effects.DumpFailure(captured.text); failed {
+				out.Failed = append(out.Failed, fmt.Sprintf("%s: effects: %s: the database state was not compared", want.Name, failure))
+				continue
+			}
+		}
 		if !want.Noisy {
 			effectsPath := effectFilePath(dir, want.Name)
 			expectedEffects, err := os.ReadFile(effectsPath)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -9,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/effects"
 )
@@ -92,11 +95,130 @@ func TestEffectsProcessHelper(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			fail("write db: %v", err)
 		}
+	case "smtp-mail":
+		name := effectsHelperArg("nobody")
+		for i := 0; i < effectsHelperMailCount(); i++ {
+			if err := sendEffectsMail(name); err != nil {
+				fail("SMTP mail %d: %v", i+1, err)
+			}
+		}
+		fmt.Printf("signed up %s\n", name)
+	case "https-proxy":
+		// The HTTP sink is the proxy. A client that honours HTTPS_PROXY sends CONNECT and
+		// never reaches hooks.example.test; the fixed output keeps the case stable while the
+		// recorded effects show the CONNECT.
+		client := &http.Client{Timeout: 5 * time.Second}
+		response, err := client.Post("https://hooks.example.test/a", "text/plain", strings.NewReader("x"))
+		if err != nil {
+			fmt.Println("failed")
+			break
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		fmt.Println("ok")
+	case "http-server":
+		serveEffectsHTTP()
 	case "noop":
 	default:
 		fail("unknown APP_EFFECTS_HELPER mode %q", mode)
 	}
 	os.Exit(0)
+}
+
+// effectsHelperArg returns the first case argument after the `--` separator.
+func effectsHelperArg(fallback string) string {
+	for i, arg := range os.Args {
+		if arg == "--" && i+1 < len(os.Args) {
+			return os.Args[i+1]
+		}
+	}
+	return fallback
+}
+
+// effectsHelperMailCount is APP_EFFECTS_MAILS, defaulting to one message.
+func effectsHelperMailCount() int {
+	if raw := os.Getenv("APP_EFFECTS_MAILS"); raw != "" {
+		if count, err := strconv.Atoi(raw); err == nil && count > 0 {
+			return count
+		}
+	}
+	return 1
+}
+
+// sendEffectsMail delivers one message through the SMTP effect sink.
+func sendEffectsMail(name string) error {
+	host, port := os.Getenv("SMTP_HOST"), os.Getenv("SMTP_PORT")
+	connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+	_ = connection.SetDeadline(time.Now().Add(10 * time.Second))
+	reader := bufio.NewReader(connection)
+	reply := func() error {
+		_, err := reader.ReadString('\n')
+		return err
+	}
+	write := func(text string) error {
+		_, err := io.WriteString(connection, text)
+		return err
+	}
+	if err := reply(); err != nil {
+		return err
+	}
+	for _, line := range []string{
+		"HELO localhost\r\n",
+		"MAIL FROM:<app@example.test>\r\n",
+		"RCPT TO:<" + name + "@example.test>\r\n",
+		"DATA\r\n",
+	} {
+		if err := write(line); err != nil {
+			return err
+		}
+		if err := reply(); err != nil {
+			return err
+		}
+	}
+	message := "From: app@example.test\r\nTo: " + name + "@example.test\r\nSubject: welcome\r\n\r\nhi " + name + "\r\n.\r\n"
+	if err := write(message); err != nil {
+		return err
+	}
+	if err := reply(); err != nil {
+		return err
+	}
+	return write("QUIT\r\n")
+}
+
+// serveEffectsHTTP is the HTTP-mode helper: /health sends no mail and /signup mails the user
+// APP_EFFECTS_MAILS times, so a replay build that mails twice differs only on that request.
+func serveEffectsHTTP() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
+	mux.HandleFunc("/signup", func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			User string `json:"user"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if payload.User == "" {
+			payload.User = "nobody"
+		}
+		for i := 0; i < effectsHelperMailCount(); i++ {
+			if err := sendEffectsMail(payload.User); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"user":%q}`, payload.User)
+	})
+	if err := http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), mux); err != nil {
+		fmt.Fprintf(os.Stderr, "effect HTTP helper: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func effectsHelperCommand() (string, []string) {
@@ -407,6 +529,215 @@ func TestEffectsCaptureEmptyIsStillRecorded(t *testing.T) {
 	again, err := Replay(Options{Repo: work, Command: bin})
 	if err != nil || again.Passed != again.Cases {
 		t.Fatalf("empty effects replay = %+v, %v", again, err)
+	}
+}
+
+func TestRecordEffectsSecondMailFailsReplayEvenWhenOutputMatches(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	t.Setenv("APP_EFFECTS_HELPER", "smtp-mail")
+	t.Setenv("APP_EFFECTS_MAILS", "1")
+	command, args := effectsHelperCommand()
+	inputs := filepath.Join(work, "inputs.jsonl")
+	if err := os.WriteFile(inputs, []byte(
+		"{\"name\": \"alice\", \"argv\": [\"alice\"]}\n"+
+			"{\"name\": \"bob\", \"argv\": [\"bob\"]}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config := testEffectsFromArgs(t, []string{"smtp"}, nil, nil, nil)
+	res, err := Record(Options{Repo: work, Command: command, Args: args, Inputs: inputs, Effects: config})
+	if err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	alice := readCaseEffects(t, res.Dir, "alice")
+	if got := strings.Count(alice, "smtp from <app@example.test> to <alice@example.test>"); got != 1 {
+		t.Fatalf("recorded alice mails = %d, effects = %q", got, alice)
+	}
+	same, err := Replay(Options{Repo: work, Command: command, Args: args})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if same.Passed != same.Cases || len(same.Failed) != 0 {
+		t.Fatalf("one-mail replay = %+v", same)
+	}
+	// The build's output is identical; only the second message differs.
+	t.Setenv("APP_EFFECTS_MAILS", "2")
+	twice, err := Replay(Options{Repo: work, Command: command, Args: args})
+	if err != nil {
+		t.Fatalf("second-mail Replay: %v", err)
+	}
+	if twice.Passed != 0 || len(twice.Failed) != twice.Cases {
+		t.Fatalf("two-mail replay = %+v", twice)
+	}
+	for _, failure := range twice.Failed {
+		if !strings.Contains(failure, "effects differs") {
+			t.Fatalf("failure = %q, want effects differs", failure)
+		}
+	}
+}
+
+func TestRecordEffectsHTTPSRequestRecordsProxyConnect(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	t.Setenv("APP_EFFECTS_HELPER", "https-proxy")
+	command, args := effectsHelperCommand()
+	config := testEffectsFromArgs(t, []string{"http"}, nil, nil, nil)
+	res, err := Record(Options{Repo: work, Command: command, Args: args, Effects: config})
+	if err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	text := readCaseEffects(t, res.Dir, "no arguments")
+	if !strings.Contains(text, "https CONNECT hooks.example.test:443") {
+		t.Fatalf("HTTPS request did not reach the sink as CONNECT: %q", text)
+	}
+	again, err := Replay(Options{Repo: work, Command: command, Args: args})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if again.Passed != again.Cases {
+		t.Fatalf("HTTPS effects replay = %+v", again)
+	}
+}
+
+func TestHTTPRecordSMTPEffectFailsOnlyTheMailingRequestOnReplay(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the HTTP record helper test is Unix-only")
+	}
+	repo := t.TempDir()
+	t.Chdir(repo)
+	t.Setenv("APP_EFFECTS_HELPER", "http-server")
+	t.Setenv("APP_EFFECTS_MAILS", "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := writeHTTPRecordInputs(t,
+		`{"method":"GET","path":"/health"}`,
+		`{"method":"POST","path":"/signup","headers":{"Content-Type":"application/json"},"body":"{\"user\": \"carol\"}"}`,
+	)
+	ready := "GET /health"
+	readySecs := uint64(10)
+	config := testEffectsFromArgs(t, []string{"smtp"}, nil, nil, nil)
+	out, err := Record(Options{
+		Repo: repo, Command: exe, Args: []string{"-test.run=^TestEffectsProcessHelper$", "--"},
+		Inputs: inputs, Timeout: 15 * time.Second, Effects: config,
+		HTTP: &HTTPRecordFlags{HTTP: true, Ready: &ready, ReadySecs: &readySecs, NoTraps: true},
+	})
+	if err != nil {
+		t.Fatalf("Record HTTP: %v", err)
+	}
+	if out.Cases != 2 {
+		t.Fatalf("HTTP cases = %d, want 2; notes=%v", out.Cases, out.Notes)
+	}
+	health, err := os.ReadFile(filepath.Join(out.Dir, "capture-0000000001.effects"))
+	if err != nil || len(health) != 0 {
+		t.Fatalf("health effects = %q, %v; want empty", health, err)
+	}
+	mail, err := os.ReadFile(filepath.Join(out.Dir, "capture-0000000002.effects"))
+	if err != nil || !strings.HasPrefix(string(mail), "smtp from <app@example.test> to <carol@example.test>\n") {
+		t.Fatalf("signup effects = %q, %v", mail, err)
+	}
+
+	same, err := ReplayHTTP(repo, HTTPReplayOptions{Timeout: 10 * time.Second, ReadyTimeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("ReplayHTTP: %v", err)
+	}
+	if same.Passed != same.Cases || len(same.Failed) != 0 {
+		t.Fatalf("one-mail HTTP replay = %+v", same)
+	}
+	// The response body and status stay the same; only the request that mails differs.
+	t.Setenv("APP_EFFECTS_MAILS", "2")
+	twice, err := ReplayHTTP(repo, HTTPReplayOptions{Timeout: 10 * time.Second, ReadyTimeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("second-mail ReplayHTTP: %v", err)
+	}
+	if twice.Passed != 1 || twice.Cases != 2 || len(twice.Failed) != 1 {
+		t.Fatalf("two-mail HTTP replay = %+v", twice)
+	}
+	if !strings.Contains(twice.Failed[0], "capture-0000000002") || !strings.Contains(twice.Failed[0], "effects") {
+		t.Fatalf("failure = %q, want the signup case's effects", twice.Failed[0])
+	}
+}
+
+func TestRecordRefusesFailedDatabaseDumpWhileRecording(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("database effect commands use sh")
+	}
+	work := t.TempDir()
+	t.Chdir(work)
+	t.Setenv("APP_EFFECTS_HELPER", "noop")
+	command, args := effectsHelperCommand()
+	dump := "exit 3"
+	config := testEffectsFromArgs(t, nil, nil, nil, &dump)
+	_, err := Record(Options{Repo: work, Command: command, Args: args, Effects: config})
+	if err == nil || !strings.Contains(err.Error(), "--db-dump failed while recording") {
+		t.Fatalf("Record error = %v, want the failed dump refused", err)
+	}
+	if _, statErr := os.Stat(ConfigPath(work)); !os.IsNotExist(statErr) {
+		t.Fatalf("refused recording wrote a config: %v", statErr)
+	}
+}
+
+func TestReplayEffectsDatabaseDumpFailureIsReported(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("database effect commands use sh")
+	}
+	work := t.TempDir()
+	t.Chdir(work)
+	t.Setenv("APP_EFFECTS_HELPER", "noop")
+	command, args := effectsHelperCommand()
+	dump := "printf 'ok\n'"
+	config := testEffectsFromArgs(t, nil, nil, nil, &dump)
+	res, err := Record(Options{Repo: work, Command: command, Args: args, Effects: config})
+	if err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	same, err := Replay(Options{Repo: work, Command: command, Args: args})
+	if err != nil || same.Passed != same.Cases {
+		t.Fatalf("healthy dump replay = %+v, %v", same, err)
+	}
+
+	// An older or hand-edited recording can hold a failed dump whose text matches the failing
+	// command. Matching text is not a comparison of the database state.
+	cfg, err := LoadConfig(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := "exit 3"
+	if err := cfg.SetEffectSettings(&effects.EffectsConfig{DBDump: &bad}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := configBytes(*cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ConfigPath(work), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(effectFilePath(res.Dir, "no arguments"),
+		[]byte("db\n(db dump failed: exit status: 3)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := Replay(Options{Repo: work, Command: command, Args: args})
+	if err != nil {
+		t.Fatalf("failing dump Replay: %v", err)
+	}
+	if failed.Passed != 0 || len(failed.Failed) != failed.Cases {
+		t.Fatalf("failed dump replay = %+v", failed)
+	}
+	for _, failure := range failed.Failed {
+		if !strings.Contains(failure, "db dump failed: exit status: 3") ||
+			!strings.Contains(failure, "the database state was not compared") {
+			t.Fatalf("failure = %q, want the database state not compared", failure)
+		}
+	}
+	report, err := os.ReadFile(filepath.Join(failed.Dir, ReportFile))
+	if err != nil || !strings.Contains(string(report), "the database state was not compared") {
+		t.Fatalf("report = %q, %v", report, err)
+	}
+	asJSON, err := json.Marshal(failed)
+	if err != nil || !strings.Contains(string(asJSON), "the database state was not compared") {
+		t.Fatalf("JSON outcome = %s, %v", asJSON, err)
 	}
 }
 

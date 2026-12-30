@@ -1203,6 +1203,10 @@ func tsFunctions(path, source string, declarations bool) []ExportedFn {
 		if out[i].Blocker == "" && !jsIdentifierName(out[i].Name) {
 			out[i].Blocker = "its export name is not a JavaScript identifier"
 		}
+		// This last pass mirrors upstream's js_only_reason, which lets every signature and
+		// source blocker win and then keeps an export that returns nothing unless a changed
+		// argument or standard output lets the recorder observe what it did.
+		out[i].Blocker = tsUnobservedBlocker(out[i].Blocker, out[i].Returns, out[i].Mutates, out[i].Prints)
 	}
 	return out
 }

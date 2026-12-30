@@ -101,6 +101,35 @@ export function osShadow(os) { return os.tmpdir() }
 	}
 }
 
+// Upstream keeps an export that returns nothing and has no observed effect, because a port
+// that does nothing would match a recording that compares only return values. Printing to
+// standard output and changing an argument are observed, so those void functions still bridge.
+func TestVoidExportsWithoutObservedEffectsAreKept(t *testing.T) {
+	found := ExportedFunctions("m.ts", `export function sortInPlace(xs: number[]): void { xs.sort((a, b) => a - b) }
+export function fill(o: { n: number }) { o.n = 99 }
+export function shout(s: string): string { console.log(s); return s.toUpperCase() }
+export function grow(xs: number[]): number { xs.push(1); return xs.length }
+export function warn(s: string): string { console.error(s); return s }
+export function quiet(s: string): void { void s }
+export function say(s: string): void { console.log(s) }
+export function quietAsync(): Promise<void> {}
+export function total(xs: number[]): number { let t = 0; for (const x of xs) t += x; return t }
+`)
+	for _, name := range []string{"sortInPlace", "fill", "shout", "grow", "say", "total"} {
+		if fn := fnNamed(t, found, name); fn.Blocker != "" {
+			t.Fatalf("%s should bridge, blocker=%q mutates=%v prints=%v", name, fn.Blocker, fn.Mutates, fn.Prints)
+		}
+	}
+	if warn := fnNamed(t, found, "warn"); !strings.HasPrefix(warn.Blocker, "prints (`console.error`)") {
+		t.Fatalf("warn=%+v", warn)
+	}
+	for _, name := range []string{"quiet", "quietAsync"} {
+		if fn := fnNamed(t, found, name); !strings.HasPrefix(fn.Blocker, "returns nothing:") {
+			t.Fatalf("%s should stay for returning nothing: %+v", name, fn)
+		}
+	}
+}
+
 func TestParameterFunctionCallsBlockUnguardedExport(t *testing.T) {
 	found := ExportedFunctions("a.ts", `export function direct(plugin) { return plugin(1) }
 export function handed(fn) { return [1].map(fn) }

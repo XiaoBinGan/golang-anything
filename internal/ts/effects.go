@@ -481,6 +481,36 @@ func tsConstructorReason(params []string, code string) string {
 	return tsCheckEffects(params, code, false, true)
 }
 
+// tsReturnsNothingReason is upstream's shared reason for an export whose return value cannot
+// show whether the port did anything: a function that returns nothing is matched by a port that
+// does nothing. A recorder that sees the arguments after the call and standard output still
+// observes printing and mutation, so those exports are bridged.
+const tsReturnsNothingReason = "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+
+// tsReturnsNothing reports whether a return type names no value. The Promise wrapper of an
+// async function is unwrapped, as upstream's shared returns_nothing rule does.
+func tsReturnsNothing(returns string) bool {
+	inner := strings.TrimSpace(returns)
+	if strings.HasPrefix(inner, "Promise<") && strings.HasSuffix(inner, ">") {
+		inner = strings.TrimSpace(inner[len("Promise<") : len(inner)-1])
+	}
+	switch inner {
+	case "void", "undefined", "null", "never":
+		return true
+	}
+	return false
+}
+
+// tsUnobservedBlocker keeps a function that returns nothing unless the recorder observes what
+// it did through a changed argument or standard output, matching upstream's js_only_reason for
+// an export without a signature reason.
+func tsUnobservedBlocker(blocker, returns string, mutates []string, prints bool) string {
+	if blocker != "" || len(mutates) > 0 || prints || !tsReturnsNothing(returns) {
+		return blocker
+	}
+	return tsReturnsNothingReason
+}
+
 // tsCalledParam reports an untyped parameter the body calls (or hands to a callback-taking
 // method), since a function value cannot cross the bridge as data.
 func tsCalledParam(untyped []string, code string) string {

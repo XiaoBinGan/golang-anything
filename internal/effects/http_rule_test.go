@@ -34,6 +34,11 @@ func TestParseHTTPRuleForms(t *testing.T) {
 	if err != nil || rule.Body != `{"token":"abc"}` || *rule.ContentType != "application/json" {
 		t.Fatalf("inline JSON rule: %#v, %v", rule, err)
 	}
+	// Rust's u16 parse accepts a leading plus sign, so the command line does too.
+	plus, err := ParseHTTPResponseRule("GET /plus=+200 ok", dir)
+	if err != nil || plus.Status != 200 || plus.Body != "ok" {
+		t.Fatalf("plus status rule: %#v, %v", plus, err)
+	}
 	for _, spec := range []string{
 		"no-equals", "POST relative=200", "POST /x=103", "POST /x=999",
 		"POST /x=200 @fixtures/missing.json", "BAD METHOD /x=200", "POST /x=200 @",
@@ -101,6 +106,8 @@ func TestHTTPRuleFileContentTypesAndBase64(t *testing.T) {
 	files := map[string][]byte{
 		"DATA.JSON": []byte("ok"), "PAGE.HTM": []byte("{}"),
 		"FEED.XML": {0xff, 0xfe, '<'}, "BLOB.BIN": {0xff},
+		// A name that starts with a dot and has no other dot has no extension in Rust.
+		".JSON": []byte("ok"), ".RAW": {0xff, 0xfe},
 	}
 	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
@@ -112,6 +119,8 @@ func TestHTTPRuleFileContentTypesAndBase64(t *testing.T) {
 		"GET /a=200 @PAGE.HTM":  "text/html; charset=utf-8",
 		"GET /a=200 @FEED.XML":  "application/xml",
 		"GET /a=200 @BLOB.BIN":  "application/octet-stream",
+		"GET /a=200 @.JSON":     "text/plain; charset=utf-8",
+		"GET /a=200 @.RAW":      "application/octet-stream",
 	} {
 		rule, err := ParseHTTPResponseRule(spec, dir)
 		if err != nil || *rule.ContentType != want {
