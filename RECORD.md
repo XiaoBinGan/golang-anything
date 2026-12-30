@@ -507,7 +507,32 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（880 条）
+## 四、让检查本身可信（892 条）
+
+- **docs: record subagent closure entries**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: close app parity gaps**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: align effects parity**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: keep legacy metadata for manifest-less recordings**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **docs: refresh QA parity matrix**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: close HTTP front-door parity gaps**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **fix: retry remaining recorders after per-case timeouts**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **chore: finish repository root cleanup**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **docs: refresh benchmarks after performance work**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: cover new behavior with negative controls**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: update gate expectations for 317-case recording**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **test: keep negative grep literal in source**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
 
 - **fix: cover front-door fallback door**
   - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
