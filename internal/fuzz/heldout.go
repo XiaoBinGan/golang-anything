@@ -878,7 +878,7 @@ func PlanHeldOut(crateDir string, perFunction int, seed int64) (HeldOutPlan, err
 		}
 		seen[id] = true
 		plan.Calls = append(plan.Calls, c)
-		plan.Kinds[diff.CallKey(c.Fn, c.Args)] = kind
+		plan.Kinds[diff.CallKey(c.Fn, c.Args, c.Kwargs)] = kind
 	}
 	for _, c := range generateBuiltInCalls(m, perFunction, seed) {
 		add(c, HeldOutFresh)
@@ -887,7 +887,7 @@ func PlanHeldOut(crateDir string, perFunction int, seed int64) (HeldOutPlan, err
 	// must be appended directly rather than passed back through add's seen check.
 	for _, c := range perturbedRecordedByTypes(recorded, m, perFunction, uint64(seed), seen) {
 		plan.Calls = append(plan.Calls, c)
-		plan.Kinds[diff.CallKey(c.Fn, c.Args)] = HeldOutPerturbed
+		plan.Kinds[diff.CallKey(c.Fn, c.Args, c.Kwargs)] = HeldOutPerturbed
 	}
 	return plan, nil
 }

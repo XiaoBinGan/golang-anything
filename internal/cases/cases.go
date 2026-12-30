@@ -30,6 +30,9 @@ type Case struct {
 	// Skip marks a call neither side should be compared on: the original could not answer it within the
 	// recording's limits (its answer was gigabytes, or the run ran out of time).
 	Skip string `json:"skip,omitempty"`
+	// From says where a kept call came from, in the same object the recorder writes. It is metadata
+	// for the recording, never part of a call's identity.
+	From json.RawMessage `json:"from,omitempty"`
 
 	// rawLine is the JSON object this case was read from. It keeps the spelling of numbers and the
 	// order of object members, which a decoded map loses and known-diffs.jsonl compares exactly.

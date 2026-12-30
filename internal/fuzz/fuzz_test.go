@@ -397,3 +397,89 @@ func copyTree(src, dst string) error {
 		return os.WriteFile(target, raw, info.Mode().Perm())
 	})
 }
+
+// The recording already holding every generated call is an exhausted run, not a failure: the
+// first run keeps the fresh case with its source, and the same generator then reports zero cases.
+func TestRunReportsNoFreshCasesAfterKeepingEveryGeneratedCall(t *testing.T) {
+	for _, tool := range []string{"node", "sh", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is needed for the sample fixture: %v", tool, err)
+		}
+	}
+	root := copySampleFixture(t)
+	crate := filepath.Join(root, "testdata", "sample", "port-rs")
+	generator := []string{"sh", "-c", `printf '%s\n' '{"fn":"count","args":["__fuzz_parity_fresh__"]}'`}
+	first, err := Run(Options{
+		CrateDir: crate, Count: 1, CountSet: true, Seed: 7, Keep: true, KeepAll: true,
+		Generator: generator, GeneratorCommand: "sh -c count",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Cases != 1 || first.Matched != 1 || first.Kept != 1 || first.Failed != 0 {
+		t.Fatalf("first run = %+v, want one fresh matching kept case", first)
+	}
+	raw, err := os.ReadFile(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var last map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	from, ok := last["from"].(map[string]any)
+	if !ok || from["source"] != "fuzz" || from["seed"] != float64(7) || from["round"] != float64(1) {
+		t.Fatalf("kept case from = %v, want fuzz seed 7 round 1", last["from"])
+	}
+
+	second, err := Run(Options{
+		CrateDir: crate, Count: 1, CountSet: true, Seed: 7,
+		Generator: generator, GeneratorCommand: "sh -c count",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Calls != 0 || second.Cases != 0 || second.Passed != 0 || second.Failed != 0 || len(second.Mismatch) != 0 {
+		t.Fatalf("exhausted run = %+v, want no fresh calls and no failure", second)
+	}
+}
+
+func TestRunRejectsExplicitZeroCases(t *testing.T) {
+	root := copySampleFixture(t)
+	_, err := Run(Options{CrateDir: filepath.Join(root, "testdata", "sample", "port-rs"), Count: 0, CountSet: true, Seed: 1})
+	if err == nil || !strings.Contains(err.Error(), "--cases` must be at least 1") {
+		t.Fatalf("Run with --cases 0 = %v, want at least one", err)
+	}
+}
+
+func TestRunRefusesAnUnsupportedUnitInsteadOfTryingNode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "unit.go"), []byte("package unit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"),
+		[]byte(`{"unit":"src/unit.go","exports":[{"name":"add","params":["int","int"]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Run(Options{CrateDir: dir, Count: 1, CountSet: true, Seed: 1})
+	if err == nil || !strings.Contains(err.Error(), "no runner for .go") {
+		t.Fatalf("unsupported unit error = %v, want a named runner refusal", err)
+	}
+}
+
+func TestFreshCallsKeepsKeywordOnlyVariantsWithTheSamePositionalArgs(t *testing.T) {
+	seen := map[string]bool{}
+	a := cases.Case{Fn: "pick", Args: []any{true}, Kwargs: map[string]any{"a": 1.0, "b": 2.0}}
+	b := cases.Case{Fn: "pick", Args: []any{true}, Kwargs: map[string]any{"a": 3.0, "b": 4.0}}
+	got := freshCalls([]cases.Case{a, b}, seen)
+	if len(got) != 2 {
+		t.Fatalf("freshCalls merged kwargs cases: %+v", got)
+	}
+	if again := freshCalls([]cases.Case{a}, seen); len(again) != 0 {
+		t.Fatalf("the same kwargs case was fresh again: %+v", again)
+	}
+}

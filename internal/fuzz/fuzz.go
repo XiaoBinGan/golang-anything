@@ -54,6 +54,9 @@ type Options struct {
 	// It runs with GOLANG_ANYTHING_SEED/GOLANG_ANYTHING_CASES (and the upstream RUST_ANYTHING_
 	// names) set to this run's seed and per-export count, so it can replay a run exactly.
 	Generator []string
+	// GeneratorCommand is the command line the user typed. Generator already holds its split
+	// words; this keeps the original spelling (quotes included) for messages and replay hints.
+	GeneratorCommand string
 	// Journal replays the calls a shadow module journaled instead of generating inputs. Each call
 	// runs twice through the original and is compared only when both answers agree. It cannot be
 	// combined with Generator, Seed or TimeBudget.
@@ -78,6 +81,13 @@ type Result struct {
 	Matched  int             `json:"matched"`
 	Mismatch []diff.Mismatch `json:"mismatches"`
 	Kept     int             `json:"kept"`
+	// Cases, Passed and Failed are the upstream JSON spellings of the same accounting: Cases
+	// excludes calls the original skipped, and Failed is Cases-Passed. Calls and Matched stay for
+	// the Go callers that already read them.
+	Cases     int    `json:"cases"`
+	Passed    int    `json:"passed"`
+	Failed    int    `json:"failed"`
+	Recording string `json:"recording,omitempty"`
 	// Skipped counts the calls the original declined (too large, or out of time). A run that skipped
 	// half of its calls is not a clean run, and the summary says so.
 	Skipped int `json:"skipped,omitempty"`
@@ -267,7 +277,7 @@ func (h originalHarness) answer(outPath string, pinned *pin.Pin) ([]byte, error)
 func queuedAnswers(observations []cases.Case) map[string][]cases.Case {
 	out := make(map[string][]cases.Case, len(observations))
 	for _, c := range observations {
-		key := diff.CallKey(c.Fn, c.Args)
+		key := diff.CallKey(c.Fn, c.Args, c.Kwargs)
 		out[key] = append(out[key], c)
 	}
 	return out
@@ -294,7 +304,7 @@ func stableAnswers(calls, first, second []cases.Case, tolerance float64) (want [
 	secondByCall := queuedAnswers(second)
 	want = make([]cases.Case, 0, len(calls))
 	for _, call := range calls {
-		key := diff.CallKey(call.Fn, call.Args)
+		key := diff.CallKey(call.Fn, call.Args, call.Kwargs)
 		one := firstByCall[key]
 		if len(one) == 0 {
 			dropped++
@@ -323,23 +333,13 @@ type rustExport struct {
 	Receiver string   `json:"receiver"`
 }
 
-// errEmptyRound means a later round had no call the recording or an earlier round did not
-// already hold. With a time budget that ends the run cleanly; without one, runRound reports
-// the more specific "no fresh calls" error instead.
-// errorString keeps errEmptyRound a static value, so the fuzz package needs no init task.
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
-
-var errEmptyRound error = errorString("fuzz: no fresh calls this round")
-
 // roundOptions is the per-round half of a run: the public options plus the call identities
-// already seen and whether an empty round may end the loop instead of failing it.
+// already seen and the round's 1-based number.
 type roundOptions struct {
 	Options
-	seen       map[string]bool
-	dedupe     bool
-	allowEmpty bool
+	seen map[string]bool
+	// Round is this round's 1-based number, written into kept cases as their source.
+	Round int
 }
 
 // Run generates calls, answers them on both sides, and compares. With TimeBudget it starts
@@ -389,6 +389,12 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 	if len(opts.Calls) > 0 && (opts.Journal != "" || len(opts.Generator) > 0 || opts.TimeBudget > 0) {
 		return Result{}, fmt.Errorf("prepared held-out calls take no `--journal`, `--generator` or `--time`")
 	}
+	if opts.Count < 0 {
+		return Result{}, fmt.Errorf("fuzz: --cases must be 0 or more")
+	}
+	if opts.CountSet && opts.Count == 0 {
+		return Result{}, fmt.Errorf("fuzz: `--cases` must be at least 1")
+	}
 	if !opts.CountSet && opts.Count <= 0 {
 		opts.Count = 50
 	}
@@ -398,7 +404,7 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 		return Result{}, err
 	}
 	for _, c := range recorded {
-		seen[diff.CallKey(c.Fn, c.Args)] = true
+		seen[diff.CallKey(c.Fn, c.Args, c.Kwargs)] = true
 	}
 	if opts.Journal != "" {
 		// A journal is its own fixed input list: no seed, time budget or extra round.
@@ -406,6 +412,7 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+		res.settle(dir)
 		return res, nil
 	}
 	if opts.Seed == 0 {
@@ -421,18 +428,20 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 	out := Result{Seed: opts.Seed}
 	rounds, err := runRounds(opts.TimeBudget, time.Now, func(round int) (bool, error) {
 		roundOpts := roundOptions{
-			Options:    opts,
-			seen:       seen,
-			dedupe:     opts.TimeBudget > 0, // a single plain run keeps the built-in generator's requested count
-			allowEmpty: opts.TimeBudget > 0 && round > 0,
+			Options: opts,
+			seen:    seen,
+			Round:   round + 1,
 		}
 		roundOpts.Seed = opts.Seed + int64(round) // later rounds count up from the first seed
 		res, err := runRound(roundOpts)
-		if err == errEmptyRound {
-			return true, nil
-		}
 		if err != nil {
 			return false, err
+		}
+		if res.Calls == 0 && res.Journal == nil && res.Nondeterministic == 0 && res.Dropped == 0 {
+			// Nothing fresh this round ends the run; with a time budget the next seed has no more
+			// inputs to add once the generator is exhausted. Gate's prepared calls are never empty.
+			out.Untouched = append(out.Untouched, res.Untouched...)
+			return true, nil
 		}
 		out.Calls += res.Calls
 		out.Matched += res.Matched
@@ -473,7 +482,23 @@ func runHoldingLock(opts Options, dir string) (Result, error) {
 		return Result{}, err
 	}
 	out.Rounds = rounds
+	out.settle(dir)
 	return out, nil
+}
+
+// settle fills the upstream-readable result totals and the recording path. Cases excludes calls
+// the original declined, exactly as Failed = Cases-Passed.
+func (res *Result) settle(dir string) {
+	res.Cases = res.Calls - res.Skipped
+	if res.Cases < 0 {
+		res.Cases = 0
+	}
+	res.Passed = res.Matched
+	if res.Passed > res.Cases {
+		res.Passed = res.Cases
+	}
+	res.Failed = res.Cases - res.Passed
+	res.Recording = filepath.Join(dir, "cases.jsonl")
 }
 
 // runRounds runs round 0, then, with a time budget, round 1 and upward until the budget has
@@ -535,19 +560,21 @@ func runRound(opts roundOptions) (result Result, err error) {
 		}
 		journal = &counts
 	} else if len(opts.Generator) > 0 {
-		calls, err = runGenerator(opts.Generator, seed, count)
+		exports := make(map[string]bool, len(m.Exports))
+		for _, e := range m.Exports {
+			exports[e.Name] = true
+		}
+		calls, err = runGeneratorFor(opts.Generator, opts.GeneratorCommand, seed, count, exports)
 		if err != nil {
 			return Result{}, err
 		}
 	} else {
 		calls = generateBuiltInCalls(m, count, seed)
 	}
-	// A generator may print calls the recording already holds: they are not fresh, and asking
-	// both sides about them again proves nothing new. The built-in single-round path keeps its
-	// requested count, as it always has; with a time budget both generators share the recording
-	// and earlier rounds so a small domain runs out instead of repeating forever.
+	// Inputs the recording already holds are not fresh: neither generator nor the built-in one
+	// asks either side about them again, and earlier rounds share the same seen set.
 	rawCalls := len(calls)
-	if journal == nil && opts.seen != nil && (len(opts.Generator) > 0 || opts.dedupe) {
+	if journal == nil && opts.seen != nil && len(opts.Calls) == 0 {
 		calls = freshCalls(calls, opts.seen)
 	}
 	if len(calls) == 0 {
@@ -560,16 +587,12 @@ func runRound(opts roundOptions) (result Result, err error) {
 			}
 			return out, nil
 		}
-		if opts.allowEmpty {
-			return Result{}, errEmptyRound
-		}
-		if len(opts.Generator) > 0 {
-			return Result{}, fmt.Errorf("fuzz --generator produced no calls the recording does not already hold (seed %d)", seed)
-		}
-		if rawCalls == 0 {
+		if rawCalls == 0 && len(opts.Generator) == 0 {
 			return Result{}, fmt.Errorf("every export is blocked: there is nothing to fuzz")
 		}
-		return Result{}, fmt.Errorf("fuzz produced no fresh calls (seed %d)", seed)
+		// Every generated call was already in the recording. This is an exhausted run, not a
+		// pass and not an error: the caller reports that there was nothing fresh to try.
+		return Result{Seed: seed}, nil
 	}
 	root, err := planRoot(dir, m.Unit)
 	if err != nil {
@@ -1019,6 +1042,9 @@ func runRound(opts roundOptions) (result Result, err error) {
 			writesFile: true,
 		}
 	default:
+		if !isJavaScriptUnit(m.Unit) {
+			return Result{}, fmt.Errorf("fuzz has no runner for %s: supported units are TypeScript/JavaScript, Python, Ruby, Java, C, C++, C#, PHP, PowerShell, Swift, Kotlin, Rust, Bash, Elixir, Scala and Lua", filepath.Ext(m.Unit))
+		}
 		script := filepath.Join(work, "fuzz-original.mjs")
 		if err := os.WriteFile(script, []byte(originalJSScript()), 0o644); err != nil {
 			return Result{}, err
@@ -1120,7 +1146,7 @@ func runRound(opts roundOptions) (result Result, err error) {
 	}
 	byCall := map[string]cases.Case{}
 	for _, a := range portAnswers {
-		byCall[diff.CallKey(a.Fn, a.Args)] = a
+		byCall[diff.CallKey(a.Fn, a.Args, a.Kwargs)] = a
 	}
 
 	shown := opts.Shown
@@ -1134,12 +1160,12 @@ func runRound(opts roundOptions) (result Result, err error) {
 			if w.Skip != "" {
 				continue
 			}
-			out.HeldOut.addTotal(opts.CaseKinds[diff.CallKey(w.Fn, w.Args)])
+			out.HeldOut.addTotal(opts.CaseKinds[diff.CallKey(w.Fn, w.Args, w.Kwargs)])
 		}
 	}
 	var keepList []cases.Case
 	for _, w := range want {
-		key := diff.CallKey(w.Fn, w.Args)
+		key := diff.CallKey(w.Fn, w.Args, w.Kwargs)
 		if w.Skip != "" {
 			// The original declined this call, so neither side is asked: comparing an answer against a
 			// skip reported a mismatch for every enormous input.
@@ -1188,11 +1214,22 @@ func runRound(opts roundOptions) (result Result, err error) {
 		}
 		seen := map[string]bool{}
 		for _, c := range list {
-			seen[diff.CallKey(c.Fn, c.Args)] = true
+			seen[diff.CallKey(c.Fn, c.Args, c.Kwargs)] = true
 		}
 		for _, c := range keepList {
-			if seen[diff.CallKey(c.Fn, c.Args)] {
+			if seen[diff.CallKey(c.Fn, c.Args, c.Kwargs)] {
 				continue
+			}
+			if len(c.From) == 0 {
+				round := opts.Round
+				if round == 0 {
+					round = 1
+				}
+				from, err := json.Marshal(map[string]any{"source": "fuzz", "seed": seed, "round": round})
+				if err != nil {
+					return Result{}, err
+				}
+				c.From = from
 			}
 			list = append(list, c)
 			out.Kept++
@@ -1293,6 +1330,16 @@ func readManifest(dir string) (manifest, error) {
 
 // newSource is the seeded generator, named so a test can replay a run exactly.
 func newSource(seed int64) *rand.Rand { return rand.New(rand.NewSource(seed)) }
+
+// isJavaScriptUnit reports the extensions the node runner can execute. A unit with some other
+// extension used to fall into the same branch and fail later inside node with a module error.
+func isJavaScriptUnit(unit string) bool {
+	switch strings.ToLower(filepath.Ext(unit)) {
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts":
+		return true
+	}
+	return false
+}
 
 // dialectType narrows a declared type to one of the generator's families.
 func dialectType(t string) string {
@@ -1518,8 +1565,19 @@ const (
 // (the same lossless read as writing to a file); stderr is kept for the error, which otherwise
 // leaves only an exit status and hides why the command refused the seed.
 func runGenerator(argv []string, seed int64, count int) ([]cases.Case, error) {
+	return runGeneratorFor(argv, "", seed, count, nil)
+}
+
+// runGeneratorFor is runGenerator with the original command line (for messages) and the export
+// names this unit accepts. A generated call of an unknown function or without an args array is
+// an input error before either side is asked, exactly as upstream's input parser treats it.
+func runGeneratorFor(argv []string, command string, seed int64, count int, exports map[string]bool) ([]cases.Case, error) {
 	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
 		return nil, fmt.Errorf("fuzz --generator is empty: give the command that prints the inputs")
+	}
+	label := command
+	if strings.TrimSpace(label) == "" {
+		label = strings.Join(argv, " ")
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = generatorEnv(os.Environ(), seed, count)
@@ -1531,11 +1589,21 @@ func runGenerator(argv []string, seed int64, count int) ([]cases.Case, error) {
 		if text := strings.TrimSpace(stderr.String()); text != "" {
 			said = ": " + text
 		}
-		return nil, fmt.Errorf("fuzz --generator %q failed with seed %d: %w%s", strings.Join(argv, " "), seed, err, said)
+		return nil, fmt.Errorf("the generator `%s` failed with seed %d: %w%s", label, seed, err, said)
 	}
-	calls, err := parseGenerator(out)
+	entries, err := parseGeneratorEntries(out)
 	if err != nil {
 		return nil, fmt.Errorf("%w (seed %d)", err, seed)
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("the generator `%s` printed no inputs with seed %d", label, seed)
+	}
+	calls := make([]cases.Case, 0, len(entries))
+	for _, entry := range entries {
+		if exports != nil && !exports[entry.caseValue.Fn] {
+			return nil, fmt.Errorf("fuzz --generator line %d: %q is not an export of this unit (seed %d)", entry.line, entry.caseValue.Fn, seed)
+		}
+		calls = append(calls, entry.caseValue)
 	}
 	return calls, nil
 }
@@ -1568,7 +1636,7 @@ func generatorEnv(base []string, seed int64, count int) []string {
 func dropRecorded(calls, recorded []cases.Case) []cases.Case {
 	seen := make(map[string]bool, len(recorded)+len(calls))
 	for _, c := range recorded {
-		seen[diff.CallKey(c.Fn, c.Args)] = true
+		seen[diff.CallKey(c.Fn, c.Args, c.Kwargs)] = true
 	}
 	return freshCalls(calls, seen)
 }
@@ -1578,7 +1646,7 @@ func dropRecorded(calls, recorded []cases.Case) []cases.Case {
 func freshCalls(calls []cases.Case, seen map[string]bool) []cases.Case {
 	out := make([]cases.Case, 0, len(calls))
 	for _, c := range calls {
-		key := diff.CallKey(c.Fn, c.Args)
+		key := diff.CallKey(c.Fn, c.Args, c.Kwargs)
 		if seen[key] {
 			continue
 		}
@@ -1598,25 +1666,63 @@ func contains(list []string, name string) bool {
 	return false
 }
 
-// parseGenerator reads JSONL calls from an external generator's stdout.
-func parseGenerator(raw []byte) ([]cases.Case, error) {
-	var out []cases.Case
-	for i, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+type generatorEntry struct {
+	line      int
+	caseValue cases.Case
+}
+
+// parseGeneratorEntries reads JSONL calls from an external generator's stdout and keeps each
+// one's source line. args is required and must be an array: a call without it used to reach the
+// runners with nil arguments and be reported as a mismatch instead of a bad generator line.
+func parseGeneratorEntries(raw []byte) ([]generatorEntry, error) {
+	text := strings.TrimPrefix(string(raw), "\uFEFF")
+	var out []generatorEntry
+	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(line), &fields); err != nil {
+			return nil, fmt.Errorf("fuzz --generator line %d: not a JSON object: %w", i+1, err)
+		}
+		fnRaw, ok := fields["fn"]
+		if !ok || string(bytes.TrimSpace(fnRaw)) == "null" {
+			return nil, fmt.Errorf("fuzz --generator line %d: missing fn", i+1)
+		}
+		var fn string
+		if err := json.Unmarshal(fnRaw, &fn); err != nil || fn == "" {
+			return nil, fmt.Errorf("fuzz --generator line %d: missing fn", i+1)
+		}
+		argsRaw, ok := fields["args"]
+		if !ok {
+			return nil, fmt.Errorf("fuzz --generator line %d: missing \"args\"", i+1)
+		}
+		trimmed := bytes.TrimSpace(argsRaw)
+		if len(trimmed) == 0 || trimmed[0] != '[' {
+			return nil, fmt.Errorf("fuzz --generator line %d: \"args\" must be an array of arguments", i+1)
 		}
 		var c cases.Case
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, fmt.Errorf("fuzz --generator line %d: %w", i+1, err)
 		}
-		if c.Fn == "" {
-			return nil, fmt.Errorf("fuzz --generator line %d: missing fn", i+1)
-		}
-		out = append(out, c)
+		out = append(out, generatorEntry{line: i + 1, caseValue: c})
 	}
-	if len(out) == 0 {
+	return out, nil
+}
+
+// parseGenerator reads JSONL calls from an external generator's stdout.
+func parseGenerator(raw []byte) ([]cases.Case, error) {
+	entries, err := parseGeneratorEntries(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
 		return nil, fmt.Errorf("fuzz --generator produced no calls")
+	}
+	out := make([]cases.Case, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, entry.caseValue)
 	}
 	return out, nil
 }

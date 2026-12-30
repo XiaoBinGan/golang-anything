@@ -5437,7 +5437,7 @@ func runFuzz(args []string) error {
 	cases := fs.Int("cases", 200, "fresh cases per function (and scenarios per class) in each round")
 	seed := fs.Int64("seed", 0, "seed to replay a run; random when left out")
 	var budget time.Duration
-	fs.Var(durationValue{&budget}, "time", "keep starting rounds until this much time has passed (seconds; 0 runs one round)")
+	fs.Var(fuzzTimeValue{&budget}, "time", "keep starting rounds until this much time has passed (seconds; 0 runs one round)")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	var keep optionalKeep
 	fs.Var(&keep, "keep", "append mismatching cases to cases.jsonl (--keep) or every fresh case (--keep=all)")
@@ -5461,6 +5461,9 @@ func runFuzz(args []string) error {
 	if *count < 0 || *cases < 0 {
 		return usageErrorf("fuzz: --cases must be 0 or more")
 	}
+	if *count == 0 && (visited["cases"] || visited["count"]) {
+		return usageErrorf("fuzz: `--cases` must be at least 1")
+	}
 	if *exploreStates < 0 || *exploreDepth < 0 {
 		return usageErrorf("fuzz: --explore-states and --explore-depth must be 0 or more")
 	}
@@ -5474,9 +5477,13 @@ func runFuzz(args []string) error {
 	if fs.NArg() == 1 {
 		crateDir = fs.Arg(0)
 	}
+	generatorWords, err := fuzz.SplitCommandLine(*generator)
+	if err != nil {
+		return usageErrorf("fuzz: %v", err)
+	}
 	res, err := fuzz.Run(fuzz.Options{
 		CrateDir: crateDir, Count: *count, CountSet: visited["cases"] || visited["count"], Seed: *seed, TimeBudget: budget, Keep: keep.value != "", KeepAll: keep.value == "all",
-		Tolerance: *tolerance, Generator: strings.Fields(*generator), Journal: *journal,
+		Tolerance: *tolerance, Generator: generatorWords, GeneratorCommand: *generator, Journal: *journal,
 		ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs), Sandbox: *sandbox,
 		ExploreStates: *exploreStates, ExploreDepth: *exploreDepth,
 	})
@@ -5511,6 +5518,12 @@ func runFuzz(args []string) error {
 		for _, line := range fuzz.JournalLines(res) {
 			fmt.Println(line)
 		}
+	} else if compared == 0 && res.Nondeterministic == 0 && res.Dropped == 0 {
+		rounds := fmt.Sprintf("%d rounds", res.Rounds)
+		if res.Rounds == 1 {
+			rounds = "1 round"
+		}
+		fmt.Printf("No fresh cases (%s): every case it generated is already in the recording. Try a larger --cases or another --seed.\n", rounds)
 	} else if res.Rounds > 1 {
 		fmt.Printf("%d/%d fresh calls match (seed %d, %d rounds).\n", res.Matched, compared, res.Seed, res.Rounds)
 	} else {
@@ -6451,6 +6464,43 @@ func runAppClientCheck(args []string) error {
 }
 
 // runProfile runs a workload under the profiler and prints what it found.
+// fuzzTimeValue is fuzz --time's seconds flag. Its message names the range and the offending
+// value, as upstream does, while still accepting a Go duration such as 2s for older callers.
+type fuzzTimeValue struct{ p *time.Duration }
+
+func (f fuzzTimeValue) String() string {
+	if f.p == nil {
+		return ""
+	}
+	return f.p.String()
+}
+
+func (f fuzzTimeValue) Set(s string) error {
+	bad := func() error {
+		return fmt.Errorf("`--time` must be 0 or more seconds (0 runs one round), not %s (seconds of 0 or more required)", s)
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		if n < 0 {
+			return bad()
+		}
+		*f.p = time.Duration(n) * time.Second
+		return nil
+	}
+	if seconds, err := strconv.ParseFloat(s, 64); err == nil {
+		if seconds < 0 || seconds != seconds || seconds > float64(^uint64(0)>>1)/float64(time.Second) {
+			return bad()
+		}
+		*f.p = time.Duration(seconds * float64(time.Second))
+		return nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil || v < 0 {
+		return bad()
+	}
+	*f.p = v
+	return nil
+}
+
 type durationValue struct{ p *time.Duration }
 
 func (d durationValue) String() string {

@@ -67,3 +67,17 @@ func TestRaisedCountsErrorsAndPanics(t *testing.T) {
 		}
 	}
 }
+
+func TestCallKeySeparatesKeywordArguments(t *testing.T) {
+	a := CallKey("pick", []any{true}, map[string]any{"a": 1.0})
+	b := CallKey("pick", []any{true}, map[string]any{"a": 2.0})
+	if a == b {
+		t.Fatalf("keyword-only argument values share one call identity: %q", a)
+	}
+	if a != CallKey("pick", []any{true}, map[string]any{"a": 1.0}) {
+		t.Fatal("the same keyword arguments did not replay to the same identity")
+	}
+	if CallKey("f", []any{1.0}, nil) != CallKey("f", []any{1.0}) {
+		t.Fatal("an empty kwargs object changed a positional call's identity")
+	}
+}

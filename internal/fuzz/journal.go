@@ -57,8 +57,9 @@ func journalCalls(path string, exports, seen map[string]bool) ([]cases.Case, Jou
 		counts.Lines++
 		at := fmt.Sprintf("%s:%d", absolute, lineNo)
 		var entry struct {
-			Fn   string          `json:"fn"`
-			Args json.RawMessage `json:"args"`
+			Fn     string          `json:"fn"`
+			Args   json.RawMessage `json:"args"`
+			Kwargs json.RawMessage `json:"kwargs"`
 		}
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			return nil, counts, fmt.Errorf("%s: not a JSON line: %w", at, err)
@@ -78,13 +79,27 @@ func journalCalls(path string, exports, seen map[string]bool) ([]cases.Case, Jou
 			counts.NotPorted++
 			continue
 		}
-		key := diff.CallKey(entry.Fn, args)
+		var kwargs map[string]any
+		if raw := bytes.TrimSpace(entry.Kwargs); len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &kwargs); err != nil {
+				return nil, counts, fmt.Errorf("%s: \"kwargs\" must be an object: %w", at, err)
+			}
+		}
+		key := diff.CallKey(entry.Fn, args, kwargs)
 		if seen[key] {
 			counts.Repeated++
 			continue
 		}
 		seen[key] = true
-		out = append(out, cases.Case{Fn: entry.Fn, Args: args})
+		from, err := json.Marshal(map[string]any{
+			"source": "shadow",
+			"file":   absolute,
+			"line":   lineNo,
+		})
+		if err != nil {
+			return nil, counts, err
+		}
+		out = append(out, cases.Case{Fn: entry.Fn, Args: args, Kwargs: kwargs, From: from})
 		counts.New++
 	}
 	if err := scanner.Err(); err != nil {

@@ -152,7 +152,7 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 	// cases file a person edited) must not shift every comparison after it.
 	byCall := map[string]cases.Case{}
 	for _, a := range answers {
-		byCall[callKey(a.Fn, a.Args)] = a
+		byCall[callKey(a.Fn, a.Args, a.Kwargs)] = a
 	}
 	out := Outcome{
 		Cases:       len(recorded),
@@ -182,7 +182,7 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 	}
 	missing := map[string]bool{}
 	for _, want := range recorded {
-		got, ok := byCall[callKey(want.Fn, want.Args)]
+		got, ok := byCall[callKey(want.Fn, want.Args, want.Kwargs)]
 		if !ok {
 			got = cases.Case{Fn: want.Fn, Err: "the driver did not answer this case"}
 		}
@@ -281,22 +281,33 @@ func Raised(c cases.Case) bool { return c.Err != "" || c.Panic != "" }
 //
 // Exported because fuzz had its own copy and the copy drifted: the zero-argument fix landed in one and
 // not in the other, and the two then disagreed about whether a driver had answered.
-func CallKey(fn string, args []any) string { return callKey(fn, args) }
+func CallKey(fn string, args []any, kwargs ...map[string]any) string {
+	return callKey(fn, args, kwargs...)
+}
 
-// callKey identifies one call: the function and its arguments, as JSON.
-func callKey(fn string, args []any) string {
+// callKey identifies one call: the function, its positional arguments, and its keyword arguments
+// when it has any. Keyword-only parameters can share positional arguments and still be different
+// calls (Python's pick(flag, *, a, b) is one), so omitting kwargs merged them.
+func callKey(fn string, args []any, kwargs ...map[string]any) string {
 	// A call with no arguments arrives two ways: `"args":[]` from the recorder and no `args` at all from
 	// a driver that omits the empty field. Marshalling nil and []any{} gives "null" and "[]", so a
 	// function with no parameters never joined its own answer — and this fixture was the first crate to
 	// have one.
-	if len(args) == 0 {
-		return fn + "|[]"
+	base := fn + "|[]"
+	if len(args) > 0 {
+		b, err := json.Marshal(args)
+		if err != nil {
+			return fn
+		}
+		base = fn + "|" + string(b)
 	}
-	b, err := json.Marshal(args)
-	if err != nil {
-		return fn
+	if len(kwargs) > 0 && len(kwargs[0]) > 0 {
+		b, err := json.Marshal(kwargs[0])
+		if err == nil {
+			return base + "|" + string(b)
+		}
 	}
-	return fn + "|" + string(b)
+	return base
 }
 
 // RunDriver answers a cases file with the port's driver, for the commands that generate their own calls.

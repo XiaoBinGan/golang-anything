@@ -295,3 +295,36 @@ func TestRunJournalWithNoNewCallsNeedsNoRunner(t *testing.T) {
 		t.Fatalf("journal counts = %+v, want 1 recorded repeat and 1 unported call", res.Journal)
 	}
 }
+
+func TestJournalCallsCarriesKeywordArgumentsAndOrigin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shadow.jsonl")
+	body := "{\"fn\":\"pick\",\"args\":[true],\"kwargs\":{\"a\":1},\"want\":0,\"got\":1}\n" +
+		"{\"fn\":\"pick\",\"args\":[true],\"kwargs\":{}}\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls, counts, err := journalCalls(path, map[string]bool{"pick": true}, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || counts.Lines != 2 || counts.New != 2 {
+		t.Fatalf("calls=%+v counts=%+v, want two new calls", calls, counts)
+	}
+	if got := calls[0].Kwargs["a"]; got != float64(1) {
+		t.Fatalf("kwargs = %v, want a=1", calls[0].Kwargs)
+	}
+	if len(calls[1].Kwargs) != 0 {
+		t.Fatalf("empty kwargs should stay omitted, got %v", calls[1].Kwargs)
+	}
+	var from struct {
+		Source string `json:"source"`
+		File   string `json:"file"`
+		Line   int    `json:"line"`
+	}
+	if err := json.Unmarshal(calls[0].From, &from); err != nil {
+		t.Fatal(err)
+	}
+	if from.Source != "shadow" || from.File != path || from.Line != 1 {
+		t.Fatalf("from = %+v, want shadow at %s:1", from, path)
+	}
+}
