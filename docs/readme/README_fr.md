@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Langage | État | Vérifié sur |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | dépôt réel `port-rs`, `gate` 328/328 ; `enable`/`disable` identiques à l'octet |
+| TypeScript / JavaScript | **Verified** | dépôt réel `port-rs`, `gate` 317/317 ; `enable`/`disable` identiques à l'octet |
 | Python | Tested | fixture du dépôt ; `record` 19 cas |
 | Ruby | Tested | même fixture ; `promote` rouvre la classe |
 | PHP | Tested | même fixture ; le proxy passe `php -l` |

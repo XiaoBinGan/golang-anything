@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Язык | Статус | На чём проверено |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | настоящий репозиторий `port-rs`, `gate` 328/328; `enable`/`disable` байт в байт |
+| TypeScript / JavaScript | **Verified** | настоящий репозиторий `port-rs`, `gate` 317/317; `enable`/`disable` байт в байт |
 | Python | Tested | фикстура репозитория; `record` 19 случаев |
 | Ruby | Tested | та же фикстура; `promote` переоткрывает класс |
 | PHP | Tested | та же фикстура; прокси проходит `php -l` |

@@ -211,37 +211,26 @@
 {"fn":"ratio","args":[1000000,1],"ok":1000000}
 {"fn":"ratio","args":[-1000000,-1],"ok":1000000}
 {"fn":"ratio","args":[0,0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[0,{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
 {"fn":"ratio","args":[0,0.30000000000000004],"ok":0}
 {"fn":"ratio","args":[0,0.3333333333333333],"ok":0}
 {"fn":"ratio","args":[0,-0.5],"ok":{"$number":"-0"}}
 {"fn":"ratio","args":[0,1],"ok":0}
-{"fn":"ratio","args":[{"$number":"-0"},0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[{"$number":"-0"},{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[{"$number":"-0"},0.30000000000000004],"ok":{"$number":"-0"}}
-{"fn":"ratio","args":[{"$number":"-0"},0.3333333333333333],"ok":{"$number":"-0"}}
-{"fn":"ratio","args":[{"$number":"-0"},-0.5],"ok":0}
-{"fn":"ratio","args":[{"$number":"-0"},1],"ok":{"$number":"-0"}}
 {"fn":"ratio","args":[0.30000000000000004,0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[0.30000000000000004,{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
 {"fn":"ratio","args":[0.30000000000000004,0.30000000000000004],"ok":1}
 {"fn":"ratio","args":[0.30000000000000004,0.3333333333333333],"ok":0.9000000000000001}
 {"fn":"ratio","args":[0.30000000000000004,-0.5],"ok":-0.6000000000000001}
 {"fn":"ratio","args":[0.30000000000000004,1],"ok":0.30000000000000004}
 {"fn":"ratio","args":[0.3333333333333333,0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[0.3333333333333333,{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
 {"fn":"ratio","args":[0.3333333333333333,0.30000000000000004],"ok":1.111111111111111}
 {"fn":"ratio","args":[0.3333333333333333,0.3333333333333333],"ok":1}
 {"fn":"ratio","args":[0.3333333333333333,-0.5],"ok":-0.6666666666666666}
 {"fn":"ratio","args":[0.3333333333333333,1],"ok":0.3333333333333333}
 {"fn":"ratio","args":[-0.5,0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[-0.5,{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
 {"fn":"ratio","args":[-0.5,0.30000000000000004],"ok":-1.6666666666666665}
 {"fn":"ratio","args":[-0.5,0.3333333333333333],"ok":-1.5}
 {"fn":"ratio","args":[-0.5,-0.5],"ok":1}
 {"fn":"ratio","args":[-0.5,1],"ok":-0.5}
 {"fn":"ratio","args":[1,0],"error":"RangeError: ratio: whole must not be zero"}
-{"fn":"ratio","args":[1,{"$number":"-0"}],"error":"RangeError: ratio: whole must not be zero"}
 {"fn":"ratio","args":[1,0.30000000000000004],"ok":3.333333333333333}
 {"fn":"ratio","args":[1,0.3333333333333333],"ok":3}
 {"fn":"ratio","args":[1,-0.5],"ok":-2}

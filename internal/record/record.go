@@ -1488,7 +1488,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if driverRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cmd", "godriver", "main.go")); err == nil {
 		driverSHA = fingerprint.Of(driverRaw)
 	}
-	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
+	meta := map[string]any{"sha256": unitFingerprint, "throws": throws,
 		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
 	if inputSourcesKept(opts.Unit) && opts.Inputs != "" && allInputsHaveSource(opts.Inputs) {
 		meta[recording.SourcesKeptField] = true
@@ -1496,7 +1496,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if isGoUnit(opts.Unit) {
 		meta["source_files"] = sourceFiles
 	}
-	if err := writeWholeFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta)); err != nil {
+	if err := recording.SaveCrateRecording(opts.CrateDir, meta); err != nil {
 		return Summary{}, err
 	}
 	seen := map[string]bool{}

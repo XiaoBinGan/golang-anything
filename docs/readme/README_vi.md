@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Ngôn ngữ | Trạng thái | Kiểm trên |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | kho thật `port-rs`, `gate` 328/328; `enable`/`disable` giống từng byte |
+| TypeScript / JavaScript | **Verified** | kho thật `port-rs`, `gate` 317/317; `enable`/`disable` giống từng byte |
 | Python | Tested | fixture của kho; `record` 19 ca |
 | Ruby | Tested | cùng fixture; `promote` mở lại lớp |
 | PHP | Tested | cùng fixture; lớp uỷ nhiệm qua `php -l` |

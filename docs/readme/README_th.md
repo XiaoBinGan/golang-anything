@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | ภาษา | สถานะ | ตรวจบนอะไร |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | รีโปจริง `port-rs`, `gate` 328/328; `enable`/`disable` เหมือนกันทุกไบต์ |
+| TypeScript / JavaScript | **Verified** | รีโปจริง `port-rs`, `gate` 317/317; `enable`/`disable` เหมือนกันทุกไบต์ |
 | Python | Tested | fixture ของรีโป; `record` 19 เคส |
 | Ruby | Tested | fixture เดียวกัน; `promote` เปิดคลาสใหม่ |
 | PHP | Tested | fixture เดียวกัน; คลาสตัวแทนผ่าน `php -l` |

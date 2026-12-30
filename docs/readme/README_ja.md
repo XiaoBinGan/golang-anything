@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 言語 | 状態 | 検証の対象 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 実リポジトリ `port-rs`、`gate` 328/328、`enable`/`disable` バイト一致 |
+| TypeScript / JavaScript | **Verified** | 実リポジトリ `port-rs`、`gate` 317/317、`enable`/`disable` バイト一致 |
 | Python | Tested | このリポジトリの fixture；`record` 19 例 |
 | Ruby | Tested | 同 fixture；`promote` がクラスを開き直す |
 | PHP | Tested | 同 fixture；代理クラスが `php -l` を通る |

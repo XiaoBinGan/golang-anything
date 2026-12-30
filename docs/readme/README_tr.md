@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Dil | Durum | Nerede doğrulandı |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | gerçek depo `port-rs`, `gate` 328/328; `enable`/`disable` bayt bayt aynı |
+| TypeScript / JavaScript | **Verified** | gerçek depo `port-rs`, `gate` 317/317; `enable`/`disable` bayt bayt aynı |
 | Python | Tested | bu deponun fixture'ı; `record` 19 durum |
 | Ruby | Tested | aynı fixture; `promote` sınıfı yeniden açar |
 | PHP | Tested | aynı fixture; vekil `php -l` geçer |

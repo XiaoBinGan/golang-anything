@@ -187,7 +187,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Language | Status | Checked on |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | `vercel/ms` (`parse` / `parseStrict` / `format` / `ms`): `gate` 4,470/4,470, `check` 8,820/8,820 calls through `portctl`; Fuse.js `typeGuards` (10 exports): `gate` 3,405/3,405, `check` 6,788/6,788, `bench` 3.14x; the real repository `port-rs`, `gate` 328/328; `enable`/`disable` byte-identical |
+| TypeScript / JavaScript | **Verified** | `vercel/ms` (`parse` / `parseStrict` / `format` / `ms`): `gate` 4,470/4,470, `check` 8,820/8,820 calls through `portctl`; Fuse.js `typeGuards` (10 exports): `gate` 3,405/3,405, `check` 6,788/6,788, `bench` 3.14x; the real repository `port-rs`, `gate` 317/317; `enable`/`disable` byte-identical |
 | Python | **Verified** | CPython's `colorsys.py` (6 functions): `gate` 3,828/3,828, `check` 6,288/6,288 through `portctl`, `bench` 3.81x; this repository's fixture: `record` 19 cases; 7 when enabled, 6 when disabled |
 | Ruby | **Verified** | Ruby 4.0's `shellwords.rb` (3 functions): `gate` 2,484/2,484, `check` 4,719/4,719 through `portctl`, `bench` 15.72x; this repository's fixture: `promote` reopens the class |
 | PHP | **Verified** | PEAR `XML_Util` (5 static methods): `gate` 3,112/3,112, `check` 6,224/6,224 calls through `portctl`, `bench` 4.12x; PEAR `Validate` (`validGroupName` / `validState` / `getValidStates` / `validVersion`): `gate` 2,361/2,361, `check` 4,722/4,722 calls through `portctl`, `bench` 4.93x, `report` 4.85x, `fuzz` 120/120, coverage 4/590; this repository's fixture: the proxy passes `php -l`; `enable` byte-identical |

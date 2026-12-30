@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Sprache | Status | Geprüft an |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | echtes Repository `port-rs`, `gate` 328/328; `enable`/`disable` byteidentisch |
+| TypeScript / JavaScript | **Verified** | echtes Repository `port-rs`, `gate` 317/317; `enable`/`disable` byteidentisch |
 | Python | Tested | Fixture dieses Repositories; `record` 19 Fälle |
 | Ruby | Tested | dieselbe Fixture; `promote` öffnet die Klasse neu |
 | PHP | Tested | dieselbe Fixture; Proxy besteht `php -l` |

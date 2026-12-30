@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 語言 | 狀態 | 核對在什麼上 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 真實倉庫 `port-rs`，`gate` 328/328；`enable`/`disable` 位元組一致 |
+| TypeScript / JavaScript | **Verified** | 真實倉庫 `port-rs`，`gate` 317/317；`enable`/`disable` 位元組一致 |
 | Python | Tested | 本倉 fixture；`record` 19 例；啟用答 7、關閉答 6 |
 | Ruby | Tested | 本倉 fixture；`promote` 重開類別 |
 | PHP | Tested | 本倉 fixture；代理類別過 `php -l`；`enable` 位元組一致 |

@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Bahasa | Status | Diperiksa pada |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | repositori nyata `port-rs`, `gate` 328/328; `enable`/`disable` identik byte demi byte |
+| TypeScript / JavaScript | **Verified** | repositori nyata `port-rs`, `gate` 317/317; `enable`/`disable` identik byte demi byte |
 | Python | Tested | fixture repositori ini; `record` 19 kasus |
 | Ruby | Tested | fixture sama; `promote` membuka ulang kelas |
 | PHP | Tested | fixture sama; kelas proksi lolos `php -l` |

@@ -198,7 +198,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 语言 | 状态 | 核对在什么上 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | `vercel/ms`（`parse` / `parseStrict` / `format` / `ms`）：`gate` 4,470/4,470，`check` 走 `portctl` 8,820/8,820；Fuse.js `typeGuards`（10 个导出）：`gate` 3,405/3,405，`check` 6,788/6,788，`bench` 3.14x；真实库 `port-rs`，`gate` 328/328；`enable`/`disable` 字节一致 |
+| TypeScript / JavaScript | **Verified** | `vercel/ms`（`parse` / `parseStrict` / `format` / `ms`）：`gate` 4,470/4,470，`check` 走 `portctl` 8,820/8,820；Fuse.js `typeGuards`（10 个导出）：`gate` 3,405/3,405，`check` 6,788/6,788，`bench` 3.14x；真实库 `port-rs`，`gate` 317/317；`enable`/`disable` 字节一致 |
 | Python | **Verified** | CPython 的 `colorsys.py`（6 个函数）：`gate` 3,828/3,828，`check` 走 `portctl` 6,288/6,288，`bench` 3.81x；本仓 fixture：`record` 19 例；启用答 7、关闭答 6 |
 | Ruby | **Verified** | Ruby 4.0 的 `shellwords.rb`（3 个函数）：`gate` 2,484/2,484，`check` 走 `portctl` 4,719/4,719，`bench` 15.72x；本仓 fixture：`promote` 重开类 |
 | PHP | **Verified** | PEAR `XML_Util`（5 个静态方法）：`gate` 3,112/3,112，`check` 走 `portctl` 6,224/6,224，`bench` 4.12x；PEAR `Validate`（`validGroupName` / `validState` / `getValidStates` / `validVersion`）：`gate` 2,361/2,361，`check` 走 `portctl` 4,722/4,722，`bench` 4.93x，`report` 4.85x，`fuzz` 120/120，覆盖率 4/590；本仓 fixture：代理类过 `php -l`；`enable` 字节一致 |
@@ -223,7 +223,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 语言 | 状态 | 接管（`enable`） | 核对方式 |
 | --- | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `328/328 recorded cases match`，`enable`/`disable` 字节一致 |
+| TypeScript / JavaScript | **Verified** | 有 | 真实库 `port-rs`：`gate` 报 `317/317 recorded cases match`，`enable`/`disable` 字节一致 |
 | Python | Tested | 有（重绑模块属性） | 本仓 fixture；`record` 报 `19 cases for 1 functions`；启用时答 7、关闭后答 6 |
 | Ruby | **Verified** | 有（重开类） | Ruby 4.0 `shellwords.rb` `gate` 2,484/2,484；本仓 fixture：`promote` 重开类原地加实例入口 |
 | PHP | **Verified** | 有（重命名 + 包装） | PEAR `XML_Util` `gate` 3,112/3,112；本仓 fixture：`promote` 生成代理类并过 `php -l`；`enable` 字节一致 |

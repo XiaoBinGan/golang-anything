@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | 언어 | 상태 | 검증 대상 |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | 실제 저장소 `port-rs`, `gate` 328/328, `enable`/`disable` 바이트 동일 |
+| TypeScript / JavaScript | **Verified** | 실제 저장소 `port-rs`, `gate` 317/317, `enable`/`disable` 바이트 동일 |
 | Python | Tested | 이 저장소 fixture; `record` 19 케이스 |
 | Ruby | Tested | 같은 fixture; `promote`가 클래스를 다시 엽니다 |
 | PHP | Tested | 같은 fixture; 프록시가 `php -l` 통과 |

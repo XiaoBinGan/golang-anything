@@ -115,7 +115,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 | Linguagem | Estado | Conferido em |
 | --- | --- | --- |
-| TypeScript / JavaScript | **Verified** | repositório real `port-rs`, `gate` 328/328; `enable`/`disable` idênticos byte a byte |
+| TypeScript / JavaScript | **Verified** | repositório real `port-rs`, `gate` 317/317; `enable`/`disable` idênticos byte a byte |
 | Python | Tested | fixture deste repositório; `record` 19 casos |
 | Ruby | Tested | mesma fixture; `promote` reabre a classe |
 | PHP | Tested | mesma fixture; o proxy passa no `php -l` |
