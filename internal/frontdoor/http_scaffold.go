@@ -1018,6 +1018,15 @@ func reportFallbacks() {
 	if path == "" {
 		return
 	}
+	// A pipe (or any other non-regular destination) is never opened: opening
+	// a pipe with no reader would block the front door before it serves.
+	if info, err := os.Stat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return
+		}
+	} else if !os.IsNotExist(err) {
+		return
+	}
 	if file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		_ = file.Close()
 	}
