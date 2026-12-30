@@ -209,7 +209,7 @@ func TestGateRejectsConflictingAliasesAndInvalidCounts(t *testing.T) {
 	}{
 		{[]string{"--heldout", "1", "--held-out-cases", "2", "crate"}, "name the same option"},
 		{[]string{"--heldout-seed", "1", "--held-out-seed", "2", "crate"}, "name the same option"},
-		{[]string{"--held-out-cases", "0", "--heldout-seed", "1", "crate"}, "zero held-out count turns them off"},
+		{[]string{"--held-out-cases", "0", "--heldout-seed", "1", "crate"}, "--held-out-cases 0"},
 		{[]string{"--json", "--json-events", "crate"}, "cannot be combined"},
 		{[]string{"--accept-dropped", "-1", "crate"}, "count of 0 or more"},
 		{[]string{"--held-out-cases", "-1", "crate"}, "count of 0 or more"},

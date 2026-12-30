@@ -1462,7 +1462,7 @@ func runDiff(args []string, gate bool) error {
 		return usageErrorf("gate: --history and --json-events cannot be combined")
 	}
 	if gate && *heldout == 0 && (visited["heldout-seed"] || visited["held-out-seed"]) {
-		return fmt.Errorf("gate: --heldout-seed replays held-out inputs, and a zero held-out count turns them off: drop one")
+		return fmt.Errorf("gate: --held-out-seed replays held-out inputs, and a zero held-out count (--held-out-cases 0) turns them off: drop one")
 	}
 	missingBaselineSet := false
 	if gate {
@@ -2144,19 +2144,21 @@ func runDiff(args []string, gate bool) error {
 				fmt.Printf("held-out: %s\n", auditChecks[len(auditChecks)-1].Detail)
 			}
 		} else {
+			heldOutStarted := time.Now()
 			summary, usedKnown, err := heldOutGateRun(crate, *heldout, *heldoutSeed, *tolerance, *shown, known)
 			if err != nil {
+				detail := heldOutErrorDetail(err, time.Since(heldOutStarted))
 				if strings.Contains(err.Error(), "fuzz does not") || strings.Contains(err.Error(), "every export is blocked") ||
 					strings.Contains(err.Error(), "nothing to fuzz") {
 					if !*asJSON {
 						fmt.Printf("held-out: skipped (%v)\n", err)
 					}
 					auditChecks = append(auditChecks, audit.GateCheck{
-						Name: "held-out", Passed: true, Skipped: true, Detail: "skipped: " + err.Error(),
+						Name: "held-out", Passed: true, Skipped: true, Detail: "skipped: " + detail,
 					})
 				} else {
 					auditChecks = append(auditChecks, audit.GateCheck{
-						Name: "held-out", Passed: false, Detail: err.Error(),
+						Name: "held-out", Passed: false, Detail: detail,
 						Fix: "fix the held-out runner error, then gate again",
 					})
 					failGate(fmt.Errorf("gate: held-out check: %w", err))

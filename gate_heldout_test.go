@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/fuzz"
@@ -89,6 +90,77 @@ func TestHeldOutSummaryClampsMalformedCounts(t *testing.T) {
 	counts := got.auditCounts()
 	if counts.Seed != 0 || counts.Nondeterministic != 0 || counts.Unanswered != 0 {
 		t.Fatalf("audit counts = %+v, want negative values clamped", counts)
+	}
+}
+
+func TestHeldOutDetailReportsTimingClassesAndLeftOutInputs(t *testing.T) {
+	passed := heldOutSummary{
+		Prepared: true, Seed: 9, Fresh: 10, Explored: 3, Perturbed: 4,
+		Compared: 17, Matched: 17, Elapsed: 1200 * time.Millisecond,
+	}
+	detail := passed.detail()
+	for _, want := range []string{
+		"10 fresh, 3 explored and 4 perturbed inputs match the original (seed 9, 1.2s)",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("passing detail = %q, want %q", detail, want)
+		}
+	}
+
+	failed := heldOutSummary{
+		Prepared: true, Seed: 9, Fresh: 10, FreshFailed: 2, Perturbed: 4, PerturbedFailed: 1,
+		Compared: 14, Matched: 11, Failed: 3, IllTyped: 1, Elapsed: 2500 * time.Millisecond,
+		Mismatches: []diff.Mismatch{
+			{Fn: "f", Args: []any{"longer"}, Expected: "2", Got: "3"},
+			{Fn: "g", Args: []any{"x"}, Expected: "1", Got: "0"},
+		},
+	}
+	detail = failed.detail()
+	for _, want := range []string{
+		"3 of 14 inputs the recording does not hold differ from the original",
+		"shortest: g(\"x\"): expected 1, got 0",
+		"2 of 10 fresh and 1 of 4 perturbed inputs differ (seed 9, 2.5s)",
+		"; 1 generated input outside the declared parameter types left out",
+		"also: f(\"longer\"): expected 2, got 3",
+	} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("failing detail = %q, want %q", detail, want)
+		}
+	}
+
+	noComparison := heldOutNoComparisonCheck(heldOutSummary{
+		Prepared: true, Skipped: 2, Nondeterministic: 1, Dropped: 3,
+		IllTyped: 2, Elapsed: 300 * time.Millisecond,
+	})
+	for _, want := range []string{
+		"nothing new to try (0.3s)",
+		"2 skipped, 1 nondeterministic, 3 dropped",
+		"; 2 generated inputs outside the declared parameter types left out",
+	} {
+		if !strings.Contains(noComparison.Detail, want) {
+			t.Fatalf("no-comparison detail = %q, want %q", noComparison.Detail, want)
+		}
+	}
+	if !noComparison.Passed || !noComparison.Skipped {
+		t.Fatalf("no-comparison check = %+v, want a passing skipped check", noComparison)
+	}
+}
+
+func TestGateRefusesSeedWithCheckOffBeforeReadingTheCrate(t *testing.T) {
+	for _, seedFlag := range []string{"--held-out-seed", "--heldout-seed"} {
+		dir := filepath.Join(t.TempDir(), "never-created")
+		err := runDiff([]string{"--held-out-cases", "0", seedFlag, "5", dir}, true)
+		if err == nil {
+			t.Fatalf("gate with %s and --held-out-cases 0 passed", seedFlag)
+		}
+		for _, want := range []string{"--held-out-seed", "--held-out-cases 0"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %q, want %q", err, want)
+			}
+		}
+		if _, statErr := os.Stat(dir); !os.IsNotExist(statErr) {
+			t.Fatalf("a refused gate wrote to %s: %v", dir, statErr)
+		}
 	}
 }
 
@@ -194,7 +266,7 @@ func TestGateUsesUpstreamHeldOutDefaultAndAcceptsSeedAlone(t *testing.T) {
 		found = true
 		if !check.Passed || check.Skipped ||
 			!strings.Contains(check.Detail, "fresh and") ||
-			!strings.Contains(check.Detail, "perturbed inputs match the original (seed 7)") {
+			!strings.Contains(check.Detail, "perturbed inputs match the original (seed 7,") {
 			t.Fatalf("held-out check = %+v, want a passed fresh and perturbed comparison", check)
 		}
 	}
@@ -225,6 +297,98 @@ func TestGateReportsHeldOutOffAsSkippedWithoutEvidence(t *testing.T) {
 		}
 	}
 	t.Fatalf("disabled held-out check disappeared from the verdict: %+v", result.Checks)
+}
+
+// A correct port passes the fresh draw on every gate run and says how many inputs
+// of each class it tried. The recording stays byte for byte, and the driver's
+// scratch files are not left behind in the crate.
+func TestGateHeldOutPassRepeatsAndLeavesRecordingAndScratchUntouched(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	before, err := os.ReadFile(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for run := 0; run < 2; run++ {
+		out, runErr := captureGateStdout(t, []string{"--json", "--held-out-seed", "7", crate})
+		if runErr != nil {
+			t.Fatalf("gate run %d with a correct port: %v\n%s", run+1, runErr, out)
+		}
+		var result lastGateResult
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatalf("decode gate JSON: %v\n%s", err, out)
+		}
+		if !result.Passed || result.HeldOut == nil || result.HeldOut.Seed != 7 ||
+			result.HeldOut.Requested != 50 || result.HeldOut.Fresh == 0 || result.HeldOut.Perturbed == 0 ||
+			result.HeldOut.Failed != 0 {
+			t.Fatalf("run %d held-out result = %+v, want seed 7 with both classes and no failure", run+1, result.HeldOut)
+		}
+		found := false
+		for _, check := range result.Checks {
+			if check.Name != "held-out" {
+				continue
+			}
+			found = true
+			for _, want := range []string{
+				" fresh and ",
+				" perturbed inputs match the original (seed 7,",
+				"s)",
+			} {
+				if !strings.Contains(check.Detail, want) {
+					t.Fatalf("run %d held-out detail = %q, want %q", run+1, check.Detail, want)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("run %d omitted its held-out check: %+v", run+1, result.Checks)
+		}
+	}
+	after, err := os.ReadFile(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("the held-out draw changed cases.jsonl")
+	}
+	for _, name := range []string{"record-inputs.json", "record-part.jsonl", "diff.json", "fuzz-calls.jsonl"} {
+		for _, dir := range []string{filepath.Join(crate, ".golang-anything"), filepath.Join(crate, "work")} {
+			if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
+				t.Fatalf("held-out draw left scratch file %s", filepath.Join(dir, name))
+			}
+		}
+	}
+}
+
+// A broken recording fails preflight before the held-out draw starts, even when
+// a seed and the upstream default count request one. No held-out check or
+// evidence may claim inputs were compared.
+func TestGatePreflightFailureLeavesHeldOutUnrun(t *testing.T) {
+	crate := heldOutGateFixture(t)
+	casesPath := filepath.Join(crate, "cases.jsonl")
+	if err := os.Remove(casesPath); err != nil {
+		t.Fatal(err)
+	}
+	out, runErr := captureGateStdout(t, []string{"--json", "--held-out-seed", "7", crate})
+	if runErr == nil {
+		t.Fatalf("gate with no recorded cases passed:\n%s", out)
+	}
+	if !strings.Contains(runErr.Error(), "gate: recording:") {
+		t.Fatalf("missing-case gate failed for the wrong reason: %v\n%s", runErr, out)
+	}
+	var result lastGateResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("decode preflight JSON: %v\n%s", err, out)
+	}
+	if result.Passed || result.HeldOut != nil {
+		t.Fatalf("preflight result = passed %v held-out %+v, want a failed gate with no held-out evidence", result.Passed, result.HeldOut)
+	}
+	for _, check := range result.Checks {
+		if check.Name == "held-out" {
+			t.Fatalf("preflight failure still reported a held-out check: %+v", check)
+		}
+	}
+	if _, statErr := os.Stat(casesPath); !os.IsNotExist(statErr) {
+		t.Fatalf("preflight failure recreated the missing recording: %v", statErr)
+	}
 }
 
 func TestHeldOutUnsupportedDefaultAndNoComparisonStaySkipped(t *testing.T) {
@@ -351,10 +515,69 @@ func TestGateHeldOutAcceptsKnownDifferenceAndKeepsItFromGoingStale(t *testing.T)
 	}
 
 	// Negative control: the fresh comparison discovers the deliberately wrong input.
-	if out, runErr := captureGateStdout(t, []string{"--json", "--held-out-seed", "7", "--held-out-cases", "50", crate}); runErr == nil {
+	args := []string{"--json", "--held-out-seed", "7", "--held-out-cases", "50", crate}
+	out, runErr := captureGateStdout(t, args)
+	if runErr == nil {
 		t.Fatalf("gate with a held-out-only bug passed:\n%s", out)
-	} else if !strings.Contains(runErr.Error(), "gate: held-out check:") {
+	}
+	if !strings.Contains(runErr.Error(), "gate: held-out check:") {
 		t.Fatalf("held-out-only bug failed for the wrong reason: %v\n%s", runErr, out)
+	}
+	var failed lastGateResult
+	if err := json.Unmarshal([]byte(out), &failed); err != nil {
+		t.Fatalf("decode failed held-out JSON: %v\n%s", err, out)
+	}
+	if failed.Passed || failed.HeldOut == nil || failed.HeldOut.Requested != 50 ||
+		failed.HeldOut.Seed != 7 || failed.HeldOut.Failed == 0 {
+		t.Fatalf("failed held-out result = %+v, want requested 50, seed 7 and failed inputs", failed.HeldOut)
+	}
+	detail := ""
+	for _, check := range failed.Checks {
+		if check.Name != "held-out" {
+			continue
+		}
+		if check.Passed {
+			t.Fatalf("held-out check passed with a wrong port: %+v", check)
+		}
+		detail = check.Detail
+		for _, want := range []string{
+			"inputs the recording does not hold differ from the original",
+			"shortest: count(",
+			"expected", "got",
+			"(seed 7, ", "s)",
+		} {
+			if !strings.Contains(detail, want) {
+				t.Fatalf("held-out failure detail = %q, want %q", detail, want)
+			}
+		}
+		if !strings.Contains(check.Fix, "--held-out-seed 7 --held-out-cases 50") {
+			t.Fatalf("held-out failure fix = %q, want the replay command", check.Fix)
+		}
+	}
+	if detail == "" {
+		t.Fatalf("failed gate omitted its held-out check: %+v", failed.Checks)
+	}
+	// The same seed draws the same inputs, so the shortest failing input replays.
+	replayOut, replayErr := captureGateStdout(t, args)
+	if replayErr == nil {
+		t.Fatalf("gate with the same held-out seed passed on replay:\n%s", replayOut)
+	}
+	var replayed lastGateResult
+	if err := json.Unmarshal([]byte(replayOut), &replayed); err != nil {
+		t.Fatalf("decode replayed held-out JSON: %v\n%s", err, replayOut)
+	}
+	replayedDetail := ""
+	for _, check := range replayed.Checks {
+		if check.Name == "held-out" {
+			replayedDetail = check.Detail
+		}
+	}
+	firstLine := func(text string) string {
+		line, _, _ := strings.Cut(text, "\n")
+		return line
+	}
+	if firstLine(replayedDetail) != firstLine(detail) {
+		t.Fatalf("held-out replay changed the shortest input:\nfirst:  %s\nreplay: %s", detail, replayedDetail)
 	}
 
 	entry, err := json.Marshal([]map[string]any{{
@@ -366,7 +589,7 @@ func TestGateHeldOutAcceptsKnownDifferenceAndKeepsItFromGoingStale(t *testing.T)
 	if err := os.WriteFile(filepath.Join(crate, "known-diffs.json"), entry, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, runErr := captureGateStdout(t, []string{
+	out, runErr = captureGateStdout(t, []string{
 		"--json", "--held-out-seed", "7", "--held-out-cases", "50", "--accept-known-diffs", "1", crate,
 	})
 	if runErr != nil {

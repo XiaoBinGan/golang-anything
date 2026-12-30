@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
@@ -248,6 +249,67 @@ func TestPlanHeldOutCombinesFreshAndPerturbedWithoutRecorded(t *testing.T) {
 	}
 	if _, err := PlanHeldOut(dir, 0, 99); err == nil {
 		t.Fatal("zero held-out cases was accepted")
+	}
+}
+
+func TestPlanHeldOutSeedReplaysAndCountsEachExport(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"unit":"src/a.ts","exports":[
+		{"name":"f","params":["string","number"]},
+		{"name":"g","params":["string","number"]}
+	]}`
+	if err := os.WriteFile(filepath.Join(dir, "golang-anything.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recorded := []cases.Case{
+		{Fn: "f", Args: []any{"abc", 2.0}},
+		{Fn: "g", Args: []any{"xyz", -1.0}},
+	}
+	if err := cases.Write(filepath.Join(dir, "cases.jsonl"), recorded); err != nil {
+		t.Fatal(err)
+	}
+	first, err := PlanHeldOut(dir, 5, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := PlanHeldOut(dir, 5, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first.Calls, again.Calls) || !reflect.DeepEqual(first.Kinds, again.Kinds) || first.Seed != again.Seed {
+		t.Fatal("the same held-out seed did not replay the same prepared draw")
+	}
+	other, err := PlanHeldOut(dir, 5, 43)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(first.Calls, other.Calls) {
+		t.Fatal("two held-out seeds produced the same draw")
+	}
+	fresh := map[string]int{}
+	perturbed := 0
+	for _, c := range first.Calls {
+		switch first.Kinds[diff.CallKey(c.Fn, c.Args)] {
+		case HeldOutFresh:
+			fresh[c.Fn]++
+		case HeldOutPerturbed:
+			perturbed++
+		default:
+			t.Fatalf("planned call has no class: %#v", c)
+		}
+	}
+	if fresh["f"] == 0 || fresh["g"] == 0 {
+		t.Fatalf("fresh inputs by export = %v, want both exports drawn", fresh)
+	}
+	if perturbed == 0 {
+		t.Fatalf("draw = %#v, want perturbed recorded inputs too", first.Calls)
+	}
+	random, err := PlanHeldOut(dir, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if random.Seed == 0 {
+		t.Fatal("a zero held-out seed was not replaced by a fresh one")
 	}
 }
 

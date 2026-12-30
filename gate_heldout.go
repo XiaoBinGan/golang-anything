@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
@@ -80,20 +81,28 @@ func heldOutUnsupportedCheck(crateDir string) audit.GateCheck {
 // heldOutNoComparisonCheck is a draw with no comparable input. The original answered none of
 // the fresh calls, so this is not a port failure; upstream reports it as not run.
 func heldOutNoComparisonCheck(s heldOutSummary) audit.GateCheck {
+	leftOut := ""
+	if s.IllTyped > 0 {
+		word := "inputs"
+		if s.IllTyped == 1 {
+			word = "input"
+		}
+		leftOut = fmt.Sprintf("; %d generated %s outside the declared parameter types left out", s.IllTyped, word)
+	}
 	if s.Prepared {
 		return audit.GateCheck{
 			Name: "held-out", Passed: true, Skipped: true,
 			Detail: fmt.Sprintf(
-				"nothing new to try: no fresh, explored or perturbed input received answers on both sides (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked",
-				s.Skipped, s.Nondeterministic, s.Dropped,
+				"nothing new to try (%.1fs): no fresh, explored or perturbed input received answers on both sides (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked%s",
+				s.Elapsed.Seconds(), s.Skipped, s.Nondeterministic, s.Dropped, leftOut,
 			),
 		}
 	}
 	return audit.GateCheck{
 		Name: "held-out", Passed: true, Skipped: true,
 		Detail: fmt.Sprintf(
-			"nothing new to try: no fresh call was compared (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked",
-			s.Skipped, s.Nondeterministic, s.Dropped,
+			"nothing new to try (%.1fs): no fresh call was compared (%d skipped, %d nondeterministic, %d dropped); the recorded cases are the only inputs checked%s",
+			s.Elapsed.Seconds(), s.Skipped, s.Nondeterministic, s.Dropped, leftOut,
 		),
 	}
 }
@@ -120,7 +129,11 @@ type heldOutSummary struct {
 	Accepted         int
 	IllTyped         int
 	Mismatches       []diff.Mismatch
-	Prepared         bool
+	// Elapsed is the wall time of the prepared draw, reported in the check detail
+	// the way upstream gate.rs logs it. It is excluded from comparisons so a
+	// replay can still be compared with the first draw.
+	Elapsed  time.Duration
+	Prepared bool
 }
 
 // summarizeHeldOut separates the calls that received answers on both sides from those the
@@ -279,10 +292,11 @@ func (s heldOutSummary) detail() string {
 	if s.Failed == 0 {
 		inputs := s.kinds(fmt.Sprint(s.Fresh), fmt.Sprint(s.Explored), fmt.Sprint(s.Perturbed))
 		if s.Accepted == 0 {
-			return fmt.Sprintf("%s inputs match the original (seed %d)%s", inputs, s.Seed, leftOut)
+			return fmt.Sprintf("%s inputs match the original (seed %d, %.1fs)%s",
+				inputs, s.Seed, s.Elapsed.Seconds(), leftOut)
 		}
-		return fmt.Sprintf("%s inputs, %d match the original%s (seed %d)%s",
-			inputs, s.Matched, explained, s.Seed, leftOut)
+		return fmt.Sprintf("%s inputs, %d match the original%s (seed %d, %.1fs)%s",
+			inputs, s.Matched, explained, s.Seed, s.Elapsed.Seconds(), leftOut)
 	}
 	mismatches := append([]diff.Mismatch(nil), s.Mismatches...)
 	sort.SliceStable(mismatches, func(i, j int) bool {
@@ -299,7 +313,8 @@ func (s heldOutSummary) detail() string {
 		fmt.Sprintf("%d of %d", s.ExploredFailed, s.Explored),
 		fmt.Sprintf("%d of %d", s.PerturbedFailed, s.Perturbed),
 	)
-	detail += fmt.Sprintf("\n%s inputs differ%s (seed %d)%s", inputs, explained, s.Seed, leftOut)
+	detail += fmt.Sprintf("\n%s inputs differ%s (seed %d, %.1fs)%s",
+		inputs, explained, s.Seed, s.Elapsed.Seconds(), leftOut)
 	for i := 1; i < len(mismatches) && i < 5; i++ {
 		detail += "\nalso: " + heldOutMismatchLine(mismatches[i])
 	}
@@ -316,6 +331,7 @@ func heldOutCounts(requested int, res fuzz.Result) *audit.HeldOutCounts {
 // already accepted is counted as accepted rather than rediscovered as a new failure. The
 // returned identities are the entries that explained a held-out call and must not be stale.
 func heldOutGateRun(crate string, requested int, seed int64, tolerance float64, shown int, known map[string]string) (heldOutSummary, []string, error) {
+	started := time.Now()
 	plan, err := fuzz.PlanHeldOut(crate, requested, seed)
 	if err != nil {
 		return heldOutSummary{}, nil, err
@@ -323,6 +339,7 @@ func heldOutGateRun(crate string, requested int, seed int64, tolerance float64, 
 	summary := summarizeHeldOutRun(requested, fuzz.Result{Seed: plan.Seed})
 	summary.IllTyped = plan.IllTyped
 	if len(plan.Calls) == 0 {
+		summary.Elapsed = time.Since(started)
 		return summary, nil, nil
 	}
 	if shown < 5 {
@@ -336,12 +353,29 @@ func heldOutGateRun(crate string, requested int, seed int64, tolerance float64, 
 		CrateDir: crate, Calls: plan.Calls, CaseKinds: plan.Kinds, AcceptKnown: accept,
 		Seed: plan.Seed, Tolerance: tolerance, Shown: shown,
 	})
+	// The draw is not the recording. The prepared calls and the original's answers
+	// are scratch, so a passed gate does not leave held-out inputs under work/.
+	for _, name := range []string{"fuzz-calls.jsonl", "fuzz-original.jsonl"} {
+		_ = os.Remove(filepath.Join(crate, "work", name))
+	}
 	if err != nil {
 		return heldOutSummary{}, nil, err
 	}
 	summary = summarizeHeldOutRun(requested, res)
 	summary.IllTyped = plan.IllTyped
+	summary.Elapsed = time.Since(started)
 	return summary, res.UsedKnown, nil
+}
+
+// heldOutErrorDetail matches upstream's failed held-out check: the runner error,
+// its last lines at most, and the seconds the draw took. The timing makes a slow
+// original distinguishable from a wrong port.
+func heldOutErrorDetail(err error, elapsed time.Duration) string {
+	lines := strings.Split(strings.TrimRight(err.Error(), "\n"), "\n")
+	if len(lines) > 15 {
+		lines = lines[len(lines)-15:]
+	}
+	return fmt.Sprintf("%s (%.1fs)", strings.Join(lines, "\n"), elapsed.Seconds())
 }
 
 // heldOutKnownFailureCheck is the Go form of upstream gate.rs's
