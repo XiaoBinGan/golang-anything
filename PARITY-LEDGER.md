@@ -6,8 +6,8 @@ The command-level view stays in [`PARITY.md`](PARITY.md); the earlier acceptance
 [`PARITY-AUDIT.md`](PARITY-AUDIT.md).
 
 Reference checkout: `/private/tmp/ra-upstream` (`Cargo.toml` version `6.3.0`, commit `eb1940f`).
-Go base: `2ce2fe6`; this pass adds the process sandbox, record/fuzz `--sandbox` wiring, and a
-scratch working directory for recorders.
+Go base: `2ce2fe6`; this ledger records that sandbox/record-cwd pass and the closure series
+through `9e83e67`.
 
 ## Verification run
 
@@ -29,7 +29,104 @@ export CGO_ENABLED=1
 `CGO_ENABLED=1` is required for the tree-sitter-backed tests, as the Makefile's `test` target
 sets; parser-dependent tests do not pass with the helper-only build (see `PARITY-AUDIT.md`).
 
-## Fixed and tested in this pass
+## Closure pass (through `9e83e67`)
+
+Commits in this series close or narrow the gaps below; every item names the tests that own the evidence.
+
+- **Record timeout retry and drops** (`ff30a77`, `a80314e`, `47bf18d`, `f931939`, `9e83e67`, `1efc40e`):
+  `runRecordToStagedRetry` (`internal/record/run.go`) watches the per-case progress protocol, keeps
+  complete lines before a stuck input, omits that input, and starts a fresh recorder that replays earlier
+  cases. Wired for Go, JS/TS, Python, Ruby, PHP, PowerShell, JVM recorders (Java, Kotlin, C#), Rust
+  (standalone and cargo), C, C++ and Swift. Timed-out indices are written to `work/timed-out.json` and
+  accounted through `--allow-dropped N` plus recorded-from counts; without the allowance the previous
+  recording stays. Tests: `internal/record/record_retry_test.go`, `record_retry_jvm_test.go`,
+  `swift_retry_test.go`, `internal/record/write_test.go`, root `record_allow_dropped_cli_test.go`.
+  **Residual:** Scala, Elixir, Bash and Lua still use the whole-run timeout only (`retryOutArg` is unset
+  in those branches).
+- **Sandbox breadth** (`ff2f1b0`, `6cf1c18`): `app record --sandbox` wraps CLI and HTTP originals
+  (`internal/app/sandbox.go`); `explore --sandbox` applies to the live Node runner; `record` and `fuzz`
+  `--sandbox` were already wired. Tests: `internal/app/sandbox_test.go`, `record_sandbox_cli_test.go`,
+  `internal/explore/live_test.go` (`TestLiveSandboxRunsTheOriginal`).
+- **Python manifest entry points** (`b9732f0`): `internal/obligations/python_manifest.go` reads setup.py
+  `scripts`/`entry_points`, setup.cfg `[options]` scripts/entry_points, pyproject
+  `[tool.setuptools] script-files` and `[project.entry-points.*]`, poetry/gui scripts and extensionless
+  Python-shebang scripts; unsupported or out-of-repo targets become sites. Tests:
+  `internal/obligations/python_manifest_test.go` (13 cases). The former gap row is closed.
+- **Fallbacks door** (`385cb79`): `internal/frontdoor/fallbacks_door_test.go` generates the HTTP front
+  door and checks that the journal is classified by the fallbacks report, bad destinations and an
+  at-bound journal do not change answers, and an unread pipe does not block the door. The former partial
+  row is closed.
+- **Library front door** (`382cb35`): the library unit gate honors listed known failures and rejects a
+  listed failure that now passes; `wire` refuses unsupported shadow languages with the upstream shape
+  before writing; `lift` points at `wire` when no unit is wired; `drift` and `serve` refuse library front
+  doors with the upstream pointers. Tests: `internal/frontdoor/library_final_gaps_test.go`,
+  `library_lift_test.go`, `drift_test.go`, root `library_flow_cli_test.go`. This narrows `library.rs`;
+  the row stays partial because the whole library front-door surface is not claimed complete.
+- **Recording races** (`d6f2651`): whole-file publish for recordings and saved provenance, fingerprint
+  captured before the original can edit itself, settings put-back on failure, lock waits for
+  record/gate/fuzz, and interrupted fuzz recovery. Tests: `internal/record/write_test.go`,
+  `recording_source_test.go`, `internal/recording/{save,settings}_test.go`,
+  `internal/restore/restore_test.go`, `internal/fuzz/restore_test.go`, root
+  `recording_recovery_cli_test.go`.
+- **Gate held-out and JUnit** (`3b89aef`, `3044d8d`): held-out reports draw wall time and ill-typed
+  left-outs, passes/failures/replay, preserves recording and scratch, and aggregates preflight failures;
+  JUnit reports all applicable checks in the expected XML. Tests: `gate_heldout_test.go`,
+  `internal/fuzz/heldout_test.go`, `gate_junit_test.go`, `internal/junit/junit_test.go`,
+  `gate_outcome_cli_test.go`.
+- **MCP schemas and forwarding** (`7098368`): upstream input schema properties are advertised and
+  record/fuzz/explore options (including sandbox, node flags and resolve-from) are forwarded. Tests:
+  `internal/mcp/upstream_gaps_test.go`, `mcp_commands_test.go`, `explore_live_cli_test.go`.
+- **Android host test** (`2bc0505`): `internal/record/android_host_test.go` runs the Android recorder and
+  Kotlin fixture end-to-end on a host JVM with fake adb/d8, checking the generated recorder, compiler
+  arguments and accounting.
+- **Profile parity** (`614514e`, `ece574b`): `--hotpath` replays or reads a report; general profile JSON
+  fields, batch loop-parameter detection and advice ordering follow upstream; pprof import is covered.
+  Tests: `internal/profile/{profile_parity,hotpath_parity,advice}_test.go`, root
+  `profile_general_parity_cli_test.go`, `profile_hotpath*_cli_test.go`. The row stays partial for the
+  wider profiler surface.
+- **Explore live classes** (`6cf1c18`): live TS/JS class state exploration runs the original, honors
+  `--states`, `--depth`, `--class`, `--dot`, `--resolve-from`, `--node-arg`, `--sandbox` and upstream
+  validation. Tests: `internal/explore/live_test.go`, root `explore_live_cli_test.go`. **Residual:**
+  Python has no live class-exploration runner here; non-TS/Python languages are refused and
+  manifest-backed exploration falls back to recorded graphs.
+- **Enable partial/force** (`4e4a606`): `--partial` selects matching exports, `--force` overrides the
+  unverified-recording guard, and conflicts leave the source untouched. Tests: `enable_partial_test.go`,
+  `internal/switched/select_test.go`.
+- **Diff prebuild** (`3b47dcf`): rejects a port that exits before a fresh driver result (no stale
+  answers), replays a private cases snapshot and rejects recording edits and self-approved known diffs,
+  and reports missing recordings or build failures with upstream diagnostics. Tests:
+  `diff_preflight_parity_test.go`, `internal/diff/prebuild_parity_test.go`.
+- **Fuzz parity** (`e2d478e`): command-line generator splitting and shell-operator rejection,
+  `--time`/`--cases` validation, journal replay and origin metadata, fresh/perturbed held-out cases and
+  non-deterministic original handling. Tests: `fuzz_parity_cli_test.go`,
+  `internal/fuzz/{fuzz,command,generator,journal,heldout}_test.go`.
+- **PowerShell, Swift, Java parity** (`59b8b84`, `f931939`, `9e83e67`): PowerShell records `.psm1`,
+  ordered dictionaries/PSCustomObjects, typed numbers and JSON objects, binds parameters by name, reports
+  .NET exception types, enables/disables before `Export-ModuleMember` and refuses bridge batches; Swift
+  blocks async/throwing exports, records unsigned inputs above i64 max and retries timeouts; Java handles
+  package-declaration comments, nested classes and lone surrogates in replay, and interface/enum/nested
+  exports. Tests: `internal/record/powershell_parity_test.go`, `swift_*_test.go`, `java_*_test.go`,
+  `internal/ts/{powershell,swift,java_exports}_test.go`. **Swift residual:** trap cases are not recorded,
+  arrays/optionals/JSON returns remain blocked, defaulted signatures are not enabled, and there is no
+  Swift-to-Go bridge/shadow module.
+- **Go package-wide types** (`4e26f55`): analyze/record/scaffold resolve defined scalars and bounded
+  structs across package files; a sibling codec blocks a type for the package; cgo, internal packages,
+  v2/gopkg.in modules and space-containing paths have tests. Tests:
+  `internal/record/go_package_types_test.go`, `go_record_cgo_test.go`, `internal/analyze/go_test.go`,
+  `internal/ts/go_package_test.go`, `internal/gotypes/structs_test.go`. **Residual:** Go remains P1
+  analyze/record; full record → gate → check closure, takeover and upstream `go_shadow.rs` are not
+  ported.
+- **CLI flag text** (`14c09bb`): help lists the upstream flag spellings and `enable --only` is repeatable;
+  this batch claims help/repeatability parity only, not the semantics of every flag. Tests:
+  `cli_flags_parity_test.go`.
+- **Performance startup/cache** (`b35898a`, `34f7893`, `480ad27`, `720c3aa`): lazy command/catalog tables
+  and stdlib decoders cut engine startup; large-repo analyze avoids redundant work; record/bench reuse
+  the cached node flag probe instead of running `node --help` each time; a repeatable analyze A/B
+  regression harness exists (`benchmarks/analyze_ab.py`, tests in `benchmarks/tests/`). No new 6.3.0
+  head-to-head number is asserted here; `benchmarks/baseline.md` remains the measured baseline from
+  `2ce2fe6`.
+
+## Fixed and tested in the sandbox pass (base `2ce2fe6`)
 
 **Process sandbox** (`internal/process/sandbox.go`, port of upstream `src/process.rs::Sandbox`):
 
@@ -161,12 +258,12 @@ Residual gaps in this focus area:
 
 | Area | Gap | Evidence |
 | --- | --- | --- |
-| Record timeout retry | Upstream `harness::record_cases` stops a looping original per case, keeps recorded lines so far, leaves that input out, and re-runs prior cases in a fresh driver before continuing. Go records the gap for the Go recorder only: the Go recorder emits progress and is stopped/named by `RunFileWatched`, but the input is dropped as an error rather than retried, and other language recorders still rely on the whole-run timeout. | `internal/record/record.go` (per-case watchdog only in the Go branch); `internal/record/run.go`; no replay/resume loop. Upstream `src/harness.rs::record_cases`; `tests/record_timeout.rs`, `tests/loop.rs`. |
-| Sandbox coverage | Host `record` and `fuzz` now run the original sandboxed. Upstream also has `app record --sandbox` (CLI and HTTP) and `explore --sandbox`; the Go app recorder and explore command do not accept the flag, and Go explore works from recorded cases rather than running the original's class exploration. | `main.go` `runAppRecord`/`runExplore` flag sets; `internal/explore/*.go` has no command execution. Upstream `tests/sandbox.rs`, `src/explore.rs`. |
+| Record timeout retry | Per-case retry now covers Go, JS/TS, Python, Ruby, PHP, PowerShell, JVM (Java, Kotlin, C#), Rust, C, C++ and Swift; Scala, Elixir, Bash and Lua still rely on the whole-run timeout, and upstream's node class-case timeout scenario is not separately asserted in Go tests. | `internal/record/record.go` (retry flags unset in the Scala/Elixir/Bash/Lua branches); `internal/record/run.go`; `record_retry_test.go`, `record_retry_jvm_test.go`, `swift_retry_test.go`. Upstream `src/harness.rs::record_cases`, `tests/record_timeout.rs`. |
+| Sandbox test parity | Host `record`/`fuzz`, `app record` (CLI and HTTP paths) and live `explore` accept `--sandbox`; the Android device profile is refused for host sandboxing. Direct Go tests for upstream's Linux memory-limit case and the loopback-server sandbox case are still absent. | `internal/process/sandbox.go` (`sandboxMemoryMB`, `ulimit -d`); `internal/process/sandbox_test.go`, `internal/app/sandbox_test.go`, `record_sandbox_cli_test.go`, `internal/explore/live_test.go`. Upstream `tests/sandbox.rs`. |
 | `src/lang/**` | The full language scanner/effect layer is not ported; only the consumers listed above. | `src/lang/*.rs` has no Go package counterpart. |
-| Python manifest entry points | `python/manifest.rs` and `tests/obligations_python_entries.rs` are not ported: setup/pyproject/setup.cfg commands and extensionless Python-shebang scripts are not read by `Build`. | no Go counterpart for `src/obligations/python/manifest.rs`; `scanPythonRepository` takes only `.py` files |
 | Obligations non-TS/Python | Only TS and Python have full surface readers; other languages are gated by completeness/gap reasons, as upstream's own gating does for commands/flags/routes/env. | `src/obligations/mod.rs` language match vs `internal/obligations/language.go`. |
-| Fallbacks door | Tests for the front-door journal producers on the Go side live with `internal/frontdoor` (`http_journal_test.go`, `http_scaffold_test.go`, etc.) and were not merged into a single door-level fallbacks test as upstream's `tests/obligations_fallbacks_door.rs`. | `internal/frontdoor/*journal*_test.go`. |
+| Explore live classes | Live class exploration is wired for TS/JS only. Python has no live runner here, manifest-backed exploration falls back to recorded graphs, and other languages are refused. | `internal/explore/live.go` (`IsNode`, `CanRunLive`); `main.go` `runExplore`; `internal/explore/live_test.go`. Upstream `src/explore.rs` supports TS/JS and Python. |
+| Go language loop | Go is P1 analyze/record/scaffold: package-wide types, cgo and module paths are covered, but the full `record → gate → check` closure, takeover and upstream `go_shadow.rs` are not ported. | `internal/record/go_package_types_test.go`, `internal/record/go_record_cgo_test.go`; `internal/shadow/shadow_test.go::TestRunRefusesAGoUnitAndNamesTheRecordedCasePath`; commit `4e26f55`. |
 
 The earlier gaps for per-case diff timeouts, known-diff application, coverage input audits,
 confidence/next evidence, explore class graphs and doctor checks are closed by `3ac8f00`,
@@ -182,61 +279,62 @@ count.
 | Upstream test file | Go tests/packages | Status |
 | --- | --- | --- |
 | `analyze.rs` | `internal/analyze/*_test.go`, root `a2_*` tests | ✔ |
-| `android_device.rs` | `internal/androiddevice/*_test.go` | ✔ |
-| `app.rs`, `app_capture.rs`, `app_error_text.rs`, `app_fresh.rs`, `app_stale.rs` | `internal/app/*_test.go`, `internal/frontdoor/*_test.go`, `app_*_cli_test.go` | ✔/partial (front-door semantics partial) |
+| `android_device.rs` | `internal/androiddevice/*_test.go`, `internal/record/android_host_test.go` | ✔ (host-JVM end-to-end recorder and Kotlin fixture tests added) |
+| `app.rs`, `app_capture.rs`, `app_error_text.rs`, `app_fresh.rs`, `app_stale.rs` | `internal/app/*_test.go` (including `sandbox_test.go`), `internal/frontdoor/*_test.go`, `app_*_cli_test.go` | ✔/partial (app-record sandbox covered; front-door semantics partial) |
 | `audit.rs`, `audit2_effects.rs`, `audit2_go_c.rs`, `audit2_python.rs` | `internal/audit/*_test.go`, `audit_cli_test.go`; effect audit narrower | partial |
 | `c_pointers.rs`, `c_structs.rs` | `internal/record/*c*_test.go`, `internal/record/c_recorder*` | partial |
 | `card.rs` | `internal/report/*_test.go` | ✔ |
-| `cli_help.rs` | `cli_test.go`, `scripts/doccheck.sh` | ✔ |
+| `cli_help.rs` | `cli_test.go`, `scripts/doccheck.sh`, `cli_flags_parity_test.go` | ✔ (help spellings and repeatable `enable --only`; not every flag's semantics) |
 | `confidence.rs` | `internal/confidence/*_test.go` | ✔ |
 | `delivery.rs` | `internal/delivery/*_test.go`, `delivery_cli_test.go` | ✔ |
-| `diff_before_build.rs`, `diff_missing_folder.rs` | `internal/diff/*_test.go` | ✔ |
+| `diff_before_build.rs`, `diff_missing_folder.rs` | `internal/diff/*_test.go`, `diff_preflight_parity_test.go`, `internal/diff/prebuild_parity_test.go` | ✔ (fresh-result requirement, private recording snapshot, frozen known diffs) |
 | `doctor.rs` | `doctor_node_test.go`, `doctor_checks_test.go` | ✔ |
 | `effects.rs`, `unobserved_effects.rs` | `internal/effects/*_test.go` | partial (effects sink/config/db/http/smtp/shell scripts; not the whole lang effect surface) |
 | `end_state.rs`, `post_call_state.rs`, `state_through_calls.rs` | no direct counterpart found | — |
 | `error_classes_jvm_php_ruby_cs.rs`, `error_messages.rs`, `error_resolution.rs` | `internal/translate/*_test.go`, `internal/errorpaths`, `internal/mismatch` | partial |
-| `explore.rs` | `internal/explore/*_test.go` | partial (Go reads recorded states; upstream runs the original's class exploration) |
+| `explore.rs` | `internal/explore/*_test.go`, root `explore_live_cli_test.go` | partial (live TS/JS classes wired; Python live runner missing, other languages refused, recorded-graph fallback) |
 | `float_files.rs` | no direct counterpart found | — |
 | `fuzz.rs` | `internal/fuzz/*_test.go` | ✔ |
-| `gate_junit.rs` | `internal/junit/*_test.go`; gate integration narrower | partial |
-| `go_contract.rs`, `go_internal_packages.rs`, `go_mod_directives.rs`, `go_module_paths.rs`, `go_unsigned.rs` | `internal/analyze/go*_test.go`, `internal/record/go*_test.go` | ✔/partial |
-| `go_record_cgo.rs`, `go_shadow.rs` | `internal/record/go_recorder*`, `go_shadow` tests | ✔ |
-| `held_out.rs` | `internal/gate_heldout_test.go` | ✔ |
+| `gate_junit.rs` | `gate_junit_test.go`, `internal/junit/*_test.go`, `gate_outcome_cli_test.go` | ✔ (all applicable checks and upstream XML covered) |
+| `go_contract.rs`, `go_internal_packages.rs`, `go_mod_directives.rs`, `go_module_paths.rs`, `go_unsigned.rs` | `internal/analyze/go*_test.go`, `internal/record/go*_test.go`, `internal/ts/go_package_test.go`, `internal/gotypes/structs_test.go` | ✔/partial (package-wide types, cgo, internal and versioned-module paths covered; Go P1 loop residual above) |
+| `go_record_cgo.rs` | `internal/record/go_record_cgo_test.go`, `go_package_types_test.go` | ✔ |
+| `go_shadow.rs` | no Go shadow driver; `internal/shadow/shadow_test.go` proves the refusal | — (Go shadow remains unimplemented) |
+| `held_out.rs` | `gate_heldout_test.go`, `internal/fuzz/heldout_test.go` | ✔ (timing, ill-typed left-outs, replay and scratch preservation covered) |
 | `http.rs` | `internal/app/*http*_test.go`, `internal/frontdoor/*_test.go` | ✔ |
-| `java_exports.rs`, `java_lone_surrogate.rs`, `java_package_declaration.rs`, `java_replay.rs` | `internal/record/java*_test.go`, `internal/androiddevice` | ✔/partial |
+| `java_exports.rs`, `java_lone_surrogate.rs`, `java_package_declaration.rs`, `java_replay.rs` | `internal/ts/java_exports_test.go`, `internal/record/java_replay_test.go`, `java_literal_test.go`, `java_inputs_test.go`, `internal/androiddevice` | ✔/partial (package-declaration comments, nested/interface/enum exports and lone-surrogate replay covered; partial stays for the wider replay surface) |
 | `js_compat.rs`, `js_error_classes.rs` | `internal/ts/*_test.go`, `internal/jsnumber`, `internal/jssort` | ✔/partial |
 | `json_output.rs` | root CLI tests | ✔ |
 | `known_failures.rs` | `internal/knownfailures/*_test.go` | ✔ |
-| `library.rs` | `internal/app/*library*_test.go`, `internal/frontdoor/library_*` | ✔/partial |
-| `loop.rs` | diff driver per-case watchdog in `diff_timeout_test.go`; `internal/process/extras_test.go`; record loop-retry gap above | partial |
+| `library.rs` | `internal/app/*library*_test.go`, `internal/frontdoor/library_*_test.go`, `internal/frontdoor/drift_test.go`, root `library_flow_cli_test.go` | ✔/partial (known-failure gate, wire refusal, lift hint, drift/serve refusal covered; wider library front-door surface not claimed) |
+| `loop.rs` | bridge/refresh behavior only partially mirrored (`internal/bridge/*_test.go`); diff per-case watchdog in `diff_timeout_test.go`; record retry now in `record_retry_test.go` | partial (upstream bridge → record → diff → shadow loop scenarios are not one-for-one) |
 | `mime.rs` | `internal/emailfmt/mime_test.go` | ✔ |
 | `missing_crate.rs` | root CLI tests | ✔ |
 | `native.rs` | `internal/fastbridge` (no test files), `internal/wire` | partial |
-| `obligations.rs`, `obligations_blocking.rs`, `obligations_core_closure.rs`, `obligations_core_packages.rs`, `obligations_core_stack.rs`, `obligations_evidence.rs`, `obligations_fail_closed.rs`, `obligations_fallbacks.rs`, `obligations_fallbacks_door.rs`, `obligations_python.rs`, `obligations_python_entries.rs`, `obligations_python_leaks.rs`, `obligations_reach.rs`, `obligations_source.rs`, `obligations_surface.rs`, `obligations_ts.rs`, `obligations_ts_leaks.rs`, `obligations_undocumented.rs` | `internal/obligations/*_test.go` (200+ tests); `obligations_cli_v2_test.go` | ✔; `obligations_fallbacks.rs` run/report ported in `fallbacks_run_test.go`; door-level test lives in `internal/frontdoor` (partial) |
+| `obligations.rs`, `obligations_blocking.rs`, `obligations_core_closure.rs`, `obligations_core_packages.rs`, `obligations_core_stack.rs`, `obligations_evidence.rs`, `obligations_fail_closed.rs`, `obligations_fallbacks.rs`, `obligations_fallbacks_door.rs`, `obligations_python.rs`, `obligations_python_entries.rs`, `obligations_python_leaks.rs`, `obligations_reach.rs`, `obligations_source.rs`, `obligations_surface.rs`, `obligations_ts.rs`, `obligations_ts_leaks.rs`, `obligations_undocumented.rs` | `internal/obligations/*_test.go` (200+ tests); `obligations_cli_v2_test.go`; `python_manifest_test.go`; `internal/frontdoor/fallbacks_door_test.go` | ✔ (Python manifest entry points and the fallbacks door now have direct Go tests) |
 | `overloads.rs`, `switch.rs` | `internal/ts/*_test.go`, `internal/record/java_literal_test.go`, `internal/translate` | partial |
 | `package.rs` | `internal/pkg/*_test.go` | ✔ |
 | `php_record_autoload.rs` | `internal/record/php*_test.go` | ✔/partial |
 | `plugin.rs` | no plugin-manager tests found | — |
 | `port_map.rs` | `internal/mapdoc/*_test.go` | ✔ |
-| `powershell.rs` | `internal/record/powershell*_test.go` | ✔/partial |
+| `powershell.rs` | `internal/record/powershell_parity_test.go`, `internal/ts/powershell_test.go`, `powershell_bridge_cli_test.go` | ✔/partial (`.psm1`, ordered objects, typed/JSON inputs, named binding, exception type and enable ordering covered) |
 | `printers_doc.rs`, `risks_doc.rs`, `types_doc.rs`, `rust_guide.rs` | `internal/explain`, `internal/analyze/risks*`, `internal/rustguide` | partial/✔ |
-| `profile.rs`, `profile_hotpath.rs` | `internal/profile/*_test.go`, root `profile_hotpath*_test.go` | ✔/partial |
+| `profile.rs`, `profile_hotpath.rs` | `internal/profile/*_test.go`, root `profile_hotpath*_test.go`, `profile_general_parity_cli_test.go` | ✔/partial (hotpath replay/report, general fields and advice ordering covered; wider profiler surface not claimed) |
 | `pyo3_name.rs` | `internal/bridge/*_test.go` | partial (Go bridge is not PyO3 codegen) |
 | `record_cwd.rs` | root `record_sandbox_cli_test.go::TestRecordLeavesTheCallersWorkingDirectoryUntouched` | ✔ |
-| `record_timeout.rs` | `internal/record/go_recorder_test.go` (Go recorder stop/name), `internal/process/extras_test.go`; no multi-language resume/retry | partial |
-| `recording.rs` | `internal/recording/*_test.go`, `internal/record/from_tests*_test.go`, root `record_*_cli_test.go` | ✔/partial (record timeout retry above) |
-| `recording_races.rs` | `internal/recording/recovery_test.go`, root `recording_recovery_cli_test.go` | partially verified |
+| `record_timeout.rs` | `internal/record/record_retry_test.go`, `record_retry_jvm_test.go`, `swift_retry_test.go`, `record_allow_dropped_cli_test.go` | ✔/partial (plain Python/node plus Go/C/C++/JVM/Swift coverage; node class-case scenario not separately asserted; Scala/Elixir/Bash/Lua still whole-run) |
+| `recording.rs` | `internal/recording/*_test.go`, `internal/record/from_tests*_test.go`, root `record_*_cli_test.go`, `record_allow_dropped_cli_test.go` | ✔/partial (retry residual above) |
+| `recording_races.rs` | `internal/record/{write,recording_source}_test.go`, `internal/recording/{save,settings}_test.go`, `internal/restore/restore_test.go`, `internal/fuzz/restore_test.go`, root `recording_recovery_cli_test.go` | ✔/partial (whole-file publish, fingerprint-before-edit, settings put-back and lock waits covered; diff-wait case not separately identified) |
 | `report.rs` | `internal/report/*_test.go` | ✔ |
-| `ruby_recording.rs`, `ruby_unsigned.rs` | `internal/record/from_tests_ruby_test.go`, `internal/record/ruby*_test.go` | ✔/partial |
+| `ruby_recording.rs`, `ruby_unsigned.rs` | `internal/record/from_tests_ruby_test.go`, `internal/record/ruby*_test.go`, `record_retry_test.go` | ✔/partial |
 | `rules.rs` | `internal/rules/*_test.go` | ✔ |
-| `sandbox.rs`, `security_regressions.rs` | `internal/process/sandbox_test.go`, root `record_sandbox_cli_test.go`; no app-record sandbox; no security-regressions suite found | partial/— |
+| `sandbox.rs`, `security_regressions.rs` | `internal/process/sandbox_test.go`, `internal/app/sandbox_test.go`, `record_sandbox_cli_test.go`, `internal/explore/live_test.go`; security tests in `internal/bridge/bridge_test.go`, `internal/ts/{rust,swift,kotlin_extension,tsconfig_edge}_test.go`, `internal/analyze/wholeapp_manifests_test.go`, `internal/obligations/closure_test.go`, `internal/wire/codegen_test.go` | partial (record/fuzz/app-record/explore sandbox covered; upstream Linux memory-limit and loopback-server cases not directly ported. Security regressions improved but not every upstream test has a direct Go counterpart, e.g. the C# project XML allowlist and Python bridge template constants) |
 | `selftest.rs` | `internal/selftest/*_test.go` | ✔ |
 | `shadow_replay.rs` | `internal/app/*shadow*_test.go` | ✔/partial |
 | `silent_skips.rs` | quiet-skip behavior in `internal/record`/`internal/switched` tests | partial |
 | `skill.rs` | `internal/mcp/skill_catalog_test.go` | ✔ |
 | `spec.rs` | `internal/spec/*_test.go` | ✔ |
-| `swift.rs` | `internal/record/swift*_test.go` | ✔/partial |
-| `tools.rs` | `internal/mcp/*_test.go` | ✔ |
+| `swift.rs` | `internal/record/swift_*_test.go`, `internal/analyze/swift_test.go`, `internal/ts/swift_test.go` | ✔/partial (async/throwing blocking, UInt64 inputs and timeout retry covered; trap recording, arrays/optionals, JSON returns, defaults and Swift-to-Go bridge/shadow remain) |
+| `tools.rs` | `internal/mcp/*_test.go`, `mcp_commands_test.go` | ✔ (upstream input schema properties and option forwarding covered) |
 | `untyped_js_types.rs` | `internal/ts`, `internal/fuzz` tests | partial |
 | `fixtures/`, `common` | inlined per-test fixtures; no shared fixture tree | n/a |
 
