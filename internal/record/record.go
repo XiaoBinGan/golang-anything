@@ -469,6 +469,9 @@ func Run(opts Options) (Summary, error) {
 	// in. A runtime that reports per-case progress and resumes from the flags
 	// file sets it; the others keep the whole-run clock.
 	retryOutArg := -1
+	// retryStdoutCases is for a generated recorder that prints its cases to stdout rather than
+	// writing the path argument. It still speaks the per-case progress/resume protocol.
+	retryStdoutCases := false
 	var nodeCovDir string
 	var pyCovPath string
 	var rbCovPath string
@@ -478,6 +481,9 @@ func Run(opts Options) (Summary, error) {
 	var elixirCovPath string
 	var scalaCovPath string
 	var bashCovPath string
+	var javaCovPath string
+	var kotlinCovPath string
+	var csOutDir string
 	switch runtime {
 	case "python":
 		pyScript := filepath.Join(work, "record.py")
@@ -551,6 +557,11 @@ func Run(opts Options) (Summary, error) {
 			}
 			return Summary{}, fmt.Errorf("recording the Go package failed: %w", runErr)
 		}
+		// The timeout list is part of the drop accounting: harness.Drops reads it to stop the
+		// timed-out inputs being counted a second time as missing lines, so it has to exist first.
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
+		}
 		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
 		if err != nil {
 			return Summary{}, err
@@ -559,9 +570,6 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := refuseRecordedSecrets(out, previous); err != nil {
-			return Summary{}, err
-		}
-		if err := writeTimedOut(work, omitted); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -786,7 +794,6 @@ func Run(opts Options) (Summary, error) {
 		if _, err := runRecordCommand(build, nil, os.Stderr, 0); err != nil {
 			return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 		}
-		javaCovPath := ""
 		javaArgs := []string{}
 		if jar := javaCoverageAgentJar(work); jar != "" {
 			javaCovPath = filepath.Join(work, "java-lines.txt")
@@ -795,27 +802,9 @@ func Run(opts Options) (Summary, error) {
 		}
 		javaArgs = append(javaArgs, "-cp", classes, "Recorder")
 		cmd = exec.CommandContext(ctx, "java", javaArgs...)
-		if err := prepareRecordCommand(cmd, opts, work); err != nil {
-			return Summary{}, err
-		}
-		// The harness prints to stdout: stream it into the staged file itself.
-		if err := runRecordToStaged(cmd, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
-		}
-		if javaCovPath != "" {
-			writeJavaCoverage(javaCovPath, unitPath, opts.CrateDir)
-		}
-		if err := os.Rename(staged, out); err != nil {
-			return Summary{}, err
-		}
-		if err := refuseRecordedSecrets(out, previous); err != nil {
-			return Summary{}, err
-		}
-		list, err := cases.Read(out)
-		if err != nil {
-			return Summary{}, err
-		}
-		return summarise(list, unitPath, opts, work, throws)
+		// The harness prints to stdout and speaks the per-case progress/resume
+		// protocol, so the retry runner streams each attempt's stdout into its part.
+		retryStdoutCases = true
 	case "powershell":
 		script := filepath.Join(work, "record.ps1")
 		if abs, err := filepath.Abs(unitPath); err == nil {
@@ -909,31 +898,17 @@ func Run(opts Options) (Summary, error) {
 		if absErr != nil {
 			return Summary{}, absErr
 		}
-		run := exec.CommandContext(ctx, binary)
+		cmd = exec.CommandContext(ctx, binary)
 		// The app host looks for a shared runtime and finds none: the SDK installed by brew keeps it under
 		// its own root, and DOTNET_ROOT is how the host is told. Without it the run dies with 131 and a
 		// sentence about installing .NET on a machine that has it.
 		if root := dotnetRoot(); root != "" {
-			run.Env = append(os.Environ(), "DOTNET_ROOT="+root)
+			cmd.Env = append(os.Environ(), "DOTNET_ROOT="+root)
 		}
-		if err := prepareRecordCommand(run, opts, work); err != nil {
-			return Summary{}, err
-		}
-		if err := runRecordToStaged(run, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
-		}
-		if err := os.Rename(staged, out); err != nil {
-			return Summary{}, err
-		}
-		if err := refuseRecordedSecrets(out, previous); err != nil {
-			return Summary{}, err
-		}
-		list, err := cases.Read(out)
-		if err != nil {
-			return Summary{}, err
-		}
-		writeCSharpCoverage(outDir, filepath.Join(outDir, "recorder.dll"), work, unitPath, opts.CrateDir)
-		return summarise(list, unitPath, opts, work, throws)
+		// The recorder prints to stdout and speaks the per-case progress/resume
+		// protocol, so the retry runner streams each attempt's stdout into its part.
+		retryStdoutCases = true
+		csOutDir = outDir
 	case "swift":
 		harness := filepath.Join(work, "main.swift")
 		var swiftExtras []inputCall
@@ -1033,35 +1008,17 @@ func Run(opts Options) (Summary, error) {
 				return Summary{}, fmt.Errorf("compiling the unit and the recorder: %w", err)
 			}
 		}
-		javaCovPath := ""
 		javaArgs := []string{}
 		if jar := javaCoverageAgentJar(work); jar != "" {
-			javaCovPath = filepath.Join(work, "kotlin-lines.txt")
+			kotlinCovPath = filepath.Join(work, "kotlin-lines.txt")
 			javaArgs = append(javaArgs, "--add-exports", "java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
-				"-javaagent:"+jar+"="+javaCovPath)
+				"-javaagent:"+jar+"="+kotlinCovPath)
 		}
 		javaArgs = append(javaArgs, "-jar", filepath.Join(work, "recorder.jar"))
-		javaRun := exec.CommandContext(ctx, "java", javaArgs...)
-		if err := prepareRecordCommand(javaRun, opts, work); err != nil {
-			return Summary{}, err
-		}
-		if err := runRecordToStaged(javaRun, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
-		}
-		if javaCovPath != "" {
-			writeKotlinCoverage(javaCovPath, unitPath, opts.CrateDir)
-		}
-		if err := os.Rename(staged, out); err != nil {
-			return Summary{}, err
-		}
-		if err := refuseRecordedSecrets(out, previous); err != nil {
-			return Summary{}, err
-		}
-		list, err := cases.Read(out)
-		if err != nil {
-			return Summary{}, err
-		}
-		return summarise(list, unitPath, opts, work, throws)
+		cmd = exec.CommandContext(ctx, "java", javaArgs...)
+		// The harness prints to stdout and speaks the per-case progress/resume
+		// protocol, so the retry runner streams each attempt's stdout into its part.
+		retryStdoutCases = true
 	case "php":
 		script := filepath.Join(work, "record.php")
 		if err := os.WriteFile(script, []byte(phpDriver), 0o644); err != nil {
@@ -1144,7 +1101,8 @@ func Run(opts Options) (Summary, error) {
 	}
 	var omitted []int
 	var accounted *dropAccounting
-	if retryOutArg >= 0 {
+	useRetry := retryOutArg >= 0 || retryStdoutCases
+	if useRetry {
 		perCase := process.CaseTimeout(10 * time.Second)
 		newCmd := func(part string) (*exec.Cmd, error) {
 			c := cloneRecordCommand(ctx, cmd, part, retryOutArg)
@@ -1153,13 +1111,19 @@ func Run(opts Options) (Summary, error) {
 			}
 			return c, nil
 		}
-		omitted, err = runRecordToStagedRetry(ctx, staged, work, perCase, false, newCmd)
+		omitted, err = runRecordToStagedRetry(ctx, staged, work, perCase, retryStdoutCases, newCmd)
 		if err != nil {
 			if ctx.Err() != nil {
 				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated case runs too long, "+
 					"so add real inputs with --inputs instead", limit)
 			}
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		// Write the timeout list before accounting: harness.Drops reads it to tell a timed-out
+		// input from a line the driver never wrote, and adding len(omitted) again would count
+		// every timeout twice.
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
 		}
 		accounted, err = accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
 		if err != nil {
@@ -1187,11 +1151,6 @@ func Run(opts Options) (Summary, error) {
 	if err := refuseRecordedSecrets(out, previous); err != nil {
 		return Summary{}, err
 	}
-	if retryOutArg >= 0 {
-		if err := writeTimedOut(work, omitted); err != nil {
-			return Summary{}, err
-		}
-	}
 	if nodeCovDir != "" {
 		writeNodeCoverage(nodeCovDir, unitPath, opts.CrateDir)
 	}
@@ -1212,6 +1171,15 @@ func Run(opts Options) (Summary, error) {
 	}
 	if elixirCovPath != "" {
 		writeElixirCoverage(elixirCovPath, unitPath, opts.CrateDir)
+	}
+	if javaCovPath != "" {
+		writeJavaCoverage(javaCovPath, unitPath, opts.CrateDir)
+	}
+	if kotlinCovPath != "" {
+		writeKotlinCoverage(kotlinCovPath, unitPath, opts.CrateDir)
+	}
+	if csOutDir != "" {
+		writeCSharpCoverage(csOutDir, filepath.Join(csOutDir, "recorder.dll"), work, unitPath, opts.CrateDir)
 	}
 	if scalaCovPath != "" {
 		writeJavaCoverage(scalaCovPath, unitPath, opts.CrateDir)

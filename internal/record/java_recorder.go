@@ -22,6 +22,56 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	}
 	b.WriteString("\n")
 	b.WriteString("public final class Recorder {\n")
+	// The retry runner stops this recorder on a case that runs past the per-case
+	// limit and starts it again with the resume flags: cases before `from` are
+	// replayed without printing (so the original's state is preserved), omitted
+	// indices are skipped, and progress names each case just before it runs.
+	b.WriteString(`	static int gaFrom = 0;
+	static final java.util.Set<Integer> gaOmit = new java.util.HashSet<Integer>();
+	static java.io.PrintWriter gaProgress = null;
+
+	static void gaInit() {
+		try {
+			String fp = System.getenv("GOLANG_ANYTHING_RECORD_FLAGS");
+			if (fp != null && !fp.isEmpty()) {
+				String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fp)), java.nio.charset.StandardCharsets.UTF_8);
+				java.util.regex.Matcher fm = java.util.regex.Pattern.compile("\"from\"\\s*:\\s*([0-9]+)").matcher(text);
+				if (fm.find()) gaFrom = Integer.parseInt(fm.group(1));
+				java.util.regex.Matcher om = java.util.regex.Pattern.compile("\"omit\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(text);
+				if (om.find()) {
+					for (String part : om.group(1).split(",")) {
+						part = part.trim();
+						if (!part.isEmpty()) gaOmit.add(Integer.valueOf(Integer.parseInt(part)));
+					}
+				}
+			}
+		} catch (Throwable t) { }
+		String pp = System.getenv("GOLANG_ANYTHING_PROGRESS");
+		if (pp == null || pp.isEmpty()) pp = System.getenv("RUST_ANYTHING_PROGRESS");
+		if (pp != null && !pp.isEmpty()) {
+			try { gaProgress = new java.io.PrintWriter(new java.io.FileWriter(pp, true)); } catch (Throwable t) { gaProgress = null; }
+		}
+	}
+
+	static int gaBegin(int index) {
+		if (gaOmit.contains(Integer.valueOf(index))) return 0;
+		if (gaProgress != null) {
+			gaProgress.println(index);
+			gaProgress.flush();
+		}
+		return index < gaFrom ? 1 : 2;
+	}
+
+	static void gaDone() {
+		if (gaProgress != null) {
+			gaProgress.println("end");
+			gaProgress.flush();
+			gaProgress.close();
+			gaProgress = null;
+		}
+	}
+
+`)
 	b.WriteString("\tstatic void emit(String fn, String argsJson, Object value) {\n")
 	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"ok\\\":\" + json(value) + \"}\");\n")
 	b.WriteString("\t}\n")
@@ -95,9 +145,15 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	// and 2,454 --inputs calls made javac answer "try 语句的代码过长". Batches of 150 calls go into separate
 	// static methods that main calls in order.
 	var lines []string
+	caseIndex := 0
 	addCall := func(name, invocation string, argsJSON string) {
-		lines = append(lines, "\t\ttry { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+"); }")
-		lines = append(lines, "\t\tcatch (Throwable t) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t); }")
+		index := caseIndex
+		caseIndex++
+		state := fmt.Sprintf("gaState%d", index)
+		at := strconv.Itoa(index)
+		lines = append(lines, "\t\tint "+state+" = gaBegin("+at+");")
+		lines = append(lines, "\t\tif ("+state+" == 2) { try { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+"); } catch (Throwable t) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t); } }")
+		lines = append(lines, "\t\telse if ("+state+" == 1) { try { "+invocation+"; } catch (Throwable t) { } }")
 	}
 	// `--only` has to reach this loop: it is written as Go source here, not as a driver that could read an
 	// argument, so the filter belongs at generation time. Without it `record --only isAsciiPrintable` on a
@@ -173,9 +229,11 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 		b.WriteString(m)
 	}
 	b.WriteString("\tpublic static void main(String[] args) {\n")
+	b.WriteString("\t\tgaInit();\n")
 	for _, n := range names {
 		b.WriteString("\t\t" + n + "();\n")
 	}
+	b.WriteString("\t\tgaDone();\n")
 	b.WriteString("\t}\n}\n")
 	return b.String()
 }

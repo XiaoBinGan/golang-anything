@@ -67,7 +67,70 @@ fun quote(s: String): String {
 }
 
 `)
+	// The retry runner stops this recorder on a case that runs past the per-case
+	// limit and starts it again with the resume flags: cases before `from` are
+	// replayed without printing, omitted indices are skipped, and progress names
+	// each case just before it runs.
+	b.WriteString(`var gaFrom = 0
+val gaOmit = HashSet<Int>()
+var gaProgress: java.io.PrintWriter? = null
+
+fun gaInit() {
+    try {
+        val fp = System.getenv("GOLANG_ANYTHING_RECORD_FLAGS")
+        if (fp != null && fp.isNotEmpty()) {
+            val text = String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fp)), java.nio.charset.StandardCharsets.UTF_8)
+            val fm = Regex("\"from\"\\s*:\\s*(\\d+)").find(text)
+            if (fm != null) gaFrom = fm.groupValues[1].toInt()
+            val om = Regex("\"omit\"\\s*:\\s*\\[([^\\]]*)\\]").find(text)
+            if (om != null) {
+                for (part in om.groupValues[1].split(",")) {
+                    val t = part.trim()
+                    if (t.isNotEmpty()) gaOmit.add(t.toInt())
+                }
+            }
+        }
+    } catch (t: Throwable) { }
+    var pp = System.getenv("GOLANG_ANYTHING_PROGRESS")
+    if (pp == null || pp.isEmpty()) pp = System.getenv("RUST_ANYTHING_PROGRESS")
+    if (pp != null && !pp.isEmpty()) {
+        try { gaProgress = java.io.PrintWriter(java.io.FileWriter(pp, true), true) } catch (t: Throwable) { gaProgress = null }
+    }
+}
+
+fun gaBegin(index: Int): Int {
+    if (gaOmit.contains(index)) return 0
+    val p = gaProgress
+    if (p != null) {
+        p.println(index)
+        p.flush()
+    }
+    return if (index < gaFrom) 1 else 2
+}
+
+fun gaDone() {
+    val p = gaProgress
+    if (p != null) {
+        p.println("end")
+        p.flush()
+        p.close()
+        gaProgress = null
+    }
+}
+
+`)
 	var callLines []string
+	caseIndex := 0
+	addCall := func(name, argsJSON, invocation string) {
+		index := caseIndex
+		caseIndex++
+		state := fmt.Sprintf("gaState%d", index)
+		at := strconv.Itoa(index)
+		callLines = append(callLines,
+			"val "+state+" = gaBegin("+at+")\n"+
+				"if ("+state+" == 2) { try { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+") } catch (t: Throwable) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t) } }\n"+
+				"else if ("+state+" == 1) { try { "+invocation+" } catch (t: Throwable) { } }")
+	}
 	for name, entry := range plan {
 		if len(only) > 0 && !only[name] {
 			continue
@@ -86,7 +149,7 @@ fun quote(s: String): String {
 			}
 			invocation := kotlinInvocation(callee, lits, entry.Extension)
 			argsJSON := kotlinString(wireArgsJSON(args, entry.Types))
-			callLines = append(callLines, "try { emit("+fmt.Sprintf("%q", name)+", "+argsJSON+", "+invocation+") }\ncatch (t: Throwable) { fail("+fmt.Sprintf("%q", name)+", "+argsJSON+", t) }")
+			addCall(name, argsJSON, invocation)
 		}
 	}
 	// Calls from --inputs: written into Recorder.kt, the way the plan calls are.
@@ -132,7 +195,7 @@ fun quote(s: String): String {
 			}
 			invocation := kotlinInvocation(callee, lits, entry.Extension)
 			argsJSON := kotlinString(wireArgsJSON(wire, entry.Types))
-			callLines = append(callLines, "try { emit("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", "+invocation+") }\ncatch (t: Throwable) { fail("+fmt.Sprintf("%q", c.Fn)+", "+argsJSON+", t) }")
+			addCall(c.Fn, argsJSON, invocation)
 		}
 	}
 	// The JVM caps one method at 64 KB of bytecode. 2,300 --inputs calls in a single main() overflowed
@@ -153,7 +216,7 @@ fun quote(s: String): String {
 		fmt.Fprintf(&mainCalls, "    gaCalls%d()\n", part)
 		part++
 	}
-	b.WriteString("fun main() {\n" + mainCalls.String() + "}\n")
+	b.WriteString("fun main() {\n    gaInit()\n" + mainCalls.String() + "    gaDone()\n}\n")
 	return b.String()
 }
 

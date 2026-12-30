@@ -13,7 +13,7 @@ import (
 // have to be written out: the harness is generated source, so the compiler checks every literal.
 func csharpRecorder(plan map[string]planEntry, className, classNamespace string, only map[string]bool, extras ...[]inputCall) string {
 	var b strings.Builder
-	b.WriteString("using System;\nusing System.Globalization;\nusing System.Text.Json;\n")
+	b.WriteString("using System;\nusing System.Collections.Generic;\nusing System.Globalization;\nusing System.IO;\nusing System.Text.Json;\n")
 	// A unit from a real project lives in a namespace and the recorder does not: without this line every call
 	// site fails with CS0103 ("MathUtils does not exist in the current context"), which is what `Newtonsoft.Json`
 	// answered once its siblings stopped being copied.
@@ -22,6 +22,45 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 	}
 	b.WriteString("\n")
 	b.WriteString("public static class Recorder\n{\n")
+	// The retry runner stops this recorder on a case that runs past the per-case
+	// limit and starts it again with the resume flags: cases before `from` are
+	// replayed without printing, omitted indices are skipped, and progress names
+	// each case just before it runs.
+	b.WriteString(`	static int gaFrom = 0;
+	static HashSet<int> gaOmit = new HashSet<int>();
+	static StreamWriter gaProgress = null;
+
+	static void GaInit() {
+		try {
+			var fp = Environment.GetEnvironmentVariable("GOLANG_ANYTHING_RECORD_FLAGS");
+			if (!string.IsNullOrEmpty(fp)) {
+				using (var doc = JsonDocument.Parse(File.ReadAllText(fp))) {
+					var root = doc.RootElement;
+					if (root.TryGetProperty("from", out var fromEl)) gaFrom = fromEl.GetInt32();
+					if (root.TryGetProperty("omit", out var omitEl) && omitEl.ValueKind == JsonValueKind.Array) {
+						foreach (var item in omitEl.EnumerateArray()) gaOmit.Add(item.GetInt32());
+					}
+				}
+			}
+		} catch (Exception) { }
+		var pp = Environment.GetEnvironmentVariable("GOLANG_ANYTHING_PROGRESS");
+		if (string.IsNullOrEmpty(pp)) pp = Environment.GetEnvironmentVariable("RUST_ANYTHING_PROGRESS");
+		if (!string.IsNullOrEmpty(pp)) {
+			try { gaProgress = new StreamWriter(pp, true); gaProgress.AutoFlush = true; } catch (Exception) { gaProgress = null; }
+		}
+	}
+
+	static int GaBegin(int index) {
+		if (gaOmit.Contains(index)) return 0;
+		if (gaProgress != null) { gaProgress.WriteLine(index); gaProgress.Flush(); }
+		return index < gaFrom ? 1 : 2;
+	}
+
+	static void GaDone() {
+		if (gaProgress != null) { gaProgress.WriteLine("end"); gaProgress.Flush(); gaProgress.Close(); gaProgress = null; }
+	}
+
+`)
 	b.WriteString("\tstatic string Json(object? v) => v switch\n\t{\n")
 	b.WriteString("\t\tnull => \"null\",\n")
 	b.WriteString("\t\tstring s => JsonSerializer.Serialize(s),\n")
@@ -35,14 +74,21 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 	// 2,000+ --inputs calls in one method is what javac refused for Java ("try 语句的代码过长"), and C# has
 	// the same 64 KB method body limit.
 	var lines []string
+	caseIndex := 0
 	addCall := func(name string, lits []string, wire []any, types []string) {
 		argsJSON := csString(wireArgsJSON(wire, types))
 		invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(lits, ", "))
-		lines = append(lines, "\t\ttry { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + "+csString(name)+
-			" + \"\\\",\\\"args\\\":\" + "+argsJSON+" + \",\\\"ok\\\":\" + Json("+invocation+") + \"}\") ; }")
+		index := caseIndex
+		caseIndex++
+		state := fmt.Sprintf("gaState%d", index)
+		at := strconv.Itoa(index)
+		lines = append(lines, "\t\tint "+state+" = GaBegin("+at+");")
+		lines = append(lines, "\t\tif ("+state+" == 2) { try { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + "+csString(name)+
+			" + \"\\\",\\\"args\\\":\" + "+argsJSON+" + \",\\\"ok\\\":\" + Json("+invocation+") + \"}\" ) ; }")
 		lines = append(lines, "\t\tcatch (Exception e) { Console.WriteLine(\"{\\\"fn\\\":\\\"\" + "+csString(name)+
 			" + \"\\\",\\\"args\\\":\" + "+argsJSON+" + \",\\\"error\\\":\\\"\" + "+csString("")+
-			" + e.GetType().Name + \": \" + Escape(e.Message) + \"\\\"}\") ; }")
+			" + e.GetType().Name + \": \" + Escape(e.Message) + \"\\\"}\" ) ; } }")
+		lines = append(lines, "\t\telse if ("+state+" == 1) { try { "+invocation+"; } catch (Exception) { } }")
 	}
 
 	for name, entry := range plan {
@@ -114,9 +160,11 @@ func csharpRecorder(plan map[string]planEntry, className, classNamespace string,
 		b.WriteString(fmt.Sprintf("\tstatic void Batch%d()\n\t{\n%s\n\t}\n", n, strings.Join(lines[start:end], "\n")))
 	}
 	b.WriteString("\tpublic static void Main()\n\t{\n")
+	b.WriteString("\t\tGaInit();\n")
 	for _, n := range names {
 		b.WriteString("\t\t" + n + "();\n")
 	}
+	b.WriteString("\t\tGaDone();\n")
 	b.WriteString("\t}\n")
 	b.WriteString("\tstatic string Escape(string s) => s.Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"\\\"\", \"\\\\\\\"\").Replace(\"\\n\", \"\\\\n\");\n")
 	b.WriteString("}\n")
