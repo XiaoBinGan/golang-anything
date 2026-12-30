@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -37,7 +38,12 @@ func TestJavaInputLiteralConvertsAndRejects(t *testing.T) {
 		{"int for bool", float64(1), "boolean", "", nil, false},
 		{"string", "a\"b\n", "String", "\"a\\\"b\\n\"", "a\"b\n", true},
 		{"string NUL", "a\x00b", "String", `"a\000b"`, "a\x00b", true},
-		{"null string", nil, "String", "", nil, false},
+		{"null string", nil, "String", "null", nil, true},
+		{"string UTF-16 marker", map[string]any{"$utf16": []any{float64('a'), float64(0xd83d)}}, "String", "new String(new char[]{97, 55357})", []uint16{'a', 0xd83d}, true},
+		{"string empty UTF-16 marker", map[string]any{"$utf16": []any{}}, "String", "new String(new char[]{})", []uint16{}, true},
+		{"UTF-16 marker extra field", map[string]any{"$utf16": []any{float64(97)}, "extra": float64(1)}, "String", "", nil, false},
+		{"UTF-16 marker fractional unit", map[string]any{"$utf16": []any{97.5}}, "String", "", nil, false},
+		{"UTF-16 marker unit out of range", map[string]any{"$utf16": []any{float64(65536)}}, "String", "", nil, false},
 		{"char", "é", "char", "'é'", "é", true},
 		{"char backslash", `\`, "char", `'\\'`, `\`, true},
 		{"char quote", "'", "char", `'\''`, "'", true},
@@ -46,6 +52,8 @@ func TestJavaInputLiteralConvertsAndRejects(t *testing.T) {
 		{"char empty", "", "char", "", nil, false},
 		{"char two runes", "ab", "char", "", nil, false},
 		{"char emoji", "😀", "char", "", nil, false},
+		{"char lone surrogate marker", map[string]any{"$utf16": []any{float64(0xd83d)}}, "char", "(char)55357", []uint16{0xd83d}, true},
+		{"char two-unit marker", map[string]any{"$utf16": []any{float64(0xd83d), float64(0xde00)}}, "char", "", nil, false},
 		{"double", 0.5, "float", "0.5", 0.5, true},
 		{"float32", 0.5, "float32", "0.5f", 0.5, true},
 		{"float32 rounds to float", 0.1, "float32", "0.10000000149011612f", float64(float32(0.1)), true},
@@ -62,7 +70,7 @@ func TestJavaInputLiteralConvertsAndRejects(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			wire, lit, ok := javaInputLiteral(tc.value, tc.dialect)
-			if ok != tc.ok || lit != tc.lit || wire != tc.wire {
+			if ok != tc.ok || lit != tc.lit || !reflect.DeepEqual(wire, tc.wire) {
 				t.Fatalf("javaInputLiteral(%#v, %q) = (%#v, %s, %v), want (%#v, %s, %v)",
 					tc.value, tc.dialect, wire, lit, ok, tc.wire, tc.lit, tc.ok)
 			}
@@ -164,6 +172,7 @@ func TestJavaRecordInputsEndToEnd(t *testing.T) {
 		`{"fn":"pick","args":["😀"]}`,
 		`{"fn":"echo","args":["hi\n"]}`,
 		`{"fn":"echo","args":["a\u0000b"]}`,
+		`{"fn":"echo","args":[null]}`,
 		`{"fn":"widen","args":[1099511627776]}`,
 		`{"fn":"widen","args":[-9223372036854775808]}`,
 		`{"fn":"narrow","args":[-32768]}`,
@@ -205,6 +214,7 @@ func TestJavaRecordInputsEndToEnd(t *testing.T) {
 		`{"fn":"pick","args":["\u0000"],"ok":"\u0000"}`,
 		`{"fn":"echo","args":["hi\n"],"ok":"hi\n"}`,
 		`{"fn":"echo","args":["a\u0000b"],"ok":"a\u0000b"}`,
+		`{"fn":"echo","args":[null],"ok":null}`,
 		`{"fn":"widen","args":[1099511627776],"ok":1099511627776}`,
 		`{"fn":"widen","args":[-9223372036854775808],"ok":-9223372036854775808}`,
 		`{"fn":"narrow","args":[-32768],"ok":-32768}`,

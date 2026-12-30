@@ -172,17 +172,10 @@ func JavaLiteral(v any, dialect ...string) string {
 // javaCharOrString writes a one-rune value as a char literal, which is what a char parameter needs.
 func javaCharOrString(s string) string {
 	r := []rune(s)[0]
-	if r == '\'' {
-		// Same shape as the backslash below: the Java source is `'\''`, five characters, not six.
-		return `'\''`
-	}
-	if r == '\\' {
-		// A Java char literal for a backslash is `'\\'` as written in Java source, i.e. four characters: quote, backslash, backslash, quote. It used to carry two escaped
-		// backslashes (`'\\\\'` in the output), which javac rejects with 未结束的字符文字 — that is what a real JDK unit found.
-		return `'\\'`
-	}
-	if r < 0x20 {
-		return fmt.Sprintf("(char)%d", r)
+	// Keep one spelling for a char value: quote, backslash, control characters, DEL and the
+	// Unicode line separators are numeric or escaped here rather than written raw into source.
+	if lit, ok := javaCharLiteral(r); ok {
+		return lit
 	}
 	return "'" + string(r) + "'"
 }

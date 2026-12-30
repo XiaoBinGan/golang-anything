@@ -223,6 +223,15 @@ func androidExpectedCases(plan map[string]planEntry, only map[string]bool, extra
 			if !valid {
 				break
 			}
+			if units, ok := w.([]uint16); ok {
+				// The generated recorder writes this argument as the wire marker. Keep the
+				// expected input in the same shape so dropped-input alignment compares equal.
+				items := make([]any, len(units))
+				for j, unit := range units {
+					items[j] = unit
+				}
+				w = map[string]any{"$utf16": items}
+			}
 			wire[i] = w
 		}
 		if valid {

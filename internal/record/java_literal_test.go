@@ -2,6 +2,7 @@ package record
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -137,6 +138,23 @@ func TestJavaLiteralWritesIntegerDialectInputsAsIntegers(t *testing.T) {
 	for _, c := range cases {
 		if got := JavaLiteral(c.v, c.dialect); got != c.want {
 			t.Errorf("JavaLiteral(%v, %q) = %s, want %s", c.v, c.dialect, got, c.want)
+		}
+	}
+}
+
+func TestJavaCharLiteralDoesNotPutSeparatorsOrSurrogatesInSource(t *testing.T) {
+	for _, r := range []rune{0x7f, 0x85, 0x2028, 0x2029} {
+		want := fmt.Sprintf("(char)%d", r)
+		if got, ok := javaCharLiteral(r); !ok || got != want {
+			t.Errorf("javaCharLiteral(%#x) = %s, %v; want %s", r, got, ok, want)
+		}
+		if got := JavaLiteral(string(r), "char"); got != want {
+			t.Errorf("JavaLiteral(%#x, char) = %s; want %s", r, got, want)
+		}
+	}
+	for _, r := range []rune{0xd800, 0xdfff} {
+		if got, ok := javaCharLiteral(r); ok {
+			t.Errorf("javaCharLiteral(%#x) = %s, true; want a rejected surrogate", r, got)
 		}
 	}
 }

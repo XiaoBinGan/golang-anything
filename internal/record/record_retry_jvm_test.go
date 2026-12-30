@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,5 +145,81 @@ func TestCompiledRecordersRecordNormallyWithoutALoop(t *testing.T) {
 				t.Fatalf("normal recording lost cases: early=%v loop=%v late=%v cases=%d", early, loop, late, len(list))
 			}
 		})
+	}
+}
+
+// A retry starts a new JVM. The replay prefix has to run again without printing so static
+// state is what it would have been in one uninterrupted process, then recording resumes at
+// the case after the omitted input.
+func TestJavaRetryReplaysStateAfterAStuckInput(t *testing.T) {
+	if _, err := exec.LookPath("java"); err != nil {
+		t.Skip("java is not installed")
+	}
+	root := t.TempDir()
+	source := `public class Spin {
+  static boolean preflight = false;
+  public static String spin(String s) {
+    if (s.equals("__spin__")) { while (true) {} }
+    if (s.equals("preflight-alpha")) { preflight = true; }
+    if (s.equals("postflight-omega")) { return preflight ? "replayed" : "fresh"; }
+    return s;
+  }
+}
+`
+	unitPath := filepath.Join(root, "src", "Spin.java")
+	if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unitPath, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputs := filepath.Join(root, "inputs.jsonl")
+	if err := os.WriteFile(inputs, []byte(strings.Join([]string{
+		`{"fn":"spin","args":["preflight-alpha"]}`,
+		`{"fn":"spin","args":["__spin__"]}`,
+		`{"fn":"spin","args":["postflight-omega"]}`,
+	}, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crate := filepath.Join(root, "port")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{
+		ID:    "src/Spin.java",
+		Files: []string{"src/Spin.java"},
+		Exports: []analyze.Export{{
+			Name:    "spin",
+			Params:  []ts.Param{{Name: "s", Type: "String"}},
+			Returns: "String",
+		}},
+	}
+	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "2")
+	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, Inputs: inputs, AllowDropped: 1})
+	if err != nil {
+		t.Fatalf("recording after a stuck input: %v", err)
+	}
+	if sum.TimedOut != 1 {
+		t.Fatalf("timed-out inputs = %d, want 1", sum.TimedOut)
+	}
+	list, err := cases.Read(filepath.Join(crate, "cases.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPostflight := false
+	for _, c := range list {
+		if len(c.Args) > 0 && c.Args[0] == "__spin__" {
+			t.Fatalf("the stuck input was recorded: %+v", c)
+		}
+		if len(c.Args) > 0 && c.Args[0] == "postflight-omega" {
+			foundPostflight = true
+			if c.Ok != "replayed" {
+				t.Fatalf("case after retry = %#v, want replayed state", c.Ok)
+			}
+		}
+	}
+	if !foundPostflight {
+		t.Fatal("the case after the stuck input is missing")
 	}
 }

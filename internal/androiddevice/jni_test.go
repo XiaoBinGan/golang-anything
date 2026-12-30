@@ -393,3 +393,100 @@ func main() {}
 		t.Fatalf("symbol-restricted answer = %s", got[1])
 	}
 }
+
+func TestGeneratedDriverJSONAndReplayShapes(t *testing.T) {
+	javac, javacErr := exec.LookPath("javac")
+	java, javaErr := exec.LookPath("java")
+	if javacErr != nil || javaErr != nil {
+		t.Skip("javac and java are needed to run the generated driver codec")
+	}
+	sources, err := GenerateDriverSources("java", "demo_port", []string{"value", "fail"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This test exercises the Java JSON layer and the reply shape, not d8, ART or JNI.
+	driver := sources["rustanything/RustAnythingDriver.java"]
+	start := strings.Index(driver, "    static {")
+	if start < 0 {
+		t.Fatal("generated driver has no static library block to remove for the host test")
+	}
+	end := strings.Index(driver[start:], "\n    }\n")
+	if end < 0 {
+		t.Fatal("generated driver static library block has no closing brace")
+	}
+	driver = driver[:start] + driver[start+end+len("\n    }\n"):]
+	sources["rustanything/RustAnythingDriver.java"] = driver
+	sources["rustanything/RustAnythingNative.java"] = `package rustanything;
+
+public final class RustAnythingNative {
+    public static String call(String name, String args) {
+        if ("value".equals(name)) return "{\"ok\":null}";
+        if ("fail".equals(name)) return "{\"error\":\"bad\"}";
+        return "{\"ok\":1}";
+    }
+}
+`
+	work := t.TempDir()
+	paths, err := writeDriverSources(work, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker := filepath.Join(work, "CheckDriver.java")
+	if err := os.WriteFile(checker, []byte(`import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class CheckDriver {
+    static void eq(String what, Object got, Object want) {
+        if (!got.equals(want)) throw new AssertionError(what + ": " + got + " != " + want);
+    }
+
+    public static void main(String[] args) throws Exception {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        Class<?> json = Class.forName("rustanything.RustAnythingDriver$Json", false, loader);
+        Method parse = json.getDeclaredMethod("parse", String.class);
+        parse.setAccessible(true);
+        Method write = json.getDeclaredMethod("write", Object.class);
+        write.setAccessible(true);
+        Method message = json.getDeclaredMethod("message", String.class);
+        message.setAccessible(true);
+        Method quote = json.getDeclaredMethod("quote", String.class);
+        quote.setAccessible(true);
+
+        Object lone = parse.invoke(null, "\"\\ud83d\"");
+        eq("lone string", write.invoke(null, lone), "{\"$utf16\":[55357]}");
+        Object keyed = parse.invoke(null, "{\"\\ud83d\":1}");
+        String replacement = String.valueOf((char) 0xFFFD);
+        eq("map key", write.invoke(null, keyed), "{\"" + replacement + "\":1}");
+        Object bad = parse.invoke(null, "\"bad:\\ud83d\"");
+        eq("error text", quote.invoke(null, message.invoke(null, bad)), "\"bad:" + replacement + "\"");
+
+        Class<?> driver = Class.forName("rustanything.RustAnythingDriver", false, loader);
+        Method answer = driver.getDeclaredMethod("answer", Map.class);
+        answer.setAccessible(true);
+        Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("fn", "value");
+        row.put("args", Arrays.asList(1));
+        eq("ok null", answer.invoke(null, row), "{\"fn\":\"value\",\"args\":[1],\"ok\":null}");
+        row = new LinkedHashMap<String, Object>();
+        row.put("fn", "fail");
+        row.put("args", Arrays.asList());
+        eq("error", answer.invoke(null, row), "{\"fn\":\"fail\",\"args\":[],\"error\":\"bad\"}");
+    }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	classes := filepath.Join(work, "classes")
+	if err := os.MkdirAll(classes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := append([]string{"-encoding", "UTF-8", "-d", classes}, append(paths, checker)...)
+	if out, err := exec.Command(javac, build...).CombinedOutput(); err != nil {
+		t.Fatalf("javac generated driver checker: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(java, "-cp", classes, "CheckDriver").CombinedOutput(); err != nil {
+		t.Fatalf("generated driver checker: %v\n%s", err, out)
+	}
+}

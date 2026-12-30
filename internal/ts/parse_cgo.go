@@ -736,21 +736,33 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 	// piece of work.
 	instances, free := 0, 0
 	var promotable []Promotable
-	var walkClass func(n *sitter.Node, className string, hasFields, noArgCtor bool)
-	walkClass = func(n *sitter.Node, className string, hasFields, noArgCtor bool) {
+	var walkClass func(n *sitter.Node, className string, hasFields, noArgCtor, isInterface bool)
+	walkClass = func(n *sitter.Node, className string, hasFields, noArgCtor, isInterface bool) {
 		for i := 0; i < int(n.NamedChildCount()); i++ {
 			child := n.NamedChild(i)
 			switch child.Type() {
-			case "class_declaration", "enum_declaration", "interface_declaration":
+			case "enum_body_declarations":
+				// An enum keeps its constructors and methods in a nested declarations node; walking only
+				// the outer enum body found every constant and no static method.
+				walkClass(child, className, hasFields, noArgCtor, isInterface)
+			case "class_declaration", "enum_declaration", "interface_declaration", "record_declaration":
 				name := text(child.ChildByFieldName("name"))
+				// A nested type is reachable through its outer type (`Outer.Inner`), not by its
+				// simple name in the unit's file. The simple receiver generated a call the compiler
+				// could not resolve once the unit was in a package.
+				if className != "" {
+					name = className + "." + name
+				}
 				for j := 0; j < int(child.NamedChildCount()); j++ {
-					if body := child.NamedChild(j); body.Type() == "class_body" {
+					body := child.NamedChild(j)
+					switch body.Type() {
+					case "class_body", "interface_body", "enum_body":
 						// An abstract class and an interface cannot be instantiated: `new Base()` answers "Base is abstract;
 						// cannot be instantiated", which is how this was found.
 						header := text(child)
 						instantiable := child.Type() != "interface_declaration" && !strings.Contains(header, "abstract")
 						walkClass(body, name, classHasInstanceFields(body, text),
-							classHasNoArgCtor(body, text) && instantiable)
+							classHasNoArgCtor(body, text) && instantiable, body.Type() == "interface_body")
 					}
 				}
 			case "method_declaration":
@@ -761,7 +773,8 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 						break
 					}
 				}
-				if !strings.Contains(mods, "static") || !strings.Contains(mods, "public") {
+				publicMethod := strings.Contains(mods, "public") || (isInterface && !strings.Contains(mods, "private"))
+				if !strings.Contains(mods, "static") || !publicMethod {
 					if strings.Contains(mods, "public") && !strings.Contains(mods, "static") &&
 						!strings.Contains(mods, "abstract") && !strings.Contains(mods, "native") {
 						instances++
@@ -804,7 +817,7 @@ func javaExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int, 
 			}
 		}
 	}
-	walkClass(root, "", false, false)
+	walkClass(root, "", false, false, false)
 	return out, instances, free, promotable
 }
 

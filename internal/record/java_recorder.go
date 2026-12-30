@@ -80,12 +80,12 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 	// Use the same JSON quoting as successful values. The old field-specific
 	// replace left tabs, carriage returns and other control bytes raw, so an
 	// exception message could make the whole recording invalid JSONL.
-	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"error\\\":\" + quote(msg) + \"}\");\n")
+	b.WriteString("\t\tSystem.out.println(\"{\\\"fn\\\":\\\"\" + fn + \"\\\",\\\"args\\\":\" + argsJson + \",\\\"error\\\":\" + quote(message(msg)) + \"}\");\n")
 	b.WriteString("\t}\n")
 	b.WriteString("\tstatic String json(Object v) {\n")
 	b.WriteString("\t\tif (v == null) return \"null\";\n")
-	b.WriteString("\t\tif (v instanceof String) return quote((String) v);\n")
-	b.WriteString("\t\tif (v instanceof Character) return quote(String.valueOf(v));\n")
+	b.WriteString("\t\tif (v instanceof String) return stringJson((String) v);\n")
+	b.WriteString("\t\tif (v instanceof Character) return stringJson(String.valueOf(v));\n")
 	b.WriteString("\t\tif (v instanceof Double) {\n")
 	b.WriteString("\t\t\tdouble d = (Double) v;\n")
 	b.WriteString("\t\t\tif (Double.isNaN(d)) return \"{\\\"$number\\\":\\\"NaN\\\"}\";\n")
@@ -102,7 +102,7 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 			for (java.util.Map.Entry<?, ?> entry : ((java.util.Map<?, ?>) v).entrySet()) {
 				if (!first) out.append(',');
 				first = false;
-				out.append(quote(String.valueOf(entry.getKey()))).append(':').append(json(entry.getValue()));
+				out.append(quote(message(String.valueOf(entry.getKey())))).append(':').append(json(entry.getValue()));
 			}
 			return out.append('}').toString();
 		}
@@ -128,19 +128,59 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 		return quote(String.valueOf(v));
 	}
 `)
-	b.WriteString("\tstatic String quote(String s) {\n")
-	b.WriteString("\t\tStringBuilder o = new StringBuilder(\"\\\"\");\n")
-	b.WriteString("\t\tfor (char c : s.toCharArray()) {\n")
-	b.WriteString("\t\t\tif (c == '\"') o.append(\"\\\\\\\"\");\n")
-	b.WriteString("\t\t\telse if (c == '\\\\') o.append(\"\\\\\\\\\");\n")
-	b.WriteString("\t\t\telse if (c == '\\n') o.append(\"\\\\n\");\n")
-	b.WriteString("\t\t\telse if (c == '\\r') o.append(\"\\\\r\");\n")
-	b.WriteString("\t\t\telse if (c == '\\t') o.append(\"\\\\t\");\n")
-	b.WriteString("\t\t\telse if (c < 0x20) o.append(String.format(\"\\\\u%04x\", (int) c));\n")
-	b.WriteString("\t\t\telse o.append(c);\n")
-	b.WriteString("\t\t}\n")
-	b.WriteString("\t\treturn o.append('\"').toString();\n")
-	b.WriteString("\t}\n")
+	b.WriteString(`	static String stringJson(String s) {
+		if (hasLoneSurrogate(s)) {
+			StringBuilder o = new StringBuilder("{\"$utf16\":[");
+			for (int i = 0; i < s.length(); i++) {
+				if (i > 0) o.append(',');
+				o.append((int) s.charAt(i));
+			}
+			return o.append("]}").toString();
+		}
+		return quote(s);
+	}
+
+	static boolean hasLoneSurrogate(String s) {
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+				i++;
+			} else if (Character.isSurrogate(c)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// An error message or a map key stays a JSON string. A lone half cannot survive as text, so it
+	// becomes the replacement character with the same rule the other recorders use.
+	static String message(String s) {
+		StringBuilder o = new StringBuilder();
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+				o.append(c).append(s.charAt(++i));
+			} else {
+				o.append(Character.isSurrogate(c) ? (char) 0xFFFD : c);
+			}
+		}
+		return o.toString();
+	}
+
+	static String quote(String s) {
+		StringBuilder o = new StringBuilder("\"");
+		for (char c : s.toCharArray()) {
+			if (c == '"') o.append("\\\"");
+			else if (c == '\\') o.append("\\\\");
+			else if (c == '\n') o.append("\\n");
+			else if (c == '\r') o.append("\\r");
+			else if (c == '\t') o.append("\\t");
+			else if (c < 0x20 || Character.isSurrogate(c)) o.append(String.format("\\u%04x", (int) c));
+			else o.append(c);
+		}
+		return o.append('"').toString();
+	}
+`)
 	// Each call is a try/catch pair. They are not all written into main: a method's bytecode is limited to 64 KB,
 	// and 2,454 --inputs calls made javac answer "try 语句的代码过长". Batches of 150 calls go into separate
 	// static methods that main calls in order.
@@ -168,7 +208,11 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 			for i, v := range args {
 				call[i] = JavaLiteral(v, types[i])
 			}
-			invocation := fmt.Sprintf("%s.%s(%s)", className, name, strings.Join(call, ", "))
+			target := entry.Path
+			if !strings.Contains(target, ".") {
+				target = className + "." + name
+			}
+			invocation := fmt.Sprintf("%s(%s)", target, strings.Join(call, ", "))
 			addCall(name, invocation, ArgsJSONLiteral(args, types))
 		}
 	}
@@ -208,7 +252,11 @@ func javaRecorder(plan map[string]planEntry, className, classPackage string, onl
 				wire[i], call[i] = w, lit
 			}
 			if valid {
-				invocation := fmt.Sprintf("%s.%s(%s)", className, c.Fn, strings.Join(call, ", "))
+				target := entry.Path
+				if !strings.Contains(target, ".") {
+					target = className + "." + c.Fn
+				}
+				invocation := fmt.Sprintf("%s(%s)", target, strings.Join(call, ", "))
 				addCall(c.Fn, invocation, ArgsJSONLiteral(wire, entry.Types))
 			}
 		}
@@ -261,6 +309,64 @@ func javaCharLiteral(r rune) (string, bool) {
 		return fmt.Sprintf("(char)%d", r), true
 	}
 	return "'" + string(r) + "'", true
+}
+
+// javaUTF16Units reads the {"$utf16":[units]} marker used by the wire for strings JSON cannot spell.
+// The marker is strict: exactly one member, an array, and every element an integer UTF-16 code unit.
+// A marker with another field or a fractional unit is a malformed argument, not a value to approximate.
+func javaUTF16Units(v any) ([]uint16, bool) {
+	marker, ok := v.(map[string]any)
+	if !ok || len(marker) != 1 {
+		return nil, false
+	}
+	raw, ok := marker["$utf16"]
+	if !ok {
+		return nil, false
+	}
+	var items []any
+	switch x := raw.(type) {
+	case []any:
+		items = x
+	case []uint16:
+		return x, true
+	default:
+		return nil, false
+	}
+	units := make([]uint16, 0, len(items))
+	for _, item := range items {
+		var n int64
+		switch x := item.(type) {
+		case int:
+			n = int64(x)
+		case int64:
+			n = x
+		case uint64:
+			if x > 0xffff {
+				return nil, false
+			}
+			n = int64(x)
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x || x < 0 || x > 0xffff {
+				return nil, false
+			}
+			n = int64(x)
+		default:
+			return nil, false
+		}
+		if n < 0 || n > 0xffff {
+			return nil, false
+		}
+		units = append(units, uint16(n))
+	}
+	return units, true
+}
+
+func javaUTF16StringLiteral(units []uint16) string {
+	parts := make([]string, len(units))
+	for i, unit := range units {
+		parts[i] = strconv.Itoa(int(unit))
+	}
+	return "new String(new char[]{" + strings.Join(parts, ", ") + "})"
 }
 
 // javaInputSigned accepts integral JSON numbers (float64 after decoding) and integers supplied directly by
@@ -338,25 +444,32 @@ func javaInputLiteral(v any, dialect string) (any, string, bool) {
 		}
 		return b, strconv.FormatBool(b), true
 	case "String":
-		s, ok := v.(string)
-		if !ok {
-			return nil, "", false
+		if v == nil {
+			return nil, "null", true
 		}
-		return s, javaString(s), true
+		if s, ok := v.(string); ok {
+			return s, javaString(s), true
+		}
+		if units, ok := javaUTF16Units(v); ok {
+			return units, javaUTF16StringLiteral(units), true
+		}
+		return nil, "", false
 	case "char":
-		s, ok := v.(string)
-		if !ok {
-			return nil, "", false
+		if s, ok := v.(string); ok {
+			runes := []rune(s)
+			if len(runes) != 1 {
+				return nil, "", false
+			}
+			lit, ok := javaCharLiteral(runes[0])
+			if !ok {
+				return nil, "", false
+			}
+			return s, lit, true
 		}
-		runes := []rune(s)
-		if len(runes) != 1 {
-			return nil, "", false
+		if units, ok := javaUTF16Units(v); ok && len(units) == 1 {
+			return units, fmt.Sprintf("(char)%d", units[0]), true
 		}
-		lit, ok := javaCharLiteral(runes[0])
-		if !ok {
-			return nil, "", false
-		}
-		return s, lit, true
+		return nil, "", false
 	case "float", "float32":
 		f, ok := javaInputFloat(v)
 		if !ok {
@@ -465,6 +578,12 @@ func ArgsJSONLiteral(args []any, types []string) string {
 // wireJSON is the value as the wire spells it: the same markers the other recorders write.
 func wireJSON(v any, dialect string) string {
 	switch x := v.(type) {
+	case []uint16:
+		parts := make([]string, len(x))
+		for i, unit := range x {
+			parts[i] = strconv.Itoa(int(unit))
+		}
+		return `{"$utf16":[` + strings.Join(parts, ",") + `]}`
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case uint64:

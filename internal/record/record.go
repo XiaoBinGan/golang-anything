@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
@@ -1989,12 +1991,12 @@ func javaSourceRoot(unitPath string) string {
 	if err != nil {
 		return ""
 	}
-	decl := regexp.MustCompile(`(?m)^\s*package\s+([\w.]+)\s*;`).FindSubmatch(raw)
-	if decl == nil {
+	declared := javaPackageFromSource(raw)
+	if declared == "" {
 		return ""
 	}
 	dir := filepath.Dir(unitPath)
-	for range strings.Split(string(decl[1]), ".") {
+	for range strings.Split(declared, ".") {
 		if dir == "" || dir == "/" || dir == "." {
 			return ""
 		}
@@ -2144,11 +2146,97 @@ func javaPackage(unitPath string) string {
 	if err != nil {
 		return ""
 	}
-	decl := regexp.MustCompile(`(?m)^\s*package\s+([\w.]+)\s*;`).FindSubmatch(raw)
-	if decl == nil {
+	return javaPackageFromSource(raw)
+}
+
+// javaPackageFromSource reads the package declaration as Java trivia allows it: comments and
+// whitespace may sit before it, inside the dotted name, and before the semicolon. The old
+// line regexp accepted only `package a.b;`, so `package com. /* comment */ measured;` looked
+// like the default package and the generated recorder could not import the unit.
+func javaPackageFromSource(source []byte) string {
+	text := string(source)
+	at := skipJavaTrivia(text, 0)
+	const keyword = "package"
+	if !strings.HasPrefix(text[at:], keyword) {
 		return ""
 	}
-	return string(decl[1])
+	at += len(keyword)
+	if at < len(text) {
+		r, _ := utf8.DecodeRuneInString(text[at:])
+		if javaIdentifierRune(r) {
+			return ""
+		}
+	}
+	var name strings.Builder
+	for {
+		at = skipJavaTrivia(text, at)
+		start := at
+		r, size := utf8.DecodeRuneInString(text[at:])
+		if at >= len(text) || !javaIdentifierStart(r) {
+			return ""
+		}
+		at += size
+		for at < len(text) {
+			r, size = utf8.DecodeRuneInString(text[at:])
+			if !javaIdentifierRune(r) {
+				break
+			}
+			at += size
+		}
+		if name.Len() > 0 {
+			name.WriteByte('.')
+		}
+		name.WriteString(text[start:at])
+		at = skipJavaTrivia(text, at)
+		if at >= len(text) {
+			return ""
+		}
+		switch text[at] {
+		case '.':
+			at++
+		case ';':
+			return name.String()
+		default:
+			return ""
+		}
+	}
+}
+
+// skipJavaTrivia skips whitespace, line comments and block comments without mistaking text inside
+// either comment form for source.
+func skipJavaTrivia(text string, at int) int {
+	for at < len(text) {
+		r, size := utf8.DecodeRuneInString(text[at:])
+		if unicode.IsSpace(r) {
+			at += size
+			continue
+		}
+		if strings.HasPrefix(text[at:], "//") {
+			if end := strings.IndexByte(text[at:], '\n'); end >= 0 {
+				at += end + 1
+			} else {
+				return len(text)
+			}
+			continue
+		}
+		if strings.HasPrefix(text[at:], "/*") {
+			if end := strings.Index(text[at+2:], "*/"); end >= 0 {
+				at += end + 4
+				continue
+			}
+			return len(text)
+		}
+		break
+	}
+	return at
+}
+
+func javaIdentifierStart(r rune) bool {
+	return r == '_' || r == '$' || unicode.IsLetter(r)
+}
+
+func javaIdentifierRune(r rune) bool {
+	return javaIdentifierStart(r) || unicode.IsDigit(r)
 }
 
 // onlySet turns the flag's list into the lookup the generated recorders need.

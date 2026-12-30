@@ -126,7 +126,7 @@ public final class RustAnythingDriver {
         if (reply.containsKey("ok")) {
             out.append(",\"ok\":").append(Json.write(reply.get("ok")));
         } else if (reply.containsKey("error")) {
-            out.append(",\"error\":").append(Json.write(reply.get("error")));
+            out.append(",\"error\":").append(Json.quote(Json.message(String.valueOf(reply.get("error")))));
         } else {
             throw new IllegalStateException("the Go port replied without ok or error: " + fn);
         }
@@ -296,6 +296,44 @@ public final class RustAnythingDriver {
             return out.append('"').toString();
         }
 
+        static String message(String s) {
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    out.append(c).append(s.charAt(++i));
+                } else {
+                    out.append(Character.isSurrogate(c) ? (char) 0xFFFD : c);
+                }
+            }
+            return out.toString();
+        }
+
+        private static boolean hasLoneSurrogate(String s) {
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    i++;
+                } else if (Character.isSurrogate(c)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void string(StringBuilder out, String s) {
+            if (!hasLoneSurrogate(s)) {
+                out.append(quote(s));
+                return;
+            }
+            out.append("{\"$utf16\":[");
+            for (int i = 0; i < s.length(); i++) {
+                if (i > 0) out.append(',');
+                out.append((int) s.charAt(i));
+            }
+            out.append("]}");
+        }
+
         static String write(Object value) {
             StringBuilder out = new StringBuilder();
             write(out, value);
@@ -306,9 +344,9 @@ public final class RustAnythingDriver {
             if (value == null) {
                 out.append("null");
             } else if (value instanceof String) {
-                out.append(quote((String) value));
+                string(out, (String) value);
             } else if (value instanceof Character) {
-                out.append(quote(String.valueOf(value)));
+                string(out, String.valueOf(value));
             } else if (value instanceof Boolean) {
                 out.append(value.toString());
             } else if (value instanceof Double || value instanceof Float) {
@@ -325,7 +363,7 @@ public final class RustAnythingDriver {
                 for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
                     if (!first) out.append(',');
                     first = false;
-                    out.append(quote(String.valueOf(entry.getKey()))).append(':');
+                    out.append(quote(message(String.valueOf(entry.getKey())))).append(':');
                     write(out, entry.getValue());
                 }
                 out.append('}');
