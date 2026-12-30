@@ -314,7 +314,10 @@ func (r *Resolver) followTS(from, spec string, typeOnly bool) Followed {
 		if file != "" {
 			return Followed{Kind: FollowFile, File: file}
 		}
-		if typeOnly {
+		// A wildcard path such as `"*": ["src/*"]` matches package names too. When its target
+		// does not exist, TypeScript falls back to the package, so a declared dependency is not
+		// hidden behind the alias.
+		if typeOnly || r.Declared[ts.PackageName(spec)] {
 			return Followed{Kind: FollowIgnored}
 		}
 		return closureUnfollowed(spec)

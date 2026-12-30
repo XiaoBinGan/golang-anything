@@ -31,3 +31,26 @@ func TestKotlinNormalFunctionHasNoExtension(t *testing.T) {
 		t.Errorf("fn = %+v, want a normal String-returning function", file.Fns)
 	}
 }
+
+func TestKotlinExpressionBodyWithoutReturnTypeIsBlocked(t *testing.T) {
+	file, err := ParseSource([]byte("package demo\nfun add(a: Int, b: Int) = a + b\n"), Kotlin, "Demo.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Fns) != 1 {
+		t.Fatalf("fns = %+v, want one", file.Fns)
+	}
+	if file.Fns[0].Blocked == "" {
+		t.Fatalf("expression body without an explicit return type must be blocked: %+v", file.Fns[0])
+	}
+}
+
+func TestKotlinExplicitReturnTypeExpressionBodyStaysPlanned(t *testing.T) {
+	file, err := ParseSource([]byte("fun twice(n: Int): Int = n * 2\n"), Kotlin, "M.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.Fns) != 1 || file.Fns[0].Blocked != "" || file.Fns[0].Returns != "int" {
+		t.Fatalf("explicit expression body = %+v, want unblocked returning int", file.Fns)
+	}
+}

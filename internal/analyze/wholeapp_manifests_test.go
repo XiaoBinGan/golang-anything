@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -266,5 +267,18 @@ func TestWholeAppDependencyGroupKeepsDeclaredSpelling(t *testing.T) {
 	dep := plan.Dependencies[0]
 	if dep.Name != "yaml" || !reflect.DeepEqual(dep.Names, []string{"js-yaml", "yaml"}) || !dep.Declared || dep.UsedBy != 1 {
 		t.Fatalf("grouped dependency = %+v, want the manifest spelling yaml with both names", dep)
+	}
+}
+
+func TestWholeAppPythonRequirementsRejectParentTraversalAndKeepSiblings(t *testing.T) {
+	outer := t.TempDir()
+	repo := filepath.Join(outer, "repo")
+	writeWholeAppFile(t, outer, "secret.txt", "leaked-pkg==1.0\n")
+	writeWholeAppFile(t, repo, "requirements.txt", "-r ../secret.txt\nrequests==2.31.0\n")
+	writeWholeAppFile(t, repo, "app.py", "import requests\n")
+	plan := PlanWholeApp(repo, &Report{Root: repo, Language: "python"})
+	got := wholeAppDependencyNames(plan)
+	if !reflect.DeepEqual(got, []string{"requests"}) {
+		t.Fatalf("dependencies = %v, want only the in-repo requirement (parent traversal must stay out)", got)
 	}
 }

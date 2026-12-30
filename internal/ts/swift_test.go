@@ -58,3 +58,28 @@ func TestSwiftTypeNarrowing(t *testing.T) {
 		}
 	}
 }
+
+func TestSwiftScanFlagsIntegerOverflowButNotStringJoin(t *testing.T) {
+	file, err := ParseSource([]byte("public func add(_ a: Int, _ b: Int) -> Int { return a + b }\n"), Swift, "math.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, risk := range file.Risks {
+		if risk.Kind == "swift-traps" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("additive integer expression was not flagged: %+v", file.Risks)
+	}
+	negative, err := ParseSource([]byte("public func join(_ s: String) -> String { return \"a\" + s }\npublic func half(_ x: Double) -> Double { return x / 2.0 }\n"), Swift, "safe.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, risk := range negative.Risks {
+		if risk.Kind == "swift-traps" {
+			t.Fatalf("string join or float arithmetic was flagged as a trap: %+v", negative.Risks)
+		}
+	}
+}

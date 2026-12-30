@@ -176,6 +176,7 @@ func ParseSource(src []byte, lang Lang, path string) (*File, error) {
 	}
 	if lang == Swift {
 		out.Fns = append(out.Fns, swiftExports(root, text)...)
+		out.Risks = append(out.Risks, swiftRisks(root, text)...)
 		return out, nil
 	}
 	if lang == Java {
@@ -1332,6 +1333,9 @@ func typedExports(root *sitter.Node, text func(*sitter.Node) string) ([]Fn, int,
 					// UnsatisfiedLinkError. Same reason Java's `native` carries now.
 					fn.Blocked = "is external: its implementation is not in this file, so there is nothing to record"
 				}
+				if fn.Returns == "" && kotlinExpressionBody(child) {
+					fn.Blocked = "has an expression body without an explicit return type: Kotlin infers one, so the bridge cannot name it"
+				}
 				blockUnsupportedTypes(&fn)
 				// As in Java: a function that reads the clock, the default locale or a singleton
 				// answers from the machine it runs on, so a port would disagree with the original.
@@ -1607,6 +1611,25 @@ func kotlinHasNoArgCtor(class *sitter.Node, text func(*sitter.Node) string) bool
 		}
 	}
 	return !sawSecondary
+}
+
+// kotlinExpressionBody reports whether a Kotlin function uses `= expr` rather than a braced
+// block. A block body without a return type is Unit; an expression body without one gets an
+// inferred type the bridge cannot know, so it stays in the original.
+func kotlinExpressionBody(fn *sitter.Node) bool {
+	for i := 0; i < int(fn.NamedChildCount()); i++ {
+		body := fn.NamedChild(i)
+		if body.Type() != "function_body" {
+			continue
+		}
+		for j := 0; j < int(body.NamedChildCount()); j++ {
+			if body.NamedChild(j).Type() == "statements" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // kotlinFn builds an Fn for a function found outside the main walk's code path, reading the same fields the walk does.

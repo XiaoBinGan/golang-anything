@@ -67,3 +67,27 @@ func TestEveryWrapperNamesTheExport(t *testing.T) {
 		}
 	}
 }
+
+func TestPowerShellWrapperDoesNotEchoUnitAndAvoidsArgsCollision(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Run(Options{
+		CrateDir: dir, Crate: "example.com/x/crate",
+		Unit:    "mod.psm1\nWrite-Host bad",
+		Exports: []string{"Get-ItemVal"},
+	}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "port.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "Write-Host bad") {
+		t.Error("the unit name, which can contain a newline, leaked into the generated PowerShell wrapper")
+	}
+	if !strings.Contains(string(body), "param([Parameter(ValueFromRemainingArguments = $true)]$Rest)") {
+		t.Error("the wrapper no longer binds its own argument variable")
+	}
+	if !strings.Contains(string(body), `Invoke-GoPort "Get-ItemVal" $Rest`) {
+		t.Errorf("wrapper does not pass the export and its own argument variable:\n%s", body)
+	}
+}

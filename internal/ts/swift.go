@@ -8,6 +8,74 @@ import (
 	sitter "github.com/smacker/go-tree-sitter"
 )
 
+// swiftRisks ports the trap-producing subset of upstream swift::scan: integer arithmetic that
+// stops on overflow, force unwraps and trapping integer conversions or preconditions. Float
+// arithmetic and string joins cannot overflow, so they stay unmarked.
+func swiftRisks(root *sitter.Node, text func(*sitter.Node) string) []Risk {
+	var out []Risk
+	add := func(n *sitter.Node) {
+		out = append(out, Risk{Kind: "swift-traps", Line: int(n.StartPoint().Row) + 1, Code: firstLine(text(n))})
+	}
+	var walk func(*sitter.Node)
+	walk = func(n *sitter.Node) {
+		switch n.Type() {
+		case "additive_expression", "multiplicative_expression":
+			op := ""
+			if o := n.ChildByFieldName("op"); o != nil {
+				op = strings.TrimSpace(text(o))
+			}
+			if (op == "+" || op == "-" || op == "*" || op == "/" || op == "%") &&
+				!swiftFloatOperand(n) && !swiftStringJoin(n, text) {
+				add(n)
+			}
+		case "bang":
+			if parent := n.Parent(); parent != nil && parent.Type() == "postfix_expression" {
+				add(n)
+			}
+		case "call_expression":
+			if n.NamedChildCount() > 0 {
+				switch strings.TrimSpace(text(n.NamedChild(0))) {
+				case "Int", "Int32", "Int64", "UInt", "UInt8", "fatalError", "precondition":
+					add(n)
+				}
+			}
+		}
+		for i := 0; i < int(n.NamedChildCount()); i++ {
+			walk(n.NamedChild(i))
+		}
+	}
+	walk(root)
+	return out
+}
+
+// swiftFloatOperand reports a floating literal on either side, whose arithmetic yields infinity
+// or NaN instead of trapping.
+func swiftFloatOperand(n *sitter.Node) bool {
+	for _, side := range []string{"lhs", "rhs"} {
+		if c := n.ChildByFieldName(side); c != nil && c.Type() == "real_literal" {
+			return true
+		}
+	}
+	return false
+}
+
+// swiftStringJoin reports whether an arithmetic tree is built from string literals, as in
+// `"a" + s` and `s + "/" + t`; those concatenate and cannot overflow.
+func swiftStringJoin(n *sitter.Node, text func(*sitter.Node) string) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Type() {
+	case "line_string_literal", "multi_line_string_literal", "raw_string_literal":
+		return true
+	case "additive_expression":
+		if op := n.ChildByFieldName("op"); op != nil && strings.TrimSpace(text(op)) == "+" {
+			return swiftStringJoin(n.ChildByFieldName("lhs"), text) || swiftStringJoin(n.ChildByFieldName("rhs"), text)
+		}
+	}
+	return false
+}
+
 // swiftExports reads the callable surface of a Swift file: public free functions and public static funcs inside
 // a type. Instance methods need an object the bridge cannot build, so they are skipped the way Java and C# do.
 func swiftExports(root *sitter.Node, text func(*sitter.Node) string) []Fn {

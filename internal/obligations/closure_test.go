@@ -212,3 +212,18 @@ func TestClosureQueueErrorsOnUnreadableSourceAndRejectsNonTS(t *testing.T) {
 		t.Fatalf("custom reader result = %+v, %v", got, err)
 	}
 }
+
+func TestTSWildcardAliasDoesNotHideDeclaredPackage(t *testing.T) {
+	root := t.TempDir()
+	writeClosureFile(t, root, "tsconfig.json",
+		`{"extends":["./tsconfig.json","./tsconfig.json","./tsconfig.json","./tsconfig.json"],"compilerOptions":{"paths":{"*":["src/*"]}}}`)
+	writeClosureFile(t, root, "src/app.ts", "import { debounce } from 'lodash'\n")
+	writeClosureFile(t, root, "src/missing.ts", "export const x = 1\n")
+	r := &Resolver{Root: root, Lang: LangTS, Declared: map[string]bool{"lodash": true}, HasDependencies: true}
+	// The wildcard matches lodash and points at a file that does not exist. TypeScript then falls
+	// back to the installed package, so the dependency is still the repository's declared package
+	// and must not become a missing local file.
+	wantFollow(t, r.Follow("src/app.ts", "lodash", false), FollowIgnored, "", "")
+	// An undeclared alias still reports the missing target rather than pretending it is a package.
+	wantFollow(t, r.Follow("src/app.ts", "not-a-package", false), FollowUnfollowed, "", "neither a relative path")
+}

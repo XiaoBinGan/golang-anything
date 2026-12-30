@@ -327,3 +327,13 @@ func TestWireRSOnlyJSCratesGetJSONTextAndDate(t *testing.T) {
 		}
 	}
 }
+
+func TestWireTemplateBoundsI64FloatsAndFieldIndex(t *testing.T) {
+	if !strings.Contains(WIRE_RS, "f >= (i64::MIN as f64)") ||
+		!strings.Contains(WIRE_RS, "f < 9_223_372_036_854_775_808.0") {
+		t.Error("WIRE_RS must bound f64 to i64's range before casting")
+	}
+	if !strings.Contains(WIRE_RS, "if index < 255") {
+		t.Error("WIRE_RS must reserve tag 255 as the unknown-field sentinel")
+	}
+}

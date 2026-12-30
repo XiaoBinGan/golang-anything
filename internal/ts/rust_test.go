@@ -94,3 +94,32 @@ func TestRustExportsReadWhatABridgeCanCarry(t *testing.T) {
 		}
 	}
 }
+
+func TestRustPanicScanSkipsCfgTestModuleAndFindsFollowingExport(t *testing.T) {
+	src := []byte(`
+#[cfg(test)]
+mod _t {
+    fn ok() { let _ = Some(1).unwrap(); }
+}
+
+pub fn parse(x: Option<i64>) -> Result<i64, String> {
+    Ok(x.unwrap())
+}
+`)
+	file, err := ParseSource(src, Rust, "src/lib.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parse *Fn
+	for i := range file.Fns {
+		if file.Fns[i].Name == "parse" {
+			parse = &file.Fns[i]
+		}
+	}
+	if parse == nil {
+		t.Fatalf("pub fn parse is missing: %+v", file.Fns)
+	}
+	if len(parse.ThrowLines) != 1 {
+		t.Fatalf("parse throw lines = %v, want only the unwrap after the cfg(test) module", parse.ThrowLines)
+	}
+}

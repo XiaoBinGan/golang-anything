@@ -315,3 +315,13 @@ func TestConfigDirectoryEntryPoint(t *testing.T) {
 	aliases := (PathAliases{}).Nearest(root, "")
 	assertAliasCandidates(t, aliases, "@dir/x", "configs/shared/src/x")
 }
+
+func TestCyclicSelfExtendsStillReadsWildcardPaths(t *testing.T) {
+	root := t.TempDir()
+	writeTSFile(t, filepath.Join(root, "tsconfig.json"),
+		`{"extends":["./tsconfig.json","./tsconfig.json","./tsconfig.json","./tsconfig.json"],"compilerOptions":{"paths":{"*":["src/*"]}}}`)
+	writeTSFile(t, filepath.Join(root, "src", "index.ts"), "export const x = 1\n")
+	aliases := (PathAliases{}).Nearest(root, "")
+	assertAliasCandidates(t, aliases, "lodash", "src/lodash")
+	assertAliasCandidates(t, aliases, "@scope/pkg", "src/@scope/pkg")
+}
