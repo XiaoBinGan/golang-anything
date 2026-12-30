@@ -5699,7 +5699,6 @@ func runAppRecord(args []string) error {
 	if *httpMode && *noHTTP {
 		return usageErrorf("app record: --http and --no-http cannot be combined")
 	}
-	_ = sandbox
 	repo := "."
 	if len(pos) == 1 {
 		repo = pos[0]
@@ -5769,7 +5768,7 @@ func runAppRecord(args []string) error {
 		Repo: repo, Command: *command, Args: argv, Inputs: *inputs,
 		Runs: *runs, Timeout: timeout, Effects: effectConfig, HTTP: httpFlags,
 		Name: *appName, Normalize: []string(normalize), Stderr: *stderrMode, ErrorBodies: *errorBodies,
-		FloatTolerance: floatPtr, FloatFiles: []string(floatFiles),
+		FloatTolerance: floatPtr, FloatFiles: []string(floatFiles), Sandbox: *sandbox,
 	})
 	if err != nil {
 		return err

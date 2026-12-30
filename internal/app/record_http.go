@@ -125,11 +125,15 @@ func recordHTTPMode(repo string, config *Config, opts Options, effectConfig *eff
 		return Outcome{}, errors.New("no HTTP cases to record")
 	}
 
-	first, err := runHTTPRecordPass(repo, config, httpConfig, effectConfig, plans, filesRoot, timeout)
+	var sandbox *appSandbox
+	if opts.Sandbox {
+		sandbox = &appSandbox{Repo: repo, Loopback: true}
+	}
+	first, err := runHTTPRecordPass(repo, config, httpConfig, effectConfig, plans, filesRoot, timeout, sandbox)
 	if err != nil {
 		return Outcome{}, err
 	}
-	second, err := runHTTPRecordPass(repo, config, httpConfig, effectConfig, plans, filesRoot, timeout)
+	second, err := runHTTPRecordPass(repo, config, httpConfig, effectConfig, plans, filesRoot, timeout, sandbox)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -484,8 +488,8 @@ func httpRecordHeadersEqual(a, b *wireResponse, normalizer *OutputNormalizer) bo
 	return true
 }
 
-func runHTTPRecordPass(repo string, config *Config, httpConfig *HTTPConfig, effectConfig *effects.EffectsConfig, plans []httpRecordPlan, filesRoot string, timeout time.Duration) ([]httpRecordAnswer, error) {
-	server, err := startHTTPRecordServer(repo, config.Run, httpConfig, effectConfig, filesRoot)
+func runHTTPRecordPass(repo string, config *Config, httpConfig *HTTPConfig, effectConfig *effects.EffectsConfig, plans []httpRecordPlan, filesRoot string, timeout time.Duration, sandbox *appSandbox) ([]httpRecordAnswer, error) {
+	server, err := startHTTPRecordServer(repo, config.Run, httpConfig, effectConfig, filesRoot, sandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -559,7 +563,7 @@ func (e httpRecordPortInUse) Error() string {
 	return fmt.Sprintf("port %d is already in use", e.port)
 }
 
-func startHTTPRecordServer(repo string, run []string, config *HTTPConfig, effectConfig *effects.EffectsConfig, filesRoot string) (*httpRecordServer, error) {
+func startHTTPRecordServer(repo string, run []string, config *HTTPConfig, effectConfig *effects.EffectsConfig, filesRoot string, sandbox *appSandbox) (*httpRecordServer, error) {
 	if len(run) == 0 {
 		return nil, errors.New("the HTTP recording has no run command")
 	}
@@ -578,7 +582,7 @@ func startHTTPRecordServer(repo string, run []string, config *HTTPConfig, effect
 				return nil, err
 			}
 		}
-		server, err := startHTTPRecordServerAt(repo, run, config, effectConfig, filesRoot, port, ready)
+		server, err := startHTTPRecordServerAt(repo, run, config, effectConfig, filesRoot, port, ready, sandbox)
 		if err != nil {
 			if _, busy := err.(httpRecordPortInUse); busy && config.Port == nil && attempt < 4 {
 				continue
@@ -605,7 +609,7 @@ func checkHTTPRecordPortFree(port int) error {
 	return nil
 }
 
-func startHTTPRecordServerAt(repo string, run []string, config *HTTPConfig, effectConfig *effects.EffectsConfig, filesRoot string, port int, ready time.Duration) (*httpRecordServer, error) {
+func startHTTPRecordServerAt(repo string, run []string, config *HTTPConfig, effectConfig *effects.EffectsConfig, filesRoot string, port int, ready time.Duration, sandbox *appSandbox) (*httpRecordServer, error) {
 	if err := checkHTTPRecordPortFree(port); err != nil {
 		return nil, err
 	}
@@ -663,6 +667,15 @@ func startHTTPRecordServerAt(repo string, run []string, config *HTTPConfig, effe
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = server.cwd
 	cmd.Env = env
+	if sandbox != nil {
+		// The server's own folder is its scratch space and is removed with it.
+		wrapped := &appSandbox{Repo: repo, Loopback: true, Scratch: dir}
+		cleanup, wrapErr := wrapped.wrap(cmd)
+		if wrapErr != nil {
+			return nil, wrapErr
+		}
+		defer cleanup()
+	}
 	proc, err := startHTTPReplayProcess(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("start `%s`: %w", strings.Join(run, " "), err)

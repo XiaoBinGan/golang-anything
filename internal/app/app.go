@@ -88,6 +88,11 @@ type Options struct {
 	// or PATH=f64le).
 	FloatTolerance *float64
 	FloatFiles     []string
+	// Sandbox runs the original inside the host sandbox while recording: no
+	// network, its repository read-only, and CPU and (on Linux) memory limits,
+	// with its scratch and runtime cache folders writable. Replay and the
+	// recorder's own work stay outside the sandbox.
+	Sandbox bool
 }
 
 // Outcome is what a record or replay produced.
@@ -236,7 +241,11 @@ func Record(opts Options) (Outcome, error) {
 			if run == 0 {
 				runEffects = withProbe(effectConfig)
 			}
-			c, captured, err := runCaseWithEffects(bin, full, Case{Name: names[i]}, timeout, runEffects, repo, normalizer)
+			var sandbox *appSandbox
+			if opts.Sandbox {
+				sandbox = &appSandbox{Repo: repo, Loopback: effectConfig != nil}
+			}
+			c, captured, err := runCaseWithEffects(bin, full, Case{Name: names[i]}, timeout, runEffects, repo, normalizer, sandbox)
 			if err != nil {
 				return Outcome{}, err
 			}
@@ -405,7 +414,7 @@ func Replay(opts Options) (Outcome, error) {
 	started := time.Now()
 	out := Outcome{Cases: len(cases), Dir: dir}
 	for _, want := range cases {
-		got, captured, err := runCaseWithEffects(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, effectConfig, repo, normalizer, aliases...)
+		got, captured, err := runCaseWithEffects(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, effectConfig, repo, normalizer, nil, aliases...)
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -451,6 +460,12 @@ func run1(bin string, argv []string, in Case, timeout time.Duration, aliases ...
 
 // runWithEnv runs one case and appends envAdditions before the case's own environment.
 func runWithEnv(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, aliases ...string) (Case, error) {
+	return runWithEnvSandbox(bin, argv, in, timeout, envAdditions, nil, aliases...)
+}
+
+// runWithEnvSandbox runs one case, optionally inside the host sandbox. The
+// sandbox wraps only this original process; the recorder stays outside.
+func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, sandbox *appSandbox, aliases ...string) (Case, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
@@ -461,6 +476,11 @@ func runWithEnv(bin string, argv []string, in Case, timeout time.Duration, envAd
 	for k, v := range in.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
+	cleanup, err := sandbox.wrap(cmd)
+	if err != nil {
+		return Case{}, err
+	}
+	defer cleanup()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
