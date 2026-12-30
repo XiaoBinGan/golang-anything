@@ -115,10 +115,13 @@ func TestGateJSONIsTheCompleteVerdictAndMatchesSavedReceipt(t *testing.T) {
 	if err != nil || !complete {
 		t.Fatalf("JUnit from full gate JSON = complete %v, err %v", complete, err)
 	}
-	for _, want := range []string{`tests="`, `failures="1"`, `name="anneal"`, `requires Anneal`} {
+	for _, want := range []string{`tests="`, `failures="1"`, `errors="0"`, `name="anneal"`, `Gate check failed`} {
 		if !strings.Contains(string(xmlReport), want) {
 			t.Errorf("JUnit XML missing %q:\n%s", want, xmlReport)
 		}
+	}
+	if strings.Contains(string(xmlReport), "requires Anneal") {
+		t.Errorf("JUnit XML copied the check detail instead of only naming the failure:\n%s", xmlReport)
 	}
 }
 
@@ -240,7 +243,9 @@ func TestGateJUnitRejectsIncoherentCompleteReports(t *testing.T) {
 		Checks: []lastGateCheck{
 			{Name: "behavior", Passed: true, Outcome: "passed", Detail: "3/3 match"},
 			{Name: "anneal", Passed: false, Outcome: "failed", Detail: "no proof", Fix: "add proof"},
+			{Name: "api", Passed: true, Outcome: "passed", Detail: "every export is in the port"},
 		},
+		Notes: []string{},
 	}
 	rawOf := func(r lastGateResult) []byte {
 		raw, err := json.Marshal(r)
@@ -257,7 +262,7 @@ func TestGateJUnitRejectsIncoherentCompleteReports(t *testing.T) {
 		edit func(*lastGateResult)
 		want string
 	}{
-		{"failed disagrees", func(r *lastGateResult) { r.Failed = nil }, "disagrees with the checks"},
+		{"failed disagrees", func(r *lastGateResult) { r.Failed = []string{} }, "disagrees with the checks"},
 		{"passed disagrees", func(r *lastGateResult) { r.Passed = true }, "disagrees with the checks"},
 		{"duplicate check", func(r *lastGateResult) { r.Checks[1].Name = "behavior" }, "duplicate gate check"},
 		{"blank check name", func(r *lastGateResult) { r.Checks[1].Name = " anneal" }, "invalid gate check name"},

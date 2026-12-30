@@ -72,8 +72,9 @@ func emitEarlyGateVerdict(crate string, checks []audit.GateCheck, junitOut strin
 		}
 	}
 	outcome := gateAuditOutcome(diff.Outcome{}, checks, nil, nil, false)
-	progress := &knownfailures.Progress{Total: 0}
-	result := saveLastGateOutcome(crate, outcome, progress)
+	// No recorded case was compared, so there is no progress summary to save. Upstream's
+	// converter rejects a zero-case progress object rather than guessing what it means.
+	result := saveLastGateOutcome(crate, outcome)
 	_ = knownfailures.Append(crate, knownfailures.Run{
 		At:      time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Passing: 0, KnownFailing: 0, Failing: 0, Total: 0, Passed: false,

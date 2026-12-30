@@ -1458,7 +1458,7 @@ func runDiff(args []string, gate bool) error {
 				return usageErrorf("gate: --junit-from reads a saved result and cannot be combined with --%s", name)
 			}
 		}
-		raw, err := os.ReadFile(*junitFrom)
+		raw, err := readGateJUnitJSON(*junitFrom)
 		if err != nil {
 			return fmt.Errorf("gate: read --junit-from: %w", err)
 		}

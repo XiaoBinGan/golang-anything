@@ -305,6 +305,9 @@ func TestGateJSONAndJUnitKeepAllApplicableChecksAfterLiteralsFailure(t *testing.
 			t.Fatalf("JUnit after literals failure omitted %q:\n%s", want, xml)
 		}
 	}
+	if !strings.Contains(xml, `skipped="`) || !strings.Contains(xml, `<skipped/>`) {
+		t.Fatalf("disabled held-out check was reported as having run:\n%s", xml)
+	}
 	written, err := os.ReadFile(junitPath)
 	if err != nil {
 		t.Fatal(err)
