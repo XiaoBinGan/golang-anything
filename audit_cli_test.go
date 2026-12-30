@@ -36,10 +36,10 @@ func newSwitchAuditCrate(t *testing.T) string {
 
 func TestEnableDisableRecordUpstreamAuditEntries(t *testing.T) {
 	dir := newSwitchAuditCrate(t)
-	if err := runEnable([]string{dir}); err != nil {
+	if err := runEnable([]string{"--force", dir}); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
-	if err := runEnable([]string{dir}); err != nil {
+	if err := runEnable([]string{"--force", dir}); err != nil {
 		t.Fatalf("second enable: %v", err)
 	}
 	if err := runDisable([]string{dir}); err != nil {
@@ -66,8 +66,11 @@ func TestEnableDisableRecordUpstreamAuditEntries(t *testing.T) {
 	if want := []string{"src/u.rb"}; !reflect.DeepEqual(first.Files, want) {
 		t.Fatalf("first files = %#v, want %#v", first.Files, want)
 	}
-	if first.Selection != "" || first.Forced || first.Cases != nil {
+	if first.Selection != "" || !first.Forced || first.Cases != nil {
 		t.Fatalf("first switch fields = %#v", first)
+	}
+	if len(first.Notes) == 0 || !strings.Contains(first.Notes[0], "forced:") {
+		t.Fatalf("forced enable notes = %#v, want the skipped diff recorded", first.Notes)
 	}
 
 	second := log.Entries[1]
@@ -93,7 +96,7 @@ func TestEnableDisableRecordUpstreamAuditEntries(t *testing.T) {
 
 func TestEnableOnlyRecordsSelectionAndFunctions(t *testing.T) {
 	dir := newSwitchAuditCrate(t)
-	if err := runEnable([]string{"--only", "f", dir}); err != nil {
+	if err := runEnable([]string{"--force", "--only", "f", dir}); err != nil {
 		t.Fatalf("enable --only: %v", err)
 	}
 	log, err := audit.ReadLog(dir)
@@ -104,7 +107,7 @@ func TestEnableOnlyRecordsSelectionAndFunctions(t *testing.T) {
 		t.Fatalf("entries = %d, want 1", len(log.Entries))
 	}
 	entry := log.Entries[0]
-	if entry.Selection != "only" || !reflect.DeepEqual(entry.Functions, []string{"f"}) {
+	if entry.Selection != "only" || !entry.Forced || !reflect.DeepEqual(entry.Functions, []string{"f"}) {
 		t.Fatalf("--only entry = %#v", entry)
 	}
 }

@@ -17,7 +17,7 @@ func TestV630HelpListsRemainingUpstreamFlags(t *testing.T) {
 		{[]string{"build", "--help"}, []string{"--profile", "--abi", "--api", "--ndk", "--jni-libs", "--fast"}},
 		{[]string{"profile", "--help"}, []string{"--json", "--lang", "--hotpath", "--pprof", "--strip-prefix"}},
 		{[]string{"app", "replay", "--help"}, []string{"--build", "--command", "--timeout", "--port", "--case", "--redact", "--json"}},
-		{[]string{"enable", "--help"}, []string{"--only", "--async", "--json"}},
+		{[]string{"enable", "--help"}, []string{"--only", "--partial", "--force", "--async", "--json"}},
 		{[]string{"disable", "--help"}, []string{"--json"}},
 	} {
 		got := runCLIProcess(t, tc.args...)
@@ -53,7 +53,7 @@ func TestEnableOnlyAcceptsRepeatedFlags(t *testing.T) {
 	write(filepath.Join(crate, "index.cjs"), "")
 	write(filepath.Join(crate, "addon.node"), "")
 
-	got := runCLIProcess(t, "enable", "--only", "pad", "--only", "twice", crate)
+	got := runCLIProcess(t, "enable", "--force", "--only", "pad", "--only", "twice", crate)
 	if got.code != 0 {
 		t.Fatalf("enable exited %d: %s", got.code, got.stderr)
 	}

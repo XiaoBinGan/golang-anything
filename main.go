@@ -234,7 +234,7 @@ var commandUsage = sync.OnceValue(func() map[string]string {
       [--top N] [--timeout D] [-- <COMMAND>...]
 `,
 		"enable": `Usage:
-  golang-anything enable [crate] [--only NAME]... [--async] [--json]
+  golang-anything enable [crate] [--only NAME]... [--partial | --force] [--async] [--json]
 `,
 		"disable": `Usage:
   golang-anything disable [crate] [--json]
@@ -5182,6 +5182,8 @@ func runEnable(args []string) error {
 	fs := newFlagSet("enable")
 	var only commaValue
 	fs.Var(&only, "only", "switch only these exports; repeatable or comma-separated")
+	partial := fs.Bool("partial", false, "switch on only the functions whose recorded cases all match")
+	force := fs.Bool("force", false, "switch it on even when recorded cases differ")
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	if err := parseInterspersedFlags(fs, args); err != nil {
@@ -5189,6 +5191,12 @@ func runEnable(args []string) error {
 	}
 	if fs.NArg() > 1 {
 		return fmt.Errorf("enable takes at most one crate folder")
+	}
+	if *partial && *force {
+		return usageErrorf("enable: --partial cannot be combined with --force")
+	}
+	if *partial && len(only) > 0 {
+		return usageErrorf("enable: --partial cannot be combined with --only")
 	}
 	dir := "."
 	if fs.NArg() == 1 {
@@ -5210,6 +5218,50 @@ func runEnable(args []string) error {
 	if *async {
 		mode = switched.Async
 	}
+	// Select what to switch on and establish the evidence gate before the
+	// original source is touched. --force skips the diff and records that it did.
+	selected := m.Names()
+	var skipped, notes []string
+	var lastDiff *audit.Count
+	if *partial || (len(names) > 0 && !*force) {
+		out, err := diff.Run(diff.Options{CrateDir: dir, Tolerance: 1e-9, Shown: 0, Functions: m.Names()})
+		if err != nil {
+			return err
+		}
+		if err := enableGuardCases(dir, out, *force, &notes); err != nil {
+			return err
+		}
+		if *partial {
+			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), out, nil)
+		} else {
+			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), out, names)
+		}
+		if err != nil {
+			return err
+		}
+		lastDiff = &audit.Count{Matched: out.Matched, Total: out.Cases}
+	} else if len(names) > 0 {
+		selected, skipped, err = switched.SelectOnly(m.Crate, m.Names(), names)
+		if err != nil {
+			return err
+		}
+		notes = append(notes, "forced: the recorded cases were not diffed first")
+	} else if *force {
+		notes = append(notes, "forced: the recorded cases were not diffed first")
+	} else {
+		out, err := diff.Run(diff.Options{CrateDir: dir, Tolerance: 1e-9, Shown: 0, Functions: m.Names()})
+		if err != nil {
+			return err
+		}
+		if !switched.AllMatching(m.Names(), out) {
+			return fmt.Errorf("%d/%d recorded cases match; switch it on once they all do (`golang-anything diff %s` shows them), or pass --partial / --only / --force",
+				out.Matched, out.Cases, dir)
+		}
+		if err := enableGuardCases(dir, out, *force, &notes); err != nil {
+			return err
+		}
+		lastDiff = &audit.Count{Matched: out.Matched, Total: out.Cases}
+	}
 	owned := make([]switched.Owned, 0, len(m.Exports))
 	for _, e := range m.Exports {
 		if e.Blocked != "" {
@@ -5218,8 +5270,12 @@ func runEnable(args []string) error {
 		owned = append(owned, switched.Owned{Name: e.Name, Owner: e.Receiver})
 	}
 	alreadyOn, _ := switched.IsOn(dir, m.Unit, m.Crate)
+	enableOnly := []string(nil)
+	if *partial || len(names) > 0 {
+		enableOnly = selected
+	}
 	path, err := switched.Enable(switched.Options{
-		CrateDir: dir, Unit: m.Unit, Crate: m.Crate, Exports: m.Names(), Mode: mode, Only: names,
+		CrateDir: dir, Unit: m.Unit, Crate: m.Crate, Exports: m.Names(), Mode: mode, Only: enableOnly,
 		Owners: owned, Returns: m.Returns(), Params: m.Params(),
 	})
 	if err != nil {
@@ -5232,25 +5288,35 @@ func runEnable(args []string) error {
 	if !on {
 		return fmt.Errorf("the block did not land in %s", path)
 	}
+	selection := ""
+	if *partial {
+		selection = "partial"
+	} else if len(names) > 0 {
+		selection = "only"
+	}
 	if *jsonOut {
-		raw, err := json.MarshalIndent(map[string]any{"unit": filepath.ToSlash(m.Unit), "mode": fmt.Sprint(mode), "path": path, "enabled": true}, "", "  ")
+		raw, err := json.MarshalIndent(map[string]any{
+			"unit": filepath.ToSlash(m.Unit), "mode": fmt.Sprint(mode), "path": path, "enabled": true,
+			"functions": selected, "skipped": skipped, "notes": notes,
+		}, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Println(string(raw))
 	} else {
+		for _, note := range notes {
+			fmt.Printf("note: %s\n", note)
+		}
+		for _, skip := range skipped {
+			fmt.Printf("- %s\n", skip)
+		}
 		fmt.Printf("%s now calls the Go port (%s mode).\n", filepath.ToSlash(m.Unit), mode)
 		fmt.Printf("  %s\n", path)
 		fmt.Println("`golang-anything disable` puts the file back byte for byte.")
 	}
 	// The audit entry records the switch in upstream's change format. Enabling a unit that was
 	// already on writes nothing, so it carries no files; the functions stay, as upstream records them.
-	functions := m.Names()
-	selection := ""
-	if len(names) > 0 {
-		functions = append([]string(nil), names...)
-		selection = "only"
-	}
+	functions := selected
 	files := []string{path}
 	if alreadyOn {
 		files = nil
@@ -5259,7 +5325,8 @@ func runEnable(args []string) error {
 		On:        true,
 		Files:     files,
 		Functions: functions,
-	}, selection, false, nil)
+		LastDiff:  lastDiff,
+	}, selection, *force, notes)
 	return nil
 }
 
@@ -6886,6 +6953,12 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			args := []string{}
 			if only := stringList(a, "only"); len(only) > 0 {
 				args = append(args, "--only", strings.Join(only, ","))
+			}
+			if value, _ := a["partial"].(bool); value {
+				args = append(args, "--partial")
+			}
+			if value, _ := a["force"].(bool); value {
+				args = append(args, "--force")
 			}
 			args = append(args, "--json", str(a, "crate"))
 			return captured(func() error { return runEnable(args) })
