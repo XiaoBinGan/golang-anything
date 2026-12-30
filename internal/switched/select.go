@@ -3,14 +3,23 @@ package switched
 import (
 	"fmt"
 	"strings"
-
-	"github.com/XiaoBinGan/golang-anything/internal/diff"
 )
 
 // SelectMatching picks the exports whose recorded cases all match. With no only list
 // (--partial), every matching export is selected and the rest get a reason. With only
 // (--only), every requested export must match and the others are reported as not selected.
-func SelectMatching(crate string, exports []string, out diff.Outcome, only []string) (selected, skipped []string, err error) {
+// MatchOutcome is the subset of a diff outcome selection needs. Keeping it here avoids
+// switched -> diff -> recording -> switched import cycles for recording tests.
+type MatchOutcome struct {
+	Cases       int
+	Matched     int
+	Fixed       int
+	Missing     []string
+	PerFn       map[string]int
+	MatchedByFn map[string]int
+}
+
+func SelectMatching(crate string, exports []string, out MatchOutcome, only []string) (selected, skipped []string, err error) {
 	missing := make(map[string]bool, len(out.Missing))
 	for _, name := range out.Missing {
 		missing[name] = true
@@ -128,8 +137,8 @@ func SelectOnly(crate string, exports, only []string) (selected, skipped []strin
 }
 
 // AllMatching reports whether every export has recorded cases and all of them match.
-func AllMatching(exports []string, out diff.Outcome) bool {
-	if len(exports) == 0 || out.Cases == 0 || len(out.Missing) > 0 || len(out.Fixed) > 0 {
+func AllMatching(exports []string, out MatchOutcome) bool {
+	if len(exports) == 0 || out.Cases == 0 || len(out.Missing) > 0 || out.Fixed > 0 {
 		return false
 	}
 	if out.Matched != out.Cases {

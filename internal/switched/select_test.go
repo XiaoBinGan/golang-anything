@@ -4,13 +4,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/XiaoBinGan/golang-anything/internal/diff"
 )
 
 func TestSelectMatchingPartialChoosesEveryMatchingExport(t *testing.T) {
 	exports := []string{"f", "g", "h", "i"}
-	out := diff.Outcome{
+	out := MatchOutcome{
 		Cases:   6,
 		Matched: 4,
 		PerFn: map[string]int{
@@ -40,7 +38,7 @@ func TestSelectMatchingPartialChoosesEveryMatchingExport(t *testing.T) {
 
 func TestSelectMatchingOnlyRequiresEveryRequestedExport(t *testing.T) {
 	exports := []string{"f", "g"}
-	out := diff.Outcome{
+	out := MatchOutcome{
 		Cases:       2,
 		Matched:     2,
 		PerFn:       map[string]int{"f": 1, "g": 1},
@@ -60,7 +58,7 @@ func TestSelectMatchingOnlyRequiresEveryRequestedExport(t *testing.T) {
 
 func TestSelectMatchingOnlyErrors(t *testing.T) {
 	exports := []string{"f", "g"}
-	out := diff.Outcome{
+	out := MatchOutcome{
 		Cases:       2,
 		Matched:     1,
 		PerFn:       map[string]int{"f": 1, "g": 1},
@@ -78,7 +76,7 @@ func TestSelectMatchingOnlyErrors(t *testing.T) {
 }
 
 func TestSelectMatchingPartialRefusesWhenNothingMatches(t *testing.T) {
-	out := diff.Outcome{
+	out := MatchOutcome{
 		Cases:       1,
 		PerFn:       map[string]int{"f": 1},
 		MatchedByFn: map[string]int{},
@@ -107,7 +105,7 @@ func TestSelectOnlyIsForceSelection(t *testing.T) {
 
 func TestAllMatchingRequiresEveryCaseAndEveryExport(t *testing.T) {
 	exports := []string{"f", "g"}
-	good := diff.Outcome{
+	good := MatchOutcome{
 		Cases:       3,
 		Matched:     3,
 		PerFn:       map[string]int{"f": 1, "g": 2},
@@ -126,7 +124,7 @@ func TestAllMatchingRequiresEveryCaseAndEveryExport(t *testing.T) {
 	if AllMatching(exports, missing) {
 		t.Fatal("a missing export counted as matching")
 	}
-	empty := diff.Outcome{Cases: 1, Matched: 1, PerFn: map[string]int{"f": 1}, MatchedByFn: map[string]int{"f": 1}}
+	empty := MatchOutcome{Cases: 1, Matched: 1, PerFn: map[string]int{"f": 1}, MatchedByFn: map[string]int{"f": 1}}
 	if AllMatching(exports, empty) {
 		t.Fatal("an export with no recorded cases counted as matching")
 	}

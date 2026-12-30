@@ -5232,9 +5232,9 @@ func runEnable(args []string) error {
 			return err
 		}
 		if *partial {
-			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), out, nil)
+			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), switched.MatchOutcome{Cases: out.Cases, Matched: out.Matched, Fixed: len(out.Fixed), Missing: out.Missing, PerFn: out.PerFn, MatchedByFn: out.MatchedByFn}, nil)
 		} else {
-			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), out, names)
+			selected, skipped, err = switched.SelectMatching(m.Crate, m.Names(), switched.MatchOutcome{Cases: out.Cases, Matched: out.Matched, Fixed: len(out.Fixed), Missing: out.Missing, PerFn: out.PerFn, MatchedByFn: out.MatchedByFn}, names)
 		}
 		if err != nil {
 			return err
@@ -5253,7 +5253,7 @@ func runEnable(args []string) error {
 		if err != nil {
 			return err
 		}
-		if !switched.AllMatching(m.Names(), out) {
+		if !switched.AllMatching(m.Names(), switched.MatchOutcome{Cases: out.Cases, Matched: out.Matched, Fixed: len(out.Fixed), Missing: out.Missing, PerFn: out.PerFn, MatchedByFn: out.MatchedByFn}) {
 			return fmt.Errorf("%d/%d recorded cases match; switch it on once they all do (`golang-anything diff %s` shows them), or pass --partial / --only / --force",
 				out.Matched, out.Cases, dir)
 		}
