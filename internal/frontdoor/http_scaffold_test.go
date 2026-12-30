@@ -169,9 +169,32 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
+	"time"
 )
 
 func main() {
+	if path := os.Getenv("GA_TEST_ORIGINAL_PORT_FILE"); path != "" {
+		_ = os.WriteFile(path, []byte(os.Getenv("PORT")), 0o600)
+	}
+	if path := os.Getenv("GA_TEST_ORIGINAL_PID_FILE"); path != "" {
+		_ = os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())), 0o600)
+	}
+	http.HandleFunc("/headers", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-From", "original")
+		fmt.Fprintf(w, "%s|%s|%s", r.Header.Get("X-Forwarded-For"), r.Header.Get("Forwarded"), r.Header.Get("X-Forwarded-Proto"))
+	})
+	http.HandleFunc("/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-From", "original")
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("first"))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(800 * time.Millisecond)
+		_, _ = w.Write([]byte("11111"))
+	})
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-From", "original")
 		fmt.Fprintf(w, "original %s %s", r.Method, r.URL.RequestURI())
@@ -663,5 +686,166 @@ func TestScaffoldRecordedHTTPServerReportsMalformedRouteFixture(t *testing.T) {
 	}
 	if _, err := Scaffold(Options{Repo: repo}); err == nil || !strings.Contains(err.Error(), "broken.toml") {
 		t.Fatalf("malformed fixture error = %v", err)
+	}
+}
+
+func TestGeneratedHTTPFrontDoorPreservesForwardingHeaders(t *testing.T) {
+	repo := t.TempDir()
+	original := buildTestOriginalServer(t, repo)
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:         repo,
+		Run:          []string{original},
+		Name:         "server",
+		Original:     original,
+		ReadyRequest: "GET /",
+		ReadyTimeout: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	base, output, cmd := launchHTTPFrontDoor(t, binary)
+	defer stopHTTPFrontDoor(t, cmd)
+
+	request, err := http.NewRequest(http.MethodGet, base+"/headers", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Forwarded-For", "203.0.113.9")
+	request.Header.Set("Forwarded", "for=203.0.113.9")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(body), "203.0.113.9|for=203.0.113.9|https"; got != want {
+		t.Fatalf("original received forwarding headers as %q, want %q\n%s", got, want, output.String())
+	}
+}
+
+func TestGeneratedHTTPFrontDoorStreamsAnnouncedLengthResponses(t *testing.T) {
+	repo := t.TempDir()
+	original := buildTestOriginalServer(t, repo)
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:         repo,
+		Run:          []string{original},
+		Name:         "server",
+		Original:     original,
+		ReadyRequest: "GET /",
+		ReadyTimeout: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	base, output, cmd := launchHTTPFrontDoor(t, binary)
+	defer stopHTTPFrontDoor(t, cmd)
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	response, err := client.Get(base + "/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	first := make([]byte, 5)
+	done := make(chan error, 1)
+	go func() {
+		_, err := io.ReadFull(response.Body, first)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(first) != "first" {
+			t.Fatalf("first chunk = %q", first)
+		}
+	case <-time.After(600 * time.Millisecond):
+		t.Fatalf("the first chunk did not arrive while the original still held the body\n%s", output.String())
+	}
+	rest, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rest) != "11111" {
+		t.Fatalf("rest of streamed body = %q", rest)
+	}
+}
+
+func TestGeneratedHTTPFrontDoorStopsTheOriginalProcessTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper uses sh")
+	}
+	repo := t.TempDir()
+	original := buildTestOriginalServer(t, repo)
+	wrapper := filepath.Join(repo, "wrapper.sh")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\n"+strconv.Quote(original)+"\necho done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ScaffoldHTTP(HTTPOptions{
+		Repo:         repo,
+		Run:          []string{"sh", wrapper},
+		Name:         "server",
+		Original:     wrapper,
+		ReadyRequest: "GET /",
+		ReadyTimeout: 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := buildGeneratedFrontDoor(t, out.Dir)
+	portFile := filepath.Join(t.TempDir(), "port")
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	base, output, cmd := launchHTTPFrontDoor(t, binary,
+		"GA_TEST_ORIGINAL_PORT_FILE="+portFile,
+		"GA_TEST_ORIGINAL_PID_FILE="+pidFile)
+	defer stopHTTPFrontDoor(t, cmd)
+
+	rawPort, err := os.ReadFile(portFile)
+	if err != nil {
+		t.Fatalf("original did not publish its port: %v\n%s", err, output.String())
+	}
+	rawPID, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("original did not publish its pid: %v\n%s", err, output.String())
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := net.JoinHostPort("127.0.0.1", strings.TrimSpace(string(rawPort)))
+	dial := func() error {
+		conn, err := net.DialTimeout("tcp", address, 200*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err
+	}
+	if err := dial(); err != nil {
+		t.Fatalf("original grandchild is not listening before stop: %v", err)
+	}
+	if _, _, from := httpTestGet(t, base+"/"); from != "original" {
+		t.Fatalf("front door did not reach the original\n%s", output.String())
+	}
+	stopHTTPFrontDoor(t, cmd)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		err := dial()
+		if err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			if process, findErr := os.FindProcess(pid); findErr == nil {
+				_ = process.Kill()
+			}
+			t.Fatalf("the original grandchild still listens on %s after the front door stopped\n%s", address, output.String())
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

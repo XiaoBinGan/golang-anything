@@ -234,7 +234,8 @@ func TestHTTPReplayUsesCapturedRecordedList(t *testing.T) {
 			"etag":          "[..]",
 			"last-modified": "[..]",
 		},
-		responseBody: "hello",
+		optionalHeaders: []string{"x-request-id"},
+		responseBody:    "hello",
 	})
 	outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
 		Build:        httpReplayTestBuild(t, ""),
@@ -385,7 +386,12 @@ func TestHTTPReplayHTTPDifferences(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repo := t.TempDir()
-			writeHTTPReplayTestManifest(t, repo, []string{"http/capture-0000000001.toml"})
+			if test.name == "unexpected header" {
+				// Extra response headers are only checked for cases app record wrote.
+				writeHTTPReplayCaptureManifest(t, repo, []string{"capture-0000000001.toml"}, 5)
+			} else {
+				writeHTTPReplayTestManifest(t, repo, []string{"http/capture-0000000001.toml"})
+			}
 			writeHTTPReplayTestFixture(t, repo, "capture-0000000001", test.fixture)
 			outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
 				Build:        httpReplayTestBuild(t, ""),
@@ -627,6 +633,10 @@ func TestHTTPReplayHelperProcess(t *testing.T) {
 		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
 		w.Header().Set("X-Stable", "yes")
 		w.Header().Set("X-Request-ID", fmt.Sprintf("request-%d", time.Now().UnixNano()))
+		if mode == "trace" {
+			w.Header().Set("Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+			w.Header().Set("Tracestate", "vendor=value")
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "hello")
 	})

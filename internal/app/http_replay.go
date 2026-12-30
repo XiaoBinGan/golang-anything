@@ -90,27 +90,29 @@ type httpReplayManifest struct {
 }
 
 type httpReplayFixture struct {
-	name            string
-	method          string
-	path            string
-	hasBody         bool
-	requestBody     []byte
-	bodyBase64      string
-	hasBodyBase64   bool
-	bodyFile        string
-	hasBodyFile     bool
-	responseBody    []byte
-	bodyMissing     bool
-	requestHeaders  map[string]string
-	status          int
-	responseHeaders map[string]string
-	optionalHeaders map[string]bool
-	literals        map[string]bool
-	binary          bool
-	expectedEffects []byte
-	hasEffects      bool
-	flow            *httpflow.Flow
-	recordedPath    string
+	name                   string
+	method                 string
+	path                   string
+	hasBody                bool
+	requestBody            []byte
+	bodyBase64             string
+	hasBodyBase64          bool
+	bodyFile               string
+	hasBodyFile            bool
+	responseBody           []byte
+	bodyMissing            bool
+	requestHeaders         map[string]string
+	status                 int
+	responseHeaders        map[string]string
+	optionalHeaders        map[string]bool
+	optionalHeadersKnown   bool
+	checkUnexpectedHeaders bool
+	literals               map[string]bool
+	binary                 bool
+	expectedEffects        []byte
+	hasEffects             bool
+	flow                   *httpflow.Flow
+	recordedPath           string
 }
 
 type httpReplayProcess struct {
@@ -368,6 +370,7 @@ func ReplayHTTP(repo string, opts HTTPReplayOptions) (Outcome, error) {
 			return outcome, err
 		}
 		before, beforeKnown := httpFallbackLines(journalPath)
+		fixture.checkUnexpectedHeaders = httpReplayRecordedContains(manifest.recorded, fixture.name)
 		var why string
 		var flowErr error
 		if fixture.flow != nil {
@@ -1107,6 +1110,7 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 		fixture.binary = value
 	}
 	if value, ok := response["optional_headers"]; ok {
+		fixture.optionalHeadersKnown = true
 		names, err := httpReplayStringList(value, "optional_headers")
 		if err != nil {
 			return nil, err
@@ -1615,23 +1619,39 @@ func replayHTTPFlowFixtureNormalized(ctx context.Context, client *http.Client, b
 	return compareHTTPReplayResponseNormalized(fixture, response.status, response.header, rewritten, normalize, modes...), nil
 }
 
+// httpReplayVolatileHeaders are the headers whose value and presence upstream
+// never compares: the clock, the connection, the framing and what names the
+// server. ETag and Last-Modified are presence-only and are handled separately.
 var httpReplayVolatileHeaders = map[string]bool{
 	"date":              true,
 	"host":              true,
 	"server":            true,
 	"connection":        true,
 	"keep-alive":        true,
-	"proxy-connection":  true,
 	"transfer-encoding": true,
 	"content-length":    true,
 	"x-powered-by":      true,
 	"age":               true,
 	"via":               true,
 	"server-timing":     true,
-	"x-request-id":      true,
-	"x-trace-id":        true,
-	"traceparent":       true,
-	"tracestate":        true,
+}
+
+// httpReplaySkipHeaders is upstream's SKIP_HEADERS list, used for a recording
+// written before optional_headers was kept. Older recordings only skipped
+// these extras; every other header a newer recording did not list is reported.
+var httpReplaySkipHeaders = map[string]bool{
+	"date":              true,
+	"host":              true,
+	"server":            true,
+	"connection":        true,
+	"keep-alive":        true,
+	"transfer-encoding": true,
+	"content-length":    true,
+	"x-powered-by":      true,
+	"etag":              true,
+	"last-modified":     true,
+	"age":               true,
+	"via":               true,
 }
 
 func compareHTTPReplayResponse(fixture *httpReplayFixture, status int, header http.Header, body []byte, modes ...ErrorText) string {
@@ -1754,6 +1774,16 @@ func compareHTTPReplayResponseNormalized(fixture *httpReplayFixture, status int,
 	sort.Strings(actualNames)
 	for _, name := range actualNames {
 		if _, ok := expected[name]; ok {
+			continue
+		}
+		// An extra response header is only a difference for a case app record
+		// wrote; a hand-written case lists the headers it cares about. A
+		// recording made before optional_headers was kept skipped the framing
+		// and server headers it never listed.
+		if !fixture.checkUnexpectedHeaders {
+			continue
+		}
+		if !fixture.optionalHeadersKnown && httpReplaySkipHeaders[name] {
 			continue
 		}
 		differences = append(differences, fmt.Sprintf("unexpected header %q", name))
