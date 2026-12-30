@@ -24,3 +24,36 @@ func TestScanPowerShellReadsUntypedParameters(t *testing.T) {
 		t.Errorf("typed parameters = %+v, want string and int", typed)
 	}
 }
+
+// Functions whose inputs cannot cross the bridge (pipeline, a .NET object, a script block) are kept
+// in PowerShell with a reason, matching the manifest's js_only list, instead of being recorded as if
+// the recorder could call them.
+func TestScanPowerShellBlocksNonBridgeableInputs(t *testing.T) {
+	src := []byte(`function Get-Lines {
+    param([Parameter(ValueFromPipeline)][string]$Line)
+    process { $Line.Trim() }
+}
+function Format-Stamp {
+    param([datetime]$At)
+    $At.ToString('o')
+}
+function Invoke-Twice {
+    param([scriptblock]$Action)
+    & $Action
+}
+`)
+	f := ScanPowerShell(src, "x.psm1")
+	want := map[string]string{
+		"Get-Lines":    "takes pipeline input `$Line`",
+		"Format-Stamp": "takes a .NET object `$At` (`[datetime]`)",
+		"Invoke-Twice": "takes a script block `$Action`",
+	}
+	if len(f.Fns) != len(want) {
+		t.Fatalf("read %d functions, want %d", len(f.Fns), len(want))
+	}
+	for _, fn := range f.Fns {
+		if fn.Blocked != want[fn.Name] {
+			t.Errorf("%s blocked = %q, want %q", fn.Name, fn.Blocked, want[fn.Name])
+		}
+	}
+}

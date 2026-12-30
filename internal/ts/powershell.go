@@ -50,6 +50,16 @@ func psThrow() *regexp.Regexp {
 	return psThrowCache
 }
 
+var psPipelineOnce sync.Once
+var psPipelineCache *regexp.Regexp
+
+func psPipeline() *regexp.Regexp {
+	psPipelineOnce.Do(func() {
+		psPipelineCache = regexp.MustCompile(`(?is)\[Parameter\s*\([^)]*ValueFromPipeline[^)]*\)\][^,;)]*?\$(\w+)`)
+	})
+	return psPipelineCache
+}
+
 // ScanPowerShell reads the functions of a PowerShell file.
 func ScanPowerShell(src []byte, path string) *File {
 	text := string(src)
@@ -95,6 +105,24 @@ func ScanPowerShell(src []byte, path string) *File {
 		for _, p := range psParam().FindAllStringSubmatch(list, -1) {
 			fn.Params = append(fn.Params, Param{Name: p[2], Type: psDialect(p[1])})
 			seen[p[2]] = true
+		}
+		// A pipeline parameter, a script block and a .NET object do not cross the stdio bridge as
+		// arguments: the recorder would call a process block directly and answer something the
+		// original never does. Keep the export in PowerShell and say why, as the other languages do.
+		for _, p := range psParam().FindAllStringSubmatch(list, -1) {
+			switch strings.ToLower(p[1]) {
+			case "scriptblock", "system.management.automation.scriptblock":
+				if fn.Blocked == "" {
+					fn.Blocked = "takes a script block `$" + p[2] + "`"
+				}
+			case "datetime", "system.datetime":
+				if fn.Blocked == "" {
+					fn.Blocked = "takes a .NET object `$" + p[2] + "` (`[" + p[1] + "]`)"
+				}
+			}
+		}
+		if pipeline := psPipeline().FindStringSubmatch(list); pipeline != nil && fn.Blocked == "" {
+			fn.Blocked = "takes pipeline input `$" + pipeline[1] + "`"
 		}
 		for _, p := range psBareParam().FindAllStringSubmatch(list, -1) {
 			if seen[p[1]] {

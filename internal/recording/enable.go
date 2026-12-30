@@ -28,6 +28,10 @@ func StripEnableBlocks(text string) string {
 	}
 }
 
+// OriginalBytes is the file as the original wrote it: without any block enable put there. An
+// invalid UTF-8 or UTF-16 file is returned as bytes so the difference stays visible in the snapshot.
+func OriginalBytes(file string) ([]byte, error) { return originalBytes(file) }
+
 // originalBytes is the file as the original wrote it: without any block enable put there. An
 // invalid UTF-8 or UTF-16 file is returned as bytes so the difference stays visible in the
 // snapshot. A UTF-16 byte-order mark keeps its byte order and mark.

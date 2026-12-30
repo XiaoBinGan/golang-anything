@@ -71,7 +71,7 @@ func takeover(unit string) (string, bool) {
 		return "java", true
 	case ".kt":
 		return "kotlin", true
-	case ".ps1":
+	case ".ps1", ".psm1":
 		return "powershell", true
 	case ".swift":
 		return "swift", true
@@ -124,7 +124,7 @@ func Enable(opts Options) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enable has no takeover for %s: the block has to be written in the unit's own "+
 			"language, and only TypeScript/JavaScript (.ts .tsx .js .jsx .mjs .cjs), Ruby (.rb), Python (.py), PHP (.php), "+
-			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), Swift (.swift), Rust (.rs), Bash (.sh .bash) and Lua (.lua) have one",
+			"C# (.cs), Java (.java), Kotlin (.kt), PowerShell (.ps1), modules (.psm1), Swift (.swift), Rust (.rs), Bash (.sh .bash) and Lua (.lua) have one",
 			opts.Unit)
 	}
 	// A switched call has to land somewhere: without the wrapper or the binaries the original would
@@ -297,6 +297,12 @@ func Enable(opts Options) (string, error) {
 		} else {
 			on = text[:i] + block + text[i:]
 		}
+	}
+	if kind == "powershell" {
+		// A module's Export-ModuleMember runs in source order: a wrapper defined after it is not
+		// exported, so a caller outside the module still runs the original. Put the block before
+		// that call, where every function it redefines is still part of the export.
+		on = insertPowerShell(text, block)
 	}
 	if kind == "scala" && strings.Contains(text, "object ") {
 		if i := strings.LastIndex(text, "}"); i < 0 {
@@ -481,6 +487,21 @@ func render(opts Options, names []string, rel string, original string, name stri
 	b.WriteString(markClose(name) + "\n")
 	return b.String()
 }
+
+// insertPowerShell puts the block before Export-ModuleMember when the file calls it, so functions
+// defined by the block are exported. Without that call the end of the file is the right place.
+func insertPowerShell(text, block string) string {
+	offset := 0
+	for _, line := range strings.SplitAfter(text, "\n") {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "export-modulemember") {
+			return text[:offset] + block + text[offset:]
+		}
+		offset += len(line)
+	}
+	return insert(text, block)
+}
+
+func psSingleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // insert puts the block at the end of the file, after a newline, so the declarations above it exist.
 func insert(text, block string) string {
@@ -748,7 +769,8 @@ func exported(name string) string {
 func renderPowerShell(opts Options, names []string, rel, name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# >>> golang-anything: %s is on. `golang-anything disable` removes this block.\n", name)
-	fmt.Fprintf(&b, ". (Join-Path $PSScriptRoot %q)\n", "/"+rel+"/port.ps1")
+	// Single quotes are literal in PowerShell. %q would let a $ in the crate path expand.
+	fmt.Fprintf(&b, ". (Join-Path $PSScriptRoot %s)\n", psSingleQuote("/"+rel+"/port.ps1"))
 	for _, fn := range sortedCopy(names) {
 		fmt.Fprintf(&b, "function %s { Invoke-GoPort %q $args }\n", fn, fn)
 	}

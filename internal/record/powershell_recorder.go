@@ -16,7 +16,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. $Unit
+# A .psm1 is a module, not a script: dot-sourcing it does not define its functions for the driver.
+if ([System.IO.Path]::GetExtension($Unit) -ieq '.psm1') {
+  Import-Module -Name $Unit -Force -Global -DisableNameChecking -ErrorAction Stop
+} else {
+  . $Unit
+}
 
 $global:__gaHitLines = New-Object System.Collections.Generic.List[int]
 if ($CovPath) {
@@ -31,6 +36,8 @@ if ($CovPath) {
 
 $plan = Get-Content $PlanPath -Raw | ConvertFrom-Json
 $onlyList = @($Only -split ',' | Where-Object { $_ -ne '' })
+$namesByFn = @{}
+foreach ($entry in $plan.PSObject.Properties) { $namesByFn[$entry.Name] = @($entry.Value.names) }
 
 function ValuesFor([string]$type) {
   $strings = @('', 'a', 'abc', '  ', 'a b  c', "it's", 'a/b', '~0~1', '中文 字', 'a\b', 'a|b', 'a;b', '--flag', '0')
@@ -61,11 +68,34 @@ function Wire($value) {
   if ($null -eq $value) { return 'null' }
   if ($value -is [string]) { return (ConvertTo-Json $value -Compress) }
   if ($value -is [bool]) { return $(if ($value) { 'true' } else { 'false' }) }
-  if ($value -is [double] -or $value -is [int] -or $value -is [long]) {
-    if ($value -is [double] -and [double]::IsNaN($value)) { return '{"$number":"NaN"}' }
-    if ($value -is [double] -and [double]::IsPositiveInfinity($value)) { return '{"$number":"Infinity"}' }
-    if ($value -is [double] -and [double]::IsNegativeInfinity($value)) { return '{"$number":"-Infinity"}' }
-    return $value.ToString('R', [System.Globalization.CultureInfo]::InvariantCulture)
+  if ($value -is [double] -or $value -is [single]) {
+    if ([double]::IsNaN([double]$value)) { return '{"$number":"NaN"}' }
+    if ([double]::IsPositiveInfinity([double]$value)) { return '{"$number":"Infinity"}' }
+    if ([double]::IsNegativeInfinity([double]$value)) { return '{"$number":"-Infinity"}' }
+    return ([double]$value).ToString('R', [System.Globalization.CultureInfo]::InvariantCulture)
+  }
+  if ($value -is [decimal]) {
+    return $value.ToString('G', [System.Globalization.CultureInfo]::InvariantCulture)
+  }
+  if ($value -is [byte] -or $value -is [sbyte] -or $value -is [int16] -or $value -is [uint16] -or
+      $value -is [int] -or $value -is [uint32] -or $value -is [long] -or $value -is [uint64]) {
+    return $value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+  }
+  # Ordered dictionaries, hashtables and PSCustomObjects are JSON objects. Enumerating them made
+  # Get-WordCount record an array of DictionaryEntry strings instead of the object its callers see.
+  if ($value -is [System.Collections.IDictionary]) {
+    $parts = @()
+    foreach ($key in $value.Keys) {
+      $parts += ((ConvertTo-Json ([string]$key) -Compress) + ':' + (Wire $value[$key]))
+    }
+    return '{' + ($parts -join ',') + '}'
+  }
+  if ($value -is [System.Management.Automation.PSCustomObject]) {
+    $parts = @()
+    foreach ($prop in $value.PSObject.Properties) {
+      $parts += ((ConvertTo-Json ([string]$prop.Name) -Compress) + ':' + (Wire $prop.Value))
+    }
+    return '{' + ($parts -join ',') + '}'
   }
   if ($value -is [System.Collections.IEnumerable]) {
     $parts = @()
@@ -73,6 +103,29 @@ function Wire($value) {
     return '[' + ($parts -join ',') + ']'
   }
   return (ConvertTo-Json ([string]$value) -Compress)
+}
+
+function Test-Undefined($value) {
+  if (-not ($value -is [System.Management.Automation.PSCustomObject])) { return $false }
+  $props = @($value.PSObject.Properties)
+  return ($props.Count -eq 1 -and $props[0].Name -eq '$undefined' -and $props[0].Value -is [bool] -and $props[0].Value)
+}
+
+# Input cases are JSON. PowerShell functions declare [hashtable], [string[]] and typed parameters,
+# so hand them values shaped the way PowerShell callers pass them, not PSCustomObjects.
+function PowerArg($value) {
+  if ($null -eq $value) { return $null }
+  if ($value -is [System.Management.Automation.PSCustomObject]) {
+    $table = @{}
+    foreach ($prop in $value.PSObject.Properties) { $table[$prop.Name] = PowerArg $prop.Value }
+    return $table
+  }
+  if ($value -is [System.Collections.IList] -and -not ($value -is [string])) {
+    $items = @()
+    foreach ($item in $value) { $items += ,(PowerArg $item) }
+    return ,$items
+  }
+  return $value
 }
 
 # record writes resume flags between attempts: cases before from are replayed
@@ -107,6 +160,24 @@ function Write-Case([int]$index, [string]$line) {
   $out.Flush()
   $script:written++
 }
+function Write-Failure([int]$index, $failure, [string]$argsJson) {
+  $ex = $failure.Exception
+  # A command the recording did not load is a gap in the harness, not the unit's behavior. A
+  # CommandNotFoundException the unit throws itself has no ObjectNotFound target and still records.
+  if ($ex -is [System.Management.Automation.CommandNotFoundException] -and
+      $failure.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound -and
+      $failure.CategoryInfo.TargetName) {
+    $target = [string]$failure.CategoryInfo.TargetName
+    $out.Close()
+    if ($progress) { $progress.Close() }
+    $tick = [string][char]96
+    [Console]::Error.WriteLine('golang-anything: the unit called ' + $tick + $target + $tick + ', which the recording did not load')
+    exit 1
+  }
+  $kind = $ex.GetType().FullName
+  $message = ConvertTo-Json ($kind + ': ' + $ex.Message) -Compress
+  Write-Case $index ('{"fn":"' + $script:CallName + '","args":' + $argsJson + ',"error":' + $message + '}')
+}
 foreach ($entry in $plan.PSObject.Properties) {
   $name = $entry.Name
   if ($onlyList.Count -gt 0 -and $onlyList -notcontains $name) { continue }
@@ -134,6 +205,7 @@ foreach ($entry in $plan.PSObject.Properties) {
     }
   }
 
+  $names = @($namesByFn[$name])
   foreach ($call in $calls) {
     $index = Begin-Case
     if ($index -lt 0) { continue }
@@ -145,15 +217,20 @@ foreach ($entry in $plan.PSObject.Properties) {
     }
     $argsJson = '[' + ($wires -join ',') + ']'
     # Splatting, not "$name(a, b)": PowerShell separates arguments with spaces, so a comma builds one array
-    # argument. That mistake recorded the call as a single array argument, which bound to
-    # $Text and left $Limit at 0 — every case then looked like "limit must be positive".
+    # argument. Binding by parameter name when the plan carries them keeps a skipped optional value
+    # in its own position instead of shifting every argument after it.
+    $script:CallName = $name
     try {
-      $answer = & $name @call
+      if ($names.Count -gt 0 -and $call.Count -le $names.Count) {
+        $splat = @{}
+        for ($k = 0; $k -lt $call.Count; $k++) { $splat[[string]$names[$k]] = $call[$k] }
+        $answer = & $name @splat
+      } else {
+        $answer = & $name @call
+      }
       Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
     } catch {
-      $kind = $_.Exception.GetType().Name
-      $msg = $_.Exception.Message.Replace('\', '\\').Replace('"', '\"').Replace([string][char]10, '\n')
-      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
+      Write-Failure $index $_ $argsJson
     }
   }
 }
@@ -170,13 +247,24 @@ if ($ExtraPath -and (Test-Path $ExtraPath)) {
     $wires = @()
     foreach ($a in $call) { $wires += (Wire $a) }
     $argsJson = '[' + ($wires -join ',') + ']'
+    $names = @($namesByFn[$name])
+    $script:CallName = $name
     try {
-      $answer = & $name @call
+      if ($names.Count -gt 0 -and $call.Count -le $names.Count) {
+        $splat = @{}
+        for ($k = 0; $k -lt $call.Count; $k++) {
+          if (Test-Undefined $call[$k]) { continue }
+          $splat[[string]$names[$k]] = PowerArg $call[$k]
+        }
+        $answer = & $name @splat
+      } else {
+        $positional = @()
+        foreach ($a in $call) { $positional += ,(PowerArg $a) }
+        $answer = & $name @positional
+      }
       Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"ok":' + (Wire $answer) + '}')
     } catch {
-      $kind = $_.Exception.GetType().Name
-      $msg = $_.Exception.Message.Replace('\', '\\').Replace('"', '\"').Replace([string][char]10, '\n')
-      Write-Case $index ('{"fn":"' + $name + '","args":' + $argsJson + ',"error":"' + $kind + ': ' + $msg + '"}')
+      Write-Failure $index $_ $argsJson
     }
   }
 }

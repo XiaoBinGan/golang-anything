@@ -227,7 +227,7 @@ func TestEnableRefusesAUnitWithNoTakeover(t *testing.T) {
 // The languages that do have a block must keep working: a guard that refuses everything also passes the
 // test above.
 func TestEveryLanguageWithABlockIsAccepted(t *testing.T) {
-	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py", "src/a.php", "src/a.cs", "src/a.java", "src/a.kt", "src/a.ps1", "src/a.swift", "src/a.rs"} {
+	for _, unit := range []string{"src/a.ts", "src/a.tsx", "src/a.js", "src/a.jsx", "src/a.mjs", "src/a.cjs", "src/a.rb", "src/a.py", "src/a.php", "src/a.cs", "src/a.java", "src/a.kt", "src/a.ps1", "src/a.psm1", "src/a.swift", "src/a.rs"} {
 		if _, ok := takeover(unit); !ok {
 			t.Errorf("%s has a block but enable refuses it", unit)
 		}
@@ -355,5 +355,55 @@ func TestAOneLineTypeIsRefused(t *testing.T) {
 				t.Errorf("the file was touched before the refusal:\n got %q\nwant %q", after, before)
 			}
 		})
+	}
+}
+
+// A PowerShell module exports its functions through Export-ModuleMember. Wrappers defined after that
+// call are not exported, so enable puts the block before it; disable still restores the file byte for byte.
+func TestPowerShellModuleTakesOverBeforeExportModuleMember(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "port-go")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"port.ps1", "portctl"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := "function Add([int]$A, [int]$B) { $A + $B }\n\nExport-ModuleMember -Function Add\n"
+	path := filepath.Join(root, "Tools.psm1")
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Enable(Options{CrateDir: dir, Unit: "Tools.psm1", Exports: []string{"Add"}}); err != nil {
+		t.Fatalf("enable module: %v", err)
+	}
+	on, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(on)
+	block := strings.Index(text, "# >>> golang-anything: port-go is on")
+	export := strings.Index(text, "Export-ModuleMember")
+	if block < 0 || export < 0 || block > export {
+		t.Fatalf("enable did not put the block before Export-ModuleMember:\n%s", text)
+	}
+	if !strings.Contains(text, "function Add { Invoke-GoPort \"Add\" $args }") {
+		t.Errorf("module wrapper is missing:\n%s", text)
+	}
+	files, err := filepath.Glob(filepath.Join(root, ".golang-anything*"))
+	if err != nil || len(files) != 0 {
+		t.Errorf("enable left temporary files: %v", files)
+	}
+	if _, removed, err := Disable(dir, "Tools.psm1", ""); err != nil || !removed {
+		t.Fatalf("disable module: removed=%v err=%v", removed, err)
+	}
+	off, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(off) != source {
+		t.Fatalf("disable did not restore the module:\n%s", off)
 	}
 }

@@ -390,6 +390,17 @@ func Run(opts Options) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
+	if runtime == "powershell" {
+		// An enabled unit's wrapper would answer every call with the port. Record the original
+		// definitions: stage the file without the marked block, next to the unit so $PSScriptRoot
+		// and imports from sibling files still resolve.
+		original, cleanup, err := stagePowerShellOriginal(unitPath, work)
+		if err != nil {
+			return Summary{}, err
+		}
+		defer cleanup()
+		unitPath = original
+	}
 	sourceFiles, unitFingerprint, err := fingerprintSource(opts, unitPath)
 	if err != nil {
 		return Summary{}, err
@@ -1370,11 +1381,52 @@ func fingerprintSource(opts Options, unitPath string) ([]SourceFingerprint, stri
 		root := planRoot(opts.CrateDir, opts.Unit.Files[0])
 		return FingerprintSources(root, opts.Unit.Files)
 	}
-	raw, err := os.ReadFile(unitPath)
+	// The recording is of the original source. Fingerprinting the enabled file made every
+	// `enable` invalidate the recording it had just been checked against.
+	raw, err := recording.OriginalBytes(unitPath)
 	if err != nil {
 		return nil, "", err
 	}
 	return nil, fingerprint.Of(raw), nil
+}
+
+// stagePowerShellOriginal returns unitPath when it carries no enable block. Otherwise it writes the
+// original bytes beside the unit (with a work-dir fallback for a read-only source tree) and returns
+// the staging path with a cleanup that removes it.
+func stagePowerShellOriginal(unitPath, work string) (string, func(), error) {
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return "", nil, err
+	}
+	original, err := recording.OriginalBytes(unitPath)
+	if err != nil {
+		return "", nil, err
+	}
+	if string(original) == string(raw) {
+		return unitPath, func() {}, nil
+	}
+	dir := filepath.Dir(unitPath)
+	// Keep .psm1 so the driver imports a module rather than dot-sourcing a script: Export-ModuleMember
+	// is only legal inside a module.
+	suffix := filepath.Ext(unitPath)
+	f, err := os.CreateTemp(dir, ".golang-anything-record-*"+suffix)
+	if err != nil {
+		f, err = os.CreateTemp(work, "original-*"+suffix)
+		if err != nil {
+			return "", nil, fmt.Errorf("staging the original PowerShell unit: %w", err)
+		}
+	}
+	name := f.Name()
+	if _, err := f.Write(original); err != nil {
+		f.Close()
+		os.Remove(name)
+		return "", nil, fmt.Errorf("staging the original PowerShell unit: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(name)
+		return "", nil, fmt.Errorf("staging the original PowerShell unit: %w", err)
+	}
+	return name, func() { os.Remove(name) }, nil
 }
 
 // summarise is what happens after any recorder has written cases.jsonl: the source fingerprint, the count
@@ -1512,7 +1564,10 @@ type planEntry struct {
 	Raw        []string `json:"raw,omitempty"`
 	RawReturns string   `json:"raw_returns,omitempty"`
 	// Labels are Swift external labels, one per parameter; "_" means the argument is unlabelled.
-	Labels    []string `json:"labels,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	// Names are the declared parameter names. PowerShell splats by name so an undefined input can
+	// keep its default instead of shifting the arguments after it.
+	Names     []string `json:"names,omitempty"`
 	Extension bool     `json:"extension,omitempty"`
 }
 
@@ -1539,11 +1594,13 @@ func typePlan(u analyze.Unit) (map[string]planEntry, int) {
 			raw[i] = p.Type
 		}
 		labels := make([]string, len(e.Params))
+		names := make([]string, len(e.Params))
 		for i, p := range e.Params {
 			labels[i] = p.Label
+			names[i] = p.Name
 		}
 		plan[e.Name] = planEntry{Path: path, Types: types, Returns: dialectType(e.Returns),
-			Raw: raw, RawReturns: e.Returns, Labels: labels, Extension: e.Extension}
+			Raw: raw, RawReturns: e.Returns, Labels: labels, Names: names, Extension: e.Extension}
 		throws += len(e.ThrowLines)
 	}
 	return plan, throws

@@ -90,4 +90,7 @@ func TestPowerShellWrapperDoesNotEchoUnitAndAvoidsArgsCollision(t *testing.T) {
 	if !strings.Contains(string(body), `Invoke-GoPort "Get-ItemVal" $Rest`) {
 		t.Errorf("wrapper does not pass the export and its own argument variable:\n%s", body)
 	}
+	if strings.Contains(string(body), "RedirectStandardError = $true") {
+		t.Error("the PowerShell wrapper redirects stderr and never reads it; a chatty port fills the pipe and holds the call")
+	}
 }

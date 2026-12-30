@@ -678,7 +678,8 @@ function Invoke-GoPort {
         $psi.Arguments = '--tab'
         $psi.RedirectStandardInput = $true
         $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
+        # stderr is never read here: redirecting it fills the pipe on a chatty port and deadlocks the call.
+        $psi.RedirectStandardError = $false
         $psi.UseShellExecute = $false
         $script:GoPortProc = [System.Diagnostics.Process]::Start($psi)
     }

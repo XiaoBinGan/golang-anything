@@ -2654,6 +2654,11 @@ func runBridge(args []string) error {
 	}
 	var batchPlans []bridge.BatchPlan
 	if len(batch) > 0 {
+		// A batch class calls the in-process JavaScript addon. PowerShell's generated wrapper speaks
+		// the stdio tab protocol, so a batch would silently do nothing the caller asked for.
+		if ext := strings.ToLower(filepath.Ext(m.Unit)); ext == ".ps1" || ext == ".psm1" {
+			return fmt.Errorf("`--batch` is not available for PowerShell units yet")
+		}
 		u, err := unitFrom(dir, m.Unit)
 		if err != nil {
 			return fmt.Errorf("bridge --batch needs the original unit's parameter names: %w", err)
