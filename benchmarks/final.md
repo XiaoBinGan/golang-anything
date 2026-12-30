@@ -1,8 +1,8 @@
 # golang-anything vs rust-anything 6.3.0 — CLI baseline
 
-Measured: 2026-12-30T10:24:56+00:00 → 2026-12-30T10:27:03+00:00 UTC.
-Host: macOS-27.2.1-arm64-arm-64bit-Mach-O; 12 logical CPUs; load at start 8.79, 7.13, 6.11.
-Toolchains: golang-anything v0.2.2-0.20261230102147-905a142299b6+dirty (go1.26.2); rust-anything 6.3.0; rustc 1.100.0 (0ef1bc386 2026-11-09); Node v22.22.3.
+Measured: 2026-12-30T21:22:43+00:00 → 2026-12-30T21:26:04+00:00 UTC.
+Host: macOS-27.2.1-arm64-arm-64bit-Mach-O; 12 logical CPUs; load at start 13.79, 8.66, 7.89.
+Toolchains: golang-anything devel (go1.26.2); rust-anything 6.3.0; rustc 1.100.0 (0ef1bc386 2026-11-09); Node v22.22.3.
 
 ## Method
 
@@ -18,12 +18,12 @@ Both commands run on this host against one shared TypeScript fixture copied into
 
 | command | Go wall median (ms) | Go wall min–max | Rust wall median (ms) | Rust wall min–max | Go/Rust wall | Go peak RSS (MiB) | Rust peak RSS (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| analyze | 21.48 | 10.96–23.91 | 21.62 | 12.70–22.68 | 0.99 | 16.4 | 13.2 |
-| record | 176.92 | 126.06–183.82 | 289.62 | 283.94–392.62 | 0.61 | 81.5 | 81.1 |
-| gate | 284.66 | 231.60–394.75 | 1302.84 | 1231.60–2910.99 | 0.22 | 79.3 | 81.2 |
-| diff | 19.45 | 18.75–37.62 | 234.13 | 182.46–238.74 | 0.08 | 18.8 | 53.9 |
-| bench | 933.01 | 916.59–982.16 | 2981.24 | 2924.65–3144.29 | 0.31 | 86.0 | 91.9 |
-| fuzz | 131.43 | 119.69–178.49 | 234.70 | 232.38–287.09 | 0.56 | 79.1 | 81.1 |
+| analyze | 11.28 | 9.91–12.33 | 12.78 | 11.31–13.71 | 0.88 | 14.9 | 13.4 |
+| record | 204.85 | 178.69–260.46 | 364.83 | 309.79–638.92 | 0.56 | 82.8 | 81.5 |
+| gate | 358.64 | 289.81–423.24 | 1626.28 | 1326.10–2004.31 | 0.22 | 79.2 | 81.9 |
+| diff | 38.95 | 22.80–44.41 | 297.53 | 246.07–309.16 | 0.13 | 17.9 | 54.1 |
+| bench | 974.48 | 924.09–1023.61 | 3162.04 | 3096.41–3491.71 | 0.31 | 86.0 | 92.0 |
+| fuzz | 188.60 | 181.13–357.71 | 294.00 | 247.47–355.19 | 0.64 | 79.2 | 82.0 |
 
 Go/Rust wall ratio is `median(golang-anything) / median(rust-anything)`. A value above 1 means golang-anything took longer on this run; no significance test is implied.
 
@@ -42,7 +42,7 @@ Preflight evidence (last line printed by each tool):
 | --- | --- | --- |
 | diff | 184/184 recorded cases match. | 181/181 cases match |
 | gate | Gate passed. | Gate passed. |
-| fuzz | 192/192 fresh calls match (seed 1). | 137/137 fresh cases match (1 round) |
+| fuzz | 178/178 fresh calls match (seed 1). | 137/137 fresh cases match (1 round) |
 
 ## Exact gaps in this comparison
 

@@ -42,9 +42,10 @@ cgo engine, the same build a `go install` of the tool with cgo enabled produces.
 `--help`/`--version`; `analyze` is routed to the lean `bin/golang-anything-analyze` build (same
 parser and report, only the analyze command linked), while `map` and `profile` still use the cgo
 engine. Measuring the engine directly keeps the six-command table focused on the tool, not on the
-launcher split. The lean analyze build starts about 1.5–2 ms faster than the full engine; for the
-user-facing `golang-anything analyze` the launcher's extra exec costs more than that, so the full
-engine remains the conservative number reported here.
+launcher split. In a separate alternating-pair run on the small fixture, the lean analyze build
+measured a 7.39 ms median against 8.46 ms for the full cgo engine (13 pairs, host load about 14).
+The user-facing `golang-anything analyze` adds the launcher's exec on top, so the six-command
+table keeps the full engine's conservative number.
 
 The report records the size and SHA-256 of both binaries, both tool versions, toolchain versions,
 Node version, host, CPU count and load average. A binary rebuilt from different source or with
@@ -249,15 +250,27 @@ The post-optimization Go/Rust run is in [final.md](final.md) and [final.json](fi
 
 ## Large-repository analyze
 
-The same two binaries were also timed on this repository root (`analyze --json .`, without the
-small-fixture crate copies): golang-anything's lean `bin/golang-anything-analyze` median 60.9 ms
-(56.8–76.8 ms, 13 alternating runs) versus rust-anything 6.3.0 median 1145.2 ms (1023.8–1145.2 ms).
-That run was on 2026-12-30 at host load roughly 8. With GOGC forced to the default 100, the same
-lean binary measured 88.8 ms, so the analyze command's GOGC=400 tuning accounts for about a 31%
-wall-time reduction on this workload. This is a second workload, not part of the six-command
-table; it shows where the Go analyzer's language breadth and parallel parse pay off.
+A separate alternating-pair run on this repository root (`analyze --json .`, not the small-fixture
+crate copies) on 2026-12-30 (UTC), at host load 10.0–14.1, measured:
 
-The lean analyze build also starts faster than the full engine on the small fixture: in a paired
-run it measured 7.32 ms versus 8.53 ms for the full engine and 8.59 ms for rust-anything. The
-`golang-anything` dispatcher adds one exec to reach it (`9.16 ms` in that run), so the published
-six-command table keeps the full engine's conservative number.
+- golang-anything lean `bin/golang-anything-analyze`: median 62.1 ms (min 49.0 ms, 13 runs);
+- rust-anything 6.3.0: median 1175.4 ms (min 1032.0 ms, 13 runs).
+
+That is 18.9x faster on this workload. The two binaries produced different analyze JSON (different
+report formats), so that output comparison is not a correctness check.
+
+In another 13-pair run on the same host (load about 14), the full cgo engine and the lean analyze
+build measured 8.46 ms vs 7.39 ms on the small fixture and 57.10 ms vs 55.70 ms on this repository
+root. These are separate runs from the table and the lean-vs-Rust run above; their medians move with
+load and must not be subtracted across runs.
+
+The analyze CLI sets GOGC to 200 when the caller leaves `GOGC` unset, and respects an explicit
+setting (the previous 400 value was replaced after the overlap/read-once work increased peak live
+data). A fresh alternating check on this repository with the lean binary, 13 runs per setting,
+measured GOGC=100 at 51.2 ms, unset (the new default 200) at 48.9 ms, explicit GOGC=200 at 47.7 ms
+and GOGC=400 at 47.2 ms. The 200-vs-400 difference is within run-to-run noise here; do not read the
+GOGC change as a separately proven 31% gain.
+
+This is a second workload, not part of the six-command table; it shows where the Go analyzer's
+language breadth and parallel parse pay off. As with the fixture table, compare analyze binaries
+like-for-like: the lean image, full engine and dispatcher are different measurement targets.

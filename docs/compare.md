@@ -19,14 +19,14 @@ The table below is the measured CLI comparison from the repository's reproducibl
 
 | Command | golang-anything median | rust-anything 6.3.0 median | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 21.48 ms | 21.62 ms | 0.99 |
-| `record` | 176.92 ms | 289.62 ms | 0.61 |
-| `gate` | 284.66 ms | 1302.84 ms | 0.22 |
-| `diff` | 19.45 ms | 234.13 ms | 0.08 |
-| `bench` | 933.01 ms | 2981.24 ms | 0.31 |
-| `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
+| `analyze` | 11.28 ms | 12.78 ms | 0.88 |
+| `record` | 204.85 ms | 364.83 ms | 0.56 |
+| `gate` | 358.64 ms | 1626.28 ms | 0.22 |
+| `diff` | 38.95 ms | 297.53 ms | 0.13 |
+| `bench` | 974.48 ms | 3162.04 ms | 0.31 |
+| `fuzz` | 188.60 ms | 294.00 ms | 0.64 |
 
-Lower is better. All six command medians are faster in golang-anything on this fixture; `analyze` leads at 0.99x. On this repository itself, the lean `analyze --json .` build measured 60.9 ms for golang-anything vs 1145.2 ms for rust-anything 6.3.0 (18.8x faster). The six-command table is one small fixture; the repository-root row is a separate workload, not a per-call bridge benchmark. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
+Lower is better. All six command medians are faster in golang-anything on this fixture; `analyze` leads at 0.88x (11.28 ms vs 12.78 ms). On this repository itself, a separate alternating-pair run of the lean `analyze --json .` build measured 62.1 ms for golang-anything vs 1175.4 ms for rust-anything 6.3.0 (18.9x faster; 13 pairs per side). The six-command table is the full cgo engine on one small fixture; the repository-root row is a separate workload and binary, not a per-call bridge benchmark, and host load was high for both. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
 
 ## Validation
 

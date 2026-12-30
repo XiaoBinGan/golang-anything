@@ -19,14 +19,14 @@
 
 | 命令 | golang-anything 中位数 | rust-anything 6.3.0 中位数 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 21.48 ms | 21.62 ms | 0.99 |
-| `record` | 176.92 ms | 289.62 ms | 0.61 |
-| `gate` | 284.66 ms | 1302.84 ms | 0.22 |
-| `diff` | 19.45 ms | 234.13 ms | 0.08 |
-| `bench` | 933.01 ms | 2981.24 ms | 0.31 |
-| `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
+| `analyze` | 11.28 ms | 12.78 ms | 0.88 |
+| `record` | 204.85 ms | 364.83 ms | 0.56 |
+| `gate` | 358.64 ms | 1626.28 ms | 0.22 |
+| `diff` | 38.95 ms | 297.53 ms | 0.13 |
+| `bench` | 974.48 ms | 3162.04 ms | 0.31 |
+| `fuzz` | 188.60 ms | 294.00 ms | 0.64 |
 
-数值越低越好。6 个命令中位数都更快；`analyze` 在这个很小的 fixture 上以 0.99x 领先。在本仓库自身上，精简版 `analyze --json .` 实测为 golang-anything 60.9 ms 对 rust-anything 6.3.0 的 1145.2 ms（快 18.8x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见[基准报告](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md)。
+数值越低越好。6 个命令中位数都更快；`analyze` 在这个很小的 fixture 上以 0.88x 领先（11.28 ms 对 12.78 ms）。在本仓库自身上，另一次交替配对测量中精简版 `analyze --json .` 为 golang-anything 62.1 ms 对 rust-anything 6.3.0 的 1175.4 ms（快 18.9x；每边 13 对）。六命令表测的是完整 cgo 引擎、一份小 fixture；仓库根目录那一行是另一个独立工作负载和二进制，不代表单次桥接调用性能，且两次测量的主机负载都偏高。完整原始样本、RSS、方法和限制见[基准报告](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md)。
 
 ## 验证
 
