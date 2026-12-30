@@ -66,6 +66,16 @@ func recordHTTPMode(repo string, config *Config, opts Options, effectConfig *eff
 	if opts.Timeout > 0 {
 		config.TimeoutSecs = captureConfigTimeoutSecs(opts.Timeout)
 	}
+	if opts.Stderr != "" {
+		if _, err := ParseErrorText(opts.Stderr); err != nil {
+			return Outcome{}, fmt.Errorf("stderr: %w", err)
+		}
+	}
+	if opts.ErrorBodies != "" {
+		if _, err := ParseErrorText(opts.ErrorBodies); err != nil {
+			return Outcome{}, fmt.Errorf("error_bodies: %w", err)
+		}
+	}
 	if opts.Effects != nil {
 		if err := config.SetEffectSettings(effectConfig); err != nil {
 			return Outcome{}, err
@@ -247,11 +257,16 @@ func recordHTTPMode(repo string, config *Config, opts Options, effectConfig *eff
 	caseConfig.Run = append([]string{}, config.Run...)
 	caseConfig.HTTP = config.HTTP
 	caseConfig.Recorded = recorded
+	errorText, err := applyRecordErrorText(&caseConfig, opts.Stderr, opts.ErrorBodies, true)
+	if err != nil {
+		return out, err
+	}
 	if err := caseConfig.Save(dir); err != nil {
 		return out, err
 	}
 	out.Cases = len(recorded)
 	out.Passed = len(recorded)
+	out.ErrorText = errorText
 	out.Notes = append(out.Notes, fmt.Sprintf("HTTP: %d saved, %d trap fixture(s), %d trap(s) dropped", len(recorded), trapsSaved, trapsDropped))
 	return out, nil
 }

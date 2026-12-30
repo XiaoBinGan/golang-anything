@@ -60,14 +60,18 @@ func checkDumped(config *effects.EffectsConfig) error {
 // case runs in, and the case receives the sink environment. Without effects
 // this is the same execution path as run1.
 func runCaseWithEffects(bin string, argv []string, in Case, timeout time.Duration, config *effects.EffectsConfig,
-	repo string, normalizer *OutputNormalizer, sandbox *appSandbox, aliases ...string) (Case, *effectCapture, error) {
+	repo string, normalizer *OutputNormalizer, sandbox *appSandbox, workDir string, aliases ...string) (Case, *effectCapture, error) {
 	if config == nil {
-		run, err := runWithEnvSandbox(bin, argv, in, timeout, nil, sandbox, aliases...)
+		run, err := runWithEnvSandbox(bin, argv, in, timeout, nil, sandbox, workDir, aliases...)
 		return run, nil, err
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return Case{}, nil, err
+	cwd := workDir
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return Case{}, nil, err
+		}
 	}
 	sinks, err := effects.Start(config)
 	if err != nil {
@@ -85,7 +89,7 @@ func runCaseWithEffects(bin string, argv []string, in Case, timeout time.Duratio
 	if config.ProbeDump {
 		heldBefore = holdDumped(cwd, config.Dumped)
 	}
-	run, err := runWithEnvSandbox(bin, argv, in, timeout, additions, sandbox, aliases...)
+	run, err := runWithEnvSandbox(bin, argv, in, timeout, additions, sandbox, workDir, aliases...)
 	if err != nil {
 		return Case{}, nil, err
 	}

@@ -1765,12 +1765,21 @@ func compareHTTPReplayResponseNormalized(fixture *httpReplayFixture, status int,
 	if !bodyMatches && fixture.status >= 400 && !errorBodies.IsExact() {
 		bodyMatches = (len(body) == 0) == (len(fixture.responseBody) == 0)
 	}
+	otherDifferencesMatch := len(differences) == 0 && status == fixture.status
 	if !bodyMatches {
 		differentAt := 0
 		for differentAt < len(actualBody) && differentAt < len(expectedBody) && actualBody[differentAt] == expectedBody[differentAt] {
 			differentAt++
 		}
-		differences = append(differences, fmt.Sprintf("body differs at byte %d (got %d bytes, want %d bytes)", differentAt, len(actualBody), len(expectedBody)))
+		reason := fmt.Sprintf("body differs at byte %d (got %d bytes, want %d bytes)", differentAt, len(actualBody), len(expectedBody))
+		if otherDifferencesMatch && fixture.status >= 400 {
+			if len(body) > 0 && len(fixture.responseBody) > 0 {
+				reason += fmt.Sprintf(" (text, error message; status %d matches)", fixture.status)
+			} else {
+				reason += fmt.Sprintf(" (lines missing, error text on one side only; status %d matches)", fixture.status)
+			}
+		}
+		differences = append(differences, reason)
 	}
 	return strings.Join(differences, "; ")
 }

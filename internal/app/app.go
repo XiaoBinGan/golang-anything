@@ -40,6 +40,14 @@ type Case struct {
 	// Noisy marks a case whose output is not stable between runs (a timestamp, a pid): replay checks
 	// the exit code only, and says so.
 	Noisy bool `json:"noisy,omitempty"`
+	// Remove and Files change the fresh snapshot before the case runs.
+	Remove []string          `json:"remove,omitempty"`
+	Files  map[string]string `json:"files,omitempty"`
+	// Written and Removed are files the case created or changed, and snapshot
+	// files it deleted. They are only present for cases that ran in a fresh
+	// working directory.
+	Written map[string]string `json:"written,omitempty"`
+	Removed []string          `json:"removed,omitempty"`
 }
 
 // Default is the set every CLI has: asking for help, asking for a version, and saying nothing.
@@ -93,16 +101,28 @@ type Options struct {
 	// with its scratch and runtime cache folders writable. Replay and the
 	// recorder's own work stay outside the sandbox.
 	Sandbox bool
+	// Fresh lists repository files or folders snapshotted for CLI cases. Every
+	// run starts from a private copy of the snapshot; nil keeps the saved list.
+	Fresh []string
+	// NoFresh clears the saved CLI fresh paths and removes their snapshot.
+	NoFresh bool
 }
 
 // Outcome is what a record or replay produced.
 type Outcome struct {
-	Cases   int      `json:"cases"`
-	Passed  int      `json:"passed"`
-	Failed  []string `json:"failed,omitempty"`
-	Dir     string   `json:"dir"`
-	Notes   []string `json:"notes,omitempty"`
-	Seconds float64  `json:"seconds"`
+	Cases  int      `json:"cases"`
+	Passed int      `json:"passed"`
+	Failed []string `json:"failed,omitempty"`
+	Dir    string   `json:"dir"`
+	Notes  []string `json:"notes,omitempty"`
+	// Stale names previously recorded cases this recording replaced or removed.
+	Stale []string `json:"stale,omitempty"`
+	// Kept names cases preserved because no recording wrote them.
+	Kept []string `json:"kept,omitempty"`
+	// ErrorText holds the record-time messages about error-text comparison
+	// settings that were saved or belong to the other app kind.
+	ErrorText []string `json:"error_text,omitempty"`
+	Seconds   float64  `json:"seconds"`
 }
 
 // Record runs the program on the cases and stores them under <repo>/golang-anything-cases/.
@@ -142,34 +162,47 @@ func Record(opts Options) (Outcome, error) {
 			config.Fresh = append([]string{}, opts.HTTP.Fresh...)
 		}
 	}
+	previousRecorded := []string{}
+	if config != nil {
+		previousRecorded = append(previousRecorded, config.Recorded...)
+		copied := *config
+		config = &copied
+	}
+	if opts.NoFresh {
+		if config == nil {
+			fresh := NewConfig(filepath.Base(repo))
+			config = &fresh
+		}
+		config.Fresh = nil
+	} else if opts.Fresh != nil {
+		if config == nil {
+			fresh := NewConfig(filepath.Base(repo))
+			config = &fresh
+		}
+		config.Fresh = append([]string{}, opts.Fresh...)
+	}
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
-	saveSettings := false
+	var errorTextLines []string
 	if opts.Name != "" || len(opts.Normalize) > 0 || opts.Stderr != "" || opts.ErrorBodies != "" || opts.FloatTolerance != nil || len(opts.FloatFiles) > 0 {
 		if config == nil {
 			fresh := NewConfig(filepath.Base(repo))
 			fresh.Run = append([]string{command}, runArgs...)
 			config = &fresh
-		} else {
-			copied := *config
-			config = &copied
 		}
 		if opts.Name != "" {
 			config.Name = opts.Name
 		}
-		config.Normalize = append(config.Normalize, opts.Normalize...)
-		if opts.Stderr != "" {
-			mode, err := ParseErrorText(opts.Stderr)
-			if err != nil {
-				return Outcome{}, fmt.Errorf("stderr: %w", err)
+		for _, name := range opts.Normalize {
+			// "json" is the CLI alias of key-order; the recording stores the
+			// canonical name, as upstream's builtin list does.
+			if name == "json" {
+				name = "key-order"
 			}
-			config.Stderr = mode
+			config.Normalize = append(config.Normalize, name)
 		}
-		if opts.ErrorBodies != "" {
-			mode, err := ParseErrorText(opts.ErrorBodies)
-			if err != nil {
-				return Outcome{}, fmt.Errorf("error_bodies: %w", err)
-			}
-			config.ErrorBodies = mode
+		errorTextLines, err = applyRecordErrorText(config, opts.Stderr, opts.ErrorBodies, false)
+		if err != nil {
+			return Outcome{}, err
 		}
 		if opts.FloatTolerance != nil {
 			if *opts.FloatTolerance > 0 {
@@ -191,7 +224,6 @@ func Record(opts Options) (Outcome, error) {
 				config.FloatFiles[path] = format
 			}
 		}
-		saveSettings = true
 	}
 	normalizer, err := NewOutputNormalizer(config)
 	if err != nil {
@@ -206,19 +238,36 @@ func Record(opts Options) (Outcome, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Outcome{}, err
 	}
-	argvs := append([][]string{}, Default...)
-	var names []string
-	for _, a := range Default {
-		names = append(names, nameOf(a))
+	planned := make([]Case, 0, len(Default))
+	for _, argv := range Default {
+		planned = append(planned, Case{Name: nameOf(argv), Argv: append([]string{}, argv...)})
 	}
 	if opts.Inputs != "" {
 		extra, err := readInputs(opts.Inputs)
 		if err != nil {
 			return Outcome{}, err
 		}
-		for _, c := range extra {
-			argvs = append(argvs, c.Argv)
-			names = append(names, c.Name)
+		planned = append(planned, extra...)
+	}
+	existing, err := readRecordedCases(dir)
+	if err != nil {
+		return Outcome{}, err
+	}
+
+	var freshPaths []string
+	if config != nil {
+		freshPaths = append(freshPaths, config.Fresh...)
+	}
+	snapshotSource := ""
+	if len(freshPaths) > 0 {
+		stage, err := os.MkdirTemp(dir, ".fresh-stage-*")
+		if err != nil {
+			return Outcome{}, err
+		}
+		defer os.RemoveAll(stage)
+		snapshotSource = filepath.Join(stage, "snapshot")
+		if err := snapshotHTTPFresh(repo, freshPaths, snapshotSource); err != nil {
+			return Outcome{}, err
 		}
 	}
 
@@ -231,8 +280,9 @@ func Record(opts Options) (Outcome, error) {
 	var cases []Case
 	effectTexts := map[string][]byte{}
 	var probes []dumpProbe
-	for i, argv := range argvs {
-		full := append(append([]string{}, runArgs...), argv...)
+	for _, plan := range planned {
+		needsWork := snapshotSource != "" || len(plan.Remove) > 0 || len(plan.Files) > 0
+		baseWords := resolveFreshWords(repo, append(append([]string{}, runArgs...), plan.Argv...))
 		var first Case
 		var firstEffects []byte
 		stable := true
@@ -245,14 +295,28 @@ func Record(opts Options) (Outcome, error) {
 			if opts.Sandbox {
 				sandbox = &appSandbox{Repo: repo, Loopback: effectConfig != nil}
 			}
-			c, captured, err := runCaseWithEffects(bin, full, Case{Name: names[i]}, timeout, runEffects, repo, normalizer, sandbox)
-			if err != nil {
-				return Outcome{}, err
+			workDir := ""
+			var before map[string]string
+			if needsWork {
+				workDir, before, err = prepareFreshRun(snapshotSource, plan)
+				if err != nil {
+					return Outcome{}, err
+				}
+			}
+			c, captured, runErr := runCaseWithEffects(bin, baseWords, plan, timeout, runEffects, repo, normalizer, sandbox, workDir)
+			if needsWork && runErr == nil {
+				c.Written, c.Removed, runErr = freshChanges(workDir, before)
+			}
+			if workDir != "" {
+				_ = os.RemoveAll(workDir)
+			}
+			if runErr != nil {
+				return Outcome{}, runErr
 			}
 			if captured != nil {
 				if failure, failed := effects.DumpFailure(captured.text); failed {
 					return Outcome{}, fmt.Errorf("case %s: --db-dump failed while recording (%s): fix the command, since a failed dump would be recorded as the database state to match",
-						names[i], strings.TrimSuffix(strings.TrimPrefix(failure, "(db dump failed: "), ")"))
+						plan.Name, strings.TrimSuffix(strings.TrimPrefix(failure, "(db dump failed: "), ")"))
 				}
 			}
 			if run == 0 {
@@ -264,7 +328,8 @@ func Record(opts Options) (Outcome, error) {
 				continue
 			}
 			if normalizer.Apply(c.Stdout) != normalizer.Apply(first.Stdout) ||
-				normalizer.Apply(c.Stderr) != normalizer.Apply(first.Stderr) || c.Exit != first.Exit {
+				normalizer.Apply(c.Stderr) != normalizer.Apply(first.Stderr) || c.Exit != first.Exit ||
+				!equalStringMaps(c.Written, first.Written) || !equalStrings(c.Removed, first.Removed) {
 				stable = false
 			}
 			gotEffects, wantEffects := "", ""
@@ -285,6 +350,9 @@ func Record(opts Options) (Outcome, error) {
 		if firstEffects != nil {
 			effectTexts[first.Name] = firstEffects
 		}
+		first.Argv = append([]string{}, plan.Argv...)
+		first.Files = plan.Files
+		first.Remove = append([]string{}, plan.Remove...)
 		cases = append(cases, first)
 	}
 	if hasDumped(effectConfig) {
@@ -294,65 +362,107 @@ func Record(opts Options) (Outcome, error) {
 		}
 		out.Notes = append(out.Notes, dumpedLines(dumped)...)
 	}
-	raw, err := json.MarshalIndent(cases, "", "  ")
+
+	// The recording owns the cases it just wrote. A case the previous
+	// recording wrote and this one did not is stale and is removed; a case no
+	// recording wrote (a person put it in cases.json) stays.
+	writtenNames := map[string]bool{}
+	newNames := make([]string, 0, len(cases))
+	for _, c := range cases {
+		writtenNames[c.Name] = true
+		newNames = append(newNames, c.Name)
+	}
+	existingNames := map[string]bool{}
+	for _, c := range existing {
+		existingNames[c.Name] = true
+	}
+	staleSet := map[string]bool{}
+	staleNames := make([]string, 0)
+	for _, name := range previousRecorded {
+		// A case already gone is forgotten, not reported stale. Only a case
+		// still on disk that the previous recording owned is removed now.
+		if !writtenNames[name] && existingNames[name] && !staleSet[name] {
+			staleSet[name] = true
+			staleNames = append(staleNames, name)
+		}
+	}
+	sort.Strings(staleNames)
+	keptNames := make([]string, 0)
+	keptCases := make([]Case, 0)
+	for _, c := range existing {
+		if writtenNames[c.Name] || staleSet[c.Name] {
+			continue
+		}
+		keptNames = append(keptNames, c.Name)
+		keptCases = append(keptCases, c)
+	}
+	sort.Strings(keptNames)
+	sort.Slice(keptCases, func(i, j int) bool { return keptCases[i].Name < keptCases[j].Name })
+	allCases := append(append([]Case{}, cases...), keptCases...)
+	raw, err := json.MarshalIndent(allCases, "", "  ")
 	if err != nil {
 		return Outcome{}, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "cases.json"), append(raw, '\n'), 0o644); err != nil {
-		return Outcome{}, err
+
+	toSave := config
+	if toSave == nil {
+		fresh := NewConfig(filepath.Base(repo))
+		toSave = &fresh
 	}
-	for _, c := range cases {
-		path := effectFilePath(dir, c.Name)
-		if text, ok := effectTexts[c.Name]; ok {
-			if err := os.WriteFile(path, text, 0o644); err != nil {
-				return Outcome{}, err
-			}
-			continue
-		}
-		if err := removeIfPresent(path); err != nil {
+	if effectConfig != nil {
+		if err := toSave.SetEffectSettings(effectConfig); err != nil {
 			return Outcome{}, err
 		}
+	}
+	if opts.Command != "" {
+		toSave.Run = append([]string{command}, runArgs...)
+	}
+	if opts.HTTP != nil {
+		toSave.HTTP = nil
+	}
+	toSave.Fresh = append([]string{}, freshPaths...)
+	toSave.Recorded = append([]string{}, newNames...)
+	configRaw, err := configBytes(*toSave)
+	if err != nil {
+		return Outcome{}, err
 	}
 	meta := map[string]any{"command": command, "args": runArgs, "runs": runs, "recorded": time.Now().Format(time.RFC3339)}
 	metaRaw, _ := json.MarshalIndent(meta, "", "  ")
-	if err := os.WriteFile(filepath.Join(dir, "meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
+	publish := &recordingPublish{
+		dir:    dir,
+		files:  map[string][]byte{"cases.json": append(raw, '\n'), "meta.json": append(metaRaw, '\n'), ConfigFile: configRaw},
+		remove: []string{},
+	}
+	for _, c := range cases {
+		name := filepath.Base(effectFilePath(dir, c.Name))
+		if text, ok := effectTexts[c.Name]; ok {
+			publish.files[name] = text
+		} else {
+			publish.remove = append(publish.remove, name)
+		}
+	}
+	for _, name := range staleNames {
+		publish.remove = append(publish.remove, filepath.Base(effectFilePath(dir, name)))
+	}
+	if snapshotSource != "" {
+		publish.dirReplace = FreshDir
+		publish.dirContents = snapshotSource
+	} else {
+		publish.removeDir = FreshDir
+	}
+	if err := publish.commit(); err != nil {
 		return Outcome{}, err
 	}
-	if saveSettings || (effectConfig != nil && opts.Effects != nil) || opts.HTTP != nil {
-		toSave := config
-		if toSave == nil {
-			fresh := NewConfig(filepath.Base(repo))
-			fresh.Run = append([]string{command}, runArgs...)
-			toSave = &fresh
-		}
-		if effectConfig != nil {
-			if err := toSave.SetEffectSettings(effectConfig); err != nil {
-				return Outcome{}, err
-			}
-		}
-		if opts.Command != "" {
-			toSave.Run = append([]string{command}, runArgs...)
-		}
-		if opts.HTTP != nil {
-			toSave.HTTP = nil
-			toSave.Recorded = nil
-			if opts.HTTP.NoFresh {
-				toSave.Fresh = nil
-			} else if opts.HTTP.Fresh != nil {
-				toSave.Fresh = append([]string{}, opts.HTTP.Fresh...)
-			}
-		}
-		if err := toSave.Save(dir); err != nil {
+	if opts.HTTP != nil && opts.HTTP.NoHTTP {
+		if err := os.RemoveAll(filepath.Join(dir, HTTPDir, "files")); err != nil {
 			return Outcome{}, err
-		}
-		if opts.HTTP != nil && opts.HTTP.NoHTTP {
-			if err := os.RemoveAll(filepath.Join(dir, HTTPDir, "files")); err != nil {
-				return Outcome{}, err
-			}
 		}
 	}
 	out.Cases = len(cases)
 	out.Passed = len(cases)
+	out.Stale = staleNames
+	out.Kept = keptNames
+	out.ErrorText = errorTextLines
 	out.Seconds = time.Since(started).Seconds()
 	return out, nil
 }
@@ -411,19 +521,43 @@ func Replay(opts Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	freshSnapshot := ""
+	if config != nil && len(config.Fresh) > 0 {
+		freshSnapshot = filepath.Join(dir, FreshDir)
+		if info, statErr := os.Stat(freshSnapshot); statErr != nil || !info.IsDir() {
+			return Outcome{}, fmt.Errorf("no %s: record again to snapshot the fresh files", freshSnapshot)
+		}
+	}
 	started := time.Now()
 	out := Outcome{Cases: len(cases), Dir: dir}
 	for _, want := range cases {
-		got, captured, err := runCaseWithEffects(bin, append(append([]string{}, runArgs...), want.Argv...), want, timeout, effectConfig, repo, normalizer, nil, aliases...)
-		if err != nil {
-			return Outcome{}, err
+		compareFiles := freshSnapshot != "" || len(want.Files) > 0 || len(want.Remove) > 0 ||
+			len(want.Written) > 0 || len(want.Removed) > 0
+		words := resolveFreshWords(repo, append(append([]string{}, runArgs...), want.Argv...))
+		workDir := ""
+		var before map[string]string
+		if compareFiles {
+			workDir, before, err = prepareFreshRun(freshSnapshot, want)
+			if err != nil {
+				return Outcome{}, err
+			}
+		}
+		got, captured, runErr := runCaseWithEffects(bin, words, want, timeout, effectConfig, repo, normalizer, nil, workDir, aliases...)
+		if compareFiles && runErr == nil {
+			got.Written, got.Removed, runErr = freshChanges(workDir, before)
+		}
+		if workDir != "" {
+			_ = os.RemoveAll(workDir)
+		}
+		if runErr != nil {
+			return Outcome{}, runErr
 		}
 		expected, observed := want, got
 		expected.Stdout = normalizer.Apply(expected.Stdout)
 		expected.Stderr = normalizer.Apply(expected.Stderr)
 		observed.Stdout = normalizer.Apply(observed.Stdout)
 		observed.Stderr = normalizer.Apply(observed.Stderr)
-		if why := compareMode(expected, observed, errorMode(config)); why != "" {
+		if why := compareCase(expected, observed, errorMode(config), compareFiles); why != "" {
 			out.Failed = append(out.Failed, fmt.Sprintf("%s: %s", want.Name, why))
 			continue
 		}
@@ -460,16 +594,19 @@ func run1(bin string, argv []string, in Case, timeout time.Duration, aliases ...
 
 // runWithEnv runs one case and appends envAdditions before the case's own environment.
 func runWithEnv(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, aliases ...string) (Case, error) {
-	return runWithEnvSandbox(bin, argv, in, timeout, envAdditions, nil, aliases...)
+	return runWithEnvSandbox(bin, argv, in, timeout, envAdditions, nil, "", aliases...)
 }
 
 // runWithEnvSandbox runs one case, optionally inside the host sandbox. The
 // sandbox wraps only this original process; the recorder stays outside.
-func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, sandbox *appSandbox, aliases ...string) (Case, error) {
+func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration, envAdditions []string, sandbox *appSandbox, workDir string, aliases ...string) (Case, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 	cmd := exec.Command(bin, argv...)
+	if workDir != "" {
+		cmd.Dir = workDir
+	}
 	cmd.Stdin = strings.NewReader(in.Stdin)
 	cmd.Env = os.Environ()
 	cmd.Env = append(cmd.Env, envAdditions...)
@@ -494,7 +631,7 @@ func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration
 	case <-time.After(timeout):
 		_ = cmd.Process.Kill()
 		<-done
-		return Case{Name: in.Name, Argv: argv, Stdin: in.Stdin, Env: in.Env,
+		return Case{Name: in.Name, Argv: recordedArgv(in, argv), Stdin: in.Stdin, Env: in.Env,
 			Exit: -9, Stderr: "timed out"}, nil
 	case err := <-done:
 		exit := 0
@@ -517,7 +654,7 @@ func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration
 			errOut = strings.ReplaceAll(errOut, alias, prog)
 		}
 		return Case{
-			Name: in.Name, Argv: argv, Stdin: in.Stdin, Env: in.Env,
+			Name: in.Name, Argv: recordedArgv(in, argv), Stdin: in.Stdin, Env: in.Env,
 			Exit: exit, Stdout: out, Stderr: errOut,
 		}, nil
 	}
@@ -532,7 +669,14 @@ func errorMode(config *Config) ErrorText {
 
 // compare says why two runs differ, or "" when they agree.
 func compare(want, got Case) string {
-	return compareMode(want, got, ErrorTextExact)
+	return compareCase(want, got, ErrorTextExact, false)
+}
+
+func compareCase(want, got Case, stderrMode ErrorText, files bool) string {
+	if why := compareMode(want, got, stderrMode); why != "" || !files {
+		return why
+	}
+	return compareCaseFiles(want, got)
 }
 
 func compareMode(want, got Case, stderrMode ErrorText) string {
@@ -542,13 +686,97 @@ func compareMode(want, got Case, stderrMode ErrorText) string {
 	if want.Noisy {
 		return "" // the recorder already said this output is not stable
 	}
-	if want.Stdout != got.Stdout {
-		return "stdout differs"
+	if why := textDifference("stdout", want.Stdout, got.Stdout); why != "" {
+		return why
 	}
 	if !stderrMode.Equal(want.Stderr, got.Stderr) {
-		return "stderr differs"
+		if want.Stderr != "" && got.Stderr != "" {
+			return fmt.Sprintf("stderr differs (text, error message; exit code %d matches)", want.Exit)
+		}
+		return fmt.Sprintf("stderr differs (lines missing, error text on one side only; exit code %d matches)", want.Exit)
 	}
 	return ""
+}
+
+// textDifference keeps the existing field name first and adds the cause the
+// report can act on: line endings or JSON written differently.
+func textDifference(field, want, got string) string {
+	if want == got {
+		return ""
+	}
+	if cause := lineEndingDifference(want, got); cause != "" {
+		return fmt.Sprintf("%s differs (%s)", field, cause)
+	}
+	if sameStructuredJSON(want, got) {
+		return fmt.Sprintf("%s differs (formatting)", field)
+	}
+	return field + " differs"
+}
+
+const sameJSONAdvice = "Same JSON value, written differently (spacing, key order or final newline). If formatting is not part of the contract, record with --normalize key-order."
+
+// replayFailureNotes derives the report notes upstream puts under a failure.
+func replayFailureNotes(failed []string) []string {
+	var notes []string
+	for _, failure := range failed {
+		if strings.Contains(failure, "error message; exit code ") {
+			code := between(failure, "error message; exit code ", " matches")
+			if code != "" {
+				notes = append(notes, "The exit code ("+code+") and standard output match; only standard error differs.")
+			}
+		} else if strings.Contains(failure, "error message; status ") {
+			code := between(failure, "error message; status ", " matches")
+			if code != "" {
+				notes = append(notes, "The status ("+code+") and headers match; only the body differs.")
+			}
+		}
+		if strings.Contains(failure, " (formatting)") {
+			notes = append(notes, sameJSONAdvice)
+		}
+	}
+	return notes
+}
+
+func between(text, before, after string) string {
+	_, rest, ok := strings.Cut(text, before)
+	if !ok {
+		return ""
+	}
+	value, _, ok := strings.Cut(rest, after)
+	if !ok {
+		return ""
+	}
+	return value
+}
+
+// errorTextGuidance is the whole-run advice printed after failures that differ
+// only on error text the configured comparison could loosen.
+func errorTextGuidance(failed []string) []string {
+	cli, http := 0, 0
+	for _, failure := range failed {
+		switch {
+		case strings.Contains(failure, "error message; exit code "):
+			cli++
+		case strings.Contains(failure, "error message; status "):
+			http++
+		}
+	}
+	var lines []string
+	if cli > 0 {
+		subject := "1 case fails only on its error text"
+		if cli != 1 {
+			subject = fmt.Sprintf("%d cases fail only on their error text", cli)
+		}
+		lines = append(lines, subject+": the exit code, standard output and files match. If the wording is part of the contract, print the original's text (see the report); if not, record with --stderr status-only.")
+	}
+	if http > 0 {
+		subject := "1 case fails only on its error body"
+		if http != 1 {
+			subject = fmt.Sprintf("%d cases fail only on their error body", http)
+		}
+		lines = append(lines, subject+": the status and headers match. If the wording is part of the contract, answer with the original's body (see the report); if not, record with --error-bodies status-only.")
+	}
+	return lines
 }
 
 // nameOf turns an argv into a case name a person can read in a failure list.
@@ -655,6 +883,9 @@ func writeReplayReport(out Outcome) error {
 			fmt.Fprintf(&b, "\n- %s\n", failure)
 		}
 	}
+	for _, note := range replayFailureNotes(out.Failed) {
+		fmt.Fprintf(&b, "\nnote: %s\n", note)
+	}
 	for _, note := range out.Notes {
 		fmt.Fprintf(&b, "\nnote: %s\n", note)
 	}
@@ -681,5 +912,26 @@ func (o Outcome) Markdown() string {
 	for _, n := range o.Notes {
 		fmt.Fprintf(&b, "note: %s\n", n)
 	}
+	for _, line := range errorTextGuidance(o.Failed) {
+		fmt.Fprintln(&b, line)
+	}
+	if len(o.Stale) > 0 {
+		fmt.Fprintf(&b, "Removed stale cases: %s\n", strings.Join(o.Stale, ", "))
+	}
+	if len(o.Kept) > 0 {
+		fmt.Fprintf(&b, "Kept cases not written by this recording: %s\n", strings.Join(o.Kept, ", "))
+	}
+	for _, line := range o.ErrorText {
+		fmt.Fprintln(&b, line)
+	}
 	return b.String()
+}
+
+// recordedArgv keeps the case's own arguments. A recorded run array is applied
+// again at replay, so the command prefix must not be stored in every case.
+func recordedArgv(in Case, full []string) []string {
+	if in.Argv != nil {
+		return append([]string{}, in.Argv...)
+	}
+	return append([]string{}, full...)
 }

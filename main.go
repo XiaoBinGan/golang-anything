@@ -5832,7 +5832,7 @@ func runAppRecord(args []string) error {
 	fs.Var(&serverArgs, "arg", "server argument every start gets after its command; repeatable (implies --http)")
 	noArgs := fs.Bool("no-args", false, "clear the saved server arguments")
 	noArgAlias := fs.Bool("no-arg", false, "alias for --no-args")
-	fs.Var(&fresh, "fresh", "repository file or folder snapshotted and copied into a fresh working directory for every server start; repeatable")
+	fs.Var(&fresh, "fresh", "repository file or folder snapshotted and copied into a fresh working directory for every CLI case or server start; repeatable")
 	noFresh := fs.Bool("no-fresh", false, "clear the saved --fresh paths and remove the saved snapshot")
 	pace := fs.Uint64("pace", 0, "milliseconds to wait after each HTTP response before the next request (implies --http; 0 removes it)")
 	readyTimeout := fs.Uint64("ready-timeout", 0, "seconds to wait for the server to listen (default 60; implies --http; 0 restores the default)")
@@ -5918,11 +5918,22 @@ func runAppRecord(args []string) error {
 			argv = strings.Split(*prefix, ",")
 		}
 	}
+	if appFlagWasSet(fs, "fresh") && *noFresh {
+		return usageErrorf("app record: --fresh and --no-fresh cannot be used together")
+	}
 	serverFlagsSet := false
-	for _, name := range []string{"http", "no-http", "port", "arg", "no-args", "no-arg", "fresh", "no-fresh", "pace", "ready-timeout", "ready", "no-traps"} {
+	for _, name := range []string{"http", "no-http", "port", "arg", "no-args", "no-arg", "pace", "ready-timeout", "ready", "no-traps"} {
 		if appFlagWasSet(fs, name) {
 			serverFlagsSet = true
 			break
+		}
+	}
+	freshFlagsSet := appFlagWasSet(fs, "fresh") || *noFresh
+	// --fresh alone is a CLI recording's snapshot, as upstream. A saved HTTP
+	// recording keeps server mode; an HTTP-only flag makes it a server too.
+	if freshFlagsSet && !serverFlagsSet {
+		if saved, loadErr := app.LoadConfig(repo); loadErr == nil && saved != nil && len(saved.HTTP) > 0 {
+			serverFlagsSet = true
 		}
 	}
 	var httpFlags *app.HTTPRecordFlags
@@ -5950,11 +5961,16 @@ func runAppRecord(args []string) error {
 		value := *floatTolerance
 		floatPtr = &value
 	}
+	var cliFresh []string
+	if appFlagWasSet(fs, "fresh") {
+		cliFresh = append([]string{}, fresh...)
+	}
 	res, err := app.Record(app.Options{
 		Repo: repo, Command: *command, Args: argv, Inputs: *inputs,
 		Runs: *runs, Timeout: timeout, Effects: effectConfig, HTTP: httpFlags,
 		Name: *appName, Normalize: []string(normalize), Stderr: *stderrMode, ErrorBodies: *errorBodies,
 		FloatTolerance: floatPtr, FloatFiles: []string(floatFiles), Sandbox: *sandbox,
+		Fresh: cliFresh, NoFresh: *noFresh && httpFlags == nil,
 	})
 	if err != nil {
 		return err

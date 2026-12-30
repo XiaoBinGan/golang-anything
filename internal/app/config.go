@@ -249,16 +249,14 @@ func (c Config) MarshalJSON() ([]byte, error) {
 	return marshalWithoutHTMLEscaping(wireValue)
 }
 
-// Save writes the configuration as indented JSON with a final newline into the
-// cases directory dir. It does not create dir, matching write_config upstream.
-func (c Config) Save(dir string) error {
+// configBytes encodes the configuration as indented JSON with a final newline.
+func configBytes(c Config) ([]byte, error) {
 	if c.Stderr != "" && c.Stderr != ErrorTextExact && c.Stderr != ErrorTextStatusOnly {
-		return fmt.Errorf("stderr: invalid error text mode %q", c.Stderr)
+		return nil, fmt.Errorf("stderr: invalid error text mode %q", c.Stderr)
 	}
 	if c.ErrorBodies != "" && c.ErrorBodies != ErrorTextExact && c.ErrorBodies != ErrorTextStatusOnly {
-		return fmt.Errorf("error_bodies: invalid error text mode %q", c.ErrorBodies)
+		return nil, fmt.Errorf("error_bodies: invalid error text mode %q", c.ErrorBodies)
 	}
-	path := filepath.Join(dir, ConfigFile)
 	if c.Run == nil {
 		c.Run = []string{}
 	}
@@ -267,9 +265,20 @@ func (c Config) Save(dir string) error {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(c); err != nil {
-		return fmt.Errorf("encoding %s: %w", path, err)
+		return nil, fmt.Errorf("encoding %s: %w", ConfigFile, err)
 	}
-	if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+	return out.Bytes(), nil
+}
+
+// Save writes the configuration as indented JSON with a final newline into the
+// cases directory dir. It does not create dir, matching write_config upstream.
+func (c Config) Save(dir string) error {
+	path := filepath.Join(dir, ConfigFile)
+	raw, err := configBytes(c)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil

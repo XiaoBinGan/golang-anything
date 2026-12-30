@@ -342,8 +342,10 @@ func appRecordTool(args map[string]any) (string, error) {
 	}
 	if run := argStrings(args, "run"); len(run) > 0 {
 		opts.Command, opts.Args = run[0], append([]string{}, run[1:]...)
-	} else if command, ok := recordedRun(opts.Repo); ok {
-		opts.Command = command
+	} else if saved, loadErr := app.LoadConfig(opts.Repo); loadErr != nil || saved == nil || len(saved.Run) == 0 {
+		if command, ok := recordedRun(opts.Repo); ok {
+			opts.Command = command
+		}
 	}
 	// Server args belong to every server start and are saved in the HTTP config,
 	// not appended to the command prefix of each CLI case. Only a CLI recording
@@ -356,6 +358,9 @@ func appRecordTool(args map[string]any) (string, error) {
 		opts.HTTP = httpFlags
 	} else {
 		opts.Args = append(opts.Args, argStrings(args, "args")...)
+		if _, ok := args["fresh"]; ok {
+			opts.Fresh = argStrings(args, "fresh")
+		}
 	}
 	if seconds, ok := argInt(args, "timeout"); ok {
 		opts.Timeout = time.Duration(seconds) * time.Second
@@ -503,8 +508,12 @@ func appReplayTool(args map[string]any) (string, error) {
 			return "", fmt.Errorf("app_replay `build` must name a program")
 		}
 		opts.Command, opts.Args = parts[0], parts[1:]
-	} else if command, ok := recordedRun(repo); ok {
-		opts.Command = command
+	} else if config == nil || len(config.Run) == 0 {
+		// New recordings replay through their saved run array. A legacy
+		// recording without one stored the whole command line in each case.
+		if command, ok := recordedRun(repo); ok {
+			opts.Command = command
+		}
 	}
 	out, err := app.Replay(opts)
 	if err != nil {
@@ -513,9 +522,9 @@ func appReplayTool(args map[string]any) (string, error) {
 	return jsonText(appReplayResult(out))
 }
 
-// recordedRun reads the program a previous app_record call ran. Replay and a second record
-// use it when the caller leaves the command out. The recorded args are already part of every
-// case's argv, so only the command is returned.
+// recordedRun reads the program a legacy recording ran. Replay and a second record use it
+// only when there is no saved run array; those recordings stored the whole command line in
+// every case's argv, so only the program is returned.
 func recordedRun(repo string) (string, bool) {
 	raw, err := os.ReadFile(filepath.Join(app.CasesDir(repo), "meta.json"))
 	if err != nil {
