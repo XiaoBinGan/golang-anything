@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（838 条）
+## 四、让检查本身可信（839 条）
 
+- **perf: cut startup and share the driver cache**
+  - 性能：whole-app/personal-data regex 延迟编译；diff/fuzz/build 共用单个带校验的内容寻址 driver cache，build 不再重复编译 legacy work/godriver。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **perf: route analyze through the cgo engine**
   - 性能：front 选择器将 analyze 直接交给 cgo 引擎，避免小仓库启动独立 parser helper；实测 analyze 9.75ms vs 10.15ms（0.96x），六个命令本轮均更快。
   - 文档：CHANGELOG 新增 +1；站点重建。

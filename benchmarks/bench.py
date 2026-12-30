@@ -352,8 +352,8 @@ def markdown_report(data: dict) -> str:
         f"- Each tool uses its own crate, bridge and recording format. The Go recording has {go_cases['total']} cases and "
         f"the Rust recording {rust_cases['total']}, with different per-function distributions; `diff`, `gate` and `bench` "
         "therefore process slightly different case sets.",
-        "- `record` uses the same source and explicit inputs, but Go's default generator has no count flag "
-        f"and Rust uses `--count {RUST_RECORD_COUNT}`, chosen to bring the total close to Go's. It measured each tool's "
+        "- `record` uses the same source and explicit inputs; Go uses its default record generator and "
+        f"Rust uses `--count {RUST_RECORD_COUNT}`, chosen to bring the total close to Go's. It measured each tool's "
         "recorder plus the original Node runtime, not a matched number of internal operations.",
         "- Gate's default held-out generation, seeds, build caches and check implementations differ. "
         "Both gates are valid for their own toolchain, but a gate row is not a comparison of identical work.",

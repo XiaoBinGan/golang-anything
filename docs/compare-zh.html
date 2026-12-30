@@ -89,9 +89,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 下表是仓库内可复现 CLI 基准的实测结果。两边共享同一份 16 行 TypeScript 源文件；每个工具使用各自的 crate 与录制格式。
 </p>
 <h2>CLI 性能实测</h2>
-<table><thead><tr><th>命令</th><th>golang-anything 中位数</th><th>rust-anything 6.3.0 中位数</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>9.75 ms</td><td>10.15 ms</td><td>0.96</td></tr><tr><td><code>record</code></td><td>127.87 ms</td><td>236.97 ms</td><td>0.54</td></tr><tr><td><code>gate</code></td><td>231.56 ms</td><td>1150.25 ms</td><td>0.20</td></tr><tr><td><code>diff</code></td><td>20.06 ms</td><td>181.38 ms</td><td>0.11</td></tr><tr><td><code>bench</code></td><td>932.91 ms</td><td>2965.83 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>178.79 ms</td><td>236.14 ms</td><td>0.76</td></tr></tbody></table>
+<table><thead><tr><th>命令</th><th>golang-anything 中位数</th><th>rust-anything 6.3.0 中位数</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.72 ms</td><td>21.48 ms</td><td>1.01</td></tr><tr><td><code>record</code></td><td>236.19 ms</td><td>451.45 ms</td><td>0.52</td></tr><tr><td><code>gate</code></td><td>390.27 ms</td><td>1907.50 ms</td><td>0.20</td></tr><tr><td><code>diff</code></td><td>39.50 ms</td><td>285.88 ms</td><td>0.14</td></tr><tr><td><code>bench</code></td><td>983.31 ms</td><td>3091.07 ms</td><td>0.32</td></tr><tr><td><code>fuzz</code></td><td>183.21 ms</td><td>237.97 ms</td><td>0.77</td></tr></tbody></table>
 <p>
-数值越低越好。本轮 6 个命令中位数都更快；<code>analyze</code> 已拉近到 0.96，仍在继续优化。这是一份小 fixture，不代表大仓库或单次桥接调用性能。完整原始样本、RSS、方法和限制见<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md">基准报告</a>。
+数值越低越好。5 个命令明显更快；<code>analyze</code> 在这个很小的 fixture 上基本持平（1.01）。在本仓库自身上，<code>analyze --json .</code> 实测为 golang-anything 63.8 ms 对 rust-anything 6.3.0 的 841.2 ms（快 13.2x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md">基准报告</a>。
 </p>
 <h2>验证</h2>
 <ul><li><code>make check</code>：240 通过，0 失败</li><li><code>scripts/negative.sh</code>：136 个负向控制</li><li>clean clone <code>make gate</code>：通过</li><li>CI：main success</li></ul>

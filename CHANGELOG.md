@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **perf: cut startup and share the driver cache**：whole-app/personal-data regex 延迟编译；diff/fuzz/build 共用单个带校验的内容寻址 driver cache，build 不再重复编译 legacy work/godriver。
 - **perf: route analyze through the cgo engine**：front 选择器将 analyze 直接交给 cgo 引擎，避免小仓库启动独立 parser helper；实测 analyze 9.75ms vs 10.15ms（0.96x），六个命令本轮均更快。
 - **test: skip generated benchmark fixtures in gofmt test**：gofmt 回归测试与 Makefile 一致，跳过 gate 字节模板约束的 benchmarks/fixtures 生成 helper。
 - **test: exclude generated benchmark fixtures from gofmt**：benchmarks/fixtures 的生成 helper 属于 gate 字节模板对照范围，排除出 gofmt 检查并保留生成原样。

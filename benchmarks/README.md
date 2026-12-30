@@ -36,6 +36,13 @@ in [baseline.json](baseline.json).
   `cargo build --release --locked` flags with a cache containing the locked dependencies.
   `.work/` is not committed.
 
+The final report uses `bin/golang-anything-cgo` from `./scripts/build.sh bin`: that is the full
+cgo engine, the same build a `go install` of the tool with cgo enabled produces. The
+`bin/golang-anything` launcher is a tiny no-cgo dispatcher whose only job is sub-millisecond
+`--help`/`--version`; for `analyze`, `map` and `profile` it execs the cgo engine, adding one
+process exec to parser-heavy commands. Measuring the engine directly keeps the command table
+focused on the tool, not on the launcher split.
+
 The report records the size and SHA-256 of both binaries, both tool versions, toolchain versions,
 Node version, host, CPU count and load average. A binary rebuilt from different source or with
 different features is a different baseline.
@@ -130,3 +137,10 @@ them with their templates; formatting them makes the fixture stale.
 
 The post-optimization Go/Rust run is in [final.md](final.md) and [final.json](final.json). It uses the same harness and fixture contract as the baseline and includes the measured caveats; the baseline above remains as the initial reference point.
 
+## Large-repository analyze
+
+The same two binaries were also timed on this repository root (`analyze --json .`, without the
+small-fixture crate copies): golang-anything (`bin/golang-anything-cgo`) median 63.8 ms
+(60.6–82.3 ms, 5 runs) versus rust-anything 6.3.0 median 841.2 ms (835.3–909.7 ms). That run was
+on 2026-12-30 at host load roughly 7.6. This is a second workload, not part of the six-command
+table; it shows where the Go analyzer's language breadth and parallel parse pay off.

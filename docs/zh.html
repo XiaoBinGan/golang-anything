@@ -113,9 +113,9 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <p>
 同一份 16 行 TypeScript fixture，每个工具使用各自的 crate 与录制格式；数值越低越好：
 </p>
-<table><thead><tr><th>命令</th><th>golang-anything 中位数</th><th>rust-anything 中位数</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>9.75 ms</td><td>10.15 ms</td><td>0.96</td></tr><tr><td><code>record</code></td><td>127.87 ms</td><td>236.97 ms</td><td>0.54</td></tr><tr><td><code>gate</code></td><td>231.56 ms</td><td>1150.25 ms</td><td>0.20</td></tr><tr><td><code>diff</code></td><td>20.06 ms</td><td>181.38 ms</td><td>0.11</td></tr><tr><td><code>bench</code></td><td>932.91 ms</td><td>2965.83 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>178.79 ms</td><td>236.14 ms</td><td>0.76</td></tr></tbody></table>
+<table><thead><tr><th>命令</th><th>golang-anything 中位数</th><th>rust-anything 中位数</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.72 ms</td><td>21.48 ms</td><td>1.01</td></tr><tr><td><code>record</code></td><td>236.19 ms</td><td>451.45 ms</td><td>0.52</td></tr><tr><td><code>gate</code></td><td>390.27 ms</td><td>1907.50 ms</td><td>0.20</td></tr><tr><td><code>diff</code></td><td>39.50 ms</td><td>285.88 ms</td><td>0.14</td></tr><tr><td><code>bench</code></td><td>983.31 ms</td><td>3091.07 ms</td><td>0.32</td></tr><tr><td><code>fuzz</code></td><td>183.21 ms</td><td>237.97 ms</td><td>0.77</td></tr></tbody></table>
 <p>
-该 fixture 上 6 个命令的中位数都更快；<code>analyze</code> 已拉近到 0.96，仍在继续优化。完整方法、原始样本、RSS 与边界见<a href="compare-zh.md">对比报告</a>。
+该小 fixture 上 5 个命令明显更快；<code>analyze</code> 基本持平（1.01）。在更大的仓库上它快得多：63.8 ms 对 841.2 ms（13.2x）。完整方法、原始样本、RSS 与边界见<a href="compare-zh.md">对比报告</a>。
 </p>
 <details>
 <summary>同一段会话的文本（可复制、可复现）</summary>

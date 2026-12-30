@@ -56,14 +56,14 @@
 
 | 命令 | golang-anything 中位数 | rust-anything 中位数 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 9.75 ms | 10.15 ms | 0.96 |
-| `record` | 127.87 ms | 236.97 ms | 0.54 |
-| `gate` | 231.56 ms | 1150.25 ms | 0.20 |
-| `diff` | 20.06 ms | 181.38 ms | 0.11 |
-| `bench` | 932.91 ms | 2965.83 ms | 0.31 |
-| `fuzz` | 178.79 ms | 236.14 ms | 0.76 |
+| `analyze` | 21.72 ms | 21.48 ms | 1.01 |
+| `record` | 236.19 ms | 451.45 ms | 0.52 |
+| `gate` | 390.27 ms | 1907.50 ms | 0.20 |
+| `diff` | 39.50 ms | 285.88 ms | 0.14 |
+| `bench` | 983.31 ms | 3091.07 ms | 0.32 |
+| `fuzz` | 183.21 ms | 237.97 ms | 0.77 |
 
-该 fixture 上 6 个命令的中位数都更快；`analyze` 已拉近到 0.96，仍在继续优化。完整方法、原始样本、RSS 与边界见[对比报告](../compare-zh.md)。
+该小 fixture 上 5 个命令明显更快；`analyze` 基本持平（1.01）。在更大的仓库上它快得多：63.8 ms 对 841.2 ms（13.2x）。完整方法、原始样本、RSS 与边界见[对比报告](../compare-zh.md)。
 
 <details>
 <summary>同一段会话的文本（可复制、可复现）</summary>
