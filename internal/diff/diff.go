@@ -5,6 +5,7 @@
 package diff
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -38,6 +39,10 @@ type Options struct {
 	IgnoreKnown bool
 	// Functions limits comparison to these function/class names (diff --fn).
 	Functions []string
+	// KnownDiffs snapshots known-diffs.jsonl before the port runs. Nil asks for the file to
+	// be read when comparing; a non-nil slice (even empty) is the reviewed permission frozen
+	// before replay, so a port cannot write its own approval while it runs.
+	KnownDiffs []map[string]any
 }
 
 // Mismatch is one case whose two answers differ, with the first difference found.
@@ -90,6 +95,9 @@ func (o Outcome) Passed() bool {
 func Run(opts Options) (Outcome, error) {
 	recorded, err := cases.Read(filepath.Join(opts.CrateDir, "cases.jsonl"))
 	if err != nil {
+		if os.IsNotExist(err) {
+			return Outcome{}, fmt.Errorf("no cases.jsonl in %s (run `golang-anything record` first)", opts.CrateDir)
+		}
 		return Outcome{}, fmt.Errorf("no cases to compare: %w", err)
 	}
 	if len(opts.Functions) > 0 {
@@ -104,6 +112,20 @@ func Run(opts Options) (Outcome, error) {
 			}
 		}
 		recorded = selected
+	}
+	if len(recorded) == 0 {
+		if len(opts.Functions) > 0 {
+			return Outcome{}, fmt.Errorf("no recorded cases of %s to compare; record some with `golang-anything record`", strings.Join(opts.Functions, ", "))
+		}
+		return Outcome{}, fmt.Errorf("no recorded cases to compare; run `golang-anything record` first")
+	}
+	// The reviewed permission is part of what this run checks, like the recording itself:
+	// freeze it before the port can run and write its own approval.
+	if opts.KnownDiffs == nil {
+		opts.KnownDiffs, err = recording.KnownDiffs(opts.CrateDir)
+		if err != nil {
+			return Outcome{}, err
+		}
 	}
 	answers, err := runDriver(opts.CrateDir)
 	if err != nil {
@@ -202,9 +224,12 @@ func CompareOutcome(crateDir string, recorded, answers []cases.Case, opts Option
 	// Known differences apply to every mismatch, before the display list is cut to `shown`:
 	// accepting a call the terminal never printed must still work, and it must count as a pass.
 	// A missing export is not a reviewed result and cannot be accepted.
-	entries, err := recording.KnownDiffs(opts.CrateDir)
-	if err != nil {
-		return Outcome{}, err
+	entries := opts.KnownDiffs
+	if entries == nil {
+		entries, err = recording.KnownDiffs(opts.CrateDir)
+		if err != nil {
+			return Outcome{}, err
+		}
 	}
 	if len(entries) > 0 {
 		applied := recording.ApplyKnown(recording.DiffOutcome{
@@ -310,6 +335,32 @@ func runDriverMode(crateDir string, cached bool) ([]cases.Case, error) {
 		// in the generated driver rather than a missing step.
 		return nil, fmt.Errorf("%s has no answer.go yet: run `golang-anything bridge %s` once (it writes the driver's helpers)", crateDir, crateDir)
 	}
+	// The driver reads a private copy of the recording checked here, not the live file: a port
+	// can edit cases.jsonl while it runs, and the answers must be compared against the bytes
+	// this run verified, not whatever is on disk when the driver gets to it.
+	casesPath := filepath.Join(abs, "cases.jsonl")
+	snapshot, err := os.ReadFile(casesPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("no cases.jsonl in %s (run `golang-anything record` first)", crateDir)
+		}
+		return nil, fmt.Errorf("reading %s: %w", casesPath, err)
+	}
+	replayDir, err := os.MkdirTemp(filepath.Join(abs, "work"), "replay-input-")
+	if err != nil {
+		return nil, fmt.Errorf("preparing the replay input: %w", err)
+	}
+	defer os.RemoveAll(replayDir)
+	input := filepath.Join(replayDir, "cases.jsonl")
+	if err := os.WriteFile(input, snapshot, 0o600); err != nil {
+		return nil, fmt.Errorf("preparing the replay input: %w", err)
+	}
+	// A verdict from an earlier run must not stand in for this one when the port ends the
+	// process before the driver writes its own result.
+	out = filepath.Join(abs, "work", "answers.jsonl")
+	if err := os.Remove(out); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("clearing the previous driver result: %w", err)
+	}
 	// Build the driver only when the content-addressed cache has no executable for the current
 	// sources. Gate and fuzz call this several times in one run, and `go run` paid the Go command's
 	// startup/compile path on every call. A changed source changes the key, so a prebuilt binary
@@ -318,7 +369,7 @@ func runDriverMode(crateDir string, cached bool) ([]cases.Case, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd.Args = append(cmd.Args, filepath.Join(abs, "cases.jsonl"), filepath.Join(abs, "work", "answers.jsonl"))
+	cmd.Args = append(cmd.Args, input, out)
 	cmd.Dir = abs
 	if p, err := pin.Load(abs); err != nil {
 		return nil, err
@@ -363,7 +414,39 @@ func runDriverMode(crateDir string, cached bool) ([]cases.Case, error) {
 		}
 		return nil, fmt.Errorf("the port's driver failed: %w%s", exitErr, goHint(exitErr))
 	}
-	return cases.Read(out)
+	// The driver may edit its input; the bytes checked for the verdict must be the ones written
+	// here. The live recording must also be unchanged after the run, or this verdict describes
+	// a different recording than the one the crate now holds.
+	kept, err := os.ReadFile(input)
+	if err != nil || !bytes.Equal(kept, snapshot) {
+		return nil, fmt.Errorf("private replay input changed while diff was running; rerun `golang-anything diff %s`", crateDir)
+	}
+	live, err := os.ReadFile(casesPath)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s after diff: %w", casesPath, err)
+	}
+	if !bytes.Equal(live, snapshot) {
+		return nil, fmt.Errorf("cases.jsonl changed while diff was running; rerun `golang-anything diff %s`", crateDir)
+	}
+	answers, err := cases.Read(out)
+	if err != nil {
+		return nil, fmt.Errorf("the port's driver wrote no result this run, so nothing was compared. The port probably ended the process (exit, abort) before the driver finished; run `golang-anything diff %s` again after fixing it: %w", crateDir, err)
+	}
+	if len(answers) == 0 && countRecordedCases(snapshot) > 0 {
+		return nil, fmt.Errorf("the port's driver wrote no result this run, so nothing was compared. The port probably ended the process (exit, abort) before the driver finished; run `golang-anything diff %s` again after fixing it", crateDir)
+	}
+	return answers, nil
+}
+
+// countRecordedCases counts the non-blank lines in a recording snapshot without parsing it.
+func countRecordedCases(raw []byte) int {
+	n := 0
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // stuckDriverError names the case a per-case timeout stopped, so a person knows which input

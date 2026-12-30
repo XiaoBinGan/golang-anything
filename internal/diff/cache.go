@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -116,9 +117,18 @@ func driverExecutionCommand(crateDir string) (*exec.Cmd, error) {
 	}
 	build := exec.Command(toolchain.Go(), "build", "-o", tmpName, "./cmd/godriver")
 	build.Dir = crateDir
-	build.Stderr = os.Stderr
+	var compiler bytes.Buffer
+	build.Stdout = &compiler
+	build.Stderr = &compiler
 	if err := build.Run(); err != nil {
 		_ = os.Remove(tmpName)
+		tail := strings.TrimSpace(compiler.String())
+		if len(tail) > 2000 {
+			tail = tail[len(tail)-2000:]
+		}
+		if tail != "" {
+			return nil, fmt.Errorf("the port's driver failed: %w%s\n%s", err, goHint(err), tail)
+		}
 		return nil, fmt.Errorf("the port's driver failed: %w%s", err, goHint(err))
 	}
 	built, err := os.ReadFile(tmpName)
