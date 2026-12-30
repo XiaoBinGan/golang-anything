@@ -84,12 +84,7 @@ func writeRecordedFromFile(crateDir, path string, saved map[string]any) error {
 	if err := encoder.Encode(saved); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	tmp := filepath.Join(crateDir, fmt.Sprintf(".%s.%d.tmp", RecordedFromFile, os.Getpid()))
-	if err := os.WriteFile(tmp, out.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("writing %s: %w", tmp, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeWholeFile(path, out.Bytes()); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil

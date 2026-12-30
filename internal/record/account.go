@@ -54,24 +54,11 @@ func generatedInputs(work string, omitted []int) int {
 	return generated
 }
 
-// timedOutCount reads the entries writeTimedOut saved for this run.
-func timedOutCount(work string) int {
-	raw, err := os.ReadFile(filepath.Join(work, harness.TimedOutFile))
-	if err != nil {
-		return 0
-	}
-	var entries []any
-	if json.Unmarshal(raw, &entries) != nil {
-		return 0
-	}
-	return len(entries)
-}
-
 // accountStaged counts what a recorder left out before its output replaces the
 // crate's cases.jsonl. A missing count (measured false) is used when the driver
 // supplied neither progress positions nor a dropped listing. When the loss is
 // over the allowance it returns upstream's refusal and installs nothing.
-func accountStaged(crateDir, staged, work string, generated int, measured bool, allowed int) (*dropAccounting, error) {
+func accountStaged(crateDir, staged, work string, generated int, measured bool, allowed, timedOut int) (*dropAccounting, error) {
 	accounted := &dropAccounting{generated: generated, measured: measured}
 	if !measured {
 		if _, _, ok := harness.ReadDropped(work); !ok {
@@ -92,7 +79,7 @@ func accountStaged(crateDir, staged, work string, generated int, measured bool, 
 	// stopped input is still an input this recording lost, so the allowance has
 	// to cover it as well. harness.Drops already excluded these from its
 	// missing-line fallback, so adding them here cannot count one twice.
-	if timedOut := timedOutCount(work); timedOut > 0 {
+	if timedOut > 0 {
 		kind := "not recorded: the original ran too long on this input"
 		for i := 0; i < timedOut; i++ {
 			accounted.dropped = append(accounted.dropped, harness.DroppedCase{Kind: kind, Function: "?", Input: ""})

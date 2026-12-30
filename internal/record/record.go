@@ -313,6 +313,13 @@ type Options struct {
 	// AllowDropped is how many generated inputs the recording may leave out. Zero
 	// keeps upstream's strict default; RUST_ANYTHING_ALLOW_DROPPED can raise it.
 	AllowDropped int
+
+	// The source fingerprint as it was when the drivers started. summarise saves
+	// this snapshot, not the files after the drivers ran: an original that edits
+	// itself while recording must leave a recording verify calls stale.
+	sourceFiles       []SourceFingerprint
+	unitFingerprint   string
+	sourceSnapshotted bool
 }
 
 // Summary is what `record` prints.
@@ -383,6 +390,13 @@ func Run(opts Options) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
+	sourceFiles, unitFingerprint, err := fingerprintSource(opts, unitPath)
+	if err != nil {
+		return Summary{}, err
+	}
+	opts.sourceFiles = sourceFiles
+	opts.unitFingerprint = unitFingerprint
+	opts.sourceSnapshotted = true
 
 	if err := manifestMatchesUnit(opts.CrateDir, opts.Unit); err != nil {
 		return Summary{}, err
@@ -537,10 +551,7 @@ func Run(opts Options) (Summary, error) {
 			}
 			return Summary{}, fmt.Errorf("recording the Go package failed: %w", runErr)
 		}
-		if err := writeTimedOut(work, omitted); err != nil {
-			return Summary{}, err
-		}
-		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped)
+		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
 		if err != nil {
 			return Summary{}, err
 		}
@@ -548,6 +559,9 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		if err := refuseRecordedSecrets(out, previous); err != nil {
+			return Summary{}, err
+		}
+		if err := writeTimedOut(work, omitted); err != nil {
 			return Summary{}, err
 		}
 		list, err := cases.Read(out)
@@ -1144,10 +1158,7 @@ func Run(opts Options) (Summary, error) {
 			}
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
-		if err := writeTimedOut(work, omitted); err != nil {
-			return Summary{}, err
-		}
-		accounted, err = accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped)
+		accounted, err = accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
 		if err != nil {
 			return Summary{}, err
 		}
@@ -1162,7 +1173,7 @@ func Run(opts Options) (Summary, error) {
 			}
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
 		}
-		accounted, err = accountStaged(opts.CrateDir, staged, work, 0, false, opts.AllowDropped)
+		accounted, err = accountStaged(opts.CrateDir, staged, work, 0, false, opts.AllowDropped, 0)
 		if err != nil {
 			return Summary{}, err
 		}
@@ -1172,6 +1183,11 @@ func Run(opts Options) (Summary, error) {
 	}
 	if err := refuseRecordedSecrets(out, previous); err != nil {
 		return Summary{}, err
+	}
+	if retryOutArg >= 0 {
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
+		}
 	}
 	if nodeCovDir != "" {
 		writeNodeCoverage(nodeCovDir, unitPath, opts.CrateDir)
@@ -1228,7 +1244,7 @@ func writeTimedOut(work string, indices []int) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(work, harness.TimedOutFile), raw, 0o644)
+	return writeWholeFile(filepath.Join(work, harness.TimedOutFile), raw)
 }
 
 // allInputsHaveSource reports whether every non-blank input line carries a source. It lets a gate
@@ -1317,10 +1333,27 @@ func limitGeneratedCases(path string, count int) ([]cases.Case, error) {
 	if len(lines) > 0 {
 		body = strings.Join(lines, "\n") + "\n"
 	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := writeWholeFile(path, []byte(body)); err != nil {
 		return nil, err
 	}
 	return kept, nil
+}
+
+// fingerprintSource reads the original's fingerprint. Run calls it before a driver starts so the
+// recording proves the source it was recorded from; summarise only falls back to it for callers
+// that did not take that snapshot (Android recording goes through its own entry point).
+func fingerprintSource(opts Options, unitPath string) ([]SourceFingerprint, string, error) {
+	if isGoUnit(opts.Unit) {
+		// One Go Unit is a package directory. Its recording is fresh only while every file in the
+		// package is unchanged, so the combined hash covers the sorted paths and bytes.
+		root := planRoot(opts.CrateDir, opts.Unit.Files[0])
+		return FingerprintSources(root, opts.Unit.Files)
+	}
+	raw, err := os.ReadFile(unitPath)
+	if err != nil {
+		return nil, "", err
+	}
+	return nil, fingerprint.Of(raw), nil
 }
 
 // summarise is what happens after any recorder has written cases.jsonl: the source fingerprint, the count
@@ -1333,22 +1366,13 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 			return Summary{}, err
 		}
 	}
-	unitFingerprint := ""
-	var sourceFiles []SourceFingerprint
-	if isGoUnit(opts.Unit) {
-		// One Go Unit is a package directory. Its recording is fresh only while every file in the
-		// package is unchanged, so the combined hash covers the sorted paths and bytes.
-		root := planRoot(opts.CrateDir, opts.Unit.Files[0])
-		sourceFiles, unitFingerprint, err = FingerprintSources(root, opts.Unit.Files)
+	unitFingerprint := opts.unitFingerprint
+	sourceFiles := opts.sourceFiles
+	if !opts.sourceSnapshotted {
+		sourceFiles, unitFingerprint, err = fingerprintSource(opts, unitPath)
 		if err != nil {
 			return Summary{}, err
 		}
-	} else {
-		raw, err := os.ReadFile(unitPath)
-		if err != nil {
-			return Summary{}, err
-		}
-		unitFingerprint = fingerprint.Of(raw)
 	}
 	casesSHA := ""
 	if casesRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cases.jsonl")); err == nil {
@@ -1370,7 +1394,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if isGoUnit(opts.Unit) {
 		meta["source_files"] = sourceFiles
 	}
-	if err := os.WriteFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta), 0o644); err != nil {
+	if err := writeWholeFile(filepath.Join(opts.CrateDir, "recorded-from.json"), mustJSON(meta)); err != nil {
 		return Summary{}, err
 	}
 	seen := map[string]bool{}

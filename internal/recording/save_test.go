@@ -1,10 +1,13 @@
 package recording
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -151,4 +154,85 @@ func TestSaveFingerprintIgnoresEnableBlocks(t *testing.T) {
 func asInt(value any) int {
 	n, _ := asUint64(value)
 	return int(n)
+}
+
+func TestSaveRecordedFromConcurrentWritersPublishWholeFiles(t *testing.T) {
+	crate := t.TempDir()
+	manifest := VerifyManifest{
+		InspectionManifest: InspectionManifest{Language: LangTS},
+		Unit:               "src/a.ts",
+	}
+	snapshot := Snapshot{Hash: "fingerprint", Files: 1}
+	const writers = 8
+	const rounds = 25
+	var writeWG sync.WaitGroup
+	errs := make(chan error, writers)
+	for writer := 0; writer < writers; writer++ {
+		writeWG.Add(1)
+		go func(writer int) {
+			defer writeWG.Done()
+			for round := 0; round < rounds; round++ {
+				counts := map[string]any{"generated": writer*rounds + round}
+				if err := SaveRecordedFrom(crate, manifest, snapshot, nil, counts); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(writer)
+	}
+	done := make(chan struct{})
+	var readWG sync.WaitGroup
+	readErr := make(chan error, 1)
+	readWG.Add(1)
+	go func() {
+		defer readWG.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			raw, err := os.ReadFile(filepath.Join(crate, RecordedFromFile))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				readErr <- err
+				return
+			}
+			var saved map[string]any
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				readErr <- fmt.Errorf("reader saw a partial recorded-from.json: %w", err)
+				return
+			}
+		}
+	}()
+	writeWG.Wait()
+	close(done)
+	readWG.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("SaveRecordedFrom: %v", err)
+	}
+	select {
+	case err := <-readErr:
+		t.Fatal(err)
+	default:
+	}
+	raw, err := os.ReadFile(filepath.Join(crate, RecordedFromFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(raw) {
+		t.Fatalf("final recorded-from.json is not whole JSON: %q", raw)
+	}
+	entries, err := os.ReadDir(crate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".tmp") {
+			t.Fatalf("temporary file left behind: %s", entry.Name())
+		}
+	}
 }

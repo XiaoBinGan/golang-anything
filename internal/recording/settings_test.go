@@ -82,3 +82,35 @@ func TestSettingsPutBackAfterReturnsTheOriginalErrorWhenRestored(t *testing.T) {
 		t.Fatalf("PutBackAfter = %v, want the original error", got)
 	}
 }
+
+func TestSettingsPutBackReplacesTheManifestWhole(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ManifestFile)
+	old := []byte(`{"language":"ts"}`)
+	if err := os.WriteFile(path, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := SaveSettings(dir)
+	if err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	changed := []byte(`{"language":"go"}`)
+	if err := os.WriteFile(path, changed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opened := filepath.Join(dir, "opened.json")
+	if err := os.Link(path, opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := saved.PutBack(); err != nil {
+		t.Fatalf("PutBack: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(old) {
+		t.Fatalf("manifest after PutBack = %q, %v; want %q", got, err, old)
+	}
+	got, err = os.ReadFile(opened)
+	if err != nil || string(got) != string(changed) {
+		t.Fatalf("reader's manifest = %q, %v; want the changed file %q, not an in-place rewrite", got, err, changed)
+	}
+}

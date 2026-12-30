@@ -21,11 +21,16 @@ type savedSetting struct {
 	had   bool
 }
 
+// cliManifestFile is the manifest the Go CLI reads and updates. ManifestFile is the upstream
+// name an older or upstream-shaped crate uses; both are kept when present so a failed record
+// cannot leave the comparison settings it changed in either manifest.
+const cliManifestFile = "golang-anything.json"
+
 // SaveSettings reads the manifest and pin files. A file that is not there is remembered as
 // absent so PutBack removes it; any other read error refuses the snapshot with its path.
 func SaveSettings(crateDir string) (*Settings, error) {
 	settings := &Settings{}
-	for _, name := range []string{ManifestFile, pin.File, pin.Helper} {
+	for _, name := range []string{cliManifestFile, ManifestFile, pin.File, pin.Helper} {
 		path := filepath.Join(crateDir, filepath.FromSlash(name))
 		bytes, err := os.ReadFile(path)
 		switch {
@@ -53,7 +58,7 @@ func (s *Settings) PutBack() error {
 				}
 			}
 			if err == nil {
-				err = os.WriteFile(file.path, file.bytes, 0o644)
+				err = writeWholeFile(file.path, file.bytes)
 			}
 		} else if removeErr := os.Remove(file.path); removeErr != nil && !os.IsNotExist(removeErr) {
 			err = removeErr

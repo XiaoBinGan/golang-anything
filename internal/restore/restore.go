@@ -188,7 +188,7 @@ func (p *Point) Restore() error {
 func (p *Point) rewind() error {
 	for _, saved := range p.files {
 		if saved.present {
-			if err := os.WriteFile(saved.path, saved.data, 0o644); err != nil {
+			if err := writeWholeFile(saved.path, saved.data); err != nil {
 				return fmt.Errorf("restoring %s: %w", saved.path, err)
 			}
 			continue
@@ -287,7 +287,7 @@ func PutBackLocked(crateDir string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if err := os.WriteFile(path, raw, 0o644); err != nil {
+			if err := writeWholeFile(path, raw); err != nil {
 				return "", err
 			}
 			continue
@@ -312,6 +312,19 @@ func RecoverInterrupted(crateDir string) (string, error) {
 	}
 	if _, err := os.Stat(restoreDir(dir)); err != nil {
 		if os.IsNotExist(err) {
+			// The marker of a copy that is gone says nothing about the next
+			// round. A finished round normally removes it with its copy; clean
+			// a leftover here even when there is nothing to restore.
+			finished := restoreFinished(dir)
+			done, markerErr := isFinished(finished)
+			if markerErr != nil {
+				return "", markerErr
+			}
+			if done {
+				if removeErr := os.Remove(finished); removeErr != nil && !os.IsNotExist(removeErr) {
+					return "", removeErr
+				}
+			}
 			return "", nil
 		}
 		return "", err
