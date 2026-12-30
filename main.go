@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/analyzecli"
 	"github.com/XiaoBinGan/golang-anything/internal/androiddevice"
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/audit"
@@ -212,11 +213,7 @@ func reportFailure(err error, code string) {
 // commandUsage lists the flags of the commands aligned with rust-anything v6.3.0. Top-level help
 // keeps one line per command; these fuller pages answer `golang-anything <cmd> --help`.
 var commandUsage = map[string]string{
-	"analyze": `Usage:
-  golang-anything analyze [--json] [--out FILE|-o FILE] [--lang LANG] [--whole-app]
-                          [--detail complete|summary|auto] [--package NAME]...
-                          [--include GLOB]... [--exclude GLOB]... [root]
-`,
+	"analyze": analyzecli.Usage,
 	"bridge": `Usage:
   golang-anything bridge <crate>
   golang-anything bridge <root> <unit> [--kind napi|wasm] [--out DIR|-o DIR] [--name NAME]
@@ -662,237 +659,14 @@ func parseInterspersedFlags(fs *flag.FlagSet, args []string) error {
 }
 
 func runAnalyze(args []string) error {
-	fs := newFlagSet("analyze")
-	asJSON := fs.Bool("json", false, "print the report as JSON")
-	out := fs.String("out", "", "write the report to this file")
-	short := fs.String("o", "", "alias for --out")
-	wholeApp := fs.Bool("whole-app", false, "also plan entry points, port pieces and decisions for the whole app")
-	detailText := fs.String("detail", "complete", "JSON delivery: auto, summary or complete")
-	language := fs.String("lang", "", "source language; detected from the repository when omitted")
-	var packages, includes, excludes multiValue
-	fs.Var(&packages, "package", "plan only this package (its name or folder); repeatable")
-	fs.Var(&includes, "include", "plan only files matching this gitignore-style glob; repeatable")
-	fs.Var(&excludes, "exclude", "leave out files matching this gitignore-style glob; repeatable")
-	if err := parseInterspersedFlags(fs, args); err != nil {
+	if err := analyzecli.Run(args); err != nil {
+		var ue analyzecli.UsageError
+		if errors.As(err, &ue) {
+			return usageError{ue}
+		}
 		return err
 	}
-	if fs.NArg() > 1 {
-		return usageErrorf("analyze takes at most one repository root")
-	}
-	if *language != "" {
-		canonical, err := analyze.NormalizeLanguage(*language)
-		if err != nil {
-			return usageError{err}
-		}
-		*language = canonical
-	}
-	detailSet := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "detail" {
-			detailSet = true
-		}
-	})
-	// Upstream's --detail requires --json: a summary of a Markdown plan would be meaningless.
-	if detailSet && !*asJSON {
-		return usageErrorf("analyze: --detail requires --json")
-	}
-	detail, err := delivery.ParseDetail(*detailText)
-	if err != nil {
-		return usageError{err}
-	}
-	root := "."
-	if fs.NArg() == 1 {
-		root = fs.Arg(0)
-	}
-	rep, err := analyze.Run(root)
-	if err != nil {
-		return err
-	}
-	if err := analyze.FilterScope(rep, *language, []string(packages), []string(includes), []string(excludes)); err != nil {
-		return usageError{err}
-	}
-	for _, warning := range analyzeNodeWarnings(rep.Root) {
-		fmt.Fprintln(os.Stderr, "warning: "+warning)
-	}
-	if *wholeApp {
-		rep.WholeApp = analyze.PlanWholeApp(root, rep)
-	}
-	var buf bytes.Buffer
-	if *asJSON {
-		var payload any = rep
-		if detail != delivery.DetailComplete {
-			payload, err = delivery.Deliver("analyze", rep, detail, delivery.BudgetFromEnv())
-			if err != nil {
-				return err
-			}
-		}
-		b, err := json.MarshalIndent(payload, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(&buf, string(b))
-		outPath := *out
-		if outPath == "" {
-			outPath = *short
-		}
-		if outPath != "" {
-			return os.WriteFile(outPath, buf.Bytes(), 0o644)
-		}
-		_, err = os.Stdout.Write(buf.Bytes())
-		return err
-	}
-	fmt.Fprintf(&buf, "# Port plan: %s (%s)\n\n", filepath.Base(rep.Root), rep.Language)
-	// What is here that this tool cannot read, before the table: an empty plan with no explanation reads
-	// as an empty repository.
-	if len(rep.Unsupported) > 0 {
-		kinds := make([]string, 0, len(rep.Unsupported))
-		exts := make([]string, 0, len(rep.Unsupported))
-		total := 0
-		for ext, n := range rep.Unsupported {
-			kinds = append(kinds, fmt.Sprintf("%s ×%d", ext, n))
-			exts = append(exts, ext)
-			total += n
-		}
-		sort.Strings(kinds)
-		fmt.Fprintf(&buf, "%d source file(s) in languages this tool does not read: %s\n"+
-			"  it reads %s.\n", total, strings.Join(kinds, ", "), strings.Join(analyze.ReadableExtensions, " "))
-		// A language whose grammar already ships in the parser dependency is not a dead end, it is work not done yet:
-		// saying so is the difference between "this tool cannot" and "this tool has not". The list is the one ROADMAP's
-		// sixth section names, and it is checked against nothing but that section — wiring one of them has to delete
-		// the row here in the same commit, which is exactly the reminder this line exists for.
-		if pending := analyze.Planned(exts); len(pending) > 0 {
-			fmt.Fprintf(&buf, "  on the roadmap, grammar already in the parser: %s — see ROADMAP 第六节.\n", strings.Join(pending, ", "))
-		}
-		fmt.Fprintln(&buf)
-	}
-	// `rep.Units` holds units with at least one export, blocked ones included: counting them as "carryable" would call a
-	// companion object's member carryable, so the sentence names both.
-	carryable, blocked := 0, 0
-	for _, u := range rep.Units {
-		free := 0
-		for _, e := range u.Exports {
-			if e.Blocked == "" {
-				free++
-			}
-		}
-		if free > 0 {
-			carryable++
-		} else {
-			blocked++
-		}
-	}
-	if blocked > 0 {
-		fmt.Fprintf(&buf, "%d units with something a bridge can carry, %d with only blocked exports.\n\n", carryable, blocked)
-	} else {
-		fmt.Fprintf(&buf, "%d units with something a bridge can carry.\n\n", carryable)
-	}
-	fmt.Fprintf(&buf, "| Unit | Lines | Exports | Wave | Readiness | Priority |\n| --- | ---: | ---: | ---: | ---: | ---: |\n")
-	for _, u := range rep.Units {
-		fmt.Fprintf(&buf, "| `%s` | %d | %d | %d | %d | %d |\n", u.ID, u.Loc, len(u.Exports), u.Wave, u.Readiness, u.Priority)
-	}
-	if len(rep.StartHere) > 0 {
-		fmt.Fprintf(&buf, "\nStart here: %s\n", strings.Join(rep.StartHere, ", "))
-	}
-	// What cannot be ported, and why, before a thousand per-file sections: this is the list a person
-	// acts on when the repository is large.
-	if reasons := rep.Reasons(); len(reasons) > 0 {
-		type row struct {
-			why string
-			n   int
-		}
-		rows := make([]row, 0, len(reasons))
-		for why, n := range reasons {
-			rows = append(rows, row{why, n})
-		}
-		sort.Slice(rows, func(i, j int) bool {
-			if rows[i].n != rows[j].n {
-				return rows[i].n > rows[j].n
-			}
-			return rows[i].why < rows[j].why
-		})
-		fmt.Fprintf(&buf, "\n## Why exports stay behind\n\n| Reason | Exports |\n| --- | ---: |\n")
-		for _, r := range rows {
-			fmt.Fprintf(&buf, "| %s | %d |\n", r.why, r.n)
-		}
-	}
-	// The notes were computed and only ever read in JSON: a person looking at the table saw "0 exports" with
-	// no sentence about the six instance methods behind it. `analyze --json` had them all along.
-	noteLines := 0
-	for _, u := range rep.Units {
-		if len(u.Notes) > 0 {
-			noteLines++
-		}
-	}
-	if noteLines > 0 {
-		fmt.Fprintf(&buf, "\n## Notes\n\n")
-		for _, u := range rep.Units {
-			for _, n := range u.Notes {
-				fmt.Fprintf(&buf, "- `%s`: %s\n", u.ID, n)
-			}
-		}
-	}
-	for _, u := range rep.Units {
-		if len(u.Exports) == 0 {
-			continue
-		}
-		fmt.Fprintf(&buf, "\n## Exports in `%s`\n", u.ID)
-		for _, e := range u.Exports {
-			var params []string
-			for _, p := range e.Params {
-				name := p.Name
-				if p.Optional {
-					name += "?"
-				}
-				if p.Rest {
-					name = "..." + name
-				}
-				params = append(params, name+": "+p.Type)
-			}
-			rets := e.Returns
-			if rets == "" {
-				rets = "any"
-			}
-			line := fmt.Sprintf("- `%s(%s): %s`", e.Name, strings.Join(params, ", "), rets)
-			if e.Method {
-				line = fmt.Sprintf("- `%s.%s(...)`", e.Receiver, e.Name)
-			}
-			if e.Blocked != "" {
-				line += " — stays in the original: " + e.Blocked
-			}
-			if len(e.ThrowLines) > 0 {
-				line += fmt.Sprintf(" — %d throw path(s) at %s", len(e.ThrowLines), joinInts(e.ThrowLines))
-			}
-			fmt.Fprintln(&buf, line)
-		}
-	}
-	for _, u := range rep.Units {
-		if len(u.Risks) == 0 {
-			continue
-		}
-		fmt.Fprintf(&buf, "\n## Risks in `%s`\n", u.ID)
-		seen := map[string]bool{}
-		for _, r := range u.Risks {
-			if seen[r.Kind] {
-				continue
-			}
-			seen[r.Kind] = true
-			fmt.Fprintf(&buf, "- %s (weight %g): %s\n", r.Kind, r.Weight, strings.Join(r.Lines, ", "))
-		}
-	}
-	if guide := analyze.RenderRiskGuide(rep); guide != "" {
-		fmt.Fprintf(&buf, "\n%s", guide)
-	}
-	fmt.Fprintf(&buf, "\nExports, types and risks come from a tree-sitter parse; a blocked export says why in its details.\n")
-	writeWholeApp(&buf, rep.WholeApp)
-	outPath := *out
-	if outPath == "" {
-		outPath = *short
-	}
-	if outPath != "" {
-		return os.WriteFile(outPath, buf.Bytes(), 0o644)
-	}
-	_, err = os.Stdout.Write(buf.Bytes())
-	return err
+	return nil
 }
 
 // unitFrom finds the unit the manifest or the plan names.

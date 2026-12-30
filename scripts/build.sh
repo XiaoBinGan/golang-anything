@@ -19,6 +19,9 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/golang-anything" ./cm
 # The same program with cgo, which answers `__parse`: the fast build starts it for the commands that
 # read TypeScript. One source, two builds, no separate helper to keep in step.
 CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o "$out/golang-anything-cgo" .
+# Analyze-only build: same parser, only the analyze command linked, so startup does not initialize
+# the full engine's command packages. The dispatcher prefers it for `analyze` when present.
+CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o "$out/golang-anything-analyze" ./cmd/analyze
 
 # The front binary must not have grown the engine's dependencies: that is its whole reason to exist.
 if go version -m "$out/golang-anything" 2>/dev/null | grep -q 'CGO_ENABLED=1'; then

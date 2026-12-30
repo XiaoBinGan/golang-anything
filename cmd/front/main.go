@@ -44,20 +44,20 @@ func main() {
 	}
 }
 
-// parserHeavyCommands read source trees and must pay for a parser anyway. Analyze starts the
-// cgo build directly so a small TypeScript repository does not pay for a separate parser helper.
-// The cgo build parses
-// them in-process, with all cores available to one batch; the no-cgo build starts the same cgo
-// executable as a helper and pays its startup plus an IPC round trip. For these commands the
-// in-process build wins wall time, while help/diff/fuzz still take the small no-cgo engine.
-var parserHeavyCommands = map[string]bool{"analyze": true, "map": true, "profile": true}
+// parserHeavyCommands read source trees and must pay for a parser anyway. The cgo build parses
+// them in-process; the no-cgo build starts the same cgo executable as a helper and pays its
+// startup plus an IPC round trip. Analyze prefers the lean analyze-only build (when installed)
+// because the full engine also initializes every other command's packages.
+var parserHeavyCommands = map[string]bool{"map": true, "profile": true}
 
 // findEngine looks beside this binary for the build that matches the command. The ordinary
 // engine is non-cgo; map and profile prefer the cgo build when it is installed and fall back to the
 // ordinary engine when a distribution ships only one of them.
 func findEngine() (string, error) {
 	names := []string{"golang-anything-engine"}
-	if len(os.Args) > 1 && parserHeavyCommands[os.Args[1]] {
+	if len(os.Args) > 1 && os.Args[1] == "analyze" {
+		names = []string{"golang-anything-analyze", "golang-anything-cgo", "golang-anything-engine"}
+	} else if len(os.Args) > 1 && parserHeavyCommands[os.Args[1]] {
 		names = []string{"golang-anything-cgo", "golang-anything-engine"}
 	}
 	if self, err := os.Executable(); err == nil {

@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（840 条）
+## 四、让检查本身可信（841 条）
 
+- **perf: add a lean analyze binary**
+  - 性能：analyze 命令提取到 internal/analyzecli 并新增只链接 analyze 的 cmd/analyze / golang-anything-analyze；front 对 analyze 优先 exec 精简二进制，输出与 engine 一致；analyze 默认 GOGC=400。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **fix: normalize the driver cache crate path**
   - 修复：driverExecutionCommand 先转绝对路径，避免相对 crate 的 build --fast 将 -o 路径二次拼接导致找不到临时 driver。
   - 文档：CHANGELOG 新增 +1；站点重建。

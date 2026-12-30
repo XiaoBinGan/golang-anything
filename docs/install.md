@@ -19,7 +19,7 @@ go install github.com/XiaoBinGan/golang-anything@v0.1.0
 
 ```sh
 git clone https://github.com/XiaoBinGan/golang-anything && cd golang-anything
-./scripts/build.sh bin     # bin/golang-anything（前端）、bin/golang-anything-engine、bin/golang-anything-cgo
+./scripts/build.sh bin     # bin/golang-anything（前端）、bin/golang-anything-engine、bin/golang-anything-cgo、bin/golang-anything-analyze
 ```
 
 前端在 `--version`/`--help` 时不加载引擎（`--help` 因此不付整份命令表的代价）；`-cgo` 那个回答 `__parse`，

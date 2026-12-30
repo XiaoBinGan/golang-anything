@@ -39,9 +39,12 @@ in [baseline.json](baseline.json).
 The final report uses `bin/golang-anything-cgo` from `./scripts/build.sh bin`: that is the full
 cgo engine, the same build a `go install` of the tool with cgo enabled produces. The
 `bin/golang-anything` launcher is a tiny no-cgo dispatcher whose only job is sub-millisecond
-`--help`/`--version`; for `analyze`, `map` and `profile` it execs the cgo engine, adding one
-process exec to parser-heavy commands. Measuring the engine directly keeps the command table
-focused on the tool, not on the launcher split.
+`--help`/`--version`; `analyze` is routed to the lean `bin/golang-anything-analyze` build (same
+parser and report, only the analyze command linked), while `map` and `profile` still use the cgo
+engine. Measuring the engine directly keeps the six-command table focused on the tool, not on the
+launcher split. The lean analyze build starts about 1.5–2 ms faster than the full engine; for the
+user-facing `golang-anything analyze` the launcher's extra exec costs more than that, so the full
+engine remains the conservative number reported here.
 
 The report records the size and SHA-256 of both binaries, both tool versions, toolchain versions,
 Node version, host, CPU count and load average. A binary rebuilt from different source or with

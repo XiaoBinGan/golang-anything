@@ -7,6 +7,7 @@
 第一个可发版：把代码移植到 Go 的完整流水线，每一步都能被原式的真实行为核对。
 
 ### 新增
+- **perf: add a lean analyze binary**：analyze 命令提取到 internal/analyzecli 并新增只链接 analyze 的 cmd/analyze / golang-anything-analyze；front 对 analyze 优先 exec 精简二进制，输出与 engine 一致；analyze 默认 GOGC=400。
 - **fix: normalize the driver cache crate path**：driverExecutionCommand 先转绝对路径，避免相对 crate 的 build --fast 将 -o 路径二次拼接导致找不到临时 driver。
 - **perf: cut startup and share the driver cache**：whole-app/personal-data regex 延迟编译；diff/fuzz/build 共用单个带校验的内容寻址 driver cache，build 不再重复编译 legacy work/godriver。
 - **perf: route analyze through the cgo engine**：front 选择器将 analyze 直接交给 cgo 引擎，避免小仓库启动独立 parser helper；实测 analyze 9.75ms vs 10.15ms（0.96x），六个命令本轮均更快。
