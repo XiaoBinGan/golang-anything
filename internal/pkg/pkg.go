@@ -70,8 +70,13 @@ type Outcome struct {
 	Version   string   `json:"version"`
 	Shape     string   `json:"shape"`
 	Platforms []string `json:"platforms"`
-	Files     []string `json:"files"`
-	Notes     []string `json:"notes,omitempty"`
+	// Bins are the commands a CLI package installs.
+	Bins []string `json:"bin,omitempty"`
+	// Original is the npm package a CLI package falls back to, as name@version.
+	Original string   `json:"original,omitempty"`
+	Files    []string `json:"files"`
+	DryRun   bool     `json:"dry_run"`
+	Notes    []string `json:"notes,omitempty"`
 }
 
 // Run writes the packages.
@@ -79,6 +84,13 @@ func Run(opts Options) (Outcome, error) {
 	dir, err := filepath.Abs(opts.CrateDir)
 	if err != nil {
 		return Outcome{}, err
+	}
+	// An explicit version is checked even for a dry run: a listing of files that could not be
+	// written is not a useful answer.
+	if opts.Version != "" {
+		if err := validateVersion(opts.Version); err != nil {
+			return Outcome{}, err
+		}
 	}
 	m, err := readManifest(dir)
 	if err != nil {
@@ -92,6 +104,7 @@ func Run(opts Options) (Outcome, error) {
 		}
 	}
 	name := opts.Name
+	nameFromFlag := name != ""
 	if name == "" {
 		name = filepath.Base(dir)
 	}
@@ -99,6 +112,11 @@ func Run(opts Options) (Outcome, error) {
 	shape := opts.Shape
 	if shape == "" {
 		shape = "library"
+	}
+	switch shape {
+	case "library", "cli", "service":
+	default:
+		return Outcome{}, fmt.Errorf("unknown shape %q: use library, cli or service", shape)
 	}
 	var notes []string
 	if version == "" {
@@ -110,8 +128,55 @@ func Run(opts Options) (Outcome, error) {
 		platforms = DefaultPlatforms
 	}
 
-	prev, _ := readStamp(out)
-	files, err := write(out, m, name, version, shape, platforms, opts.Original, opts.Fallback, opts.Bins, opts.DryRun)
+	// The flags describe a shape. Accepting one where it does nothing would produce a package that
+	// silently lacks what the caller asked for.
+	if err := validateShapeFlags(shape, opts); err != nil {
+		return Outcome{}, err
+	}
+	var bins []string
+	if shape == "cli" {
+		// npm packages (the library and the CLI front door) carry a package name npm can publish.
+		if err := validateNPMName(name, nameFromFlag); err != nil {
+			return Outcome{}, err
+		}
+		bins, err = commandNames(name, opts.Bins)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if opts.Original != "" {
+			if err := validateOriginal(opts.Original); err != nil {
+				return Outcome{}, err
+			}
+		}
+	} else if shape == "library" {
+		if err := validateNPMName(name, nameFromFlag); err != nil {
+			return Outcome{}, err
+		}
+	}
+	if containsDir(out, dir) {
+		return Outcome{}, fmt.Errorf("--out cannot hold the crate it packages: %s", out)
+	}
+
+	var prev Outcome
+	if !opts.DryRun {
+		// Writing into a folder someone else filled would mix generated and hand-written files.
+		// A folder from an earlier run of this command is recognized by its stamp and may be
+		// replaced in place.
+		if err := writableOutput(out); err != nil {
+			return Outcome{}, err
+		}
+		prev, err = readStamp(out)
+		if err != nil && !os.IsNotExist(err) {
+			return Outcome{}, fmt.Errorf("parsing %s: %w", filepath.Join(out, Stamp), err)
+		}
+		for _, f := range prev.Files {
+			if !safeRelativePath(f) {
+				return Outcome{}, fmt.Errorf("package stamp %s lists %q outside the package output folder; remove the stamp before rerunning", Stamp, f)
+			}
+		}
+	}
+
+	files, err := write(out, m, name, version, shape, platforms, opts.Original, opts.Fallback, bins, opts.DryRun)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -124,13 +189,20 @@ func Run(opts Options) (Outcome, error) {
 
 	names := make([]string, len(platforms))
 	for i, p := range platforms {
-		names[i] = p.NPM
+		names[i] = name + "-" + p.NPM
 	}
-	res := Outcome{Out: out, Name: name, Version: version, Shape: shape, Platforms: names, Files: files, Notes: notes}
+	res := Outcome{Out: out, Name: name, Version: version, Shape: shape, Platforms: names, Files: files, DryRun: opts.DryRun, Notes: notes}
+	if shape == "cli" {
+		res.Bins = bins
+		res.Original = opts.Original
+	}
+	notes = append(notes, "Nothing was published.")
 	if opts.DryRun {
-		res.Notes = append(res.Notes, "dry run: no files were written")
+		notes = append(notes, "dry run: no files were written")
+		res.Notes = notes
 		return res, nil
 	}
+	res.Notes = notes
 	raw, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return Outcome{}, err
@@ -145,6 +217,9 @@ func Run(opts Options) (Outcome, error) {
 func write(out string, m manifest, name, version, shape string, platforms []Platform, original, fallback string, bins []string, dry bool) ([]string, error) {
 	var files []string
 	write := func(rel, body string) error {
+		if !safeRelativePath(rel) {
+			return fmt.Errorf("refusing to write outside package output folder: `%s`", rel)
+		}
 		if !dry {
 			path := filepath.Join(out, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -235,7 +310,10 @@ func readManifest(dir string) (manifest, error) {
 	if err != nil {
 		return m, fmt.Errorf("packaging needs a crate made by `golang-anything scaffold`: %w", err)
 	}
-	return m, json.Unmarshal(raw, &m)
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return m, fmt.Errorf("parsing %s: %w", filepath.Join(dir, "golang-anything.json"), err)
+	}
+	return m, nil
 }
 
 // modulePath is the crate's import path, from its manifest.
@@ -463,9 +541,9 @@ jobs:
 %s
       - uses: actions/upload-artifact@v4
         with:
-          name: %s-${{ matrix.npm }}
+          name: package-${{ matrix.npm }}
           path: dist/
-`, matrix.String(), build, name)
+`, matrix.String(), build)
 }
 
 func originalName(spec string) string {
@@ -511,11 +589,245 @@ func removeStale(out string, prev, now []string) error {
 		if keep[f] {
 			continue
 		}
+		if !safeRelativePath(f) {
+			return fmt.Errorf("refusing to remove %q outside the package output folder", f)
+		}
 		if err := os.Remove(filepath.Join(out, filepath.FromSlash(f))); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// validateShapeFlags rejects a flag that belongs to another shape instead of ignoring it.
+func validateShapeFlags(shape string, opts Options) error {
+	if shape != "cli" {
+		if len(opts.Bins) > 0 {
+			return fmt.Errorf("--bin is for CLI packages; this is a %s package", shape)
+		}
+		if opts.Original != "" {
+			return fmt.Errorf("--original is for CLI packages; this is a %s package", shape)
+		}
+	}
+	if shape != "library" && opts.Fallback != "" {
+		if shape == "cli" {
+			return fmt.Errorf("--fallback is for library packages; a CLI package falls back to the original it depends on (--original)")
+		}
+		return fmt.Errorf("--fallback is for library packages; this is a %s package", shape)
+	}
+	return nil
+}
+
+// validNPMName is the name npm will publish: lowercase URL-safe ASCII, at most 214 characters,
+// and for a scoped package exactly @scope/name with neither segment starting with `.` or `_`.
+func validNPMName(name string) bool {
+	scope, bare, scoped := "", name, strings.HasPrefix(name, "@")
+	if scoped {
+		rest := name[1:]
+		if i := strings.IndexByte(rest, '/'); i >= 0 {
+			scope, bare = rest[:i], rest[i+1:]
+		} else {
+			bare = ""
+		}
+	}
+	segment := func(s string) bool {
+		return s != "" && !strings.HasPrefix(s, ".") && !strings.HasPrefix(s, "_") && !strings.ContainsAny(s, "/@")
+	}
+	if !segment(bare) || (scoped && !segment(scope)) || len(name) > 214 {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._@/", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+func validateNPMName(name string, fromFlag bool) error {
+	if validNPMName(name) {
+		return nil
+	}
+	if fromFlag {
+		return fmt.Errorf("`--name %s` is not a valid npm package name (lowercase, URL-safe)", name)
+	}
+	return fmt.Errorf("`%s` is not a valid npm package name (lowercase, URL-safe); pass --name", name)
+}
+
+// validVersion accepts MAJOR.MINOR.PATCH with an optional -prerelease, as npm and PyPI do:
+// no whitespace, no leading zeros in a number.
+func validVersion(version string) bool {
+	number := func(s string) bool {
+		if s == "" {
+			return false
+		}
+		for _, b := range []byte(s) {
+			if b < '0' || b > '9' {
+				return false
+			}
+		}
+		return s == "0" || s[0] != '0'
+	}
+	core, pre := version, ""
+	hasPre := false
+	if i := strings.IndexByte(version, '-'); i >= 0 {
+		core, pre, hasPre = version[:i], version[i+1:], true
+	}
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if !number(p) {
+			return false
+		}
+	}
+	if !hasPre {
+		return true
+	}
+	for _, id := range strings.Split(pre, ".") {
+		if id == "" {
+			return false
+		}
+		digits := true
+		for _, b := range []byte(id) {
+			if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-') {
+				return false
+			}
+			if b < '0' || b > '9' {
+				digits = false
+			}
+		}
+		if digits && !number(id) {
+			return false
+		}
+	}
+	return true
+}
+
+func validateVersion(version string) error {
+	if validVersion(version) {
+		return nil
+	}
+	return fmt.Errorf("`--version %s` is not a valid package version (MAJOR.MINOR.PATCH, e.g. 1.2.0)", version)
+}
+
+// validCommandName is what npm's bin map accepts as a command.
+func validCommandName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// commandNames defaults a CLI package's commands to the package name without its scope and
+// rejects a name npm would not create a command for.
+func commandNames(name string, requested []string) ([]string, error) {
+	bins := requested
+	if len(bins) == 0 {
+		command := name
+		if slash := strings.LastIndex(command, "/"); slash >= 0 {
+			command = command[slash+1:]
+		}
+		bins = []string{command}
+	}
+	for _, bin := range bins {
+		if !validCommandName(bin) {
+			return nil, fmt.Errorf("`%s` is not a command name (lowercase letters, digits, `-`, `.` and `_`)", bin)
+		}
+	}
+	return bins, nil
+}
+
+// validateOriginal checks the exact npm package a CLI package pins as its fallback.
+func validateOriginal(spec string) error {
+	i := strings.LastIndex(spec, "@")
+	if i <= 0 || i == len(spec)-1 {
+		return fmt.Errorf("--original takes <package>@<version>, not `%s`", spec)
+	}
+	name, version := spec[:i], spec[i+1:]
+	if !validNPMName(name) {
+		return fmt.Errorf("`%s` is not a valid npm package name (lowercase, URL-safe)", name)
+	}
+	core := version
+	if plus := strings.IndexByte(version, '+'); plus >= 0 {
+		build := version[plus+1:]
+		ok := build != ""
+		for _, id := range strings.Split(build, ".") {
+			if id == "" {
+				ok = false
+				break
+			}
+			for _, b := range []byte(id) {
+				if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-') {
+					ok = false
+				}
+			}
+		}
+		if ok {
+			core = version[:plus]
+		} else {
+			core = ""
+		}
+	}
+	if !validVersion(core) {
+		return fmt.Errorf("`%s` is not an exact version: the package pins the version it falls back to", version)
+	}
+	return nil
+}
+
+// safeRelativePath is a path the package may write or remove: slash-separated ordinary
+// components only, never absolute and never reaching outside the output folder.
+func safeRelativePath(path string) bool {
+	if path == "" || strings.ContainsRune(path, '\x00') || strings.Contains(path, "\\") {
+		return false
+	}
+	if strings.HasPrefix(path, "/") || filepath.IsAbs(path) || filepath.VolumeName(path) != "" {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// writableOutput permits a new or empty folder, or one a previous run stamped. A foreign
+// non-empty folder is refused before anything in it is touched.
+func writableOutput(out string) error {
+	entries, err := os.ReadDir(out)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("reading %s: %w", out, err)
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(out, Stamp)); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%s is not empty and was not written by `golang-anything package`; pass --out with an empty or new folder", out)
+		}
+		return err
+	}
+	return nil
+}
+
+// containsDir reports whether out is the crate folder or one of its parents. The package must
+// never be laid out over the source it packages.
+func containsDir(out, dir string) bool {
+	rel, err := filepath.Rel(out, dir)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // packScript turns one built artifact into the platform package the loader requires:

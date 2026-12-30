@@ -5762,7 +5762,7 @@ func runPackage(args []string) error {
 	name := fs.String("name", "", "package name; defaults to the crate folder")
 	version := fs.String("version", "", "package version; defaults to 0.1.0 with a note")
 	shape := fs.String("shape", "library", "library, cli or service")
-	fallback := fs.String("fallback", "", "napi: the module to load where no platform binary fits")
+	fallback := fs.String("fallback", "", "library: the module to load where no platform binary fits")
 	var bins commaValue
 	fs.Var(&bins, "bin", "CLI front door: a command the package installs; repeatable")
 	original := fs.String("original", "", "for a CLI: the npm package to fall back to, as name@version")
@@ -5797,14 +5797,21 @@ func runPackage(args []string) error {
 		fmt.Println(string(raw))
 		return nil
 	}
-	fmt.Printf("%s %s (%s) → %s\n", res.Name, res.Version, res.Shape, res.Out)
+	verb := "Wrote"
+	if res.DryRun {
+		verb = "Would write"
+	}
+	files := "files"
+	if len(res.Files) == 1 {
+		files = "file"
+	}
+	fmt.Printf("%s %d %s for %s@%s in %s:\n", verb, len(res.Files), files, res.Name, res.Version, res.Out)
 	for _, f := range res.Files {
 		fmt.Printf("  %s\n", f)
 	}
 	for _, n := range res.Notes {
-		fmt.Printf("note: %s\n", n)
+		fmt.Println(n)
 	}
-	fmt.Println("Nothing was published: the workflow builds the other platforms, and publishing is yours.")
 	return nil
 }
 
