@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/XiaoBinGan/golang-anything/internal/state"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
 
@@ -73,6 +74,7 @@ type Unit struct {
 
 // Report is the whole plan.
 type Report struct {
+	Schema    string   `json:"schema,omitempty"`
 	Root      string   `json:"root"`
 	Language  string   `json:"language"`
 	Units     []Unit   `json:"units"`
@@ -158,7 +160,7 @@ func Run(root string) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	rep := &Report{Root: abs}
+	rep := &Report{Schema: state.Schema("analyze"), Root: abs}
 	// The plan names the languages it actually found. It used to say "typescript" for a Python or Java
 	// folder and report zero units, which reads as "nothing here" rather than "nothing supported".
 	seenLang := map[string]bool{}

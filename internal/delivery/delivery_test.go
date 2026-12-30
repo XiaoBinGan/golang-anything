@@ -61,6 +61,23 @@ func ledger(n int) map[string]any {
 	}
 }
 
+// The detail value is part of the CLI and MCP contract: an unknown value is a usage error with
+// this exact sentence, not a silently complete or silently summary result.
+func TestParseDetailRejectsUnknownValue(t *testing.T) {
+	for _, value := range []string{"", "full", "AUTO", "auto "} {
+		if _, err := ParseDetail(value); err == nil {
+			t.Errorf("ParseDetail(%q) succeeded", value)
+		} else if !strings.Contains(err.Error(), "`detail` must be auto, summary or complete") {
+			t.Errorf("ParseDetail(%q) error = %v, want the stable usage sentence", value, err)
+		}
+	}
+	for _, value := range []string{"auto", "summary", "complete"} {
+		if got, err := ParseDetail(value); err != nil || string(got) != value {
+			t.Errorf("ParseDetail(%q) = %q, %v", value, got, err)
+		}
+	}
+}
+
 func TestBudgetFromSeed(t *testing.T) {
 	defaults := BudgetFromSeed(nil)
 	if defaults.Bytes == nil || *defaults.Bytes != DefaultBudgetBytes || defaults.Source != "default" {

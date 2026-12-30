@@ -157,18 +157,28 @@ type errorEnvelope struct {
 	} `json:"error"`
 }
 
-// emitErrorJSON writes the schema rust-anything/error@1 shape under the Go tool's schema name:
-// {"schema":"golang-anything/error@1","error":{"code":...,"message":...}}.
-func emitErrorJSON(code, message string) {
+// writeErrorJSON encodes the error envelope in the schema rust-anything/error@1 shape under the Go
+// tool's schema name: {"schema":"golang-anything/error@1","error":{"code":...,"message":...}}.
+// The caller decides what a failed write means: reportFailure still writes the error: line to
+// stderr when stdout is a closed pipe.
+func writeErrorJSON(w io.Writer, code, message string) error {
 	env := errorEnvelope{Schema: state.Schema("error")}
 	env.Error.Code = code
 	env.Error.Message = message
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if enc.Encode(env) == nil {
-		_, _ = os.Stdout.Write(buf.Bytes())
+	if err := enc.Encode(env); err != nil {
+		return err
 	}
+	_, err := w.Write(buf.Bytes())
+	return err
+}
+
+// emitErrorJSON writes the envelope to stdout and leaves reporting a failed write to the process's
+// pipe semantics; main() has already established stdout as the JSON stream.
+func emitErrorJSON(code, message string) {
+	_ = writeErrorJSON(os.Stdout, code, message)
 }
 
 // errorCode classifies a runtime failure with the same codes upstream reports. The text
@@ -188,7 +198,7 @@ func errorCode(err error) string {
 		return "stale_build"
 	case strings.HasPrefix(text, "no kept result") || strings.HasPrefix(text, "the kept result"):
 		return "result_not_kept"
-	case strings.HasPrefix(text, "no folder") || strings.Contains(text, "no such file or directory"):
+	case strings.HasPrefix(text, "no folder") || strings.Contains(text, "no such file or directory") || errors.Is(err, os.ErrNotExist):
 		return "not_found"
 	default:
 		return "failed"
@@ -209,6 +219,40 @@ func reportFailure(err error, code string) {
 	if hint, ok := rustguide.BuildHint(message); ok {
 		fmt.Fprintln(os.Stderr, hint)
 	}
+}
+
+// versionJSON is what `--version --json` prints: the tool name, the build version and the schema
+// of every result this CLI can name. It is compact like upstream's version_json(), unlike the
+// pretty-printed result documents.
+func versionJSON() ([]byte, error) {
+	schemas := make(map[string]string, len(state.SchemaNames()))
+	for _, command := range state.SchemaNames() {
+		schemas[command] = state.Schema(command)
+	}
+	return json.Marshal(struct {
+		Name    string            `json:"name"`
+		Version string            `json:"version"`
+		Schemas map[string]string `json:"schemas"`
+	}{"golang-anything", version.Package(), schemas})
+}
+
+// versionJSONRequested recognizes exactly the two-argument forms upstream answers before clap:
+// --version --json, --json --version and the -V spellings. The plain version command keeps its
+// existing output.
+func versionJSONRequested(args []string) bool {
+	if len(args) != 2 {
+		return false
+	}
+	versionArg, jsonArg := false, false
+	for _, arg := range args {
+		switch arg {
+		case "--version", "-V", "-version":
+			versionArg = true
+		case "--json":
+			jsonArg = true
+		}
+	}
+	return versionArg && jsonArg
 }
 
 // commandUsage lists the flags of the commands aligned with rust-anything v6.3.0. Top-level help
@@ -414,6 +458,15 @@ func realMain() {
 		fmt.Fprint(os.Stderr, usage.Text)
 		os.Exit(2)
 	}
+	if versionJSONRequested(os.Args[1:]) {
+		raw, err := versionJSON()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(2)
+		}
+		_, _ = os.Stdout.Write(append(raw, '\n'))
+		return
+	}
 	// A tool that cannot say what version it is makes every bug report a guess. `--version` and
 	// `version` both answer, and neither needs the parser.
 	switch os.Args[1] {
@@ -566,6 +619,12 @@ func realMain() {
 			reportFailure(err, "usage")
 			os.Exit(2)
 		}
+		// A command that rejected its arguments without wrapping a usageError is still a usage
+		// failure: clap gives missing and surplus arguments code "usage" in the JSON envelope.
+		if looksLikeArityError(err) {
+			reportFailure(err, "usage")
+			os.Exit(2)
+		}
 		reportFailure(err, "")
 		// Upstream reports every runtime error through anyhow and exits 2. A failing command
 		// verdict above is the only non-zero status that stays 1.
@@ -579,7 +638,7 @@ func looksLikeArityError(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "takes at most one") || strings.Contains(text, "takes one ") ||
 		strings.Contains(text, "takes exactly one") || strings.Contains(text, "takes no ") ||
-		strings.Contains(text, "takes a ") || strings.Contains(text, "needs --unit") ||
+		strings.Contains(text, "takes a ") || strings.Contains(text, "needs --") ||
 		strings.Contains(text, "needs exactly one") || strings.Contains(text, "argument(s)")
 }
 
@@ -7528,7 +7587,9 @@ func scanFrontDoorFlags(scope string, fs *flag.FlagSet, args []string) (bool, er
 func parseFrontDoorFlags(scope string, fs *flag.FlagSet, synopsis string, args []string) (bool, error) {
 	help, err := scanFrontDoorFlags(scope, fs, args)
 	if err != nil {
-		return false, err
+		// A flag this subcommand does not define is a usage error, not a failed run: the JSON
+		// envelope must classify it the way clap classifies an unexpected argument.
+		return false, usageError{err}
 	}
 	if help {
 		fmt.Fprintf(os.Stdout, "usage: golang-anything %s%s\n\n", scope, synopsis)

@@ -155,6 +155,9 @@ func TestCLIProcessHelper(t *testing.T) {
 	args := strings.Split(os.Getenv("GA_CLI_ARGS"), "\x1f")
 	os.Args = append([]string{"golang-anything"}, args...)
 	main()
+	// main returns normally after a successful command. Exit here so the test binary does not
+	// append its own PASS line to the CLI's stdout, which a caller reads as one JSON document.
+	os.Exit(0)
 }
 
 // A failed diff prints its report and exits 1 without a second error line. The command returns the

@@ -20,6 +20,42 @@ const (
 // Schema names the JSON schema for a command result.
 func Schema(command string) string { return "golang-anything/" + command + "@1" }
 
+// schemaNames is the set `--version --json` advertises. It follows upstream's SCHEMAS list, so a
+// consumer reading either tool's version report sees the same schema names for the same commands.
+var schemaNames = [...]string{
+	"batch-sweep",
+	"coverage",
+	"mutate",
+	"confidence",
+	"next",
+	"contract",
+	"map",
+	"gate",
+	"diff",
+	"report",
+	"enable",
+	"disable",
+	"selftest",
+	"error",
+	"spec-check",
+	"spec-approve",
+	"spec-approved",
+	"analyze",
+	"profile",
+	"obligations",
+	"evidence",
+	"standing",
+	"fallbacks",
+	"explore",
+	"minimize",
+}
+
+// SchemaNames returns the command names whose result schemas this tool knows, in upstream order.
+// It returns a fresh slice so callers can sort or filter it without changing the registry.
+func SchemaNames() []string {
+	return append([]string(nil), schemaNames[:]...)
+}
+
 // Stamp identifies the time, schema and port version of a saved result.
 type Stamp struct {
 	Schema     string `json:"schema"`
