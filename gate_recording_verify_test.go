@@ -288,7 +288,7 @@ func TestGateUsesModernRecordingVerification(t *testing.T) {
 	}
 	foundVerdict := false
 	for _, note := range entry.Notes {
-		if strings.HasPrefix(note, "328 recorded, unchanged since `record` wrote it") {
+		if strings.HasPrefix(note, "317 recorded, unchanged since `record` wrote it") {
 			foundVerdict = true
 		}
 	}

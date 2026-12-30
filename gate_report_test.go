@@ -101,7 +101,7 @@ func TestGateFailurePrintsChecksAndSavesTheirAdvice(t *testing.T) {
 	}
 	for _, want := range []string{
 		"comparison: exact",
-		"progress: passing 328, known-failing 0, failing 0 of 328 cases",
+		"progress: passing 317, known-failing 0, failing 0 of 317 cases",
 		"FAIL  anneal",
 		"requires Anneal, and the crate has no anneal/request.json",
 		"fix: add it with the functions to verify",

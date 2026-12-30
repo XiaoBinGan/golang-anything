@@ -1,13 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/XiaoBinGan/golang-anything/internal/record"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
 func writeRecordingCases(t *testing.T, dir string, lines ...string) {
@@ -163,25 +162,7 @@ func TestGateRejectsAShrunkRecordingEndToEnd(t *testing.T) {
 	writeRecordingCases(t, crate, kept...)
 	// A re-record replaces cases.jsonl and its fingerprint; the shrink check compares the new
 	// count with the last passing gate, not with the sha the old cases file had.
-	metaPath := filepath.Join(crate, "recorded-from.json")
-	metaRaw, err := os.ReadFile(metaPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(metaRaw, &meta); err != nil {
-		t.Fatal(err)
-	}
-	fingerprint, err := record.FingerprintOf(filepath.Join(crate, "cases.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta["cases_sha256"] = fingerprint
-	metaRaw, err = json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(metaPath, metaRaw, 0o644); err != nil {
+	if err := recording.SaveCrateRecording(crate, nil); err != nil {
 		t.Fatal(err)
 	}
 	err = runDiff([]string{"--accept-smaller-recording", crate}, false)

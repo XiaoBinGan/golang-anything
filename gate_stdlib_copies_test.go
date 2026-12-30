@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XiaoBinGan/golang-anything/internal/record"
+	"github.com/XiaoBinGan/golang-anything/internal/recording"
 )
 
 func writeStdlibCopyFile(t *testing.T, path, body string) {
@@ -223,25 +223,7 @@ func TestGateReportsStdlibCopiesAndFailsWhenBlocked(t *testing.T) {
 	if err := os.WriteFile(originalPath, changed, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sha, err := record.FingerprintOf(originalPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	metaPath := filepath.Join(crate, "recorded-from.json")
-	metaRaw, err := os.ReadFile(metaPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(metaRaw, &meta); err != nil {
-		t.Fatal(err)
-	}
-	meta["sha256"] = sha
-	updated, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(metaPath, updated, 0o644); err != nil {
+	if err := recording.SaveCrateRecording(crate, nil); err != nil {
 		t.Fatal(err)
 	}
 	covPath := filepath.Join(crate, "coverage.json")
@@ -255,7 +237,7 @@ func TestGateReportsStdlibCopiesAndFailsWhenBlocked(t *testing.T) {
 	}
 	sum := sha256.Sum256(changed)
 	cov["sha256"] = hex.EncodeToString(sum[:])
-	updated, err = json.MarshalIndent(cov, "", "  ")
+	updated, err := json.MarshalIndent(cov, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
