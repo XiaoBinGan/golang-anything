@@ -1488,7 +1488,7 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if driverRaw, err := os.ReadFile(filepath.Join(opts.CrateDir, "cmd", "godriver", "main.go")); err == nil {
 		driverSHA = fingerprint.Of(driverRaw)
 	}
-	meta := map[string]any{"sha256": unitFingerprint, "throws": throws,
+	meta := map[string]any{"unit": opts.Unit.ID, "sha256": unitFingerprint, "throws": throws,
 		"cases_sha256": casesSHA, "manifest_sha256": manifestSHA, "driver_sha256": driverSHA}
 	if inputSourcesKept(opts.Unit) && opts.Inputs != "" && allInputsHaveSource(opts.Inputs) {
 		meta[recording.SourcesKeptField] = true
@@ -1496,8 +1496,18 @@ func summarise(list []cases.Case, unitPath string, opts Options, work string, th
 	if isGoUnit(opts.Unit) {
 		meta["source_files"] = sourceFiles
 	}
-	if err := recording.SaveCrateRecording(opts.CrateDir, meta); err != nil {
-		return Summary{}, err
+	recordedFrom := filepath.Join(opts.CrateDir, "recorded-from.json")
+	modernErr := recording.SaveCrateRecording(opts.CrateDir, meta)
+	if modernErr != nil {
+		if err := writeWholeFile(recordedFrom, mustJSON(meta)); err != nil {
+			return Summary{}, err
+		}
+	} else if _, statErr := os.Stat(recordedFrom); os.IsNotExist(statErr) {
+		// A direct caller can record without a crate manifest; keep the older metadata shape
+		// rather than leaving the recording without recorded-from.json.
+		if err := writeWholeFile(recordedFrom, mustJSON(meta)); err != nil {
+			return Summary{}, err
+		}
 	}
 	seen := map[string]bool{}
 	for _, c := range list {
