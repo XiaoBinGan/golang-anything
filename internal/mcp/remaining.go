@@ -16,6 +16,7 @@ import (
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 	"github.com/XiaoBinGan/golang-anything/internal/bridge"
 	"github.com/XiaoBinGan/golang-anything/internal/delivery"
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
 	"github.com/XiaoBinGan/golang-anything/internal/effects"
 	"github.com/XiaoBinGan/golang-anything/internal/frontdoor"
 	"github.com/XiaoBinGan/golang-anything/internal/obligations"
@@ -252,17 +253,9 @@ func buildTool(args map[string]any) (string, error) {
 	if output, err := build.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building the port: %w\n%s", err, strings.TrimSpace(string(output)))
 	}
-	driver, err := filepath.Abs(filepath.Join(crate, "work", "godriver"))
+	driver, err := diff.DriverCachePath(crate)
 	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(driver), 0o755); err != nil {
-		return "", err
-	}
-	compare := exec.Command(toolchain.Go(), "build", "-o", driver, "./cmd/godriver")
-	compare.Dir = crate
-	if output, err := compare.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("building the comparison driver: %w\n%s", err, strings.TrimSpace(string(output)))
+		return "", fmt.Errorf("building the comparison driver: %w", err)
 	}
 	return jsonText(map[string]any{"artifact": artifact, "driver": driver, "built": true})
 }

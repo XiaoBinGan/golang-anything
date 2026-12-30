@@ -3,6 +3,7 @@ package diff
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/toolchain"
 )
 
@@ -19,6 +21,62 @@ import (
 // generated driver's answer: Go sources, module files, build environment and the Go runtime that
 // runs this tool. A cached executable is therefore reusable only for the exact build that made it.
 const driverCacheSchema = "golang-anything/driver-cache@1"
+
+// driverCacheSeal binds a cached executable to a key, its size, its mtime and its digest.
+// The fast path reads the small seal and stats the binary; a replaced or rewritten binary no
+// longer matches and has to prove its digest before it is trusted.
+type driverCacheSeal struct {
+	Key     string `json:"key"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mod_time"`
+	SHA256  string `json:"sha256"`
+}
+
+func writeDriverCacheSeal(cache, key, digest string) {
+	info, err := os.Stat(cache)
+	if err != nil {
+		return
+	}
+	raw, err := json.Marshal(driverCacheSeal{Key: key, Size: info.Size(), ModTime: info.ModTime().UnixNano(), SHA256: digest})
+	if err != nil {
+		return
+	}
+	tmp := cache + ".seal.tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, cache+".seal"); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// cacheSealValid reports whether cache is the executable this key built. A missing seal is a
+// cache miss: a hand-placed binary under the expected name is never trusted on its own.
+func cacheSealValid(cache, key string) bool {
+	raw, err := os.ReadFile(cache + ".seal")
+	if err != nil {
+		return false
+	}
+	var seal driverCacheSeal
+	if json.Unmarshal(raw, &seal) != nil || seal.Key != key || len(seal.SHA256) != sha256.Size*2 {
+		return false
+	}
+	info, err := os.Stat(cache)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != seal.Size {
+		return false
+	}
+	if info.ModTime().UnixNano() == seal.ModTime {
+		return true
+	}
+	// The metadata changed: the same file may have been touched or replaced. Only its digest
+	// can tell the two apart.
+	loaded, err := os.ReadFile(cache)
+	if err != nil || sha256Text(loaded) != seal.SHA256 {
+		return false
+	}
+	writeDriverCacheSeal(cache, key, seal.SHA256)
+	return true
+}
 
 // driverExecutionCommand returns the port's driver for one comparison. On the first run for a
 // source state it compiles cmd/godriver into a content-addressed file; later comparisons in this
@@ -32,7 +90,7 @@ func driverExecutionCommand(crateDir string) (*exec.Cmd, error) {
 		// which still compiles the checked sources.
 		return exec.Command(toolchain.Go(), "run", "./cmd/godriver"), nil
 	}
-	if info, err := os.Stat(cache); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+	if cacheSealValid(cache, filepath.Base(cache)) {
 		return exec.Command(cache), nil
 	}
 	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
@@ -58,16 +116,24 @@ func driverExecutionCommand(crateDir string) (*exec.Cmd, error) {
 		_ = os.Remove(tmpName)
 		return nil, fmt.Errorf("the port's driver failed: %w%s", err, goHint(err))
 	}
+	built, err := os.ReadFile(tmpName)
+	if err != nil {
+		_ = os.Remove(tmpName)
+		return nil, fmt.Errorf("reading the port's driver: %w", err)
+	}
+	digest := sha256Text(built)
 	if err := os.Rename(tmpName, cache); err != nil {
 		// Another comparison may have installed the same content-addressed executable first
 		// (Windows cannot rename over an existing file). Its contents are the same build, so use it.
 		if info, statErr := os.Stat(cache); statErr == nil && info.Mode().IsRegular() {
 			_ = os.Remove(tmpName)
+			writeDriverCacheSeal(cache, filepath.Base(cache), digest)
 			return exec.Command(cache), nil
 		}
 		_ = os.Remove(tmpName)
 		return nil, fmt.Errorf("caching the port's driver: %w", err)
 	}
+	writeDriverCacheSeal(cache, filepath.Base(cache), digest)
 	return exec.Command(cache), nil
 }
 
@@ -180,4 +246,32 @@ func driverFingerprint(crateDir string) (string, error) {
 func sha256Text(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+// cachedDriverCommand is the shared driver cache used by fuzz, gate and diff. One
+// content-addressed executable serves all of them, so a gate does not compile the same
+// generated driver twice under two cache names.
+func cachedDriverCommand(crateDir string) (*exec.Cmd, error) {
+	return driverExecutionCommand(crateDir)
+}
+
+// DriverCachePath returns the content-addressed driver executable, building it on a miss.
+func DriverCachePath(crateDir string) (string, error) {
+	cmd, err := driverExecutionCommand(crateDir)
+	if err != nil {
+		return "", err
+	}
+	return cmd.Path, nil
+}
+
+// PrepareDriverCached builds the driver before a long-running caller needs it. Fuzz starts this
+// while the original is being observed, so a cold compile shares the wall clock with Node.
+func PrepareDriverCached(crateDir string) error {
+	_, err := DriverCachePath(crateDir)
+	return err
+}
+
+// RunDriverCached answers the crate's recorded cases through the shared driver cache.
+func RunDriverCached(crateDir string) ([]cases.Case, error) {
+	return runDriverMode(crateDir, true)
 }

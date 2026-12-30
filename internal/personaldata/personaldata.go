@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Kind is a likely personal-data category.
@@ -18,10 +19,18 @@ const (
 	AccessKey    Kind = "access_key"
 )
 
-var emailRE = regexp.MustCompile(`(?i)([a-z0-9._%+'-]*[a-z0-9_+-])(?:@|%40)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+))`)
-var cardRE = regexp.MustCompile(`[0-9]{14,16}|[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}|[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{4}|[0-9]{4} [0-9]{6} [0-9]{4,5}|[0-9]{4}-[0-9]{6}-[0-9]{4,5}`)
-var privateKeyRE = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)
-var accessKeyRE = regexp.MustCompile(`\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[sr]k_live_[A-Za-z0-9]{16,}|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35})`)
+var emailRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)([a-z0-9._%+'-]*[a-z0-9_+-])(?:@|%40)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+))`)
+})
+var cardRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[0-9]{14,16}|[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}|[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{4}|[0-9]{4} [0-9]{6} [0-9]{4,5}|[0-9]{4}-[0-9]{6}-[0-9]{4,5}`)
+})
+var privateKeyRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)
+})
+var accessKeyRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[sr]k_live_[A-Za-z0-9]{16,}|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35})`)
+})
 
 var fileEndings = map[string]bool{"avif": true, "css": true, "gif": true, "html": true, "ico": true, "jpeg": true, "jpg": true, "js": true, "json": true, "jsx": true, "md": true, "mjs": true, "pdf": true, "png": true, "scss": true, "svg": true, "ts": true, "tsx": true, "txt": true, "webp": true, "xml": true, "yml": true}
 
@@ -98,7 +107,7 @@ func digits(s string) bool {
 	return true
 }
 func hasEmail(text string) bool {
-	for _, m := range emailRE.FindAllStringSubmatchIndex(text, -1) {
+	for _, m := range emailRE().FindAllStringSubmatchIndex(text, -1) {
 		local, domain := text[m[2]:m[3]], strings.ToLower(text[m[4]:m[5]])
 		labels := strings.Split(domain, ".")
 		first, second := labels[0], ""
@@ -165,7 +174,7 @@ func hasCard(text string) bool {
 	joined := func(r rune) bool {
 		return (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '.' || r == '-' || r == '_'
 	}
-	for _, loc := range cardRE.FindAllStringIndex(text, -1) {
+	for _, loc := range cardRE().FindAllStringIndex(text, -1) {
 		before := rune(0)
 		if loc[0] > 0 {
 			rs := []rune(text[:loc[0]])
@@ -201,10 +210,10 @@ func kindsIn(text string, out map[Kind]bool) {
 	if hasCard(text) {
 		out[CardNumber] = true
 	}
-	if privateKeyRE.MatchString(text) {
+	if privateKeyRE().MatchString(text) {
 		out[PrivateKey] = true
 	}
-	if accessKeyRE.MatchString(text) {
+	if accessKeyRE().MatchString(text) {
 		out[AccessKey] = true
 	}
 }

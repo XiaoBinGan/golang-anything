@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -442,7 +443,7 @@ func wholeAppCodeEntries(root, rel string, lang ts.Lang) []EntryPoint {
 		return goCodeEntries(text, rel)
 	}
 	code := blankWholeAppSource(text, lang)
-	if at, matched, ok := wholeAppMatchInCode(wholeAppServerRE, text, code); ok {
+	if at, matched, ok := wholeAppMatchInCode(wholeAppServerRE(), text, code); ok {
 		return []EntryPoint{{
 			Kind:     WholeAppServer,
 			Path:     rel,
@@ -459,7 +460,7 @@ func wholeAppCodeEntries(root, rel string, lang ts.Lang) []EntryPoint {
 		}
 		return nil
 	}
-	main, ok := wholeAppMainPatterns[lang]
+	main, ok := wholeAppMainPatterns()[lang]
 	if !ok {
 		return nil
 	}
@@ -550,24 +551,26 @@ func lineAtOffset(text string, at int) int {
 
 const wholeAppServerPattern = `WebApplication\.Create(?:Slim)?Builder|\bHttpListener\(|\.UseKestrel\(|\$_SERVER\[\s*['"]REQUEST_(?:METHOD|URI)|\$_(?:GET|POST)\[|\.listen\(|createServer\(|ListenAndServe|HTTPServer\(|HttpServer\.create|uvicorn\.run|\bapp\.run\(|SpringApplication\.run|TCPServer\.new|WEBrick::HTTPServer|Sinatra::Base|FastAPI\(|Flask\(|\bexpress\(\)|\blisten\(\s*\w+\s*,\s*\w+\s*\)|\bserve\(\s*listener`
 
-var wholeAppServerRE = regexp.MustCompile(wholeAppServerPattern)
+var wholeAppServerRE = lazyRE(wholeAppServerPattern)
 
 // wholeAppMainPatterns is upstream's per-language main detector. Python's guard is read by
 // pythonMainGuard instead, so parenthesized, multiline and conjoint guards follow upstream.
-var wholeAppMainPatterns = map[ts.Lang]*regexp.Regexp{
-	ts.TypeScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
-	ts.TSX:        regexp.MustCompile(`(?m)^#!.*\bnode\b`),
-	ts.JavaScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
-	ts.Ruby:       regexp.MustCompile(`(?m)^#!.*\bruby\b|\bARGV\b|__FILE__\s*==\s*\$(?:0|PROGRAM_NAME)\b|\$(?:0|PROGRAM_NAME)\s*==\s*__FILE__\b`),
-	ts.Java:       regexp.MustCompile(`\b(?:public\s+(?:(?:final|synchronized|strictfp)\s+)*static|static\s+(?:(?:final|synchronized|strictfp)\s+)*public)\s+(?:(?:final|synchronized|strictfp)\s+)*void\s+main\s*\(`),
-	ts.Kotlin:     regexp.MustCompile(`\bfun\s+main\s*\(`),
-	ts.C:          regexp.MustCompile(`\bint\s+main\s*\(`),
-	ts.Cpp:        regexp.MustCompile(`\bint\s+main\s*\(`),
-	ts.Php:        regexp.MustCompile(`(?m)^#!.*\bphp\b|\$argv\b|PHP_SAPI\s*===?\s*['"]cli['"]`),
-	ts.CSharp:     regexp.MustCompile(`\bstatic\s+(?:async\s+)?(?:void|int|Task(?:<int>)?)\s+Main\s*\(`),
-	ts.PowerShell: regexp.MustCompile(`(?im)^#!.*\bpwsh\b|\$args\b|^\s*param\s*\(`),
-	ts.Swift:      regexp.MustCompile(`(?m)^\s*@main\b|\bCommandLine\.arguments\b`),
-}
+var wholeAppMainPatterns = sync.OnceValue(func() map[ts.Lang]*regexp.Regexp {
+	return map[ts.Lang]*regexp.Regexp{
+		ts.TypeScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
+		ts.TSX:        regexp.MustCompile(`(?m)^#!.*\bnode\b`),
+		ts.JavaScript: regexp.MustCompile(`(?m)^#!.*\bnode\b`),
+		ts.Ruby:       regexp.MustCompile(`(?m)^#!.*\bruby\b|\bARGV\b|__FILE__\s*==\s*\$(?:0|PROGRAM_NAME)\b|\$(?:0|PROGRAM_NAME)\s*==\s*__FILE__\b`),
+		ts.Java:       regexp.MustCompile(`\b(?:public\s+(?:(?:final|synchronized|strictfp)\s+)*static|static\s+(?:(?:final|synchronized|strictfp)\s+)*public)\s+(?:(?:final|synchronized|strictfp)\s+)*void\s+main\s*\(`),
+		ts.Kotlin:     regexp.MustCompile(`\bfun\s+main\s*\(`),
+		ts.C:          regexp.MustCompile(`\bint\s+main\s*\(`),
+		ts.Cpp:        regexp.MustCompile(`\bint\s+main\s*\(`),
+		ts.Php:        regexp.MustCompile(`(?m)^#!.*\bphp\b|\$argv\b|PHP_SAPI\s*===?\s*['"]cli['"]`),
+		ts.CSharp:     regexp.MustCompile(`\bstatic\s+(?:async\s+)?(?:void|int|Task(?:<int>)?)\s+Main\s*\(`),
+		ts.PowerShell: regexp.MustCompile(`(?im)^#!.*\bpwsh\b|\$args\b|^\s*param\s*\(`),
+		ts.Swift:      regexp.MustCompile(`(?m)^\s*@main\b|\bCommandLine\.arguments\b`),
+	}
+})
 
 // wholeAppMatchInCode finds the first match whose real token starts in code. Matching still uses
 // the raw text, so patterns that name a string literal (Python's main guard) keep their meaning.

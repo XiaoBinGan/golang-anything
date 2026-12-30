@@ -2,7 +2,6 @@ package analyze
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -430,11 +429,11 @@ func orderRiskCheck(kind string) (Check, bool) {
 	return "", false
 }
 
-var orderRiskLocation = regexp.MustCompile(`^(.+?:\d+)(?:\s|$)`)
+var orderRiskLocation = lazyRE(`^(.+?:\d+)(?:\s|$)`)
 
 func orderRiskAt(lines []string) string {
 	for _, line := range lines {
-		if match := orderRiskLocation.FindStringSubmatch(strings.TrimSpace(line)); match != nil {
+		if match := orderRiskLocation().FindStringSubmatch(strings.TrimSpace(line)); match != nil {
 			return match[1]
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1116,12 +1115,12 @@ func wholeAppSkipPHPHeredoc(source string, i int) (int, bool) {
 }
 
 var (
-	wholeAppJavaPackageRE = regexp.MustCompile(`(?m)\bpackage[ \t]+([A-Za-z_$][A-Za-z0-9_$]*(?:[ \t]*\.[ \t]*[A-Za-z_$][A-Za-z0-9_$]*)*)[ \t]*;`)
-	wholeAppJavaImportRE  = regexp.MustCompile(`(?m)\bimport[ \t\r\n]+(?:static[ \t\r\n]+)?([A-Za-z_$][A-Za-z0-9_$]*(?:[ \t\r\n]*\.[ \t\r\n]*(?:[A-Za-z_$][A-Za-z0-9_$]*|\*))+)[ \t\r\n]*;`)
+	wholeAppJavaPackageRE = lazyRE(`(?m)\bpackage[ \t]+([A-Za-z_$][A-Za-z0-9_$]*(?:[ \t]*\.[ \t]*[A-Za-z_$][A-Za-z0-9_$]*)*)[ \t]*;`)
+	wholeAppJavaImportRE  = lazyRE(`(?m)\bimport[ \t\r\n]+(?:static[ \t\r\n]+)?([A-Za-z_$][A-Za-z0-9_$]*(?:[ \t\r\n]*\.[ \t\r\n]*(?:[A-Za-z_$][A-Za-z0-9_$]*|\*))+)[ \t\r\n]*;`)
 )
 
 func wholeAppJavaPackage(source string) string {
-	match := wholeAppJavaPackageRE.FindStringSubmatch(wholeAppJavaCode(source))
+	match := wholeAppJavaPackageRE().FindStringSubmatch(wholeAppJavaCode(source))
 	if len(match) < 2 {
 		return ""
 	}
@@ -1130,7 +1129,7 @@ func wholeAppJavaPackage(source string) string {
 
 func wholeAppJavaImportSpecs(source string) []string {
 	code := wholeAppJavaCode(source)
-	matches := wholeAppJavaImportRE.FindAllStringSubmatch(code, -1)
+	matches := wholeAppJavaImportRE().FindAllStringSubmatch(code, -1)
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
 		if len(match) >= 2 {
@@ -1233,14 +1232,14 @@ func wholeAppJavaCode(source string) string {
 // wholeAppKotlinPackage reads a Kotlin file's package declaration, using the same comment and
 // string blanker as Java so a decoy in text can not name a package.
 func wholeAppKotlinPackage(source string) string {
-	match := wholeAppKotlinPackageRE.FindStringSubmatch(wholeAppJavaCode(source))
+	match := wholeAppKotlinPackageRE().FindStringSubmatch(wholeAppJavaCode(source))
 	if len(match) < 2 {
 		return ""
 	}
 	return wholeAppCompactJavaSpec(match[1])
 }
 
-var wholeAppKotlinPackageRE = regexp.MustCompile(`(?m)^[ \t]*package[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
+var wholeAppKotlinPackageRE = lazyRE(`(?m)^[ \t]*package[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
 
 // wholeAppKotlinImportSpecs reads `import a.b.C` and `import a.b.*` lines. An alias keeps the
 // dotted path, as upstream's Kotlin import fact does.
@@ -1270,7 +1269,7 @@ func wholeAppKotlinImportSpecs(source string) []string {
 // wholeAppCSharpNamespaces reads the namespaces a project declares. An import equal to, below
 // or above one of them names project code, not a NuGet package.
 func wholeAppCSharpNamespaces(source string) []string {
-	matches := wholeAppCSharpNamespaceRE.FindAllStringSubmatch(wholeAppJavaCode(source), -1)
+	matches := wholeAppCSharpNamespaceRE().FindAllStringSubmatch(wholeAppJavaCode(source), -1)
 	out := make([]string, 0, len(matches))
 	for _, match := range matches {
 		if len(match) >= 2 {
@@ -1280,7 +1279,7 @@ func wholeAppCSharpNamespaces(source string) []string {
 	return out
 }
 
-var wholeAppCSharpNamespaceRE = regexp.MustCompile(`(?m)^[ \t]*namespace[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
+var wholeAppCSharpNamespaceRE = lazyRE(`(?m)^[ \t]*namespace[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)`)
 
 // wholeAppCSharpUsingSpecs reads `using`, `global using`, `using static` and alias directives.
 // `using (...)` statements and local `using var` declarations are not imports; a string or

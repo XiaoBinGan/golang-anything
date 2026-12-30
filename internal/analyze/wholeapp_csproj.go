@@ -15,7 +15,7 @@ import (
 // before matching so a commented-out SDK or OutputType is not an entry point, and the Web match
 // requires a word boundary so WebAssembly is not mistaken for Web.
 
-var wholeAppOutputTypeExeRE = regexp.MustCompile(`(?i)<OutputType(\s([^>"']|"[^"]*"|'[^']*')*)?>\s*Exe\s*</OutputType\s*>`)
+var wholeAppOutputTypeExeRE = lazyRE(`(?i)<OutputType(\s([^>"']|"[^"]*"|'[^']*')*)?>\s*Exe\s*</OutputType\s*>`)
 
 // csprojManifestEntries reports one entry point per executable or server C# project. Paths are
 // the project's directory relative to root, so a root project yields "." and covers the code
@@ -50,7 +50,7 @@ func csprojManifestEntries(root string) []EntryPoint {
 				Name:     name,
 				Evidence: "`" + project + "` uses the worker SDK",
 			})
-		case wholeAppOutputTypeExeRE.MatchString(text):
+		case wholeAppOutputTypeExeRE().MatchString(text):
 			out = append(out, EntryPoint{
 				Kind:     WholeAppCLI,
 				Path:     dir,
@@ -206,7 +206,7 @@ func wholeAppCSharpPackageRefs(text string) []wholeAppCSharpRef {
 			if at := strings.Index(after, "</PackageReference>"); at >= 0 {
 				body = after[:at]
 			}
-			if wholeAppCSharpPrivateAssetsAllRE.MatchString(body) {
+			if wholeAppCSharpPrivateAssetsAllRE().MatchString(body) {
 				buildOnly = true
 			}
 		}
@@ -215,7 +215,7 @@ func wholeAppCSharpPackageRefs(text string) []wholeAppCSharpRef {
 	return refs
 }
 
-var wholeAppCSharpPrivateAssetsAllRE = regexp.MustCompile(`(?is)<PrivateAssets>\s*all\s*</PrivateAssets\s*>`)
+var wholeAppCSharpPrivateAssetsAllRE = lazyRE(`(?is)<PrivateAssets>\s*all\s*</PrivateAssets\s*>`)
 
 func wholeAppCSharpTestProject(text string, refs []wholeAppCSharpRef) bool {
 	for _, ref := range refs {
@@ -230,10 +230,10 @@ func wholeAppCSharpTestProject(text string, refs []wholeAppCSharpRef) bool {
 			}
 		}
 	}
-	return wholeAppCSharpIsTestProjectRE.MatchString(text)
+	return wholeAppCSharpIsTestProjectRE().MatchString(text)
 }
 
-var wholeAppCSharpIsTestProjectRE = regexp.MustCompile(`(?is)<IsTestProject>\s*true\s*</IsTestProject\s*>`)
+var wholeAppCSharpIsTestProjectRE = lazyRE(`(?is)<IsTestProject>\s*true\s*</IsTestProject\s*>`)
 
 func wholeAppCSharpBuildOnlyName(name string) bool {
 	for _, prefix := range wholeAppCSharpBuildOnly {

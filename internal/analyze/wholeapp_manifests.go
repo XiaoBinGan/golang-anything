@@ -167,7 +167,7 @@ func unquoteWholeAppTomlKey(key string) string {
 	return key
 }
 
-var wholeAppTomlStringRE = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'[^']*'`)
+var wholeAppTomlStringRE = lazyRE(`"(?:\\.|[^"\\])*"|'[^']*'`)
 
 func wholeAppUnquoteString(value string) string {
 	value = strings.TrimSpace(value)
@@ -203,8 +203,8 @@ func wholeAppScriptTarget(value string) string {
 }
 
 var (
-	wholeAppGemspecExecutablesRE = regexp.MustCompile(`(?m)^[^#\n]*executables\s*=\s*(?:\[([^\]]*)\]|%w(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|<([^>]*)>|\|([^|]*)\|))`)
-	wholeAppGemspecBindirRE      = regexp.MustCompile(`(?m)^[^#\n]*\.bindir\s*=\s*['"]([^'"]+)['"]`)
+	wholeAppGemspecExecutablesRE = lazyRE(`(?m)^[^#\n]*executables\s*=\s*(?:\[([^\]]*)\]|%w(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|<([^>]*)>|\|([^|]*)\|))`)
+	wholeAppGemspecBindirRE      = lazyRE(`(?m)^[^#\n]*\.bindir\s*=\s*['"]([^'"]+)['"]`)
 )
 
 // gemspecManifestEntries reads the first root gemspec, as upstream does. RubyGems looks in `bin`
@@ -229,10 +229,10 @@ func gemspecManifestEntries(root string) []EntryPoint {
 		return nil
 	}
 	bindir := "bin"
-	if m := wholeAppGemspecBindirRE.FindStringSubmatch(gemspec); m != nil {
+	if m := wholeAppGemspecBindirRE().FindStringSubmatch(gemspec); m != nil {
 		bindir = strings.TrimRight(m[1], "/")
 	}
-	m := wholeAppGemspecExecutablesRE.FindStringSubmatch(gemspec)
+	m := wholeAppGemspecExecutablesRE().FindStringSubmatch(gemspec)
 	if m == nil {
 		return nil
 	}
@@ -355,7 +355,7 @@ func pythonDeclaredPackages(root string) map[string]bool {
 			if pair.key != "dependencies" {
 				continue
 			}
-			for _, quoted := range wholeAppTomlStringRE.FindAllString(pair.value, -1) {
+			for _, quoted := range wholeAppTomlStringRE().FindAllString(pair.value, -1) {
 				add(wholeAppPythonRequirementName(wholeAppUnquoteString(quoted)))
 			}
 		}
@@ -446,10 +446,10 @@ func requirementsFrom(root, file string, out map[string]bool, seen map[string]bo
 }
 
 var (
-	wholeAppGemRE           = regexp.MustCompile(`^\s*gem\s*\(?\s*['"]([A-Za-z0-9_.-]+)['"](.*)$`)
-	wholeAppGemspecAddRE    = regexp.MustCompile(`^\s*\w+\.(add_dependency|add_runtime_dependency|add_development_dependency)\s*\(?\s*['"]([A-Za-z0-9_.-]+)['"]`)
-	wholeAppGemGroupLineRE  = regexp.MustCompile(`^\s*group\s*[( ]`)
-	wholeAppGemRuntimeGroup = regexp.MustCompile(`^group[\s(]+(?::(?:production|default)\b|['"](?:production|default)['"])`)
+	wholeAppGemRE           = lazyRE(`^\s*gem\s*\(?\s*['"]([A-Za-z0-9_.-]+)['"](.*)$`)
+	wholeAppGemspecAddRE    = lazyRE(`^\s*\w+\.(add_dependency|add_runtime_dependency|add_development_dependency)\s*\(?\s*['"]([A-Za-z0-9_.-]+)['"]`)
+	wholeAppGemGroupLineRE  = lazyRE(`^\s*group\s*[( ]`)
+	wholeAppGemRuntimeGroup = lazyRE(`^group[\s(]+(?::(?:production|default)\b|['"](?:production|default)['"])`)
 )
 
 // gemNamesIn returns runtime gems from a Gemfile/gems.rb. `group :development, :test do` blocks
@@ -466,14 +466,14 @@ func gemNamesIn(text string) []string {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if wholeAppGemspecAddRE.MatchString(line) {
-			m := wholeAppGemspecAddRE.FindStringSubmatch(line)
+		if wholeAppGemspecAddRE().MatchString(line) {
+			m := wholeAppGemspecAddRE().FindStringSubmatch(line)
 			if m != nil && m[1] != "add_development_dependency" {
 				deps = append(deps, m[2])
 			}
 			continue
 		}
-		if m := wholeAppGemRE.FindStringSubmatch(raw); m != nil {
+		if m := wholeAppGemRE().FindStringSubmatch(raw); m != nil {
 			name, rest := m[1], m[2]
 			inlineGroup := strings.Contains(rest, "group:") || strings.Contains(rest, "groups:") || strings.Contains(rest, ":group =>") || strings.Contains(rest, ":groups =>")
 			if !inlineGroup && devDepth == 0 {
@@ -481,8 +481,8 @@ func gemNamesIn(text string) []string {
 			}
 			continue
 		}
-		if wholeAppGemGroupLineRE.MatchString(line) {
-			dev := !wholeAppGemRuntimeGroup.MatchString(line)
+		if wholeAppGemGroupLineRE().MatchString(line) {
+			dev := !wholeAppGemRuntimeGroup().MatchString(line)
 			frames = append(frames, dev)
 			if dev {
 				devDepth++
@@ -570,7 +570,7 @@ func javaDeclaredPackages(root string) map[string]bool {
 }
 
 var (
-	wholeAppPomCommentRE = regexp.MustCompile(`(?s)<!--.*?-->`)
+	wholeAppPomCommentRE = lazyRE(`(?s)<!--.*?-->`)
 )
 
 // parsePomRuntimeDeps ports upstream's parse_pom stack: only `<dependency>` blocks whose
@@ -578,7 +578,7 @@ var (
 // dependency with `<scope>test</scope>` is development-only. Comments, CDATA and the
 // dependencyManagement/plugin sections are therefore ignored.
 func parsePomRuntimeDeps(text string) []string {
-	pom := wholeAppPomCommentRE.ReplaceAllString(strings.TrimPrefix(text, "\ufeff"), "")
+	pom := wholeAppPomCommentRE().ReplaceAllString(strings.TrimPrefix(text, "\ufeff"), "")
 	var out []string
 	var stack []string
 	group, artifact, scope := "", "", ""
@@ -660,7 +660,7 @@ func parsePomRuntimeDeps(text string) []string {
 	return out
 }
 
-var wholeAppGradleDepRE = regexp.MustCompile(`\b(implementation|api|compile|compileOnly|compileOnlyApi|runtimeOnly|testImplementation|testCompile|testCompileOnly|testRuntimeOnly|androidTestImplementation)\s*(?:\(?\s*['"]([^:'"\s]+:[^:'"\s]+)|\(([^()]*)\))`)
+var wholeAppGradleDepRE = lazyRE(`\b(implementation|api|compile|compileOnly|compileOnlyApi|runtimeOnly|testImplementation|testCompile|testCompileOnly|testRuntimeOnly|androidTestImplementation)\s*(?:\(?\s*['"]([^:'"\s]+:[^:'"\s]+)|\(([^()]*)\))`)
 
 // gradleRuntimeDeps keeps the non-test Gradle configurations upstream names and ignores
 // declarations inside comments or `constraints {}` blocks. Both string coordinates and the
@@ -691,7 +691,7 @@ func gradleRuntimeDeps(text string) []string {
 		excluded = append(excluded, [2]int{loc[0], end})
 	}
 	var out []string
-	for _, loc := range wholeAppGradleDepRE.FindAllStringSubmatchIndex(clean, -1) {
+	for _, loc := range wholeAppGradleDepRE().FindAllStringSubmatchIndex(clean, -1) {
 		if code[loc[0]] == ' ' {
 			continue
 		}

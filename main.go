@@ -2700,25 +2700,11 @@ func runBuild(args []string) error {
 	}
 	fmt.Printf("Built %s (%s).\n", out, sizeText(info.Size()))
 	_ = audit.Append(dir, "build", "ok", "")
-	// The driver is what `diff` runs in a loop: build it here so the comparison does not pay a compile.
-	driver, err := filepath.Abs(filepath.Join(dir, "work", "godriver"))
+	// The driver is what `diff` and `fuzz` run in a loop. Build it once into the shared
+	// content-addressed cache instead of a legacy work/godriver copy nobody reads.
+	driver, err := diff.DriverCachePath(dir)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(driver), 0o755); err != nil {
-		return err
-	}
-	buildDriver := exec.Command("go", "build", "-o", driver, "./cmd/godriver")
-	buildDriver.Dir = dir
-	buildDriver.Stderr = os.Stderr
-	if err := buildDriver.Run(); err != nil {
 		return fmt.Errorf("building the driver: %w", err)
-	}
-	// fuzz reuses a sealed build of this same driver. Seal it now while its sources are already
-	// warm, so the first fuzz run does not pay a second compile. An advisory failure only means
-	// fuzz keeps its original `go run`-first behaviour.
-	if err := diff.PrepareDriverCached(dir); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: caching the driver for fuzz: %v\n", err)
 	}
 	fmt.Printf("Built %s: `diff` now runs the comparison without compiling first.\n", driver)
 	if *fast {
