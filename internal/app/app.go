@@ -544,6 +544,12 @@ func Replay(opts Options) (Outcome, error) {
 	}
 	timeout := config.Timeout(opts.Timeout)
 	command, runArgs := config.RunCommand(opts.Command, opts.Args)
+	if opts.Command != "" && config != nil && len(config.Run) > 1 {
+		// An explicit --command swaps the program under test; the recorded leading arguments
+		// remain part of the original command line, just as upstream keeps run args separate
+		// from each case's examples.
+		runArgs = append(append([]string{}, config.Run[1:]...), opts.Args...)
+	}
 	dir := CasesDir(repo)
 	raw, err := os.ReadFile(filepath.Join(dir, "cases.json"))
 	if err != nil {
@@ -1034,8 +1040,9 @@ func resolve(command string) (string, error) {
 
 // Evidence is what a recording says: the original's path and the cases it ran.
 type Evidence struct {
-	Original string `json:"original"`
-	Cases    []Case `json:"cases"`
+	Original string   `json:"original"`
+	Run      []string `json:"run,omitempty"`
+	Cases    []Case   `json:"cases"`
 }
 
 // Recorded reads a repository's recording, for the commands that build on it.
@@ -1052,10 +1059,14 @@ func Recorded(repo string) (Evidence, error) {
 	out := Evidence{Cases: cases}
 	if raw, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
 		var meta struct {
-			Command string `json:"command"`
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
 		}
 		if json.Unmarshal(raw, &meta) == nil {
 			out.Original = meta.Command
+			if meta.Command != "" {
+				out.Run = append([]string{meta.Command}, meta.Args...)
+			}
 		}
 	}
 	return out, nil

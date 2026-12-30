@@ -151,13 +151,18 @@ func Scaffold(opts Options) (Outcome, error) {
 			commands = append(commands, Command{Key: key})
 		}
 	} else {
+		prefix := []string{}
+		if len(evidence.Run) > 1 {
+			prefix = append(prefix, evidence.Run[1:]...)
+		}
 		for _, c := range evidence.Cases {
-			key := strings.Join(c.Argv, " ")
+			argv := append(append([]string{}, prefix...), c.Argv...)
+			key := strings.Join(argv, " ")
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			argvs[key] = c.Argv
+			argvs[key] = argv
 			commands = append(commands, Command{Key: key})
 		}
 		sort.Slice(commands, func(i, j int) bool { return commands[i].Key < commands[j].Key })
