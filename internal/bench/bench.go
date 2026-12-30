@@ -627,7 +627,9 @@ func Run(opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("timing a Rust unit needs a cargo harness and this build has none yet: " +
 			"`gate` and `check` still work, `bench` and `report` cannot measure the original for .rs")
 	} else if !handled {
-		args := append(nodeflags.Args(), opts.NodeArgs...)
+		// Reuse the node flag probe cached under work/, as fuzz does: node --help costs more
+		// than the timer setup and its answer only changes with the node executable.
+		args := append(nodeflags.ArgsCached(work), opts.NodeArgs...)
 		args = append(args, "--import", hooksPath,
 			script, unitPath, casesPath, origOut, fmt.Sprint(minMS), fmt.Sprint(repeat))
 		cmd = exec.Command("node", args...)

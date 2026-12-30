@@ -1095,7 +1095,10 @@ func Run(opts Options) (Summary, error) {
 			strings.Join(opts.Only, ","))
 		retryOutArg = 6
 	default:
-		args := append(nodeflags.Args(), opts.NodeArgs...)
+		// The flag probe runs node --help before the recorder. fuzz already remembers it under
+		// work/; record and bench paid the probe on every invocation instead. The cache names
+		// the node executable it probed (path, size, mtime) and is re-probed when that changes.
+		args := append(nodeflags.ArgsCached(work), opts.NodeArgs...)
 		args = append(args, "--import", hooksPath, script, unitPath, staged, planPath, extra,
 			strings.Join(opts.Only, ","))
 		nodeCovDir = filepath.Join(work, "v8cov")

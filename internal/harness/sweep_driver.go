@@ -110,7 +110,9 @@ func runSweepTimings(opts BenchOptions, manifest SweepManifest, config SweepDriv
 	}
 	defer func() { _ = os.Remove(out) }()
 
-	args := append([]string{}, nodeflags.Args()...)
+	// The sweep runs many rounds; remember the flag probe under work/ instead of paying
+	// node --help in every round. ArgsCached re-probes when the node executable changes.
+	args := append([]string{}, nodeflags.ArgsCached(work)...)
 	args = append(args, "--import", registerPath)
 	args = append(args, opts.NodeArgs...)
 	args = append(args, scriptPath, modulesPath, nativePath, casesPath, out, strconv.Itoa(opts.MinMS))

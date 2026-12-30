@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
+	"github.com/XiaoBinGan/golang-anything/internal/nodeflags"
 	"github.com/XiaoBinGan/golang-anything/internal/pool"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -183,5 +184,48 @@ func skipUnlessNodeTransforms(t *testing.T) {
 	t.Helper()
 	if err := exec.Command("node", "--experimental-transform-types", "-e", "").Run(); err != nil {
 		t.Skip("this node cannot transform TypeScript: these fixtures need node <= 24")
+	}
+}
+
+// Recording used to run `node --help` to pick the TypeScript flag on every invocation. The probe
+// is remembered under work/ now, as fuzz already did: a valid cache must not pay it again.
+func TestRecordReusesTheNodeFlagProbe(t *testing.T) {
+	realNode, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not on PATH")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	probes := filepath.Join(dir, "probes")
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	wrapper := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"--help\" ]; then echo probe >> " + quote(probes) + "; fi\n" +
+		"exec " + quote(realNode) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	crate, unit := writeRepo(t,
+		"export const one = (n: number): number => n + 1\n",
+		analyze.Export{
+			Name:    "one",
+			Params:  []ts.Param{{Name: "n", Type: "number"}},
+			Returns: "number",
+			Line:    1,
+		})
+	// Seed the cache with the real probe, then watch only the recording run.
+	nodeflags.ArgsCached(filepath.Join(crate, "work"))
+	if err := os.Remove(probes); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if _, err := Run(Options{CrateDir: crate, Unit: unit, Count: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(probes); err == nil {
+		t.Fatal("record ran node --help again although work/nodeflags.json was valid")
 	}
 }
