@@ -8,6 +8,73 @@ import (
 	"strings"
 )
 
+// cRetryPrelude is the per-case progress/skip/omit protocol shared by the C and C++ recorders.
+// A fresh recorder replays the calls before From without emitting them, skips Omit (the inputs
+// that ran past the per-case limit), reports each started call to the progress file, and emits
+// only from From on.
+func cRetryPrelude() string {
+	return `#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+
+static int record_wanted = 1;
+static int record_index = 0;
+static int record_from = 0;
+static int record_ready = 0;
+static int *record_omit = NULL;
+static int record_omit_count = 0;
+static FILE *record_progress_file = NULL;
+
+static void record_init(void) {
+	const char *flags = getenv("GOLANG_ANYTHING_RECORD_FLAGS");
+	if (flags && *flags) {
+		FILE *f = fopen(flags, "r");
+		if (f) {
+			char buf[65536];
+			size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+			buf[n] = '\0';
+			fclose(f);
+			char *p = strstr(buf, "\"from\"");
+			if (p) { char *c = strchr(p, ':'); if (c) record_from = atoi(c + 1); }
+			p = strstr(buf, "\"omit\"");
+			if (p) {
+				char *start = strchr(p, '[');
+				char *end = start ? strchr(start, ']') : NULL;
+				if (start && end) {
+					for (char *q = start + 1; q < end; ) {
+						while (q < end && (*q < '0' || *q > '9')) q++;
+						if (q >= end) break;
+						int value = 0;
+						while (q < end && *q >= '0' && *q <= '9') { value = value * 10 + (*q - '0'); q++; }
+						int *grown = (int *) realloc(record_omit, (size_t)(record_omit_count + 1) * sizeof(int));
+						if (grown) { record_omit = grown; record_omit[record_omit_count++] = value; }
+					}
+				}
+			}
+		}
+	}
+	const char *path = getenv("GOLANG_ANYTHING_PROGRESS");
+	if (!path || !*path) path = getenv("RUST_ANYTHING_PROGRESS");
+	if (path && *path) record_progress_file = fopen(path, "a");
+}
+
+static int start_record_case(const char *name) {
+	if (!record_ready) { record_ready = 1; record_init(); }
+	int index = record_index++;
+	for (int i = 0; i < record_omit_count; i++) {
+		if (record_omit[i] == index) { record_wanted = 0; return 0; }
+	}
+	if (record_progress_file) {
+		fprintf(record_progress_file, "%d %s\n", index, name);
+		fflush(record_progress_file);
+	}
+	record_wanted = index >= record_from;
+	return 1;
+}
+
+`
+}
+
 // cRecorder writes a C or C++ program that calls every planned function with literal arguments and prints
 // one line per call, the same shape the Java recorder emits. A C compiler cannot be handed JSON either, so
 // the calls are source.
@@ -43,30 +110,37 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 		b.WriteString("\t}\n\tputchar('\"');\n}\n\n")
 	}
 
+	b.WriteString(cRetryPrelude())
+
 	// Emitters, one per return kind: the caller knows what the function returns from the plan's type.
 	b.WriteString("static void emit_int(const char *fn, const char *args, long v) {\n")
-	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%ld}\\n\", fn, args, v);\n}\n")
+	b.WriteString("\tif (!record_wanted) return;\n")
+	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%ld}\\n\", fn, args, v);\n\tfflush(stdout);\n}\n")
 	mathPrefix := ""
 	if cpp {
 		mathPrefix = "std::"
 	}
 	b.WriteString("static void emit_float(const char *fn, const char *args, double v) {\n")
+	b.WriteString("\tif (!record_wanted) return;\n")
 	b.WriteString("\tif (" + mathPrefix + "isnan(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"NaN\\\"}}\\n\", fn, args);\n")
 	b.WriteString("\telse if (" + mathPrefix + "isinf(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"%s\\\"}}\\n\", fn, args, v > 0 ? \"Infinity\" : \"-Infinity\");\n")
 	b.WriteString("\telse if (v == 0 && " + mathPrefix + "signbit(v)) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":{\\\"$number\\\":\\\"-0\\\"}}\\n\", fn, args);\n")
 	b.WriteString("\telse if (v == (long long) v && fabs(v) < 1e15) printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%lld}\\n\", fn, args, (long long) v);\n")
-	b.WriteString("\telse printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%.17g}\\n\", fn, args, v);\n}\n")
+	b.WriteString("\telse printf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%.17g}\\n\", fn, args, v);\n\tfflush(stdout);\n}\n")
 	b.WriteString("static void emit_str(const char *fn, const char *args, const char *v) {\n")
-	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":\", fn, args);\n\tquote(v ? v : \"\");\n\tprintf(\"}\\n\");\n}\n")
+	b.WriteString("\tif (!record_wanted) return;\n")
+	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":\", fn, args);\n\tquote(v ? v : \"\");\n\tprintf(\"}\\n\");\n\tfflush(stdout);\n}\n")
 	if cpp {
 		// C++ returns std::string for a "String" function; the C emitter takes const char *, and
 		// `emit_str(..., std::string)` had no matching overload ("no matching function for call to emit_str").
 		b.WriteString("static void emit_str(const char *fn, const char *args, const std::string &v) { emit_str(fn, args, v.c_str()); }\n")
 	}
 	b.WriteString("static void emit_bool(const char *fn, const char *args, int v) {\n")
-	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%s}\\n\", fn, args, v ? \"true\" : \"false\");\n}\n")
+	b.WriteString("\tif (!record_wanted) return;\n")
+	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"ok\\\":%s}\\n\", fn, args, v ? \"true\" : \"false\");\n\tfflush(stdout);\n}\n")
 	b.WriteString("static void emit_error(const char *fn, const char *args, const char *kind, const char *msg) {\n")
-	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"error\\\":\\\"%s: %s\\\"}\\n\", fn, args, kind, msg ? msg : \"\");\n}\n\n")
+	b.WriteString("\tif (!record_wanted) return;\n")
+	b.WriteString("\tprintf(\"{\\\"fn\\\":\\\"%s\\\",\\\"args\\\":%s,\\\"error\\\":\\\"%s: %s\\\"}\\n\", fn, args, kind, msg ? msg : \"\");\n\tfflush(stdout);\n}\n\n")
 
 	b.WriteString("int main(void) {\n")
 	for name, entry := range plan {
@@ -82,12 +156,15 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 			call := fmt.Sprintf("%s(%s)", name, strings.Join(lits, ", "))
 			argsJSON := cArgsLiteral(args, entry.Types)
 			if cpp {
+				b.WriteString("\tif (start_record_case(" + cString(name) + ")) {\n")
 				b.WriteString("\ttry { emit_" + emitterFor(entry.Returns) + "(" + cString(name) + ", " + argsJSON + ", " + call + "); }\n")
 				b.WriteString("\tcatch (const std::exception &e) { emit_error(" + cString(name) + ", " + argsJSON +
 					", \"Error\", e.what()); }\n")
 				b.WriteString("\tcatch (const char *e) { emit_error(" + cString(name) + ", " + argsJSON + ", \"Error\", e); }\n")
 				b.WriteString("\tcatch (...) { emit_error(" + cString(name) + ", " + argsJSON + ", \"Error\", \"unknown\"); }\n")
+				b.WriteString("\t}\n")
 			} else {
+				b.WriteString("\tif (start_record_case(" + cString(name) + "))\n")
 				b.WriteString("\temit_" + emitterFor(entry.Returns) + "(" + cString(name) + ", " + argsJSON + ", " + call + ");\n")
 			}
 		}
@@ -121,11 +198,14 @@ func cRecorder(plan map[string]planEntry, cpp bool, only map[string]bool, extras
 			call := fmt.Sprintf("%s(%s)", c.Fn, strings.Join(lits, ", "))
 			argsJSON := cArgsLiteral(wire, entry.Types)
 			if cpp {
+				b.WriteString("\tif (start_record_case(" + cString(c.Fn) + ")) {\n")
 				b.WriteString("\ttry { emit_" + emitterFor(entry.Returns) + "(" + cString(c.Fn) + ", " + argsJSON + ", " + call + "); }\n")
 				b.WriteString("\tcatch (const std::exception &e) { emit_error(" + cString(c.Fn) + ", " + argsJSON +
 					", \"Error\", e.what()); }\n")
 				b.WriteString("\tcatch (...) { emit_error(" + cString(c.Fn) + ", " + argsJSON + ", \"Error\", \"unknown\"); }\n")
+				b.WriteString("\t}\n")
 			} else {
+				b.WriteString("\tif (start_record_case(" + cString(c.Fn) + "))\n")
 				b.WriteString("\temit_" + emitterFor(entry.Returns) + "(" + cString(c.Fn) + ", " + argsJSON + ", " + call + ");\n")
 			}
 		}

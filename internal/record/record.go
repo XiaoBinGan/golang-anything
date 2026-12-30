@@ -617,13 +617,30 @@ func Run(opts Options) (Summary, error) {
 		rustProfPath := filepath.Join(work, "rust.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+rustProfPath)
-		if err := prepareRecordCommand(run, opts, work); err != nil {
-			return Summary{}, err
+		perCase := process.CaseTimeout(10 * time.Second)
+		newCmd := func(part string) (*exec.Cmd, error) {
+			c := cloneRecordCommand(ctx, run, part, -1)
+			if err := prepareRecordCommand(c, opts, work); err != nil {
+				return nil, err
+			}
+			return c, nil
 		}
-		if err := runRecordToStaged(run, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		omitted, runErr := runRecordToStagedRetry(ctx, staged, work, perCase, true, newCmd)
+		if runErr != nil {
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Rust case runs too long, "+
+					"so add real inputs with --inputs instead", limit)
+			}
+			return Summary{}, fmt.Errorf("recording failed: %w", runErr)
 		}
 		writeRustCoverage(binary, rustProfPath, unitPath, opts.CrateDir)
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
+		}
+		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
+		if err != nil {
+			return Summary{}, err
+		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
@@ -634,7 +651,15 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		return summarise(list, unitPath, opts, work, throws)
+		sum, err := summarise(list, unitPath, opts, work, throws)
+		if err != nil {
+			return Summary{}, err
+		}
+		if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
+			return Summary{}, err
+		}
+		sum.TimedOut = len(omitted)
+		return sum, nil
 	case "scala":
 		var scalaExtras []inputCall
 		if extra != "" {
@@ -746,13 +771,30 @@ func Run(opts Options) (Summary, error) {
 		profPath := filepath.Join(work, "c.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
-		if err := prepareRecordCommand(run, opts, work); err != nil {
-			return Summary{}, err
+		perCase := process.CaseTimeout(10 * time.Second)
+		newCmd := func(part string) (*exec.Cmd, error) {
+			c := cloneRecordCommand(ctx, run, part, -1)
+			if err := prepareRecordCommand(c, opts, work); err != nil {
+				return nil, err
+			}
+			return c, nil
 		}
-		if err := runRecordToStaged(run, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		omitted, runErr := runRecordToStagedRetry(ctx, staged, work, perCase, true, newCmd)
+		if runErr != nil {
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated %s case runs too long, "+
+					"so add real inputs with --inputs instead", limit, runtime)
+			}
+			return Summary{}, fmt.Errorf("recording failed: %w", runErr)
 		}
 		writeCXXCoverage(binary, profPath, unitPath, opts.CrateDir)
+		if err := writeTimedOut(work, omitted); err != nil {
+			return Summary{}, err
+		}
+		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
+		if err != nil {
+			return Summary{}, err
+		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
@@ -763,7 +805,15 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		return summarise(list, unitPath, opts, work, throws)
+		sum, err := summarise(list, unitPath, opts, work, throws)
+		if err != nil {
+			return Summary{}, err
+		}
+		if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
+			return Summary{}, err
+		}
+		sum.TimedOut = len(omitted)
+		return sum, nil
 	case "java":
 		// A JVM has no JSON in its standard library, so the calls are written out as source and compiled
 		// with the unit. javac is asked to put the classes in work/, and java runs the harness from there.
@@ -1756,13 +1806,31 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 	rustProfPath := filepath.Join(dir, "rust.profraw")
 	run := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
 	run.Env = append(os.Environ(), "RUSTFLAGS=-C instrument-coverage", "LLVM_PROFILE_FILE="+rustProfPath)
-	if err := prepareRecordCommand(run, opts, filepath.Join(opts.CrateDir, "work")); err != nil {
-		return Summary{}, err
+	work := filepath.Join(opts.CrateDir, "work")
+	perCase := process.CaseTimeout(10 * time.Second)
+	newCmd := func(part string) (*exec.Cmd, error) {
+		c := cloneRecordCommand(ctx, run, part, -1)
+		if err := prepareRecordCommand(c, opts, work); err != nil {
+			return nil, err
+		}
+		return c, nil
 	}
-	if err := runRecordToStaged(run, staged, 0); err != nil {
-		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", err)
+	omitted, runErr := runRecordToStagedRetry(ctx, staged, work, perCase, true, newCmd)
+	if runErr != nil {
+		if ctx.Err() != nil {
+			return Summary{}, fmt.Errorf("recording the Rust crate did not finish: one generated case runs too long, " +
+				"so add real inputs with --inputs instead")
+		}
+		return Summary{}, fmt.Errorf("compiling and running the harness with cargo: %w", runErr)
 	}
 	writeRustCoverage(filepath.Join(dir, "target", "debug", binary), rustProfPath, unitPath, opts.CrateDir)
+	if err := writeTimedOut(work, omitted); err != nil {
+		return Summary{}, err
+	}
+	accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
+	if err != nil {
+		return Summary{}, err
+	}
 	if err := os.Rename(staged, out); err != nil {
 		return Summary{}, err
 	}
@@ -1773,7 +1841,15 @@ func recordRustCargo(ctx context.Context, opts Options, unitPath, crateRoot stri
 	if err != nil {
 		return Summary{}, err
 	}
-	return summarise(list, unitPath, opts, dir, throws)
+	sum, err := summarise(list, unitPath, opts, dir, throws)
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
+		return Summary{}, err
+	}
+	sum.TimedOut = len(omitted)
+	return sum, nil
 }
 
 func runtimeFor(file string) (string, error) {

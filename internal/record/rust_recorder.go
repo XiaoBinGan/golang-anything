@@ -287,25 +287,27 @@ func rustEmit(name, argsJSON, call, okKind, errKind string) string {
 	argsLit := rustStr(argsJSON)
 	q := "\"" + name + "\""
 	var b strings.Builder
-	fmt.Fprintf(&b, "\tmatch panic::catch_unwind(|| %s) {\n", call)
-	b.WriteString("\t\tOk(v) => {\n")
+	fmt.Fprintf(&b, "\tif start_record_case(%s) {\n", q)
+	fmt.Fprintf(&b, "\t\tmatch panic::catch_unwind(|| %s) {\n", call)
+	b.WriteString("\t\t\tOk(v) => {\n")
 	if errKind == "result" {
-		b.WriteString("\t\t\tmatch v {\n")
-		b.WriteString("\t\t\t\tOk(x) => {\n")
-		emitRustValue(&b, okKind, "x", q, argsLit, "\t\t\t\t\t")
+		b.WriteString("\t\t\t\tmatch v {\n")
+		b.WriteString("\t\t\t\t\tOk(x) => {\n")
+		emitRustValue(&b, okKind, "x", q, argsLit, "\t\t\t\t\t\t")
+		b.WriteString("\t\t\t\t\t}\n")
+		fmt.Fprintf(&b, "\t\t\t\t\tErr(e) => emit_err(%s, %s, &format!(\"{:?}\", e)),\n", q, argsLit)
 		b.WriteString("\t\t\t\t}\n")
-		fmt.Fprintf(&b, "\t\t\t\tErr(e) => emit_err(%s, %s, &format!(\"{:?}\", e)),\n", q, argsLit)
-		b.WriteString("\t\t\t}\n")
 	} else {
-		emitRustValue(&b, okKind, "v", q, argsLit, "\t\t\t")
+		emitRustValue(&b, okKind, "v", q, argsLit, "\t\t\t\t")
 	}
-	b.WriteString("\t\t}\n")
+	b.WriteString("\t\t\t}\n")
 	// The panic's own payload, not the word "panic": a Go port can only match the text if the recording has it.
-	fmt.Fprintf(&b, "\t\tErr(e) => {\n")
-	b.WriteString("\t\t\tlet msg = if let Some(s) = e.downcast_ref::<&str>() { s.to_string() }\n")
-	b.WriteString("\t\t\t\telse if let Some(s) = e.downcast_ref::<String>() { s.clone() }\n")
-	b.WriteString("\t\t\t\telse { \"panic\".to_string() };\n")
-	fmt.Fprintf(&b, "\t\t\temit_err(%s, %s, &msg);\n", q, argsLit)
+	fmt.Fprintf(&b, "\t\t\tErr(e) => {\n")
+	b.WriteString("\t\t\t\tlet msg = if let Some(s) = e.downcast_ref::<&str>() { s.to_string() }\n")
+	b.WriteString("\t\t\t\t\telse if let Some(s) = e.downcast_ref::<String>() { s.clone() }\n")
+	b.WriteString("\t\t\t\t\telse { \"panic\".to_string() };\n")
+	fmt.Fprintf(&b, "\t\t\t\temit_err(%s, %s, &msg);\n", q, argsLit)
+	b.WriteString("\t\t\t}\n")
 	b.WriteString("\t\t}\n")
 	b.WriteString("\t}\n")
 	return b.String()
@@ -702,6 +704,77 @@ func RustAnswersSource(unitPath string, calls []RustCall) (string, error) {
 // with backticks so every quote belongs to the Rust, never to a Go escape.
 func rustHarnessPrelude() string {
 	return `use std::panic;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+// The resume flags written by record between attempts: replay calls before From without
+// emitting them, skip Omit (inputs that ran past the per-case limit), and emit from From on.
+static RECORD_WANTED: AtomicBool = AtomicBool::new(true);
+static RECORD_INDEX: AtomicUsize = AtomicUsize::new(0);
+static RECORD_FROM: AtomicUsize = AtomicUsize::new(0);
+static RECORD_INIT: AtomicBool = AtomicBool::new(false);
+static RECORD_OMIT: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static RECORD_PROGRESS: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+fn record_parse_flags(raw: &str) -> (usize, Vec<usize>) {
+	let mut from = 0usize;
+	if let Some(pos) = raw.find("\"from\"") {
+		if let Some(colon) = raw[pos..].find(':') {
+			let rest = raw[pos + colon + 1..].trim_start();
+			let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+			if let Ok(n) = digits.parse() { from = n; }
+		}
+	}
+	let mut omit = Vec::new();
+	if let Some(pos) = raw.find("\"omit\"") {
+		if let Some(bracket) = raw[pos..].find('[') {
+			let rest = &raw[pos + bracket + 1..];
+			let end = rest.find(']').unwrap_or(rest.len());
+			for part in rest[..end].split(',') {
+				if let Ok(n) = part.trim().parse::<usize>() { omit.push(n); }
+			}
+		}
+	}
+	(from, omit)
+}
+
+// start_record_case reports the call about to run so record can stop it on a per-case limit.
+// It returns false for an input left out after an earlier attempt timed out on it.
+fn start_record_case(name: &str) -> bool {
+	if !RECORD_INIT.swap(true, Ordering::SeqCst) {
+		if let Ok(path) = std::env::var("GOLANG_ANYTHING_RECORD_FLAGS") {
+			if let Ok(raw) = std::fs::read_to_string(path) {
+				let (from, omit) = record_parse_flags(&raw);
+				RECORD_FROM.store(from, Ordering::SeqCst);
+				if let Ok(mut slot) = RECORD_OMIT.lock() { *slot = omit; }
+			}
+		}
+		for key in ["GOLANG_ANYTHING_PROGRESS", "RUST_ANYTHING_PROGRESS"] {
+			if let Ok(path) = std::env::var(key) {
+				if !path.is_empty() {
+					if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+						if let Ok(mut slot) = RECORD_PROGRESS.lock() { *slot = Some(file); }
+					}
+					break;
+				}
+			}
+		}
+	}
+	let index = RECORD_INDEX.fetch_add(1, Ordering::SeqCst);
+	if RECORD_OMIT.lock().map(|v| v.contains(&index)).unwrap_or(false) {
+		return false;
+	}
+	if let Ok(mut slot) = RECORD_PROGRESS.lock() {
+		if let Some(file) = slot.as_mut() {
+			use std::io::Write;
+			let _ = writeln!(file, "{} {}", index, name);
+			let _ = file.flush();
+		}
+	}
+	RECORD_WANTED.store(index >= RECORD_FROM.load(Ordering::SeqCst), Ordering::SeqCst);
+	true
+}
+fn record_wanted() -> bool { RECORD_WANTED.load(Ordering::SeqCst) }
 
 fn esc(s: &str) -> String {
 	let mut out = String::new();
@@ -720,21 +793,27 @@ fn esc(s: &str) -> String {
 }
 
 fn emit(fname: &str, args: &str, answer: &str) {
+	if !record_wanted() { return; }
 	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, answer);
 }
 fn emit_err(fname: &str, args: &str, msg: &str) {
+	if !record_wanted() { return; }
 	println!("{{\"fn\":\"{}\",\"args\":{},\"error\":\"{}\"}}", fname, args, esc(msg));
 }
 fn emit_str(fname: &str, args: &str, v: &str) {
+	if !record_wanted() { return; }
 	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":\"{}\"}}", fname, args, esc(v));
 }
 fn emit_bool(fname: &str, args: &str, v: bool) {
+	if !record_wanted() { return; }
 	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
 }
 fn emit_i64(fname: &str, args: &str, v: i64) {
+	if !record_wanted() { return; }
 	println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{}}}", fname, args, v);
 }
 fn emit_f64(fname: &str, args: &str, v: f64) {
+	if !record_wanted() { return; }
 	if v.is_nan() {
 		println!("{{\"fn\":\"{}\",\"args\":{},\"ok\":{{\"$number\":\"NaN\"}}}}", fname, args);
 	} else if v.is_infinite() {
