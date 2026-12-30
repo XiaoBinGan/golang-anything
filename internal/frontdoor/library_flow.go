@@ -158,7 +158,7 @@ func WireLibraryCrate(frontDoor string, opts LibraryWireOptions, check bool) (Li
 		}
 		if advice := UnsupportedShadowAdvice(crateDir, manifest); advice != "" {
 			return LibraryWireOutcome{}, fmt.Errorf(
-				"`front-door wire` cannot wire a %s library unit yet: %s", manifest.Language, advice)
+				"`app wire` cannot wire a %s library unit yet: %s", languageDisplayName(manifest.Language), advice)
 		}
 		pythonModule = manifest.Language == "python"
 		// A bridge records the exports it deliberately kept in the original in

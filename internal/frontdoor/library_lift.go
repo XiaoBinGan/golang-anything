@@ -51,9 +51,19 @@ func liftLibrary(dir string, state State) (string, error) {
 		return "", err
 	}
 	if len(pending) > 0 {
-		return "", fmt.Errorf(
+		message := fmt.Sprintf(
 			"cannot lift the library in %s: %d public exports are still only in the original: %s",
 			dir, len(pending), strings.Join(pending, ", "))
+		if len(state.Units) == 0 {
+			repo := dir
+			if filepath.Base(filepath.Clean(dir)) == AppDir {
+				repo = filepath.Dir(filepath.Clean(dir))
+			}
+			message += fmt.Sprintf(
+				"; no unit is wired yet: run `golang-anything app wire %s <unit crate>` first",
+				app.CLIPath(repo))
+		}
+		return "", errors.New(message)
 	}
 	api, err := state.APIUnits()
 	if err != nil {

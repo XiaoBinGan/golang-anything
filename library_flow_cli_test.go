@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -235,5 +236,35 @@ func TestFrontDoorLibraryCommandHelp(t *testing.T) {
 	out, _, err = runFrontDoorCaptured(t, "wire", "--help")
 	if err != nil || !strings.Contains(out, "--check") {
 		t.Fatalf("wire --help = %q, %v", out, err)
+	}
+}
+
+func TestLibraryFrontDoorDriftAndServeRefuseCLI(t *testing.T) {
+	repo := t.TempDir()
+	writeCLILibrarySource(t, repo)
+	if out, errOut, err := runFrontDoorCaptured(t, "new", repo, "--library"); err != nil {
+		t.Fatalf("front-door new --library: %v stderr=%q stdout=%q", err, errOut, out)
+	}
+	for _, args := range [][]string{
+		{"drift", repo},
+		{"drift", filepath.Join(repo, frontdoor.Dir)},
+	} {
+		_, _, err := runFrontDoorCaptured(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "is a library") ||
+			!strings.Contains(err.Error(), "map --check") {
+			t.Errorf("front-door %v error = %v", args, err)
+		}
+	}
+	if _, _, err := runAppCaptured(t, "drift", repo); err == nil ||
+		!strings.Contains(err.Error(), "is a library") {
+		t.Errorf("app drift library error = %v", err)
+	}
+	err := serveFrontDoor(context.Background(), "front-door serve", frontDoorServeOptions{
+		frontDoor: filepath.Join(repo, frontdoor.Dir),
+		command:   []string{"sh", "-c", "exit 0"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "is a library") ||
+		!strings.Contains(err.Error(), "serve") {
+		t.Errorf("front-door serve library error = %v", err)
 	}
 }

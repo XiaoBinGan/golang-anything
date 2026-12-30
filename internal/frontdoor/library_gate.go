@@ -35,10 +35,12 @@ func LibraryUnitGate(crateDir string, exports, kept []string) (ran bool, failed 
 	for _, name := range kept {
 		keptSet[name] = true
 	}
-	if outcome.Cases == 0 {
-		failed = append(failed, "cases")
-	}
-	if len(outcome.Mismatch) > 0 || outcome.Matched != outcome.Cases || len(outcome.Missing) > 0 {
+	// outcome.Passed is the diff package's pass verdict: every case matched or
+	// was listed in known-failures.txt, with no missing export and no listed
+	// known failure that now passes. Accepting listed known failures keeps the
+	// library gate aligned with `diff` and `gate` instead of demanding an
+	// exact match that those commands no longer require.
+	if !outcome.Passed() {
 		failed = append(failed, "cases")
 	}
 	untested := []string{}

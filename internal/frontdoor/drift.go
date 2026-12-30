@@ -17,7 +17,19 @@ type DriftReport struct {
 }
 
 // Drift compares the binary's mtime with the generated source files. An absent binary is stale.
+// A library has no front-door binary to drift, so it is refused like upstream's `app drift`.
 func Drift(dir, binary string) (DriftReport, error) {
+	if resolved, err := libraryFrontDoorDir(dir); err == nil {
+		state, hasState, stateErr := loadOptionalState(resolved)
+		if stateErr != nil {
+			return DriftReport{}, stateErr
+		}
+		if hasState && state.Kind == AppLibrary {
+			return DriftReport{}, fmt.Errorf(
+				"%s is a library: `golang-anything app drift` checks CLIs and servers; use `golang-anything map --check` to find units whose original changed",
+				state.Name)
+		}
+	}
 	if binary == "" {
 		binary = filepath.Join(dir, "go-app")
 	}

@@ -35,6 +35,23 @@ func UnsupportedShadowAdvice(crateDir string, manifest libraryUnitManifest) stri
 	return ""
 }
 
+// languageDisplayName spells the language the way the error names it in prose.
+// Bridged manifests store lowercase identifiers; upstream's Lang::name is the
+// display form, such as PHP or C#.
+func languageDisplayName(language string) string {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "php":
+		return "PHP"
+	case "powershell":
+		return "PowerShell"
+	case "swift":
+		return "Swift"
+	case "csharp", "c#":
+		return "C#"
+	}
+	return language
+}
+
 // manifestName is the crate folder's name, used to name the language wrapper a
 // manual switch needs. A manifest may carry the crate name explicitly.
 func manifestName(crateDir string, manifest libraryUnitManifest) string {

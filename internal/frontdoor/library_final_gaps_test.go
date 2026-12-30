@@ -10,6 +10,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/XiaoBinGan/golang-anything/internal/diff"
+	"github.com/XiaoBinGan/golang-anything/internal/knownfailures"
 )
 
 func writeGateUnit(t *testing.T, dir, cases, driver string) {
@@ -65,8 +68,8 @@ func TestWireLibraryCrateRefusesUnsupportedShadowLanguageWithoutWriting(t *testi
 	cargoBefore, _ := os.ReadFile(filepath.Join(out.Dir, "Cargo.toml"))
 	if _, err := WireLibraryCrate(out.Dir, LibraryWireOptions{
 		Unit: "src/text.ts", Crate: "text-go", Path: "../text-go",
-	}, false); err == nil || !strings.Contains(err.Error(), "no shadow module") ||
-		!strings.Contains(err.Error(), "PHP") {
+	}, false); err == nil || !strings.HasPrefix(err.Error(), "`app wire` cannot wire a PHP library unit yet") ||
+		!strings.Contains(err.Error(), "no shadow module") || !strings.Contains(err.Error(), "require ") {
 		t.Fatalf("unsupported shadow error = %v", err)
 	}
 	stateAfter, _ := os.ReadFile(filepath.Join(out.Dir, StateFile))
@@ -304,5 +307,80 @@ func TestServerLiftedHTTPWithoutHandlersStillRefuses(t *testing.T) {
 	if _, err := StartServer(context.Background(), ServerOptions{FrontDoor: dir}); err == nil ||
 		!strings.Contains(err.Error(), "lifted") {
 		t.Fatalf("lifted without handlers error = %v", err)
+	}
+}
+
+func TestLibraryUnitGateAcceptsListedKnownFailureAndRejectsFixedList(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		driver    string
+		wantPass  bool
+		knownArgs string
+	}{
+		{"listed failure passes", wrongDriver, true, `[2]`},
+		{"listed failure that passes fails gate", copyDriver, false, `[2]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			writeLibrarySource(t, repo, "src/text.ts", "export function twice(x: number) { return x * 2 }\n")
+			out, err := ScaffoldLibrary(LibraryFrontDoorOptions{Repo: repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			unit := filepath.Join(repo, "text-go")
+			writeGateUnit(t, unit, `{"fn":"twice","args":[2],"ok":4}`+"\n", tc.driver)
+			if _, err := knownfailures.Write(unit, []knownfailures.Mismatch{{
+				Fn: "twice", Args: []any{2},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantPass {
+				d, err := diff.Run(diff.Options{CrateDir: unit})
+				if err != nil || d.KnownFailing != 1 || len(d.Mismatch) != 0 {
+					t.Fatalf("diff with a listed failure = %+v, %v", d, err)
+				}
+			}
+			ran, failed, err := LibraryUnitGate(unit, []string{"twice"}, nil)
+			if err != nil || !ran {
+				t.Fatalf("LibraryUnitGate ran=%v err=%v", ran, err)
+			}
+			if tc.wantPass && len(failed) != 0 {
+				t.Fatalf("gate failed a listed known failure: %v", failed)
+			}
+			if !tc.wantPass && len(failed) == 0 {
+				t.Fatal("gate passed a listed known failure that now matches")
+			}
+			wired, err := WireLibraryCrate(out.Dir, LibraryWireOptions{
+				Unit: "src/text.ts", Crate: "text-go", Path: "../text-go",
+			}, false)
+			if tc.wantPass {
+				if err != nil {
+					t.Fatalf("materialized wire with a listed known failure: %v", err)
+				}
+				if wired.Gate == nil || !*wired.Gate {
+					t.Fatalf("wired gate = %v, want true", wired.Gate)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "does not pass gate") {
+				t.Fatalf("wire error = %v, want gate refusal", err)
+			}
+		})
+	}
+}
+
+func TestServerRefusesLibraryFrontDoor(t *testing.T) {
+	repo := t.TempDir()
+	writeLibrarySource(t, repo, "src/text.ts", "export function twice(x: number) { return x * 2 }\n")
+	out, err := ScaffoldLibrary(LibraryFrontDoorOptions{Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = StartServer(context.Background(), ServerOptions{
+		FrontDoor: out.Dir, Command: []string{"sh", "-c", "exit 0"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "is a library") ||
+		!strings.Contains(err.Error(), "serve") {
+		t.Fatalf("StartServer library error = %v", err)
 	}
 }

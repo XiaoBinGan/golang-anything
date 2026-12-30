@@ -90,6 +90,9 @@ func StartServer(ctx context.Context, opts ServerOptions) (*Server, error) {
 			return nil, err
 		}
 		if hasState {
+			if state.Kind == AppLibrary {
+				return nil, fmt.Errorf("the front door in %s is a library: serve proxies HTTP servers", opts.FrontDoor)
+			}
 			if state.Lifted {
 				if state.Kind == AppHTTP && len(routes) > 0 {
 					// A lifted front door has no original to proxy to. Supplied

@@ -94,3 +94,25 @@ func TestLibraryLiftRewritesTheCrateAndIsIdempotent(t *testing.T) {
 		t.Fatalf("wire after lift error = %v", err)
 	}
 }
+
+func TestLibraryLiftWithNoUnitsPointsAtWire(t *testing.T) {
+	repo := t.TempDir()
+	writeLibrarySource(t, repo, "src/text.ts", "export function twice(x: number) { return x * 2 }\n")
+	out, err := ScaffoldLibrary(LibraryFrontDoorOptions{Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Lift(out.Dir)
+	if err == nil {
+		t.Fatal("lifting a library with no wired units succeeded")
+	}
+	for _, want := range []string{
+		"still only in the original",
+		"no unit is wired yet: run `golang-anything app wire ",
+		"<unit crate>` first",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("lift error = %v, want %q", err, want)
+		}
+	}
+}
