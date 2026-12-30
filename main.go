@@ -221,6 +221,22 @@ var commandUsage = map[string]string{
                               [--as-json TYPE]... [--allocator mimalloc|rusty_alloc]
                               [--end-state replace|bindings|scaffold]
 `,
+	"build": `Usage:
+  golang-anything build [crate] [--profile host|android]
+      [--abi ABI]... [--api API] [--ndk DIR] [--jni-libs DIR]
+  golang-anything build --fast [crate] [--node-include DIR]
+`,
+	"profile": `Usage:
+  golang-anything profile <repo> [--command CMD] [--node-arg ARG] [--json]
+      [--lang LANG] [--hotpath] [--pprof FILE] [--strip-prefix DIR]
+      [--top N] [--timeout D] [-- <COMMAND>...]
+`,
+	"enable": `Usage:
+  golang-anything enable [crate] [--only NAME]... [--async] [--json]
+`,
+	"disable": `Usage:
+  golang-anything disable [crate] [--json]
+`,
 	"record": `Usage:
   golang-anything record [crate] [--unit ID] [--only NAMES]
       [--count N] [--inputs FILE] [--module FILE] [--resolve-from DIR] [--node-arg ARG]...
@@ -274,6 +290,10 @@ var commandUsage = map[string]string{
 	"shadow": `Usage:
   golang-anything shadow [crate] [--out FILE|-o FILE] [--sample SHARE]
       [--until YYYY-MM-DD] [--side-effects NAME]...
+`,
+	"app replay": `Usage:
+  golang-anything app replay [repo] [--build CMD] [--command CMD] [--args LIST]
+      [--timeout SECS] [--port PORT] [--case CASE] [--redact] [--json]
 `,
 	"app record": `Usage:
   golang-anything app record [repo] -- COMMAND...
@@ -5059,7 +5079,8 @@ func unitRoot(crateDir, unit string) (string, error) {
 // runEnable inserts the block that rebinds the unit's exports to the Go port.
 func runEnable(args []string) error {
 	fs := newFlagSet("enable")
-	only := fs.String("only", "", "comma-separated export names to switch")
+	var only commaValue
+	fs.Var(&only, "only", "switch only these exports; repeatable or comma-separated")
 	async := fs.Bool("async", false, "await the stdio bridge instead of calling in-process")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	if err := parseInterspersedFlags(fs, args); err != nil {
@@ -5083,10 +5104,7 @@ func runEnable(args []string) error {
 	if err != nil {
 		return err
 	}
-	var names []string
-	if *only != "" {
-		names = strings.Split(*only, ",")
-	}
+	names := []string(only)
 	mode := switched.Sync
 	if *async {
 		mode = switched.Async
