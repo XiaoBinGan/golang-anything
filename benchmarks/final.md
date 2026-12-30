@@ -1,8 +1,8 @@
 # golang-anything vs rust-anything 6.3.0 — CLI baseline
 
-Measured: 2026-12-30T08:21:12+00:00 → 2026-12-30T08:23:39+00:00 UTC.
-Host: macOS-27.2.1-arm64-arm-64bit-Mach-O; 12 logical CPUs; load at start 5.00, 7.28, 7.83.
-Toolchains: golang-anything v0.2.2-0.20261230081130-c58cb75809a0+dirty (go1.26.2); rust-anything 6.3.0; rustc 1.100.0 (0ef1bc386 2026-11-09); Node v22.22.3.
+Measured: 2026-12-30T10:24:56+00:00 → 2026-12-30T10:27:03+00:00 UTC.
+Host: macOS-27.2.1-arm64-arm-64bit-Mach-O; 12 logical CPUs; load at start 8.79, 7.13, 6.11.
+Toolchains: golang-anything v0.2.2-0.20261230102147-905a142299b6+dirty (go1.26.2); rust-anything 6.3.0; rustc 1.100.0 (0ef1bc386 2026-11-09); Node v22.22.3.
 
 ## Method
 
@@ -18,12 +18,12 @@ Both commands run on this host against one shared TypeScript fixture copied into
 
 | command | Go wall median (ms) | Go wall min–max | Rust wall median (ms) | Rust wall min–max | Go/Rust wall | Go peak RSS (MiB) | Rust peak RSS (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| analyze | 21.72 | 21.03–22.50 | 21.48 | 12.08–23.36 | 1.01 | 16.5 | 13.3 |
-| record | 236.19 | 229.68–286.15 | 451.45 | 434.16–508.67 | 0.52 | 82.1 | 81.3 |
-| gate | 390.27 | 337.01–499.66 | 1907.50 | 1765.16–2258.28 | 0.20 | 79.5 | 81.4 |
-| diff | 39.50 | 21.34–70.23 | 285.88 | 230.50–289.93 | 0.14 | 18.8 | 54.0 |
-| bench | 983.31 | 935.89–1034.31 | 3091.07 | 3016.79–3248.34 | 0.32 | 85.9 | 92.5 |
-| fuzz | 183.21 | 179.19–235.05 | 237.97 | 232.29–291.75 | 0.77 | 79.0 | 81.2 |
+| analyze | 21.48 | 10.96–23.91 | 21.62 | 12.70–22.68 | 0.99 | 16.4 | 13.2 |
+| record | 176.92 | 126.06–183.82 | 289.62 | 283.94–392.62 | 0.61 | 81.5 | 81.1 |
+| gate | 284.66 | 231.60–394.75 | 1302.84 | 1231.60–2910.99 | 0.22 | 79.3 | 81.2 |
+| diff | 19.45 | 18.75–37.62 | 234.13 | 182.46–238.74 | 0.08 | 18.8 | 53.9 |
+| bench | 933.01 | 916.59–982.16 | 2981.24 | 2924.65–3144.29 | 0.31 | 86.0 | 91.9 |
+| fuzz | 131.43 | 119.69–178.49 | 234.70 | 232.38–287.09 | 0.56 | 79.1 | 81.1 |
 
 Go/Rust wall ratio is `median(golang-anything) / median(rust-anything)`. A value above 1 means golang-anything took longer on this run; no significance test is implied.
 

@@ -113,9 +113,9 @@ and proves the result matches case by case — not "it compiles". Free and open 
 <p>
 Measured on the same 16-line TypeScript fixture, each tool using its own crate and recording format; lower is better:
 </p>
-<table><thead><tr><th>Command</th><th>golang-anything median</th><th>rust-anything median</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.72 ms</td><td>21.48 ms</td><td>1.01</td></tr><tr><td><code>record</code></td><td>236.19 ms</td><td>451.45 ms</td><td>0.52</td></tr><tr><td><code>gate</code></td><td>390.27 ms</td><td>1907.50 ms</td><td>0.20</td></tr><tr><td><code>diff</code></td><td>39.50 ms</td><td>285.88 ms</td><td>0.14</td></tr><tr><td><code>bench</code></td><td>983.31 ms</td><td>3091.07 ms</td><td>0.32</td></tr><tr><td><code>fuzz</code></td><td>183.21 ms</td><td>237.97 ms</td><td>0.77</td></tr></tbody></table>
+<table><thead><tr><th>Command</th><th>golang-anything median</th><th>rust-anything median</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.48 ms</td><td>21.62 ms</td><td>0.99</td></tr><tr><td><code>record</code></td><td>176.92 ms</td><td>289.62 ms</td><td>0.61</td></tr><tr><td><code>gate</code></td><td>284.66 ms</td><td>1302.84 ms</td><td>0.22</td></tr><tr><td><code>diff</code></td><td>19.45 ms</td><td>234.13 ms</td><td>0.08</td></tr><tr><td><code>bench</code></td><td>933.01 ms</td><td>2981.24 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>131.43 ms</td><td>234.70 ms</td><td>0.56</td></tr></tbody></table>
 <p>
-Five commands are clearly faster; <code>analyze</code> is at parity on this tiny fixture (1.01). On a larger repository it is much faster: 63.8 ms vs 841.2 ms (13.2x). The full method, raw samples, RSS and boundaries are in the <a href="compare.html">comparison report</a>.
+Five commands are clearly faster; <code>analyze</code> is at parity on this tiny fixture (0.99). On a larger repository it is much faster: 60.9 ms vs 1145.2 ms (18.8x). The full method, raw samples, RSS and boundaries are in the <a href="compare.html">comparison report</a>.
 </p>
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>

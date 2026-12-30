@@ -56,14 +56,14 @@ Measured on the same 16-line TypeScript fixture, each tool using its own crate a
 
 | Command | golang-anything median | rust-anything median | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `analyze` | 21.72 ms | 21.48 ms | 1.01 |
-| `record` | 236.19 ms | 451.45 ms | 0.52 |
-| `gate` | 390.27 ms | 1907.50 ms | 0.20 |
-| `diff` | 39.50 ms | 285.88 ms | 0.14 |
-| `bench` | 983.31 ms | 3091.07 ms | 0.32 |
-| `fuzz` | 183.21 ms | 237.97 ms | 0.77 |
+| `analyze` | 21.48 ms | 21.62 ms | 0.99 |
+| `record` | 176.92 ms | 289.62 ms | 0.61 |
+| `gate` | 284.66 ms | 1302.84 ms | 0.22 |
+| `diff` | 19.45 ms | 234.13 ms | 0.08 |
+| `bench` | 933.01 ms | 2981.24 ms | 0.31 |
+| `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
 
-Five commands are clearly faster; `analyze` is at parity on this tiny fixture (1.01). On a larger repository it is much faster: 63.8 ms vs 841.2 ms (13.2x). The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
+Five commands are clearly faster; `analyze` is at parity on this tiny fixture (0.99). On a larger repository it is much faster: 60.9 ms vs 1145.2 ms (18.8x). The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
 
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>
