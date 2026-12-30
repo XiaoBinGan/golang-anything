@@ -360,6 +360,15 @@ func appRecordTool(args map[string]any) (string, error) {
 	if seconds, ok := argInt(args, "timeout"); ok {
 		opts.Timeout = time.Duration(seconds) * time.Second
 	}
+	if _, present := args["float_tolerance"]; present {
+		tolerance, err := floatTolerance(args)
+		if err != nil {
+			return "", err
+		}
+		opts.FloatTolerance = &tolerance
+	}
+	opts.FloatFiles = argStrings(args, "float_file")
+	opts.Sandbox = argBool(args, "sandbox", false)
 	dbReset, hasReset := args["db_reset"].(string)
 	dbDump, hasDump := args["db_dump"].(string)
 	effectKinds, effectEnv, effectResponses := argStrings(args, "effects"), argStrings(args, "effect_env"), argStrings(args, "effect_response")

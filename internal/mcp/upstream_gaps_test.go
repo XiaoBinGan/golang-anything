@@ -72,6 +72,17 @@ func TestFuzzOptionsUseUpstreamNames(t *testing.T) {
 	if options.TimeBudget != 1500*time.Millisecond || options.Journal != "/tmp/j.jsonl" {
 		t.Errorf("fuzz time/journal = %+v", options)
 	}
+	if !options.KeepAll {
+		t.Errorf("fuzz keep=all did not ask for every fresh case: %+v", options)
+	}
+	extra := fuzzOptions(map[string]any{
+		"crate": "/c", "resolve_from": "/x/node_modules", "node_args": []any{"--import=tsx"},
+		"explore_states": float64(20), "explore_depth": float64(4),
+	})
+	if extra.ResolveFrom != "/x/node_modules" || strings.Join(extra.NodeArgs, " ") != "--import=tsx" ||
+		extra.ExploreStates != 20 || extra.ExploreDepth != 4 {
+		t.Errorf("fuzz upstream options = %+v", extra)
+	}
 	if strings.Join(options.Generator, " ") != "mygen --flag" {
 		t.Errorf("fuzz generator = %v", options.Generator)
 	}
@@ -341,4 +352,192 @@ func mustQuoted(t *testing.T, value string) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func TestUpstreamRequiredFields(t *testing.T) {
+	// v6.3.0 required arrays for every tool shared with upstream. The path tools keep
+	// their repo/root aliases (and rules/log default to the working folder), so they
+	// deliberately require neither spelling; every other tool must match upstream.
+	upstream := map[string][]string{
+		"analyze":               {"root"},
+		"bridge":                {"root", "unit"},
+		"refresh":               {"crate"},
+		"record":                {"crate"},
+		"explore":               {"crate"},
+		"build":                 {"crate"},
+		"diff":                  {"crate"},
+		"profile":               {"root"},
+		"go":                    {"root", "command"},
+		"enable":                {"crate"},
+		"disable":               {"crate"},
+		"report":                {"crate"},
+		"bench":                 {"crate"},
+		"fuzz":                  {"crate"},
+		"shadow":                {"crate"},
+		"map":                   {"repo"},
+		"log":                   {"repo"},
+		"coverage":              {"crate"},
+		"confidence":            {"crate"},
+		"next":                  {"crate"},
+		"mutate":                {"crate"},
+		"cases":                 {"crate"},
+		"rules":                 {"root"},
+		"package":               {"crate"},
+		"gate":                  {"crate"},
+		"selftest":              {},
+		"app_record":            {"repo"},
+		"app_replay":            {"repo"},
+		"app_front_door":        {"repo"},
+		"app_wire":              {"repo", "unit"},
+		"result":                {"id"},
+		"obligations":           {"repo"},
+		"obligations_check":     {"repo"},
+		"obligations_fallbacks": {"repo", "journals"},
+		"app_lift":              {"repo"},
+		"app_drift":             {"repo"},
+		"new":                   {"dir"},
+		"spec_check":            {"dir"},
+	}
+	relaxedPaths := map[string]bool{
+		"analyze": true, "profile": true, "map": true, "log": true, "rules": true, "obligations": true,
+	}
+	for name, want := range upstream {
+		spec, ok := toolNamed(name)
+		if !ok {
+			t.Errorf("missing upstream tool %q", name)
+			continue
+		}
+		got := schemaRequired(spec.InputSchema)
+		if relaxedPaths[name] {
+			if len(got) != 0 {
+				t.Errorf("%s requires %v; alias-tolerant path tools must require neither spelling", name, got)
+			}
+			continue
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s required = %v, upstream = %v", name, got, want)
+		}
+	}
+}
+
+func TestRecordOptionsForwardUpstreamFields(t *testing.T) {
+	options := recordOptions(map[string]any{
+		"crate": "/c", "module": "/x/index.mjs", "resolve_from": "/x/node_modules",
+		"node_args": []any{"--import=tsx"}, "count": float64(12),
+	}, "/c", analyze.Unit{})
+	if options.Module != "/x/index.mjs" || options.ResolveFrom != "/x/node_modules" {
+		t.Errorf("record module/resolve_from = %+v", options)
+	}
+	if strings.Join(options.NodeArgs, " ") != "--import=tsx" || options.Count != 12 {
+		t.Errorf("record node_args/count = %+v", options)
+	}
+}
+
+func TestRecordUnitFallsBackToTheManifest(t *testing.T) {
+	crate := t.TempDir()
+	if err := os.WriteFile(filepath.Join(crate, "golang-anything.json"), []byte(`{"unit":"src/math.ts"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := manifestUnitOf(crate)
+	if err != nil || unit != "src/math.ts" {
+		t.Errorf("manifestUnitOf = %q, %v", unit, err)
+	}
+	if _, err := manifestUnitOf(t.TempDir()); err == nil {
+		t.Error("a crate without a manifest named a unit")
+	}
+}
+
+func TestAnalyzeScopeOptionsReachThePlan(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "testdata", "waves"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Skip("fixture moved")
+	}
+	raw, err := json.Marshal(map[string]any{"repo": root, "lang": "not-a-language"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callTool("analyze", raw, nil); err == nil || !strings.Contains(err.Error(), "invalid arguments:") {
+		t.Errorf("unknown language accepted: %v", err)
+	}
+	all, err := callTool("analyze", json.RawMessage(`{"repo":`+mustQuoted(t, root)+`}`), nil)
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	scoped, err := callTool("analyze", json.RawMessage(`{"repo":`+mustQuoted(t, root)+`,"package":["definitely-not-a-package"]}`), nil)
+	if err != nil {
+		t.Fatalf("scoped analyze: %v", err)
+	}
+	var full, filtered map[string]any
+	if err := json.Unmarshal([]byte(all), &full); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(scoped), &filtered); err != nil {
+		t.Fatal(err)
+	}
+	fullUnits, _ := full["units"].([]any)
+	filteredUnits, _ := filtered["units"].([]any)
+	if len(fullUnits) == 0 || len(filteredUnits) != 0 {
+		t.Errorf("package scope had no effect: all=%d scoped=%d", len(fullUnits), len(filteredUnits))
+	}
+}
+
+func TestRefusedArgumentCombinationsAreInvalidArguments(t *testing.T) {
+	cases := []struct {
+		name string
+		args string
+	}{
+		{"refresh", `{"crate":".","batch":[],"no_batch":["f"]}`},
+		{"enable", `{"crate":".","partial":true,"force":true}`},
+		{"enable", `{"crate":".","partial":true,"only":["f"]}`},
+		{"record", `{"crate":".","device":"serial"}`},
+		{"record", `{"crate":".","sandbox":true,"test_command":["true"]}`},
+		{"record", `{"crate":".","count":0}`},
+		{"diff", `{"crate":".","show":5}`},
+		{"diff", `{"crate":".","write_known_failures":true,"prune_known_failures":true}`},
+		{"diff", `{"crate":".","profile":"android","fn":["f"]}`},
+		{"build", `{"crate":".","abi":["arm64-v8a"]}`},
+		{"profile", `{"root":".","pprof":"profile.pb","command":["true"]}`},
+		{"profile", `{"root":".","strip_prefix":"/app"}`},
+		{"profile", `{"root":".","pprof":"-"}`},
+		{"bench", `{"crate":".","batch_sizes":"1,2"}`},
+		{"bench", `{"crate":".","batch_sweep":"f","explain":true}`},
+		{"go", `{"root":".","command":["true"],"rounds":1}`},
+		{"go", `{"root":".","command":["true"],"agent":"agent","rounds":0}`},
+		{"fuzz", `{"crate":".","cases":0}`},
+		{"report", `{"crate":".","min_ms":0}`},
+	}
+	for _, tt := range cases {
+		if _, err := callTool(tt.name, json.RawMessage(tt.args), nil); err == nil {
+			t.Errorf("%s %s accepted", tt.name, tt.args)
+			continue
+		} else {
+			result := failedToolResult(err.Error(), map[string]any{})
+			structured := result["structuredContent"].(map[string]any)
+			if structured["code"] != "invalid_arguments" || structured["retryable"] != false {
+				t.Errorf("%s %s classified as %+v", tt.name, tt.args, structured)
+			}
+		}
+	}
+}
+
+func TestProfilePprofNeedsNoCommand(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "profile.pb")
+	if err := os.WriteFile(profile, []byte("not a pprof profile"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The pprof option reaches profile.Import: an unreadable profile is refused there,
+	// not by the old "profile needs repo and command" check.
+	raw, err := json.Marshal(map[string]any{"root": root, "pprof": profile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callTool("profile", raw, nil); err == nil {
+		t.Error("bad pprof profile accepted")
+	} else if strings.Contains(err.Error(), "needs `repo` or `root` and `command`") {
+		t.Errorf("pprof still required a command: %v", err)
+	}
 }

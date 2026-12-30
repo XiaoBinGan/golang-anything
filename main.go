@@ -6628,7 +6628,12 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			return captured(func() error { return runConfidence([]string{"--json", str(a, "crate")}) })
 		},
 		"next": func(a map[string]any) (string, error) {
-			return captured(func() error { return runNext([]string{"--json", str(a, "crate")}) })
+			args := []string{"--json"}
+			for _, interval := range stringList(a, "intervals") {
+				args = append(args, "--interval", interval)
+			}
+			args = append(args, str(a, "crate"))
+			return captured(func() error { return runNext(args) })
 		},
 		"rules": func(a map[string]any) (string, error) {
 			args := []string{}
@@ -6673,6 +6678,12 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			if original := str(a, "original"); original != "" {
 				args = append(args, "--original", original)
 			}
+			if fallback := str(a, "fallback"); fallback != "" {
+				args = append(args, "--fallback", fallback)
+			}
+			for _, bin := range stringList(a, "bin") {
+				args = append(args, "--bin", bin)
+			}
 			if value, _ := a["dry_run"].(bool); value {
 				args = append(args, "--dry-run")
 			}
@@ -6700,6 +6711,12 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			if _, present := a["states"]; present {
 				args = append(args, "--states", fmt.Sprint(number(a, "states", 100)))
 			}
+			if class := str(a, "class"); class != "" {
+				args = append(args, "--class", class)
+			}
+			if _, present := a["depth"]; present {
+				args = append(args, "--depth", fmt.Sprint(number(a, "depth", 8)))
+			}
 			if dot := str(a, "dot"); dot != "" {
 				args = append(args, "--dot", dot)
 			}
@@ -6716,6 +6733,23 @@ func mcpCommands() map[string]func(map[string]any) (string, error) {
 			args := []string{"--json"}
 			if _, present := a["min_ms"]; present {
 				args = append(args, "--min-ms", fmt.Sprint(number(a, "min_ms", 200)))
+			}
+			if resolveFrom := str(a, "resolve_from"); resolveFrom != "" {
+				args = append(args, "--resolve-from", resolveFrom)
+			}
+			for _, arg := range stringList(a, "node_args") {
+				args = append(args, "--node-arg", arg)
+			}
+			for _, name := range []string{"explain", "counts", "instructions", "baseline"} {
+				if value, _ := a[name].(bool); value {
+					args = append(args, "--"+strings.ReplaceAll(name, "_", "-"))
+				}
+			}
+			if sweep := str(a, "batch_sweep"); sweep != "" {
+				args = append(args, "--batch-sweep", sweep)
+			}
+			if sizes := str(a, "batch_sizes"); sizes != "" {
+				args = append(args, "--batch-sizes", sizes)
 			}
 			args = append(args, str(a, "crate"))
 			return captured(func() error { return runBench(args) })

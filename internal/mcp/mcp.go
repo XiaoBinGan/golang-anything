@@ -262,9 +262,9 @@ func tools() []tool {
 				"Types come from the parse, so a string parameter only gets strings.",
 			InputSchema: obj(map[string]any{
 				"crate": str("crate folder made by scaffold"),
-				"unit":  str("unit id from analyze"),
+				"unit":  str("unit id from analyze; defaults to the crate's manifest unit"),
 				"count": integer("cases per function (default 200)"),
-			}, "crate", "unit"),
+			}, "crate"),
 		},
 		{
 			Name: "fuzz",
@@ -1160,6 +1160,106 @@ func isInvalidArguments(text string) bool {
 	return false
 }
 
+// manifestUnitOf reads the unit a crate was bridged from, the way the record CLI does
+// when no unit is given.
+func manifestUnitOf(crateDir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(crateDir, "golang-anything.json"))
+	if err != nil {
+		return "", err
+	}
+	var manifest struct {
+		Unit string `json:"unit"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return "", err
+	}
+	if manifest.Unit == "" {
+		return "", fmt.Errorf("golang-anything.json names no unit")
+	}
+	return manifest.Unit, nil
+}
+
+// validateToolCombinations refuses the argument combinations upstream refuses, so a caller
+// gets invalid_arguments before any work starts instead of a silently ignored option.
+func validateToolCombinations(name string, args map[string]any) error {
+	present := func(key string) bool {
+		_, ok := args[key]
+		return ok
+	}
+	switch name {
+	case "refresh":
+		if present("batch") && len(argStrings(args, "no_batch")) > 0 {
+			return fmt.Errorf("invalid arguments: `batch` and `no_batch` cannot be given together")
+		}
+	case "enable":
+		if argBool(args, "partial", false) && (argBool(args, "force", false) || len(argStrings(args, "only")) > 0) {
+			return fmt.Errorf("invalid arguments: `partial` cannot be combined with `only` or `force`")
+		}
+	case "record":
+		if argString(args, "device") != "" && argString(args, "profile") != "android" {
+			return fmt.Errorf("invalid arguments: `device` needs profile `android`")
+		}
+		if argBool(args, "sandbox", false) && len(argStrings(args, "test_command")) > 0 {
+			return fmt.Errorf("invalid arguments: `sandbox` does not combine with `test_command`")
+		}
+		if count, ok := argInt(args, "count"); ok && count == 0 && argString(args, "inputs") == "" && len(argStrings(args, "test_command")) == 0 {
+			return fmt.Errorf("invalid arguments: `count` must be at least 1 unless `inputs` or `test_command` gives the cases, not 0")
+		}
+	case "diff":
+		if argBool(args, "write_known_failures", false) && argBool(args, "prune_known_failures", false) {
+			return fmt.Errorf("invalid arguments: `write_known_failures` and `prune_known_failures`: pick one")
+		}
+		if present("show") && argString(args, "group") == "" {
+			return fmt.Errorf("invalid arguments: `show` needs `group`")
+		}
+		if (argString(args, "device") != "" || argString(args, "jni_libs") != "") && argString(args, "profile") != "android" {
+			return fmt.Errorf("invalid arguments: `device` and `jni_libs` need profile `android`")
+		}
+		if argString(args, "profile") == "android" && (len(argStrings(args, "fn")) > 0 || argString(args, "group") != "") {
+			return fmt.Errorf("invalid arguments: `fn` and `group` need profile `host`")
+		}
+	case "build":
+		if argString(args, "profile") != "android" && (present("abi") || present("api") || argString(args, "ndk") != "" || argString(args, "jni_libs") != "") {
+			return fmt.Errorf("invalid arguments: `abi`, `api`, `ndk` and `jni_libs` need profile `android`")
+		}
+	case "profile":
+		pprof := argString(args, "pprof")
+		command := argStrings(args, "command")
+		if pprof != "" && len(command) > 0 {
+			return fmt.Errorf("invalid arguments: `pprof` cannot be combined with `command`. Give one or the other.")
+		}
+		if pprof == "" && argString(args, "strip_prefix") != "" {
+			return fmt.Errorf("invalid arguments: `strip_prefix` needs `pprof`")
+		}
+		if pprof == "-" {
+			return fmt.Errorf("invalid arguments: `pprof` must be a file path. MCP uses stdin for JSON-RPC. Use the CLI to import from stdin.")
+		}
+	case "fuzz":
+		if cases, ok := argInt(args, "cases"); ok && cases == 0 {
+			return fmt.Errorf("invalid arguments: `cases` must be at least 1, not 0")
+		}
+	case "bench":
+		if argString(args, "batch_sweep") != "" && (argBool(args, "explain", false) || argBool(args, "counts", false) || argBool(args, "instructions", false) || argBool(args, "baseline", false)) {
+			return fmt.Errorf("invalid arguments: batch_sweep cannot be combined with explain, counts, instructions or baseline")
+		}
+		if argString(args, "batch_sizes") != "" && argString(args, "batch_sweep") == "" {
+			return fmt.Errorf("invalid arguments: `batch_sizes` requires `batch_sweep`")
+		}
+	case "go":
+		if rounds, ok := argInt(args, "rounds"); ok && rounds < 1 {
+			return fmt.Errorf("invalid arguments: `rounds` must be at least 1, not %d", rounds)
+		}
+		if present("rounds") && argString(args, "agent") == "" {
+			return fmt.Errorf("invalid arguments: `rounds` needs `agent`")
+		}
+	case "report":
+		if minMS, ok := argInt(args, "min_ms"); ok && minMS < 1 {
+			return fmt.Errorf("invalid arguments: `min_ms` must be at least 1, not %d", minMS)
+		}
+	}
+	return nil
+}
+
 // toolNamed finds a tool in the catalog. Unknown names are rejected before arguments are parsed,
 // matching upstream: the name is the first thing wrong with the call.
 func toolNamed(name string) (tool, bool) {
@@ -1516,6 +1616,9 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 			delete(args, key)
 		}
 	}
+	if err := validateToolCombinations(name, args); err != nil {
+		return "", err
+	}
 	get := func(key string) string {
 		if v, ok := args[key].(string); ok {
 			return v
@@ -1556,6 +1659,9 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		rep, err := analyze.Run(repo)
 		if err != nil {
 			return "", err
+		}
+		if err := analyze.FilterScope(rep, get("lang"), argStrings(args, "package"), argStrings(args, "include"), argStrings(args, "exclude")); err != nil {
+			return "", fmt.Errorf("invalid arguments: %w", err)
 		}
 		if getBool("whole_app") {
 			rep.WholeApp = analyze.PlanWholeApp(repo, rep)
@@ -1622,11 +1728,17 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 				shown = int(number)
 			}
 		}
+		if argBool(args, "all", false) {
+			shown = 1 << 20
+		}
 		tolerance, err := floatTolerance(args)
 		if err != nil {
 			return "", err
 		}
-		out, err := diff.Run(diff.Options{CrateDir: crate, Shown: shown, Tolerance: tolerance})
+		out, err := diff.Run(diff.Options{
+			CrateDir: crate, Shown: shown, Tolerance: tolerance,
+			Messages: getBool("messages"), Functions: argStrings(args, "fn"),
+		})
 		if err != nil {
 			return "", err
 		}
@@ -1656,8 +1768,15 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 		})
 	case "record":
 		crate, unit := get("crate"), get("unit")
-		if crate == "" || unit == "" {
-			return "", fmt.Errorf("record needs `crate` and `unit`")
+		if crate == "" {
+			return "", fmt.Errorf("record needs `crate`")
+		}
+		if unit == "" {
+			manifestUnit, err := manifestUnitOf(crate)
+			if err != nil {
+				return "", fmt.Errorf("record needs `unit` or a crate with golang-anything.json: %w", err)
+			}
+			unit = manifestUnit
 		}
 		u, err := unitOf(crate, unit)
 		if err != nil {
@@ -1715,8 +1834,17 @@ func callTool(name string, raw json.RawMessage, log io.Writer) (string, error) {
 				command = append(command, text)
 			}
 		}
+		if pprof := get("pprof"); pprof != "" {
+			rep, err := profile.Import(profile.ImportOptions{
+				Repo: repo, Path: pprof, Language: get("lang"), StripPrefix: get("strip_prefix"), Top: getNum("top", 12),
+			})
+			if err != nil {
+				return "", err
+			}
+			return jsonText(rep)
+		}
 		if len(command) == 0 {
-			return "", fmt.Errorf("profile needs `repo` or `root` and `command`")
+			return "", fmt.Errorf("invalid arguments: `command` must be a nonempty array when `pprof` is absent")
 		}
 		rep, err := profile.Run(profile.Options{
 			Repo: repo, Command: command, Top: getNum("top", 12),
@@ -1797,7 +1925,7 @@ func unitOf(crateDir, id string) (analyze.Unit, error) {
 // input set is fixed, while inputs, test_command, timeout and pin_clock are passed
 // through to the recorder options upstream exposes.
 func recordCases(crateDir string, u analyze.Unit, count int, opts record.Options) (map[string]any, error) {
-	opts.CrateDir, opts.Unit = crateDir, u
+	opts.CrateDir, opts.Unit, opts.Count = crateDir, u, count
 	sum, err := record.Run(opts)
 	if err != nil {
 		return nil, err
@@ -1820,6 +1948,11 @@ func recordOptions(args map[string]any, crate string, u analyze.Unit) record.Opt
 		CrateDir: crate, Unit: u, Inputs: argString(args, "inputs"),
 		TestCommand: argStrings(args, "test_command"), PinClock: argBool(args, "pin_clock", false),
 		Sandbox: argBool(args, "sandbox", false),
+		Module:  argString(args, "module"), ResolveFrom: argString(args, "resolve_from"),
+		NodeArgs: argStrings(args, "node_args"),
+	}
+	if count, ok := argInt(args, "count"); ok {
+		opts.Count = count
 	}
 	if seconds, present := argInt(args, "timeout"); present && seconds > 0 {
 		opts.Timeout = time.Duration(seconds) * time.Second
@@ -1838,17 +1971,25 @@ func fuzzOptions(args map[string]any) fuzz.Options {
 	if value, ok := argInt(args, "cases"); ok {
 		count = value
 	}
-	keep := false
+	keep, keepAll := false, false
 	switch value := args["keep"].(type) {
 	case bool:
 		keep = value
 	case string:
 		keep = value == "mismatches" || value == "all"
+		keepAll = value == "all"
 	}
 	seed, _ := argInt(args, "seed")
 	options := fuzz.Options{
 		CrateDir: argString(args, "crate"), Count: count, Seed: int64(seed), Keep: keep,
+		KeepAll: keepAll, ResolveFrom: argString(args, "resolve_from"), NodeArgs: argStrings(args, "node_args"),
 		Journal: argString(args, "journal"), Sandbox: argBool(args, "sandbox", false),
+	}
+	if states, ok := argInt(args, "explore_states"); ok {
+		options.ExploreStates = states
+	}
+	if depth, ok := argInt(args, "explore_depth"); ok {
+		options.ExploreDepth = depth
 	}
 	if seconds, ok := args["time"].(float64); ok && seconds > 0 {
 		options.TimeBudget = time.Duration(seconds * float64(time.Second))

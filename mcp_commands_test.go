@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -81,5 +82,33 @@ func TestMCPCommandsDelegateDiagnosticsAndWriterTools(t *testing.T) {
 	}
 	if len(summary) == 0 {
 		t.Fatalf("cases answered no function summary: %s", out)
+	}
+}
+
+func TestMCPCommandsForwardUpstreamOptions(t *testing.T) {
+	commands := mcpCommands()
+	if _, err := commands["bench"](map[string]any{
+		"crate": t.TempDir(), "batch_sizes": "1,2",
+	}); err == nil || !strings.Contains(err.Error(), "--batch-sizes requires --batch-sweep") {
+		t.Errorf("bench batch_sizes was not forwarded: %v", err)
+	}
+	if _, err := commands["explore"](map[string]any{
+		"crate": t.TempDir(), "depth": float64(-1),
+	}); err == nil || !strings.Contains(err.Error(), "--depth must not be negative") {
+		t.Errorf("explore depth was not forwarded: %v", err)
+	}
+	crate := t.TempDir()
+	if err := os.WriteFile(filepath.Join(crate, "golang-anything.json"),
+		[]byte(`{"unit":"f.ts","exports":[{"name":"f","blocked":""}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "cases.jsonl"),
+		[]byte("{\"fn\":\"f\",\"args\":[1],\"ok\":2}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := commands["next"](map[string]any{
+		"crate": crate, "intervals": []any{"bogus"},
+	}); err == nil {
+		t.Error("next intervals were not forwarded: an invalid interval was accepted")
 	}
 }
