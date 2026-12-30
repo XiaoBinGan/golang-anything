@@ -7,7 +7,7 @@ The command-level view stays in [`PARITY.md`](PARITY.md); the earlier acceptance
 
 Reference checkout: `/private/tmp/ra-upstream` (`Cargo.toml` version `6.3.0`, commit `eb1940f`).
 Go base: `2ce2fe6`; this ledger records that sandbox/record-cwd pass and the closure series
-through `9e83e67`.
+through `6f71a9a`.
 
 ## Verification run
 
@@ -125,6 +125,34 @@ Commits in this series close or narrow the gaps below; every item names the test
   regression harness exists (`benchmarks/analyze_ab.py`, tests in `benchmarks/tests/`). No new 6.3.0
   head-to-head number is asserted here; `benchmarks/baseline.md` remains the measured baseline from
   `2ce2fe6`.
+- **CLI JSON output** (`d5c14f7`): `--version --json` uses the schema registry including
+  analyze's schema; arity, unknown-flag, missing-folder and empty-input failures use the upstream
+  `usage`/`not_found` envelopes, including wrapped `os.ErrNotExist`; compact error envelopes keep
+  streams separate and broken pipes are reported. Tests: `json_output_parity_test.go`,
+  `cli_parity_test.go`, `internal/state`, `internal/delivery`.
+- **Packaging metadata** (`ea822e3`): library/CLI/service artifact metadata, explicit version and
+  npm-name validation, shape-specific flags, output-folder and stamp ownership checks, dry-run file
+  list matching the write set and JSON dry-run output. Tests: `internal/pkg/parity_test.go`,
+  `package_cli_test.go`. The upstream napi tarball install/fallback, Python maturin and wasm package
+  cases remain without Go counterparts, so `package.rs` stays partial.
+- **App capture, freshness and recording edge cases** (`dadefb2`, `5499d2f`, `a4a08f6`): capture
+  relays the raw response, keeps targets and ordered headers, applies skip rules and redacts
+  volatile response headers; replay matches media types and `OPTIONS *`; fresh replay requires the
+  snapshot and rerecord drops stale cases while keeping manual ones; publish failures preserve the
+  previous recording; error-text formatting, duplicate JSON keys, duplicate inputs, secrets,
+  refused/allowed timeout drops and JSON warnings are covered. Tests:
+  `internal/app/{capture,parity_fresh,app_parity_gaps,http_replay}_test.go`,
+  `app_fresh_cli_test.go`, `app_parity_cli_test.go`.
+- **Effects** (`6f71a9a`): a second mail fails replay even when output matches, HTTPS requests are
+  recorded as proxy CONNECT, an SMTP effect fails only the mailing request, failed database dumps
+  fail record/replay, saved HTTP response rules replay after the fixture is deleted, shell words
+  and repo scripts follow upstream parsing, and void exports with no observed effects are kept.
+  Tests: `internal/app/effects_record_test.go`, `internal/effects/*_test.go`,
+  `internal/ts/effects_test.go`. The upstream rows-written-differently, MIME-framing and
+  shadow-mail-to-sink cases remain without direct tests, so `effects.rs` stays partial.
+- **Modern recording metadata** (`611bed5`): `SaveCrateRecording` publishes the fingerprint, file
+  digests, case count/hash and settings through `SaveRecordedFrom`; the commit adds no test file,
+  so this is recorded as implementation wiring, not as a test-verified closure.
 
 ## Fixed and tested in the sandbox pass (base `2ce2fe6`)
 
@@ -280,7 +308,7 @@ count.
 | --- | --- | --- |
 | `analyze.rs` | `internal/analyze/*_test.go`, root `a2_*` tests | ✔ |
 | `android_device.rs` | `internal/androiddevice/*_test.go`, `internal/record/android_host_test.go` | ✔ (host-JVM end-to-end recorder and Kotlin fixture tests added) |
-| `app.rs`, `app_capture.rs`, `app_error_text.rs`, `app_fresh.rs`, `app_stale.rs` | `internal/app/*_test.go` (including `sandbox_test.go`), `internal/frontdoor/*_test.go`, `app_*_cli_test.go` | ✔/partial (app-record sandbox covered; front-door semantics partial) |
+| `app.rs`, `app_capture.rs`, `app_error_text.rs`, `app_fresh.rs`, `app_stale.rs` | `internal/app/*_test.go` (`capture_test.go`, `parity_fresh_test.go`, `app_parity_gaps_test.go`, `sandbox_test.go`), `internal/frontdoor/*_test.go`, `app_*_cli_test.go` | ✔/partial (capture relay/skip rules, fresh-snapshot replay, error text, publish rollback, duplicate inputs, timeout drops and app-record sandbox covered; full app.rs cross-language/front-door surface not claimed) |
 | `audit.rs`, `audit2_effects.rs`, `audit2_go_c.rs`, `audit2_python.rs` | `internal/audit/*_test.go`, `audit_cli_test.go`; effect audit narrower | partial |
 | `c_pointers.rs`, `c_structs.rs` | `internal/record/*c*_test.go`, `internal/record/c_recorder*` | partial |
 | `card.rs` | `internal/report/*_test.go` | ✔ |
@@ -289,21 +317,24 @@ count.
 | `delivery.rs` | `internal/delivery/*_test.go`, `delivery_cli_test.go` | ✔ |
 | `diff_before_build.rs`, `diff_missing_folder.rs` | `internal/diff/*_test.go`, `diff_preflight_parity_test.go`, `internal/diff/prebuild_parity_test.go` | ✔ (fresh-result requirement, private recording snapshot, frozen known diffs) |
 | `doctor.rs` | `doctor_node_test.go`, `doctor_checks_test.go` | ✔ |
-| `effects.rs`, `unobserved_effects.rs` | `internal/effects/*_test.go` | partial (effects sink/config/db/http/smtp/shell scripts; not the whole lang effect surface) |
-| `end_state.rs`, `post_call_state.rs`, `state_through_calls.rs` | no direct counterpart found | — |
+| `effects.rs`, `unobserved_effects.rs` | `internal/effects/*_test.go`, `internal/app/effects_record_test.go`, `internal/ts/effects_test.go` | partial (second mail, HTTPS CONNECT, failed DB dump, SMTP request isolation, saved HTTP rules, shell scripts and void exports covered; rows-written/MIME-framing/shadow-mail scenarios and the wider lang effect surface remain) |
+| `end_state.rs` | `main.go` (`--end-state` manifest write), `internal/report/*_test.go` (reads it) | partial (implemented; no direct Go test of the bridge write/omit found) |
+| `post_call_state.rs` | no direct counterpart found | — |
+| `state_through_calls.rs` | `internal/ts/statecalls.go`, `internal/ts/statecalls*_test.go` | partial (direct JVM clock/locale/singleton call blocking covered; transitive chain blockers are not) |
 | `error_classes_jvm_php_ruby_cs.rs`, `error_messages.rs`, `error_resolution.rs` | `internal/translate/*_test.go`, `internal/errorpaths`, `internal/mismatch` | partial |
 | `explore.rs` | `internal/explore/*_test.go`, root `explore_live_cli_test.go` | partial (live TS/JS classes wired; Python live runner missing, other languages refused, recorded-graph fallback) |
-| `float_files.rs` | no direct counterpart found | — |
+| `float_files.rs` | `internal/app/app.go`, `internal/app/config.go`, `internal/app/config_test.go` | partial (flag/config accepted; the float-file comparison itself is not ported or tested) |
 | `fuzz.rs` | `internal/fuzz/*_test.go` | ✔ |
 | `gate_junit.rs` | `gate_junit_test.go`, `internal/junit/*_test.go`, `gate_outcome_cli_test.go` | ✔ (all applicable checks and upstream XML covered) |
 | `go_contract.rs`, `go_internal_packages.rs`, `go_mod_directives.rs`, `go_module_paths.rs`, `go_unsigned.rs` | `internal/analyze/go*_test.go`, `internal/record/go*_test.go`, `internal/ts/go_package_test.go`, `internal/gotypes/structs_test.go` | ✔/partial (package-wide types, cgo, internal and versioned-module paths covered; Go P1 loop residual above) |
 | `go_record_cgo.rs` | `internal/record/go_record_cgo_test.go`, `go_package_types_test.go` | ✔ |
+| `go_structs.rs` | `internal/ts/go_struct_test.go`, `internal/ts/go_package_test.go`, `internal/record/go_package_types_test.go`, `internal/record/go_recorder_test.go`, `internal/gotypes/structs_test.go`, `internal/analyze/go_test.go` | ✔/partial (sibling structs/defined types, sibling codec blocking, bounded fields and JSON tags, build-tag discovery covered; not every header-constraint edge case is separately asserted) |
 | `go_shadow.rs` | no Go shadow driver; `internal/shadow/shadow_test.go` proves the refusal | — (Go shadow remains unimplemented) |
 | `held_out.rs` | `gate_heldout_test.go`, `internal/fuzz/heldout_test.go` | ✔ (timing, ill-typed left-outs, replay and scratch preservation covered) |
 | `http.rs` | `internal/app/*http*_test.go`, `internal/frontdoor/*_test.go` | ✔ |
 | `java_exports.rs`, `java_lone_surrogate.rs`, `java_package_declaration.rs`, `java_replay.rs` | `internal/ts/java_exports_test.go`, `internal/record/java_replay_test.go`, `java_literal_test.go`, `java_inputs_test.go`, `internal/androiddevice` | ✔/partial (package-declaration comments, nested/interface/enum exports and lone-surrogate replay covered; partial stays for the wider replay surface) |
 | `js_compat.rs`, `js_error_classes.rs` | `internal/ts/*_test.go`, `internal/jsnumber`, `internal/jssort` | ✔/partial |
-| `json_output.rs` | root CLI tests | ✔ |
+| `json_output.rs` | `json_output_parity_test.go`, root CLI tests | ✔ (schema registry, usage/not_found envelopes, compact/pretty streams, broken pipe) |
 | `known_failures.rs` | `internal/knownfailures/*_test.go` | ✔ |
 | `library.rs` | `internal/app/*library*_test.go`, `internal/frontdoor/library_*_test.go`, `internal/frontdoor/drift_test.go`, root `library_flow_cli_test.go` | ✔/partial (known-failure gate, wire refusal, lift hint, drift/serve refusal covered; wider library front-door surface not claimed) |
 | `loop.rs` | bridge/refresh behavior only partially mirrored (`internal/bridge/*_test.go`); diff per-case watchdog in `diff_timeout_test.go`; record retry now in `record_retry_test.go` | partial (upstream bridge → record → diff → shadow loop scenarios are not one-for-one) |
@@ -312,9 +343,9 @@ count.
 | `native.rs` | `internal/fastbridge` (no test files), `internal/wire` | partial |
 | `obligations.rs`, `obligations_blocking.rs`, `obligations_core_closure.rs`, `obligations_core_packages.rs`, `obligations_core_stack.rs`, `obligations_evidence.rs`, `obligations_fail_closed.rs`, `obligations_fallbacks.rs`, `obligations_fallbacks_door.rs`, `obligations_python.rs`, `obligations_python_entries.rs`, `obligations_python_leaks.rs`, `obligations_reach.rs`, `obligations_source.rs`, `obligations_surface.rs`, `obligations_ts.rs`, `obligations_ts_leaks.rs`, `obligations_undocumented.rs` | `internal/obligations/*_test.go` (200+ tests); `obligations_cli_v2_test.go`; `python_manifest_test.go`; `internal/frontdoor/fallbacks_door_test.go` | ✔ (Python manifest entry points and the fallbacks door now have direct Go tests) |
 | `overloads.rs`, `switch.rs` | `internal/ts/*_test.go`, `internal/record/java_literal_test.go`, `internal/translate` | partial |
-| `package.rs` | `internal/pkg/*_test.go` | ✔ |
+| `package.rs` | `internal/pkg/*_test.go`, `internal/pkg/parity_test.go`, `package_cli_test.go` | ✔/partial (library/cli/service metadata, dry-run/JSON, stamps, reruns and shape flags covered; upstream napi tarball install/fallback, Python maturin and wasm package cases lack Go counterparts) |
 | `php_record_autoload.rs` | `internal/record/php*_test.go` | ✔/partial |
-| `plugin.rs` | no plugin-manager tests found | — |
+| `plugin.rs` | `internal/mcp/skill_catalog_test.go` (embedded skill catalog only) | — (no plugin/directory distribution copies, version or install-doc parity tests) |
 | `port_map.rs` | `internal/mapdoc/*_test.go` | ✔ |
 | `powershell.rs` | `internal/record/powershell_parity_test.go`, `internal/ts/powershell_test.go`, `powershell_bridge_cli_test.go` | ✔/partial (`.psm1`, ordered objects, typed/JSON inputs, named binding, exception type and enable ordering covered) |
 | `printers_doc.rs`, `risks_doc.rs`, `types_doc.rs`, `rust_guide.rs` | `internal/explain`, `internal/analyze/risks*`, `internal/rustguide` | partial/✔ |
@@ -337,6 +368,38 @@ count.
 | `tools.rs` | `internal/mcp/*_test.go`, `mcp_commands_test.go` | ✔ (upstream input schema properties and option forwarding covered) |
 | `untyped_js_types.rs` | `internal/ts`, `internal/fuzz` tests | partial |
 | `fixtures/`, `common` | inlined per-test fixtures; no shared fixture tree | n/a |
+
+## QA audit
+
+Audited 2026-12-31 against `/private/tmp/ra-upstream/tests` (`rust-anything` 6.3.0, commit `eb1940f`):
+105 `.rs` test files plus the `common/` and `fixtures/` directories = 107 entries. All 105 `.rs`
+files now have a map row (`go_structs.rs` was the only unmapped one); the map is file-level and
+does not claim one Go test per upstream test.
+
+Verified closures through `6f71a9a`: `d5c14f7` (JSON output), `ea822e3` (packaging metadata),
+`dadefb2`/`5499d2f`/`a4a08f6` (app capture, freshness and recording edge cases), `6f71a9a`
+(effects); earlier rows in the closure pass cover held-out/JUnit, diff prebuild, fuzz, PowerShell,
+Swift, Java, library, MCP, Go package types, retry, recording races and explore. `611bed5` adds
+recording metadata wiring but no test file, so it is not counted as a test-verified closure.
+
+Checks run in this audit:
+
+| Command | Result |
+| --- | --- |
+| targeted `go test` (`internal/pkg`, `internal/app`, `internal/recording`, `internal/effects`, `internal/state`, `internal/ts`, root JSON/app/package tests) | exit 0 |
+| `python3 scripts/build-site.py --check` | exit 0, fifteen pages up to date |
+| `./scripts/doccheck.sh` | exit 1, only: commits with no RECORD entry for `fix: align effects parity` and `fix: close app parity gaps` (parent RECORD work; `RECORD.md` left untouched) |
+
+Residual highest-priority untested upstream areas:
+
+1. `post_call_state.rs` — `args_after`/`post` and recorded stdout are not captured or compared.
+2. `package.rs` — napi tarball install/fallback, Python maturin and wasm packaging are untested.
+3. `effects.rs` — rows-written-differently, same-mail-different-MIME and shadow-mail-to-sink.
+4. `float_files.rs` — `--float-file` is stored in config; raw float-file comparison is absent.
+5. `state_through_calls.rs` — transitive JVM app-state chains are not followed.
+6. `record_timeout.rs` — node class-case timeout and Scala/Elixir/Bash/Lua per-case retry.
+7. `go_shadow.rs` / Go full loop — Go shadow driver and full record → gate → check remain P1;
+   live `explore` is still TS/JS-only, and Swift traps/arrays/optionals/JSON returns are blocked.
 
 ## Notes
 
