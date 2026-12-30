@@ -6064,6 +6064,12 @@ func runAppRecord(args []string) error {
 	}
 	fmt.Print(res.Markdown())
 	fmt.Printf("Wrote %d case(s) to %s\n", res.Cases, res.Dir)
+	if len(res.DuplicateInputs) > 0 {
+		fmt.Printf("Duplicate inputs (the same arguments, stdin, environment and files as the case in parentheses; not recorded again): %s\n", strings.Join(res.DuplicateInputs, ", "))
+	}
+	if res.SameFailure != "" {
+		fmt.Printf("Warning: every case failed with the same exit code and the same error, which ends `%s`: the original may never have run. Check the command (a missing module, a wrong path) before porting against this recording.\n", res.SameFailure)
+	}
 	return nil
 }
 

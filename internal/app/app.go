@@ -123,6 +123,17 @@ type Outcome struct {
 	// settings that were saved or belong to the other app kind.
 	ErrorText []string `json:"error_text,omitempty"`
 	Seconds   float64  `json:"seconds"`
+	// Inputs is how many --inputs cases were recorded; a line repeating an
+	// earlier case is not run again and is reported in DuplicateInputs.
+	Inputs          int      `json:"inputs,omitempty"`
+	DuplicateInputs []string `json:"duplicate_inputs,omitempty"`
+	// TimedOut names cases that did not answer within the timeout and were not
+	// recorded. They are an error unless RUST_ANYTHING_ALLOW_DROPPED accepts
+	// the smaller recording.
+	TimedOut []string `json:"timed_out,omitempty"`
+	// SameFailure is the last line of standard error when every recorded case
+	// failed with the same nonzero exit code and the same error output.
+	SameFailure string `json:"same_failure,omitempty"`
 }
 
 // Record runs the program on the cases and stores them under <repo>/golang-anything-cases/.
@@ -242,12 +253,34 @@ func Record(opts Options) (Outcome, error) {
 	for _, argv := range Default {
 		planned = append(planned, Case{Name: nameOf(argv), Argv: append([]string{}, argv...)})
 	}
+	// A repeated --inputs line is not run again. Built-in cases are not in this
+	// map: a caller may name an input that deliberately exercises the same
+	// arguments as one of them.
+	seen := map[string]string{}
+	inputsRecorded := 0
+	var duplicateInputs []string
 	if opts.Inputs != "" {
 		extra, err := readInputs(opts.Inputs)
 		if err != nil {
 			return Outcome{}, err
 		}
-		planned = append(planned, extra...)
+		for _, c := range extra {
+			label := c.Name
+			if label == "" {
+				label = nameOf(c.Argv)
+				if len(c.Argv) == 0 {
+					label = "(no arguments)"
+				}
+			}
+			key := caseKey(c)
+			if first, ok := seen[key]; ok {
+				duplicateInputs = append(duplicateInputs, label+" ("+first+")")
+				continue
+			}
+			seen[key] = label
+			inputsRecorded++
+			planned = append(planned, c)
+		}
 	}
 	existing, err := readRecordedCases(dir)
 	if err != nil {
@@ -278,6 +311,7 @@ func Record(opts Options) (Outcome, error) {
 	}
 	out := Outcome{Dir: dir}
 	var cases []Case
+	var timedOutNames []string
 	effectTexts := map[string][]byte{}
 	var probes []dumpProbe
 	for _, plan := range planned {
@@ -286,6 +320,7 @@ func Record(opts Options) (Outcome, error) {
 		var first Case
 		var firstEffects []byte
 		stable := true
+		timedOut := false
 		for run := 0; run < runs; run++ {
 			runEffects := effectConfig
 			if run == 0 {
@@ -312,6 +347,10 @@ func Record(opts Options) (Outcome, error) {
 			}
 			if runErr != nil {
 				return Outcome{}, runErr
+			}
+			if isTimeoutCase(c) {
+				timedOut = true
+				break
 			}
 			if captured != nil {
 				if failure, failed := effects.DumpFailure(captured.text); failed {
@@ -343,6 +382,10 @@ func Record(opts Options) (Outcome, error) {
 				stable = false
 			}
 		}
+		if timedOut {
+			timedOutNames = append(timedOutNames, plan.Name)
+			continue
+		}
 		first.Noisy = !stable
 		if !stable {
 			out.Notes = append(out.Notes, fmt.Sprintf("%s: output differs between two runs, so replay checks only the exit code", first.Name))
@@ -354,6 +397,14 @@ func Record(opts Options) (Outcome, error) {
 		first.Files = plan.Files
 		first.Remove = append([]string{}, plan.Remove...)
 		cases = append(cases, first)
+	}
+	if len(timedOutNames) > 0 && !allowDroppedRecording() {
+		return Outcome{}, incompleteRecordingError(timedOutNames, len(cases), len(previousRecorded) > 0)
+	}
+	out.TimedOut = timedOutNames
+	leaked := leakedEnvironmentSecrets(cases, effectTexts)
+	if len(leaked) > 0 {
+		return Outcome{}, fmt.Errorf("the recording holds the value of an environment variable whose name says it is a secret, in %s: it would be committed with the cases. Record with `env -u NAME` for each variable named, or change the inputs. Nothing was written", strings.Join(leaked, ", "))
 	}
 	if hasDumped(effectConfig) {
 		dumped, err := judgeDumped(effectConfig, probes)
@@ -463,6 +514,9 @@ func Record(opts Options) (Outcome, error) {
 	out.Stale = staleNames
 	out.Kept = keptNames
 	out.ErrorText = errorTextLines
+	out.Inputs = inputsRecorded
+	out.DuplicateInputs = duplicateInputs
+	out.SameFailure = sameFailure(cases)
 	out.Seconds = time.Since(started).Seconds()
 	return out, nil
 }
@@ -618,6 +672,7 @@ func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration
 		return Case{}, err
 	}
 	defer cleanup()
+	configureHTTPReplayProcess(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -629,7 +684,7 @@ func runWithEnvSandbox(bin string, argv []string, in Case, timeout time.Duration
 	go func() { done <- cmd.Wait() }()
 	select {
 	case <-time.After(timeout):
-		_ = cmd.Process.Kill()
+		killHTTPReplayProcess(cmd.Process)
 		<-done
 		return Case{Name: in.Name, Argv: recordedArgv(in, argv), Stdin: in.Stdin, Env: in.Env,
 			Exit: -9, Stderr: "timed out"}, nil
@@ -777,6 +832,142 @@ func errorTextGuidance(failed []string) []string {
 		lines = append(lines, subject+": the status and headers match. If the wording is part of the contract, answer with the original's body (see the report); if not, record with --error-bodies status-only.")
 	}
 	return lines
+}
+
+// isTimeoutCase recognizes the run result the recorder makes when a case did
+// not answer within its timeout. Unix exit codes cannot themselves be -9.
+func isTimeoutCase(c Case) bool {
+	return c.Exit == -9 && c.Stderr == "timed out" && c.Stdout == ""
+}
+
+// allowDroppedRecording mirrors upstream's escape hatch for a recording that
+// lost cases to timeouts. The cases that did answer are kept either way.
+func allowDroppedRecording() bool {
+	value := os.Getenv("RUST_ANYTHING_ALLOW_DROPPED")
+	return value != "" && value != "0"
+}
+
+func incompleteRecordingError(timedOut []string, cases int, hadRecording bool) error {
+	names := strings.Join(timedOut, ", ")
+	kept := ""
+	if hadRecording {
+		kept = ", and the cases recorded before were kept"
+	}
+	if cases == 0 {
+		return fmt.Errorf("recorded 0 cases (%d did not answer: %s)%s. Fix the app or the inputs and record again, or set RUST_ANYTHING_ALLOW_DROPPED=1 to accept the smaller recording",
+			len(timedOut), names, kept)
+	}
+	return fmt.Errorf("%d of %d cases did not answer (timed out or no response) and were not recorded: %s. The %d that did are written%s. Fix the app or the inputs and record again, or set RUST_ANYTHING_ALLOW_DROPPED=1 to accept the smaller recording",
+		len(timedOut), len(timedOut)+cases, names, cases, kept)
+}
+
+// sameFailure reports the last non-empty line of standard error when two or
+// more recorded cases all failed with the same nonzero exit code and the same
+// error output. That usually means the original never ran.
+func sameFailure(cases []Case) string {
+	if len(cases) < 2 {
+		return ""
+	}
+	first := cases[0]
+	if first.Exit == 0 {
+		return ""
+	}
+	for _, c := range cases[1:] {
+		if c.Exit != first.Exit || c.Stderr != first.Stderr {
+			return ""
+		}
+	}
+	lines := strings.Split(first.Stderr, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// leakedEnvironmentSecrets names secret-looking environment variables whose
+// values would be committed inside the cases (or their effects). Only names
+// are returned, never values.
+func leakedEnvironmentSecrets(cases []Case, effectTexts map[string][]byte) []string {
+	processEnv := os.Environ()
+	var found []string
+	for _, c := range cases {
+		seenEnv := map[string]bool{}
+		texts := []string{c.Stdout, c.Stderr, c.Stdin, strings.Join(c.Argv, "\n")}
+		if effects := effectTexts[c.Name]; len(effects) > 0 {
+			texts = append(texts, string(effects))
+		}
+		for _, text := range c.Files {
+			texts = append(texts, text)
+		}
+		for _, text := range c.Written {
+			texts = append(texts, text)
+		}
+		for _, value := range c.Env {
+			texts = append(texts, value)
+		}
+		entries := append(append([]string{}, processEnv...), envFromMap(c.Env)...)
+		for _, entry := range entries {
+			name, value, ok := strings.Cut(entry, "=")
+			if !ok || seenEnv[name] || !secretNameHolds(name) || len([]rune(value)) < 8 {
+				continue
+			}
+			for _, text := range texts {
+				if strings.Contains(text, value) {
+					seenEnv[name] = true
+					found = append(found, c.Name+" ($"+name+")")
+					break
+				}
+			}
+		}
+	}
+	sort.Strings(found)
+	return found
+}
+
+func envFromMap(env map[string]string) []string {
+	entries := make([]string, 0, len(env))
+	for name, value := range env {
+		entries = append(entries, name+"="+value)
+	}
+	return entries
+}
+
+func secretNameHolds(name string) bool {
+	upper := strings.ToUpper(name)
+	for _, part := range []string{"SECRET", "TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "API_KEY", "PRIVATE_KEY"} {
+		if strings.Contains(upper, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// caseKey identifies what makes two invocations the same case: its arguments,
+// stdin, environment and the files/removals it starts from. Output and the
+// case's name are not part of it.
+func caseKey(c Case) string {
+	env := make([]string, 0, len(c.Env))
+	for k, v := range c.Env {
+		env = append(env, k+"="+v)
+	}
+	sort.Strings(env)
+	remove := append([]string{}, c.Remove...)
+	sort.Strings(remove)
+	files := make([]string, 0, len(c.Files))
+	for path, text := range c.Files {
+		files = append(files, path+"\x00"+text)
+	}
+	sort.Strings(files)
+	raw, _ := json.Marshal(struct {
+		Argv   []string
+		Stdin  string
+		Env    []string
+		Remove []string
+		Files  []string
+	}{c.Argv, c.Stdin, env, remove, files})
+	return string(raw)
 }
 
 // nameOf turns an argv into a case name a person can read in a failure list.
