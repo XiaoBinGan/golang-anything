@@ -12,6 +12,47 @@ import (
 // with NaN/±Infinity/-0 as $number markers and a JSON quoter for string answers.
 const swiftHarnessHead = `import Foundation
 
+// The per-case progress/resume protocol shared with the other compiled recorders: a retry replays
+// the calls before "from" without printing, skips "omit" (inputs that ran past the per-case limit),
+// reports each started call to the progress file, and prints only from "from" on.
+var recordWanted = true
+var recordIndex = 0
+var recordFrom = 0
+var recordOmit: Set<Int> = []
+var recordProgress: FileHandle? = nil
+var recordReady = false
+
+func recordInit() {
+    if let flags = ProcessInfo.processInfo.environment["GOLANG_ANYTHING_RECORD_FLAGS"], !flags.isEmpty,
+       let data = FileManager.default.contents(atPath: flags),
+       let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+        if let from = object["from"] as? Int { recordFrom = from }
+        if let omit = object["omit"] as? [Int] { recordOmit = Set(omit) }
+    }
+    var path = ProcessInfo.processInfo.environment["GOLANG_ANYTHING_PROGRESS"] ?? ""
+    if path.isEmpty { path = ProcessInfo.processInfo.environment["RUST_ANYTHING_PROGRESS"] ?? "" }
+    if !path.isEmpty {
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil)
+        }
+        recordProgress = FileHandle(forWritingAtPath: path)
+        recordProgress?.seekToEndOfFile()
+    }
+}
+
+func recordStart(_ name: String) -> Bool {
+    if !recordReady { recordReady = true; recordInit() }
+    let index = recordIndex
+    recordIndex += 1
+    if recordOmit.contains(index) { return false }
+    if let progress = recordProgress, let data = "\(index) \(name)\n".data(using: .utf8) {
+        progress.write(data)
+        progress.synchronizeFile()
+    }
+    recordWanted = index >= recordFrom
+    return true
+}
+
 func jq(_ s: String) -> String {
     var out = "\""
     for u in s.unicodeScalars {
@@ -41,7 +82,12 @@ func jd(_ d: Double) -> String {
 }
 
 func emit(_ fn: String, _ args: String, _ ok: String) {
-    print("{\"fn\":\"" + fn + "\",\"args\":" + args + ",\"ok\":" + ok + "}")
+    if !recordWanted { return }
+    let line = "{\"fn\":\"" + fn + "\",\"args\":" + args + ",\"ok\":" + ok + "}\n"
+    if let data = line.data(using: .utf8) {
+        // Unbuffered: a call killed at the per-case limit must leave every line before it on disk.
+        FileHandle.standardOutput.write(data)
+    }
 }
 
 `
@@ -61,8 +107,10 @@ func swiftRecorder(plan map[string]planEntry, only map[string]bool, extras ...[]
 		invocation := callee + "(" + strings.Join(lits, ", ") + ")"
 		v := fmt.Sprintf("r%d", n)
 		n++
+		b.WriteString("if recordStart(" + swiftQuote(name) + ") {\n")
 		b.WriteString("let " + v + " = " + invocation + "\n")
 		b.WriteString("emit(" + swiftQuote(name) + ", " + swiftQuote(wireArgsJSON(wire, entry.Types)) + ", " + swiftOK(entry.Returns, v) + ")\n")
+		b.WriteString("}\n")
 	}
 	add := func(name string, entry planEntry, args []any) {
 		if !swiftSupported(entry.Returns) || len(args) != len(entry.Types) {

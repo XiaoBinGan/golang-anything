@@ -174,6 +174,24 @@ func swiftFn(n *sitter.Node, text func(*sitter.Node) string) (Fn, bool) {
 	if optional && fn.Blocked == "" {
 		fn.Blocked = "uses an optional type (String?/Int?): the recorder prints plain values, not Optionals"
 	}
+	// `async` is an unnamed child in this grammar, and `throws`/`throws_clause` carry the error path.
+	// The generated recorder calls each function synchronously in a plain `let`, so either spelling would
+	// make swiftc reject the whole recording; keep those functions in the original and say why.
+	async, throwing := false, false
+	for i := 0; i < int(n.ChildCount()); i++ {
+		switch n.Child(i).Type() {
+		case "async":
+			async = true
+		case "throws", "throws_clause":
+			throwing = true
+		}
+	}
+	if async {
+		fn.Async = true
+	}
+	if throwing && fn.Blocked == "" {
+		fn.Blocked = "is throwing: the recorder calls synchronously and has no Swift error path"
+	}
 	return fn, true
 }
 

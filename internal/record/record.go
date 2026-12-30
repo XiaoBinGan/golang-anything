@@ -1007,11 +1007,31 @@ func Run(opts Options) (Summary, error) {
 		profPath := filepath.Join(work, "swift.profraw")
 		run := exec.CommandContext(ctx, binary)
 		run.Env = append(os.Environ(), "LLVM_PROFILE_FILE="+profPath)
-		if err := prepareRecordCommand(run, opts, work); err != nil {
+		// A Swift call that loops is stopped at the per-case limit; the generated main.swift reports
+		// progress and resumes from the next case, the way the other compiled recorders do.
+		perCase := process.CaseTimeout(10 * time.Second)
+		newCmd := func(part string) (*exec.Cmd, error) {
+			c := cloneRecordCommand(ctx, run, part, -1)
+			if err := prepareRecordCommand(c, opts, work); err != nil {
+				return nil, err
+			}
+			return c, nil
+		}
+		omitted, runErr := runRecordToStagedRetry(ctx, staged, work, perCase, true, newCmd)
+		if runErr != nil {
+			if ctx.Err() != nil {
+				return Summary{}, fmt.Errorf("recording did not finish in %s: one generated Swift case runs too long, "+
+					"so add real inputs with --inputs instead", limit)
+			}
+			return Summary{}, fmt.Errorf("recording failed: %w", runErr)
+		}
+		writeSwiftCoverage(binary, profPath, unitPath, opts.CrateDir)
+		if err := writeTimedOut(work, omitted); err != nil {
 			return Summary{}, err
 		}
-		if err := runRecordToStaged(run, staged, 0); err != nil {
-			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped, len(omitted))
+		if err != nil {
+			return Summary{}, err
 		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
@@ -1023,8 +1043,15 @@ func Run(opts Options) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		writeSwiftCoverage(binary, profPath, unitPath, opts.CrateDir)
-		return summarise(list, unitPath, opts, work, throws)
+		sum, err := summarise(list, unitPath, opts, work, throws)
+		if err != nil {
+			return Summary{}, err
+		}
+		if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
+			return Summary{}, err
+		}
+		sum.TimedOut = len(omitted)
+		return sum, nil
 	case "kotlin":
 		// Kotlin is compiled: the recorder is a source file beside the unit, and kotlinc builds both.
 		recorder := filepath.Join(work, "Recorder.kt")

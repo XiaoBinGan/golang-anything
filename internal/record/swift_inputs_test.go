@@ -194,6 +194,7 @@ public func narrow(_ n: Int8) -> Int8 { n }
 public func tiny(_ n: UInt8) -> UInt8 { n }
 public func half(_ x: Double) -> Double { x / 2 }
 public func scale(_ x: Float) -> Float { x * 2 }
+public func mix(_ a: UInt64, _ b: UInt64) -> UInt64 { a &+ b &* 31 }
 `
 	if err := os.WriteFile(unitPath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
@@ -208,6 +209,7 @@ public func scale(_ x: Float) -> Float { x * 2 }
 		{Name: "tiny", Params: []ts.Param{param("n", "byte")}, Returns: "byte"},
 		{Name: "half", Params: []ts.Param{param("x", "float")}, Returns: "float"},
 		{Name: "scale", Params: []ts.Param{param("x", "float32")}, Returns: "float32"},
+		{Name: "mix", Params: []ts.Param{param("a", "ulong"), param("b", "ulong")}, Returns: "ulong"},
 	}}
 	inputs := filepath.Join(root, "inputs.jsonl")
 	raw := strings.Join([]string{
@@ -230,6 +232,7 @@ public func scale(_ x: Float) -> Float { x * 2 }
 		`{"fn":"half","args":[0.5]}`,
 		`{"fn":"scale","args":[0.1]}`,
 		`{"fn":"scale","args":[1e300]}`,
+		`{"fn":"mix","args":[9223372036854775808,1]}`,
 		`{"fn":"nope","args":[1]}`,
 		`{"fn":"twice","args":[]}`,
 	}, "\n") + "\n"
@@ -266,6 +269,7 @@ public func scale(_ x: Float) -> Float { x * 2 }
 		`{"fn":"half","args":[0.5],"ok":0.25}`,
 		`{"fn":"scale","args":[0.10000000149011612],"ok":0.20000000298023224}`,
 		`{"fn":"scale","args":[{"$number":"Infinity"}],"ok":{"$number":"Infinity"}}`,
+		`{"fn":"mix","args":[9223372036854775808,1],"ok":9223372036854775839}`,
 	} {
 		if !strings.Contains(cases, want) {
 			t.Errorf("recorded Swift cases lack %q\ncases:\n%s", want, cases)

@@ -2,7 +2,10 @@
 
 package ts
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSwiftExportsTopLevelAndStatic(t *testing.T) {
 	src := []byte(`public func twice(_ n: Int) -> Int { n * 2 }
@@ -81,5 +84,40 @@ func TestSwiftScanFlagsIntegerOverflowButNotStringJoin(t *testing.T) {
 		if risk.Kind == "swift-traps" {
 			t.Fatalf("string join or float arithmetic was flagged as a trap: %+v", negative.Risks)
 		}
+	}
+}
+
+func TestSwiftExportsBlockAsyncAndThrowingFunctions(t *testing.T) {
+	file, err := ParseSource([]byte(
+		"public func load(_ n: Int) async -> Int { return n }\n"+
+			"public func parse(_ s: String) throws -> Int { return Int(s)! }\n"+
+			"public func plain(_ n: Int) -> Int { return n + 1 }\n"), Swift, "text.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Fn{}
+	for _, fn := range file.Fns {
+		got[fn.Name] = fn
+	}
+	load, ok := got["load"]
+	if !ok {
+		t.Fatalf("load was not exported: %+v", file.Fns)
+	}
+	if !load.Async {
+		t.Errorf("load = %+v, want Async set (analyze blocks async exports with that flag)", load)
+	}
+	parse, ok := got["parse"]
+	if !ok {
+		t.Fatalf("parse was not exported: %+v", file.Fns)
+	}
+	if !strings.Contains(parse.Blocked, "throw") {
+		t.Errorf("parse = %+v, want a throwing block reason: its call needs try and the recorder has no catch", parse)
+	}
+	plain, ok := got["plain"]
+	if !ok {
+		t.Fatalf("plain was not exported: %+v", file.Fns)
+	}
+	if plain.Async || plain.Blocked != "" {
+		t.Errorf("plain = %+v, want an unblocked synchronous export", plain)
 	}
 }
