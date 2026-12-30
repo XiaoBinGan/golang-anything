@@ -84,6 +84,11 @@ func cacheSealValid(cache, key string) bool {
 // work/godriver shortcut, a prebuilt file with a known name is never consulted, and a source edit
 // changes the cache key so a stale binary cannot answer for the new port.
 func driverExecutionCommand(crateDir string) (*exec.Cmd, error) {
+	// Both the cache path and `go build -o` are resolved from crateDir; a relative path would be
+	// applied twice (once as the build directory and once as the -o path).
+	if abs, err := filepath.Abs(crateDir); err == nil {
+		crateDir = abs
+	}
 	cache, err := driverCacheFile(crateDir)
 	if err != nil {
 		// Hashing is a cache concern, not a reason to lose the comparison: fall back to `go run`,

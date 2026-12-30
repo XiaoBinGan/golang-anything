@@ -507,8 +507,11 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（839 条）
+## 四、让检查本身可信（840 条）
 
+- **fix: normalize the driver cache crate path**
+  - 修复：driverExecutionCommand 先转绝对路径，避免相对 crate 的 build --fast 将 -o 路径二次拼接导致找不到临时 driver。
+  - 文档：CHANGELOG 新增 +1；站点重建。
 - **perf: cut startup and share the driver cache**
   - 性能：whole-app/personal-data regex 延迟编译；diff/fuzz/build 共用单个带校验的内容寻址 driver cache，build 不再重复编译 legacy work/godriver。
   - 文档：CHANGELOG 新增 +1；站点重建。
