@@ -34,6 +34,13 @@ type Options struct {
 
 // ProfileSchema is the report schema shared with rust-anything. New fields are additive so
 // existing JSON consumers keep their shape.
+//
+// The upstream Hot fields keep their names and types (`name`, `unit`, `portable` as a bool,
+// `self_ms`, `total_ms`, ...). Go intentionally extends the report with `share`, `above`,
+// `blocked_pct`, `portable_reason` (the human-readable why behind `portable`), child-process and
+// source-map sections, hot-path nesting, and notes. Go also profiles more live languages than
+// upstream (C#, PHP, Kotlin, PowerShell, Swift, Bash, Lua, Elixir, Scala, .NET) and bounds every
+// live run and hotpath replay with --timeout.
 const ProfileSchema = "rust-anything/profile@1"
 
 // Compiled is one repository function a decorator already compiles to machine code.
@@ -57,7 +64,7 @@ type ChildProcess struct {
 
 // Hot is one function's share of the run.
 type Hot struct {
-	Function          string   `json:"function"`
+	Function          string   `json:"name"`
 	File              string   `json:"file"`
 	Line              int      `json:"line"`
 	SelfMS            float64  `json:"self_ms,omitempty"`
@@ -77,8 +84,9 @@ type Hot struct {
 	JsOnly            string   `json:"js_only,omitempty"` // why bridge keeps the export in the source language
 	ProfileSeparately bool     `json:"profile_separately,omitempty"`
 	Unit              string   `json:"unit,omitempty"`
-	Portable          string   `json:"portable,omitempty"` // why the unit cannot be ported, when it cannot
-	Advice            string   `json:"advice,omitempty"`   // the next step for this row, when the run supports one
+	Portable          bool     `json:"portable"`                  // upstream: the unit exists and is neither keep nor blocked
+	PortableReason    string   `json:"portable_reason,omitempty"` // why this row cannot be ported, when it cannot
+	Advice            string   `json:"advice,omitempty"`          // the next step for this row, when the run supports one
 
 	// Measured wait components that the advice needs but the JSON report does not expose
 	// separately. ChildPct is the combined share (child waits plus blocked calls), as upstream
@@ -186,6 +194,16 @@ func childWaitNotes(hot []Hot) []string {
 
 // goTestWorkload recognizes the live Go runner. Go has no profiler to attach from outside, so
 // the workload must be `go test`; the runner inserts -cpuprofile before the other test arguments.
+// repoProfileLanguage is the repository's analyzed language, used only when the workload command
+// names no profiler of its own (upstream's Lang::for_workload fallback).
+func repoProfileLanguage(repo string) string {
+	plan, err := analyze.Run(repo)
+	if err != nil {
+		return ""
+	}
+	return plan.Language
+}
+
 func goTestWorkload(command []string) (bool, error) {
 	if len(command) == 0 || filepath.Base(command[0]) != "go" {
 		return false, nil
@@ -239,6 +257,17 @@ func Run(opts Options) (Report, error) {
 	isSwift := isSwiftWorkload(opts.Command)
 	isNative := !isGo && !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isScala && !isDotnet && !isPhp && !isSwift &&
 		isNativeWorkload(opts.Command)
+	// Upstream picks the profiler from the repository's language when the command names none.
+	// Go profiles more languages than upstream, but Python and Go still need a specific command
+	// shape, so the same fallback returns the hint that names the subcommand and repository.
+	if !isGo && !isPy && !isRb && !isLua && !isBash && !isElixir && !isPS && !isJava && !isScala && !isDotnet && !isPhp && !isSwift && !isNative {
+		switch repoProfileLanguage(repo) {
+		case "python":
+			return Report{}, fmt.Errorf("for Python, give the interpreter and script: `golang-anything profile %s -- python3 bench.py`", repo)
+		case "go":
+			return Report{}, fmt.Errorf("for Go, profile a benchmark or test: `golang-anything profile %s -- go test -run XXX -bench . ./pkg` (Go profiles only from inside the process; the runner adds -cpuprofile)", repo)
+		}
+	}
 	if isSwift || isNative {
 		if _, err := exec.LookPath("sample"); err != nil {
 			return Report{}, fmt.Errorf("profiling a native or Swift executable needs macOS `sample`: %w", err)
@@ -660,7 +689,7 @@ func annotateUnits(repo string, rep *Report, top int) {
 		if !ok {
 			continue
 		}
-		h.Portable = profilePortableReason(unit)
+		h.Portable, h.PortableReason = profilePortability(unit)
 		if h.Calls > 0 && h.TotalMS > 0 {
 			ns := h.TotalMS * 1e6 / float64(h.Calls)
 			h.NsPerCall = &ns
@@ -703,6 +732,14 @@ func annotateUnits(repo string, rep *Report, top int) {
 	if top > 0 && len(rep.Hot) > top {
 		rep.Hot = rep.Hot[:top]
 	}
+}
+
+// profilePortability mirrors upstream's `portable` flag: a unit that exists and is neither keep
+// nor blocked may move, even when it has no bridgeable export. The explanation stays separate so
+// Go's Markdown keeps telling the reader why a row is not a port target.
+func profilePortability(u analyze.Unit) (bool, string) {
+	portable := u.Status != "keep" && u.Status != "blocked"
+	return portable, profilePortableReason(u)
 }
 
 // profilePortableReason keeps the report's existing explanation shape: empty means the unit may
@@ -978,8 +1015,8 @@ func (r Report) Markdown() string {
 	for _, h := range r.Hot {
 		port := "yes"
 		switch {
-		case h.Portable != "":
-			port = h.Portable
+		case h.PortableReason != "":
+			port = h.PortableReason
 		case h.Unit == "":
 			port = "not part of a unit"
 		}

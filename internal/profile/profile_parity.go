@@ -268,7 +268,7 @@ func profileIsIndexedItem(arg string, indexes []string) bool {
 // profileShouldBatch mirrors the small-per-call gate in upstream's port_it. It needs a portable
 // export and a caller that pays for at least half of the callee's inclusive time.
 func profileShouldBatch(h *Hot, hasCommand bool) bool {
-	if !h.Exported || h.Portable != "" || len(h.Callers) == 0 || h.TotalMS <= 0 {
+	if !h.Exported || !h.Portable || h.PortableReason != "" || len(h.Callers) == 0 || h.TotalMS <= 0 {
 		return false
 	}
 	if h.Callers[0].TotalMS < 0.5*h.TotalMS {

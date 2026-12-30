@@ -37,8 +37,8 @@ func TestImportedGoPprofAttributesPackageFilesAndAdvises(t *testing.T) {
 	if h.Unit != "pkg" {
 		t.Fatalf("unit = %q, want pkg; row = %+v", h.Unit, h)
 	}
-	if h.Portable != "" {
-		t.Fatalf("portable reason = %q, want none", h.Portable)
+	if !h.Portable || h.PortableReason != "" {
+		t.Fatalf("portable = %v, reason = %q; want a portable row with no reason", h.Portable, h.PortableReason)
 	}
 	if !strings.Contains(h.Advice, "accounts for 100% of sampled CPU time") ||
 		!strings.Contains(h.Advice, "`golang-anything bridge pkg`") {
@@ -64,7 +64,7 @@ func TestImportedPprofAdviceUsesMajorityCallerBeforeSampledExport(t *testing.T) 
 		byName[h.Function] = h
 	}
 	step := byName["step"]
-	if step.Unit != "calc.py" || step.Portable != "" || step.SelfMS != 3 || step.TotalMS != 4 {
+	if step.Unit != "calc.py" || !step.Portable || step.PortableReason != "" || step.SelfMS != 3 || step.TotalMS != 4 {
 		t.Fatalf("step attribution = %+v", step)
 	}
 	if !strings.Contains(step.Advice, "Mostly called by `run` (`calc.py:1`)") ||

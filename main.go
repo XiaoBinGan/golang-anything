@@ -6431,10 +6431,16 @@ func runProfile(args []string) error {
 	}
 	if *hotpathOut {
 		if *pprofPath != "" {
-			return fmt.Errorf("profile accepts either --hotpath or --pprof, not both")
+			return fmt.Errorf("profile accepts either --hotpath or --pprof, not both: --pprof cannot be used with --hotpath")
 		}
 		if len(workload) != 0 {
-			return fmt.Errorf("profile accepts either --hotpath or a workload, not both")
+			return fmt.Errorf("profile accepts either --hotpath or a workload, not both: a workload cannot be used with --hotpath")
+		}
+		if *stripPrefix != "" {
+			return fmt.Errorf("profile accepts either --hotpath or --strip-prefix, not both: --strip-prefix cannot be used with --hotpath")
+		}
+		if *language != "" {
+			return fmt.Errorf("profile accepts either --hotpath or --lang, not both: --lang cannot be used with --hotpath")
 		}
 		crate := fs.Arg(0)
 		portPath := filepath.Join(crate, "src", "port.rs")
@@ -6445,6 +6451,12 @@ func runProfile(args []string) error {
 			// fixture without src/port.rs keeps the older read-from-target/hotpath path.
 			ctx, stop := signal.NotifyContext(context.Background(), frontDoorServeSignals()...)
 			defer stop()
+			// The same --timeout that bounds a live workload bounds the build and replay here.
+			if *timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, *timeout)
+				defer cancel()
+			}
 			rep, err = profile.RunHotpathContext(ctx, crate)
 		} else {
 			rep, err = profile.ReadHotpath(crate, "")
@@ -6465,7 +6477,7 @@ func runProfile(args []string) error {
 	}
 	if *pprofPath != "" {
 		if len(workload) != 0 {
-			return fmt.Errorf("profile accepts either --pprof or a workload, not both")
+			return fmt.Errorf("profile accepts either --pprof or a workload, not both: a workload cannot be used with --pprof")
 		}
 		rep, err := profile.Import(profile.ImportOptions{
 			Repo: fs.Arg(0), Path: *pprofPath, Language: *language,
@@ -6485,8 +6497,11 @@ func runProfile(args []string) error {
 		fmt.Print(rep.Markdown())
 		return nil
 	}
-	if *language != "" || *stripPrefix != "" {
-		return fmt.Errorf("--lang and --strip-prefix require --pprof")
+	if *stripPrefix != "" {
+		return fmt.Errorf("--strip-prefix cannot be used without --pprof")
+	}
+	if *language != "" {
+		return fmt.Errorf("--lang cannot be used without --pprof")
 	}
 	var nodeArgs []string
 	if *nodeArg != "" {
@@ -6546,7 +6561,7 @@ func runGo(args []string) error {
 		}
 		fmt.Print(rep.Markdown())
 		for _, h := range rep.Hot {
-			if h.Unit != "" && h.Portable == "" {
+			if h.Unit != "" && h.Portable && h.PortableReason == "" {
 				target = h.Unit
 				break
 			}

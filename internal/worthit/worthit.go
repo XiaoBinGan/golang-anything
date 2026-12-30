@@ -24,7 +24,7 @@ func Choose(repo string, rep profile.Report, target float64) Result {
 	r := Result{Repo: repo, Target: target, Hot: rep.Hot}
 	for i := range rep.Hot {
 		h := rep.Hot[i]
-		if h.Unit == "" || h.Portable != "" {
+		if h.Unit == "" || !h.Portable || h.PortableReason != "" {
 			continue
 		}
 		r.Hottest = &h

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,5 +92,20 @@ func TestProfileHotpathCLIConflictsAndMissingReport(t *testing.T) {
 				t.Fatalf("error = %v, want containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A --timeout on `profile --hotpath` bounds the build and replay, as it bounds a live workload.
+func TestProfileHotpathThreadsTimeoutIntoTheReplayContext(t *testing.T) {
+	crate := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(crate, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crate, "src", "port.rs"), []byte("pub fn hot() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runProfile([]string{"--hotpath", "--timeout", "1ns", crate})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("hotpath timeout error = %v, want context deadline exceeded", err)
 	}
 }

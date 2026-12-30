@@ -144,3 +144,89 @@ func unitForAdviceTest() analyze.Unit {
 func byFileForAdviceTest(unit analyze.Unit) map[string]analyze.Unit {
 	return map[string]analyze.Unit{"io.py": unit}
 }
+
+// TestHotJSONMatchesUpstreamShape pins the two fields upstream tests read directly: the
+// function name is `name` and `portable` is a bool. Go's explanation is an additive field.
+func TestHotJSONMatchesUpstreamShape(t *testing.T) {
+	h := Hot{Function: "lev", File: "lib.py", Line: 2, Unit: "lib.py", Exported: true, Portable: true}
+	raw, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["name"] != "lev" {
+		t.Errorf("name = %v, want lev; JSON: %s", fields["name"], raw)
+	}
+	if _, found := fields["function"]; found {
+		t.Errorf("old `function` field survived: %s", raw)
+	}
+	if portable, ok := fields["portable"].(bool); !ok || !portable {
+		t.Errorf("portable = %#v, want true; JSON: %s", fields["portable"], raw)
+	}
+	if _, found := fields["portable_reason"]; found {
+		t.Errorf("empty portable_reason should be omitted: %s", raw)
+	}
+
+	h.Portable, h.PortableReason = false, "stays in the original"
+	raw, err = json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if portable, ok := fields["portable"].(bool); !ok || portable {
+		t.Errorf("portable = %#v, want false; JSON: %s", fields["portable"], raw)
+	}
+	if fields["portable_reason"] != "stays in the original" {
+		t.Errorf("portable_reason = %v; JSON: %s", fields["portable_reason"], raw)
+	}
+
+	// Upstream JSON without Go's extension unmarshals back into the same row.
+	var decoded Hot
+	if err := json.Unmarshal([]byte(`{"name":"run","file":"calc.py","line":1,"unit":"calc.py","portable":true}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Function != "run" || !decoded.Portable {
+		t.Errorf("decoded = %+v", decoded)
+	}
+}
+
+// TestPortabilityIsUpstreamStatusNotExportCount: upstream marks a unit portable when it is
+// neither keep nor blocked, even when no export can cross a bridge yet.
+func TestPortabilityIsUpstreamStatusNotExportCount(t *testing.T) {
+	ready := analyze.Unit{ID: "app.py", Files: []string{"app.py"}, Status: "ready"}
+	if portable, reason := profilePortability(ready); !portable || reason != "no export a bridge can carry" {
+		t.Errorf("prepared unit = (%v, %q), want (true, no export a bridge can carry)", portable, reason)
+	}
+	keep := analyze.Unit{ID: "kept.py", Status: "keep", Notes: []string{"uses native state"}}
+	if portable, reason := profilePortability(keep); portable || !strings.Contains(reason, "stays in the original") {
+		t.Errorf("keep unit = (%v, %q), want (false, stays in the original)", portable, reason)
+	}
+	blocked := analyze.Unit{ID: "blocked.py", Status: "blocked"}
+	if portable, _ := profilePortability(blocked); portable {
+		t.Error("blocked unit reported portable")
+	}
+}
+
+// TestRunFallsBackToRepositoryLanguageForTheWorkloadHint mirrors upstream's Python and Go
+// repos given a command that names no profiler (a shell script is a profiled workload in Go, so
+// `make` stands in): the error names the subcommand, the repository as given, and the suggestion.
+func TestRunFallsBackToRepositoryLanguageForTheWorkloadHint(t *testing.T) {
+	py := t.TempDir()
+	writeProfileFixture(t, py+"/app.py", "def work():\n    return 1\n")
+	if _, err := Run(Options{Repo: py, Command: []string{"make", "bench"}}); err == nil ||
+		!strings.Contains(err.Error(), "for Python, give the interpreter and script: `golang-anything profile "+py+" -- python3 bench.py`") {
+		t.Errorf("python fallback error = %v", err)
+	}
+	goRepo := t.TempDir()
+	writeProfileFixture(t, goRepo+"/go.mod", "module demo\n\ngo 1.22\n")
+	writeProfileFixture(t, goRepo+"/main.go", "package main\n\nfunc main() {}\n")
+	if _, err := Run(Options{Repo: goRepo, Command: []string{"make", "bench"}}); err == nil ||
+		!strings.Contains(err.Error(), "for Go, profile a benchmark or test: `golang-anything profile "+goRepo+" -- go test -run XXX -bench . ./pkg`") {
+		t.Errorf("go fallback error = %v", err)
+	}
+}
