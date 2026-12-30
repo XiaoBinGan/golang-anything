@@ -56,17 +56,18 @@ func Translate(path string) (Unit, error) {
 
 // GoName turns an identifier from the original into a Go identifier, renaming the keywords Go reserves.
 func GoName(name string) string {
-	if goKeywords[name] {
+	if isGoKeyword(name) {
 		return name + "_"
 	}
 	return name
 }
 
-var goKeywords = map[string]bool{
-	"break": true, "case": true, "chan": true, "const": true, "continue": true, "default": true, "defer": true,
-	"else": true, "fallthrough": true, "for": true, "func": true, "go": true, "goto": true, "if": true,
-	"import": true, "interface": true, "map": true, "package": true, "range": true, "return": true,
-	"select": true, "struct": true, "switch": true, "type": true, "var": true,
+func isGoKeyword(name string) bool {
+	switch name {
+	case "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct", "switch", "type", "var":
+		return true
+	}
+	return false
 }
 
 // GoStringLiteral writes a Go double-quoted string literal for a decoded value.

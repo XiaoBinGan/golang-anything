@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/batchcheck"
 	"github.com/XiaoBinGan/golang-anything/internal/diff"
@@ -24,11 +25,18 @@ type Result struct {
 	Error      string `json:"error,omitempty"`
 }
 
-var integer = regexp.MustCompile(`\b[0-9]+\b`)
+var integerOnce sync.Once
+var integerRE *regexp.Regexp
+
+// integer compiles once on first use; zero-value vars keep this package init-task free.
+func integer() *regexp.Regexp {
+	integerOnce.Do(func() { integerRE = regexp.MustCompile(`\b[0-9]+\b`) })
+	return integerRE
+}
 
 // Mutants returns up to limit textual mutations of src, each changing one integer literal.
 func Mutants(src string, limit int) []string {
-	locs := integer.FindAllStringIndex(src, -1)
+	locs := integer().FindAllStringIndex(src, -1)
 	if limit <= 0 || limit > len(locs) {
 		limit = len(locs)
 	}

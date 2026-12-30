@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -95,7 +96,7 @@ type Report struct {
 // riskWeights follows rust-anything's severity table, so the two tools agree on what is dangerous.
 // Every catalog id, title and legacy alias is present, so a new detector gets its weight without a
 // second hand-maintained table.
-var riskWeights = func() map[string]float64 {
+var riskWeights = sync.OnceValue(func() map[string]float64 {
 	weights := make(map[string]float64, len(riskCatalog)*3)
 	for _, entry := range riskCatalog {
 		weights[entry.spec.ID] = entry.spec.Weight
@@ -105,7 +106,7 @@ var riskWeights = func() map[string]float64 {
 		}
 	}
 	return weights
-}()
+})
 
 // skipDir is everything that is not source a person wrote.
 var skipDir = map[string]bool{
@@ -459,7 +460,7 @@ func unitOf(rel string, f *ts.File) Unit {
 	}
 	grouped := map[string]*Risk{}
 	for _, r := range f.Risks {
-		weight, ok := riskWeights[r.Kind]
+		weight, ok := riskWeights()[r.Kind]
 		if !ok {
 			weight = 1
 		}

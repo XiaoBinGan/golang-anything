@@ -13,7 +13,7 @@ import (
 
 // secretNameParts are the parts of an environment variable's name that say
 // its value is a secret. Only names are ever reported, never values.
-var secretNameParts = []string{
+var secretNameParts = [...]string{
 	"SECRET",
 	"TOKEN",
 	"PASSWORD",

@@ -266,8 +266,8 @@ func TestSkillResourcesAndDigests(t *testing.T) {
 		t.Errorf("frontmatter description: %+v", frontmatter)
 	}
 	files := skill["resources"].([]any)
-	if len(files) != len(skillCatalog) {
-		t.Fatalf("skill lists %d resources, catalog has %d", len(files), len(skillCatalog))
+	if len(files) != len(skillCatalog()) {
+		t.Fatalf("skill lists %d resources, catalog has %d", len(files), len(skillCatalog()))
 	}
 	byURI := map[string]map[string]any{}
 	for _, entry := range files {
@@ -295,8 +295,8 @@ func TestSkillResourcesAndDigests(t *testing.T) {
 	}
 
 	resources := resultAt(t, replies, 3)["resources"].([]any)
-	if len(resources) != len(skillCatalog) {
-		t.Fatalf("resources/list has %d entries, catalog has %d", len(resources), len(skillCatalog))
+	if len(resources) != len(skillCatalog()) {
+		t.Fatalf("resources/list has %d entries, catalog has %d", len(resources), len(skillCatalog()))
 	}
 	for _, entry := range resources {
 		resource := entry.(map[string]any)

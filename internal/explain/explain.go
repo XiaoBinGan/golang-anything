@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/cases"
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
@@ -22,28 +23,33 @@ type Topic struct {
 }
 
 // topicList is the order topics are listed in, matching rust-anything's explain topics.
-var topicList = []Topic{
-	{"inputs", "How record and fuzz draw inputs from the declared types."},
-	{"messages", "What record keeps of error messages, and when gate compares them."},
-	{"values", "How the wire carries values JSON cannot: $number, $utf16, $undefined and the rest."},
-	{"types", "The source types of one language and the Go types they become."},
-	{"status", "What works, verified or tested, for one language (all languages without one)."},
-	{"dev", "The fast loop for changing golang-anything itself."},
-	{"rust", "Look up a Rust diagnostic or topic and an optional caller-domain check."},
+// topicList is the order topics are listed in, matching rust-anything's explain topics.
+func topicList() []Topic {
+	return []Topic{
+		{"inputs", "How record and fuzz draw inputs from the declared types."},
+		{"messages", "What record keeps of error messages, and when gate compares them."},
+		{"values", "How the wire carries values JSON cannot: $number, $utf16, $undefined and the rest."},
+		{"types", "The source types of one language and the Go types they become."},
+		{"status", "What works, verified or tested, for one language (all languages without one)."},
+		{"dev", "The fast loop for changing golang-anything itself."},
+		{"rust", "Look up a Rust diagnostic or topic and an optional caller-domain check."},
+	}
 }
 
-var topicText = map[string]string{
-	"inputs":   "record/fuzz draw boundary values from declared parameter types; pass --inputs for real calls.",
-	"messages": "record records error messages; gate compares them when the recording includes them.",
-	"values":   "the wire keeps values JSON cannot carry as markers: $number for -0/NaN/Infinity, $utf16 for lone surrogates, $undefined for undefined.",
-	"dev":      "the fast loop is analyze -> scaffold -> record -> edit port.go -> diff -> gate.",
-	"rust":     "this Go port targets Go; Rust is supported as a source language, and Rust migration checks are answered by `golang-anything docs explain rust`.",
+func topicText() map[string]string {
+	return map[string]string{
+		"inputs":   "record/fuzz draw boundary values from declared parameter types; pass --inputs for real calls.",
+		"messages": "record records error messages; gate compares them when the recording includes them.",
+		"values":   "the wire keeps values JSON cannot carry as markers: $number for -0/NaN/Infinity, $utf16 for lone surrogates, $undefined for undefined.",
+		"dev":      "the fast loop is analyze -> scaffold -> record -> edit port.go -> diff -> gate.",
+		"rust":     "this Go port targets Go; Rust is supported as a source language, and Rust migration checks are answered by `golang-anything docs explain rust`.",
+	}
 }
 
 // Topics lists the docs explain topics in the order they are shown.
 func Topics() []string {
-	out := make([]string, len(topicList))
-	for i, topic := range topicList {
+	out := make([]string, len(topicList()))
+	for i, topic := range topicList() {
 		out[i] = topic.Name
 	}
 	return out
@@ -51,8 +57,8 @@ func Topics() []string {
 
 // Languages lists the languages the types and status topics answer for.
 func Languages() []string {
-	out := make([]string, len(languages))
-	for i, lang := range languages {
+	out := make([]string, len(languages()))
+	for i, lang := range languages() {
 		out[i] = lang.Key
 	}
 	return out
@@ -88,239 +94,248 @@ type language struct {
 
 // languages is ordered the way the README's runtime table reads: the upstream languages first,
 // then the ones this port added, with Go last (analyze plus a P1 recorder).
-var languages = []language{
-	{
-		Key:      "typescript",
-		Name:     "TypeScript / JavaScript",
-		Aliases:  []string{"typescript", "ts", "javascript", "js", "tsx", "node"},
-		TypeNote: "Every JavaScript number is a float64; a value JSON cannot carry travels as a wire marker.",
-		Types: []typeRow{
-			{"string", "string", ""},
-			{"number", "float64", ""},
-			{"boolean", "bool", ""},
-			{"string[] / number[]", "any", "recorded as an array; the generic wrapper carries it, no typed stub"},
-			{"object / union / Uint8Array", "any", "crosses as JSON or a wire marker; no typed stub"},
-			{"void", "any", "no typed stub; the port still has to reproduce the recorded effect"},
-		},
-		Status: languageStatus{"yes", "node", "yes", "V8 (NODE_V8_COVERAGE)", "node --cpu-prof", "yes"},
-	},
-	{
-		Key:      "python",
-		Name:     "Python",
-		Aliases:  []string{"python", "py"},
-		TypeNote: "Annotations are read as written, so `str` and containers stay `any` in the Go port.",
-		Types: []typeRow{
-			{"int", "int", ""},
-			{"float", "float64", ""},
-			{"bool", "bool", ""},
-			{"str", "any", "crosses as JSON; no typed stub"},
-			{"list / dict / tuple", "any", "crosses as JSON; no typed stub"},
-			{"Optional[T]", "any", "the union is not reduced to a pointer"},
-		},
-		Status: languageStatus{"yes", "python3", "yes", "sys.settrace line tracer", "cProfile", "yes"},
-	},
-	{
-		Key:      "ruby",
-		Name:     "Ruby",
-		Aliases:  []string{"ruby", "rb"},
-		TypeNote: "Ruby annotations are not required; unannotated parameters are recorded as `any`.",
-		Types: []typeRow{
-			{"(no type annotations)", "any", "parameters and results cross as JSON"},
-		},
-		Status: languageStatus{"yes", "ruby", "yes", "TracePoint(:line)", "TracePoint(:call/:return)", "yes"},
-	},
-	{
-		Key:      "java",
-		Name:     "Java",
-		Aliases:  []string{"java"},
-		TypeNote: "Java widths are kept: an `int` port is int32, because Java integers wrap at 32 bits.",
-		Types: []typeRow{
-			{"int", "int32", "wraps at 32 bits"},
-			{"long", "int64", ""},
-			{"float", "float32", ""},
-			{"double", "float64", ""},
-			{"boolean", "bool", ""},
-			{"String / char", "string", ""},
-			{"BigDecimal / class", "any", "crosses as JSON; no typed stub"},
-		},
-		Status: languageStatus{"yes", "javac + java", "yes", "built-in ASM -javaagent", "JFR", "yes"},
-	},
-	{
-		Key:      "kotlin",
-		Name:     "Kotlin",
-		Aliases:  []string{"kotlin", "kt"},
-		TypeNote: "Kotlin widths follow Java's: Int is int32, Long is int64 and Double is float64.",
-		Types: []typeRow{
-			{"Int", "int32", ""},
-			{"Long", "int64", ""},
-			{"Float", "float32", ""},
-			{"Double", "float64", ""},
-			{"Boolean", "bool", ""},
-			{"Boolean?", "any", "a nullable value records as `boolean?`; no typed stub"},
-			{"String / Char", "string", ""},
-			{"class / generic", "any", "crosses as JSON; no typed stub"},
-		},
-		Status: languageStatus{"yes", "kotlinc + java", "yes", "built-in ASM -javaagent", "JFR", "yes"},
-	},
-	{
-		Key:      "csharp",
-		Name:     "C#",
-		Aliases:  []string{"csharp", "c#", "cs"},
-		TypeNote: "C# widths are kept where the Go mapping has them; `decimal` crosses as JSON.",
-		Types: []typeRow{
-			{"int", "int32", ""},
-			{"long", "int64", ""},
-			{"float", "float32", ""},
-			{"double", "float64", ""},
-			{"bool", "bool", ""},
-			{"string / char", "string", ""},
-			{"decimal / class", "any", "crosses as JSON; no typed stub"},
-		},
-		Status: languageStatus{"yes", "dotnet", "yes", "coverlet.console (optional tool)", "dotnet-trace (optional tool)", "yes"},
-	},
-	{
-		Key:      "php",
-		Name:     "PHP",
-		Aliases:  []string{"php"},
-		TypeNote: "Declared scalar types are narrowed; arrays and classes cross as JSON.",
-		Types: []typeRow{
-			{"int", "int", ""},
-			{"float", "float64", ""},
-			{"bool", "bool", ""},
-			{"string", "string", ""},
-			{"array / class", "any", "crosses as JSON; no typed stub"},
-		},
-		Status: languageStatus{"yes", "php", "yes", "phpdbg opcode log", "xhprof", "yes"},
-	},
-	{
-		Key:      "powershell",
-		Name:     "PowerShell",
-		Aliases:  []string{"powershell", "pwsh", "ps"},
-		TypeNote: "Type accelerators are narrowed to the scalar mapping; anything else is `any`.",
-		Types: []typeRow{
-			{"int / int32 / int64", "int", ""},
-			{"double / float / decimal", "float64", ""},
-			{"bool / switch", "bool", ""},
-			{"string / char", "string", ""},
-			{"object / hashtable", "any", "crosses as JSON; no typed stub"},
-		},
-		Status: languageStatus{"yes", "pwsh", "yes", "Set-PSBreakpoint per line", "Set-PSBreakpoint -Command", "yes"},
-	},
-	{
-		Key:      "c",
-		Name:     "C",
-		Aliases:  []string{"c"},
-		TypeNote: "C scalars keep their recorded width through the C ABI; pointers other than strings are buffers.",
-		Types: []typeRow{
-			{"int / long / short / size_t", "int", ""},
-			{"float / double", "float64", ""},
-			{"bool / _Bool", "bool", ""},
-			{"char * / const char *", "string", ""},
-			{"char", "string", ""},
-			{"struct / buffer / pointer", "any", "crosses as JSON; the export is blocked"},
-		},
-		Status: languageStatus{"yes", "clang", "yes", "LLVM profile (+ llvm-profdata/llvm-cov)", "macOS sample (needs -g)", "—"},
-	},
-	{
-		Key:      "cpp",
-		Name:     "C++",
-		Aliases:  []string{"cpp", "c++", "cxx"},
-		TypeNote: "C++ is read by the C walker; `std::string` and `std::string_view` cross as strings.",
-		Types: []typeRow{
-			{"int / long / short / size_t", "int", ""},
-			{"float / double", "float64", ""},
-			{"bool", "bool", ""},
-			{"char * / std::string / std::string_view", "string", ""},
-			{"char", "string", ""},
-			{"struct / buffer / pointer", "any", "crosses as JSON; the export is blocked"},
-		},
-		Status: languageStatus{"yes", "clang++", "yes", "LLVM profile (+ llvm-profdata/llvm-cov)", "macOS sample (needs -g)", "—"},
-	},
-	{
-		Key:      "rust",
-		Name:     "Rust",
-		Aliases:  []string{"rust", "rs"},
-		TypeNote: "Rust types keep their Rust spelling; only `String` and `bool` have a typed Go mapping.",
-		Types: []typeRow{
-			{"String", "string", ""},
-			{"bool", "bool", ""},
-			{"i64 / u64 / &str / Vec<u8>", "any", "the recorder keeps the Rust spelling; no typed stub"},
-			{"Result<T, E>", "any", "a trailing error is not dropped"},
-		},
-		Status: languageStatus{"yes (standalone rustc or a cargo crate)", "rustc / cargo", "yes", "rustc -C instrument-coverage + rustup llvm-tools", "macOS sample (native -g binary)", "yes (top-level, Display parameters)"},
-	},
-	{
-		Key:      "swift",
-		Name:     "Swift",
-		Aliases:  []string{"swift"},
-		TypeNote: "Swift's narrow numeric types keep their widths where the Go mapping has them.",
-		Types: []typeRow{
-			{"Int / Int32 / Int64", "int", "the analyzer records Int64 as `long`, which the scalar table maps to int"},
-			{"UInt / UInt32", "uint", ""},
-			{"UInt8", "byte", ""},
-			{"Float", "float32", ""},
-			{"Double / CGFloat", "float64", ""},
-			{"Bool", "bool", ""},
-			{"String / Character", "string", ""},
-			{"Int8 / Int16 / UInt16 / UInt64", "any", "not in the scalar mapping; no typed stub"},
-		},
-		Status: languageStatus{"yes", "swiftc", "yes", "swiftc -profile-generate + xcrun llvm-profdata/llvm-cov", "macOS sample", "yes (top-level and single-type static/class funcs)"},
-	},
-	{
-		Key:      "lua",
-		Name:     "Lua",
-		Aliases:  []string{"lua"},
-		TypeNote: "Lua is dynamic; values cross as JSON.",
-		Types: []typeRow{
-			{"(no type annotations)", "any", "parameters and results cross as JSON"},
-		},
-		Status: languageStatus{"yes (generated harness)", "LuaAnswersSource", "yes", "debug.sethook line events", "debug.sethook call/return timing", "yes (redefine at chunk end)"},
-	},
-	{
-		Key:      "bash",
-		Name:     "Bash",
-		Aliases:  []string{"bash", "sh", "shell"},
-		TypeNote: "Bash is dynamic; values cross as JSON.",
-		Types: []typeRow{
-			{"(no type annotations)", "any", "parameters and results cross as JSON"},
-		},
-		Status: languageStatus{"yes (generated harness)", "BashAnswersSource", "yes", "xtrace / BASH_XTRACEFD", "xtrace EPOCHREALTIME deltas", "yes (redefine the function)"},
-	},
-	{
-		Key:      "scala",
-		Name:     "Scala",
-		Aliases:  []string{"scala"},
-		TypeNote: "Scala type names are recorded as written; only the shared scalar spelling becomes a typed Go port.",
-		Types: []typeRow{
-			{"String", "string", ""},
-			{"Int / Long / Double", "any", "recorded as written; no typed stub"},
-			{"Option[T] / collection", "any", "crosses as JSON"},
-		},
-		Status: languageStatus{"yes (generated harness, scala-cli)", "ScalaAnswersSource", "yes", "Java ASM coverage agent", "JFR", "yes (rename + GoPort)"},
-	},
-	{
-		Key:      "elixir",
-		Name:     "Elixir",
-		Aliases:  []string{"elixir", "ex"},
-		TypeNote: "Elixir is dynamic; values cross as JSON.",
-		Types: []typeRow{
-			{"(no type annotations)", "any", "parameters and results cross as JSON"},
-		},
-		Status: languageStatus{"yes (generated harness)", "ElixirAnswersSource", "yes", ":cover line coverage", "Erlang eprof", "yes (defoverridable + GoPort)"},
-	},
-	{
-		Key:      "go",
-		Name:     "Go",
-		Aliases:  []string{"go", "golang"},
-		TypeNote: "Go is this tool's target language; it is read by go/parser and recorded at P1.",
-		Types: []typeRow{
-			{"string / bool", "string / bool", "kept as written"},
-			{"int8..int64 / uint..uint64", "same Go spelling", "kept as written"},
-			{"float32 / float64", "float32 / float64", "kept as written"},
-			{"slice / array / struct", "any", "only scalar signatures are recorded; the rest is blocked"},
-		},
-		Status: languageStatus{"P1 record/scaffold; gate/check loop not wired", "—", "—", "—", "—", "—"},
-	},
+var languagesOnce sync.Once
+var languagesValue []language
+
+// languages is built on first use: docs data never needs to be allocated by analyze.
+func languages() []language {
+	languagesOnce.Do(func() {
+		languagesValue = []language{
+			{
+				Key:      "typescript",
+				Name:     "TypeScript / JavaScript",
+				Aliases:  []string{"typescript", "ts", "javascript", "js", "tsx", "node"},
+				TypeNote: "Every JavaScript number is a float64; a value JSON cannot carry travels as a wire marker.",
+				Types: []typeRow{
+					{"string", "string", ""},
+					{"number", "float64", ""},
+					{"boolean", "bool", ""},
+					{"string[] / number[]", "any", "recorded as an array; the generic wrapper carries it, no typed stub"},
+					{"object / union / Uint8Array", "any", "crosses as JSON or a wire marker; no typed stub"},
+					{"void", "any", "no typed stub; the port still has to reproduce the recorded effect"},
+				},
+				Status: languageStatus{"yes", "node", "yes", "V8 (NODE_V8_COVERAGE)", "node --cpu-prof", "yes"},
+			},
+			{
+				Key:      "python",
+				Name:     "Python",
+				Aliases:  []string{"python", "py"},
+				TypeNote: "Annotations are read as written, so `str` and containers stay `any` in the Go port.",
+				Types: []typeRow{
+					{"int", "int", ""},
+					{"float", "float64", ""},
+					{"bool", "bool", ""},
+					{"str", "any", "crosses as JSON; no typed stub"},
+					{"list / dict / tuple", "any", "crosses as JSON; no typed stub"},
+					{"Optional[T]", "any", "the union is not reduced to a pointer"},
+				},
+				Status: languageStatus{"yes", "python3", "yes", "sys.settrace line tracer", "cProfile", "yes"},
+			},
+			{
+				Key:      "ruby",
+				Name:     "Ruby",
+				Aliases:  []string{"ruby", "rb"},
+				TypeNote: "Ruby annotations are not required; unannotated parameters are recorded as `any`.",
+				Types: []typeRow{
+					{"(no type annotations)", "any", "parameters and results cross as JSON"},
+				},
+				Status: languageStatus{"yes", "ruby", "yes", "TracePoint(:line)", "TracePoint(:call/:return)", "yes"},
+			},
+			{
+				Key:      "java",
+				Name:     "Java",
+				Aliases:  []string{"java"},
+				TypeNote: "Java widths are kept: an `int` port is int32, because Java integers wrap at 32 bits.",
+				Types: []typeRow{
+					{"int", "int32", "wraps at 32 bits"},
+					{"long", "int64", ""},
+					{"float", "float32", ""},
+					{"double", "float64", ""},
+					{"boolean", "bool", ""},
+					{"String / char", "string", ""},
+					{"BigDecimal / class", "any", "crosses as JSON; no typed stub"},
+				},
+				Status: languageStatus{"yes", "javac + java", "yes", "built-in ASM -javaagent", "JFR", "yes"},
+			},
+			{
+				Key:      "kotlin",
+				Name:     "Kotlin",
+				Aliases:  []string{"kotlin", "kt"},
+				TypeNote: "Kotlin widths follow Java's: Int is int32, Long is int64 and Double is float64.",
+				Types: []typeRow{
+					{"Int", "int32", ""},
+					{"Long", "int64", ""},
+					{"Float", "float32", ""},
+					{"Double", "float64", ""},
+					{"Boolean", "bool", ""},
+					{"Boolean?", "any", "a nullable value records as `boolean?`; no typed stub"},
+					{"String / Char", "string", ""},
+					{"class / generic", "any", "crosses as JSON; no typed stub"},
+				},
+				Status: languageStatus{"yes", "kotlinc + java", "yes", "built-in ASM -javaagent", "JFR", "yes"},
+			},
+			{
+				Key:      "csharp",
+				Name:     "C#",
+				Aliases:  []string{"csharp", "c#", "cs"},
+				TypeNote: "C# widths are kept where the Go mapping has them; `decimal` crosses as JSON.",
+				Types: []typeRow{
+					{"int", "int32", ""},
+					{"long", "int64", ""},
+					{"float", "float32", ""},
+					{"double", "float64", ""},
+					{"bool", "bool", ""},
+					{"string / char", "string", ""},
+					{"decimal / class", "any", "crosses as JSON; no typed stub"},
+				},
+				Status: languageStatus{"yes", "dotnet", "yes", "coverlet.console (optional tool)", "dotnet-trace (optional tool)", "yes"},
+			},
+			{
+				Key:      "php",
+				Name:     "PHP",
+				Aliases:  []string{"php"},
+				TypeNote: "Declared scalar types are narrowed; arrays and classes cross as JSON.",
+				Types: []typeRow{
+					{"int", "int", ""},
+					{"float", "float64", ""},
+					{"bool", "bool", ""},
+					{"string", "string", ""},
+					{"array / class", "any", "crosses as JSON; no typed stub"},
+				},
+				Status: languageStatus{"yes", "php", "yes", "phpdbg opcode log", "xhprof", "yes"},
+			},
+			{
+				Key:      "powershell",
+				Name:     "PowerShell",
+				Aliases:  []string{"powershell", "pwsh", "ps"},
+				TypeNote: "Type accelerators are narrowed to the scalar mapping; anything else is `any`.",
+				Types: []typeRow{
+					{"int / int32 / int64", "int", ""},
+					{"double / float / decimal", "float64", ""},
+					{"bool / switch", "bool", ""},
+					{"string / char", "string", ""},
+					{"object / hashtable", "any", "crosses as JSON; no typed stub"},
+				},
+				Status: languageStatus{"yes", "pwsh", "yes", "Set-PSBreakpoint per line", "Set-PSBreakpoint -Command", "yes"},
+			},
+			{
+				Key:      "c",
+				Name:     "C",
+				Aliases:  []string{"c"},
+				TypeNote: "C scalars keep their recorded width through the C ABI; pointers other than strings are buffers.",
+				Types: []typeRow{
+					{"int / long / short / size_t", "int", ""},
+					{"float / double", "float64", ""},
+					{"bool / _Bool", "bool", ""},
+					{"char * / const char *", "string", ""},
+					{"char", "string", ""},
+					{"struct / buffer / pointer", "any", "crosses as JSON; the export is blocked"},
+				},
+				Status: languageStatus{"yes", "clang", "yes", "LLVM profile (+ llvm-profdata/llvm-cov)", "macOS sample (needs -g)", "—"},
+			},
+			{
+				Key:      "cpp",
+				Name:     "C++",
+				Aliases:  []string{"cpp", "c++", "cxx"},
+				TypeNote: "C++ is read by the C walker; `std::string` and `std::string_view` cross as strings.",
+				Types: []typeRow{
+					{"int / long / short / size_t", "int", ""},
+					{"float / double", "float64", ""},
+					{"bool", "bool", ""},
+					{"char * / std::string / std::string_view", "string", ""},
+					{"char", "string", ""},
+					{"struct / buffer / pointer", "any", "crosses as JSON; the export is blocked"},
+				},
+				Status: languageStatus{"yes", "clang++", "yes", "LLVM profile (+ llvm-profdata/llvm-cov)", "macOS sample (needs -g)", "—"},
+			},
+			{
+				Key:      "rust",
+				Name:     "Rust",
+				Aliases:  []string{"rust", "rs"},
+				TypeNote: "Rust types keep their Rust spelling; only `String` and `bool` have a typed Go mapping.",
+				Types: []typeRow{
+					{"String", "string", ""},
+					{"bool", "bool", ""},
+					{"i64 / u64 / &str / Vec<u8>", "any", "the recorder keeps the Rust spelling; no typed stub"},
+					{"Result<T, E>", "any", "a trailing error is not dropped"},
+				},
+				Status: languageStatus{"yes (standalone rustc or a cargo crate)", "rustc / cargo", "yes", "rustc -C instrument-coverage + rustup llvm-tools", "macOS sample (native -g binary)", "yes (top-level, Display parameters)"},
+			},
+			{
+				Key:      "swift",
+				Name:     "Swift",
+				Aliases:  []string{"swift"},
+				TypeNote: "Swift's narrow numeric types keep their widths where the Go mapping has them.",
+				Types: []typeRow{
+					{"Int / Int32 / Int64", "int", "the analyzer records Int64 as `long`, which the scalar table maps to int"},
+					{"UInt / UInt32", "uint", ""},
+					{"UInt8", "byte", ""},
+					{"Float", "float32", ""},
+					{"Double / CGFloat", "float64", ""},
+					{"Bool", "bool", ""},
+					{"String / Character", "string", ""},
+					{"Int8 / Int16 / UInt16 / UInt64", "any", "not in the scalar mapping; no typed stub"},
+				},
+				Status: languageStatus{"yes", "swiftc", "yes", "swiftc -profile-generate + xcrun llvm-profdata/llvm-cov", "macOS sample", "yes (top-level and single-type static/class funcs)"},
+			},
+			{
+				Key:      "lua",
+				Name:     "Lua",
+				Aliases:  []string{"lua"},
+				TypeNote: "Lua is dynamic; values cross as JSON.",
+				Types: []typeRow{
+					{"(no type annotations)", "any", "parameters and results cross as JSON"},
+				},
+				Status: languageStatus{"yes (generated harness)", "LuaAnswersSource", "yes", "debug.sethook line events", "debug.sethook call/return timing", "yes (redefine at chunk end)"},
+			},
+			{
+				Key:      "bash",
+				Name:     "Bash",
+				Aliases:  []string{"bash", "sh", "shell"},
+				TypeNote: "Bash is dynamic; values cross as JSON.",
+				Types: []typeRow{
+					{"(no type annotations)", "any", "parameters and results cross as JSON"},
+				},
+				Status: languageStatus{"yes (generated harness)", "BashAnswersSource", "yes", "xtrace / BASH_XTRACEFD", "xtrace EPOCHREALTIME deltas", "yes (redefine the function)"},
+			},
+			{
+				Key:      "scala",
+				Name:     "Scala",
+				Aliases:  []string{"scala"},
+				TypeNote: "Scala type names are recorded as written; only the shared scalar spelling becomes a typed Go port.",
+				Types: []typeRow{
+					{"String", "string", ""},
+					{"Int / Long / Double", "any", "recorded as written; no typed stub"},
+					{"Option[T] / collection", "any", "crosses as JSON"},
+				},
+				Status: languageStatus{"yes (generated harness, scala-cli)", "ScalaAnswersSource", "yes", "Java ASM coverage agent", "JFR", "yes (rename + GoPort)"},
+			},
+			{
+				Key:      "elixir",
+				Name:     "Elixir",
+				Aliases:  []string{"elixir", "ex"},
+				TypeNote: "Elixir is dynamic; values cross as JSON.",
+				Types: []typeRow{
+					{"(no type annotations)", "any", "parameters and results cross as JSON"},
+				},
+				Status: languageStatus{"yes (generated harness)", "ElixirAnswersSource", "yes", ":cover line coverage", "Erlang eprof", "yes (defoverridable + GoPort)"},
+			},
+			{
+				Key:      "go",
+				Name:     "Go",
+				Aliases:  []string{"go", "golang"},
+				TypeNote: "Go is this tool's target language; it is read by go/parser and recorded at P1.",
+				Types: []typeRow{
+					{"string / bool", "string / bool", "kept as written"},
+					{"int8..int64 / uint..uint64", "same Go spelling", "kept as written"},
+					{"float32 / float64", "float32 / float64", "kept as written"},
+					{"slice / array / struct", "any", "only scalar signatures are recorded; the rest is blocked"},
+				},
+				Status: languageStatus{"P1 record/scaffold; gate/check loop not wired", "—", "—", "—", "—", "—"},
+			},
+		}
+	})
+	return languagesValue
 }
 
 // findLanguage resolves a name or alias. The canonical names are matched case-insensitively.
@@ -329,8 +344,8 @@ func findLanguage(name string) (*language, bool) {
 	if key == "" {
 		return nil, false
 	}
-	for i := range languages {
-		lang := &languages[i]
+	for i := range languages() {
+		lang := &languages()[i]
 		if strings.ToLower(lang.Name) == key || lang.Key == key {
 			return lang, true
 		}
@@ -359,7 +374,7 @@ func Answer(topic, subject, domain string) (string, error) {
 		return topicIndex(), nil
 	}
 	key := strings.ToLower(strings.TrimSpace(topic))
-	if _, ok := topicText[key]; !ok && key != "types" && key != "status" {
+	if _, ok := topicText()[key]; !ok && key != "types" && key != "status" {
 		return "", fmt.Errorf("unknown docs topic %q; topics: %s", topic, strings.Join(Topics(), ", "))
 	}
 	if key != "rust" && domain != "" {
@@ -386,7 +401,7 @@ func Answer(topic, subject, domain string) (string, error) {
 		}
 		return rustguide.Explain(issue, domainPtr)
 	default:
-		return topicText[key], nil
+		return topicText()[key], nil
 	}
 }
 
@@ -394,7 +409,7 @@ func Answer(topic, subject, domain string) (string, error) {
 func topicIndex() string {
 	var out strings.Builder
 	out.WriteString("Topics (golang-anything docs explain <topic>):\n")
-	for _, topic := range topicList {
+	for _, topic := range topicList() {
 		fmt.Fprintf(&out, "  %-9s %s\n", topic.Name, topic.Help)
 	}
 	out.WriteString("Languages for `types` and `status`: ")
@@ -449,12 +464,12 @@ func status(subject string) (string, error) {
 	var out strings.Builder
 	if only == nil {
 		full := 0
-		for i := range languages {
-			if strings.HasPrefix(languages[i].Status.Record, "yes") {
+		for i := range languages() {
+			if strings.HasPrefix(languages()[i].Status.Record, "yes") {
 				full++
 			}
 		}
-		fmt.Fprintf(&out, "# Status\n\n%d languages are wired into `analyze`; %d have the `record` → `diff` → `gate` → `check`\n", len(languages), full)
+		fmt.Fprintf(&out, "# Status\n\n%d languages are wired into `analyze`; %d have the `record` → `diff` → `gate` → `check`\n", len(languages()), full)
 		out.WriteString("loop, and Go has `analyze` plus a P1 `record`/`scaffold`. C and C++ have no takeover\n")
 		out.WriteString("(`enable`), and `shadow` has a TypeScript/JavaScript driver only. A missing coverage\n")
 		out.WriteString("measurement means not measured, not 0%.\n\n")
@@ -463,8 +478,8 @@ func status(subject string) (string, error) {
 	}
 	out.WriteString("| Language | record / gate | fuzz | bench | coverage | profile | enable |\n")
 	out.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
-	for i := range languages {
-		lang := &languages[i]
+	for i := range languages() {
+		lang := &languages()[i]
 		if only != nil && lang != only {
 			continue
 		}

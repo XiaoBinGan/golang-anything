@@ -19,20 +19,55 @@ const (
 	AccessKey    Kind = "access_key"
 )
 
-var emailRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)([a-z0-9._%+'-]*[a-z0-9_+-])(?:@|%40)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+))`)
-})
-var cardRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`[0-9]{14,16}|[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}|[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{4}|[0-9]{4} [0-9]{6} [0-9]{4,5}|[0-9]{4}-[0-9]{6}-[0-9]{4,5}`)
-})
-var privateKeyRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)
-})
-var accessKeyRE = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[sr]k_live_[A-Za-z0-9]{16,}|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35})`)
-})
+var emailREOnce sync.Once
+var emailRECache *regexp.Regexp
 
-var fileEndings = map[string]bool{"avif": true, "css": true, "gif": true, "html": true, "ico": true, "jpeg": true, "jpg": true, "js": true, "json": true, "jsx": true, "md": true, "mjs": true, "pdf": true, "png": true, "scss": true, "svg": true, "ts": true, "tsx": true, "txt": true, "webp": true, "xml": true, "yml": true}
+func emailRE() *regexp.Regexp {
+	emailREOnce.Do(func() {
+		emailRECache = regexp.MustCompile(`(?i)([a-z0-9._%+'-]*[a-z0-9_+-])(?:@|%40)((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+))`)
+	})
+	return emailRECache
+}
+
+var cardREOnce sync.Once
+var cardRECache *regexp.Regexp
+
+func cardRE() *regexp.Regexp {
+	cardREOnce.Do(func() {
+		cardRECache = regexp.MustCompile(`[0-9]{14,16}|[0-9]{4} [0-9]{4} [0-9]{4} [0-9]{4}|[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{4}|[0-9]{4} [0-9]{6} [0-9]{4,5}|[0-9]{4}-[0-9]{6}-[0-9]{4,5}`)
+	})
+	return cardRECache
+}
+
+var privateKeyREOnce sync.Once
+var privateKeyRECache *regexp.Regexp
+
+func privateKeyRE() *regexp.Regexp {
+	privateKeyREOnce.Do(func() {
+		privateKeyRECache = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)
+	})
+	return privateKeyRECache
+}
+
+var accessKeyREOnce sync.Once
+var accessKeyRECache *regexp.Regexp
+
+func accessKeyRE() *regexp.Regexp {
+	accessKeyREOnce.Do(func() {
+		accessKeyRECache = regexp.MustCompile(`\b(?:(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|[sr]k_live_[A-Za-z0-9]{16,}|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35})`)
+	})
+	return accessKeyRECache
+}
+
+var fileEndingsOnce sync.Once
+var fileEndings map[string]bool
+
+func fileEndingsMap() map[string]bool {
+	fileEndingsOnce.Do(func() {
+		fileEndings = map[string]bool{"avif": true, "css": true, "gif": true, "html": true, "ico": true, "jpeg": true, "jpg": true, "js": true, "json": true, "jsx": true, "md": true, "mjs": true, "pdf": true, "png": true, "scss": true, "svg": true, "ts": true, "tsx": true, "txt": true, "webp": true, "xml": true, "yml": true}
+	})
+	return fileEndings
+}
 
 // Found summarizes likely data without retaining values.
 type Found struct {
@@ -115,7 +150,7 @@ func hasEmail(text string) bool {
 			second = labels[1]
 		}
 		version := digits(first) && len(second) > 0 && second[0] >= '0' && second[0] <= '9'
-		file := len(labels) > 0 && fileEndings[labels[len(labels)-1]]
+		file := len(labels) > 0 && fileEndingsMap()[labels[len(labels)-1]]
 		placeholder := len(local) == 1 && len(first) == 1
 		before := text[:m[2]]
 		if i := strings.LastIndexAny(before, " \t\n\"'<>"); i >= 0 {

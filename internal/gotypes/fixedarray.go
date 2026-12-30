@@ -16,9 +16,12 @@ const FixedArrayMaxLen = 8
 // They match the direct scalar slice elements: every value survives the JSON round trip with its
 // Go type and range intact, with float32/float64 non-finite values carried as wire markers.
 // Struct fields keep their own narrower, array-free grammar.
-var fixedArrayElemTypes = map[string]bool{
-	"int": true, "int64": true, "uint8": true, "byte": true, "string": true, "bool": true,
-	"float32": true, "float64": true,
+func isFixedArrayElemType(name string) bool {
+	switch name {
+	case "int", "int64", "uint8", "byte", "string", "bool", "float32", "float64":
+		return true
+	}
+	return false
 }
 
 // FixedArrayType recognizes a direct fixed-array type expression and returns its canonical spelling,
@@ -40,7 +43,7 @@ func FixedArrayType(expr ast.Expr) (string, bool) {
 		return "", false
 	}
 	elem, ok := unparen(array.Elt).(*ast.Ident)
-	if !ok || !fixedArrayElemTypes[elem.Name] {
+	if !ok || !isFixedArrayElemType(elem.Name) {
 		return "", false
 	}
 	return "[" + strconv.Itoa(n) + "]" + elem.Name, true
@@ -81,7 +84,7 @@ func SplitFixedArray(typ string) (int, string, bool) {
 		return 0, "", false
 	}
 	elem := typ[end+1:]
-	if !fixedArrayElemTypes[elem] {
+	if !isFixedArrayElemType(elem) {
 		return 0, "", false
 	}
 	if typ != "["+strconv.Itoa(n)+"]"+elem {

@@ -71,7 +71,7 @@ func ParseStructs(file *ast.File) Set {
 				continue
 			}
 			name := spec.Name.Name
-			if reservedPortNames[name] {
+			if isReservedPortName(name) {
 				out.Issues[name] = "struct " + name + " collides with a fixed identifier in the generated Go port"
 				continue
 			}
@@ -96,8 +96,12 @@ func ParseStructs(file *ast.File) Set {
 
 // reservedPortNames are identifiers every generated port defines. A struct with one of these names
 // cannot be declared beside them, so it stays blocked from the analyzer onward.
-var reservedPortNames = map[string]bool{
-	"Fn": true, "Registry": true, "DecodeArgs": true, "UTF16": true, "AbortSignal": true, "Text": true,
+func isReservedPortName(name string) bool {
+	switch name {
+	case "Fn", "Registry", "DecodeArgs", "UTF16", "AbortSignal", "Text":
+		return true
+	}
+	return false
 }
 
 func structFields(typeName string, st *ast.StructType) ([]Field, string) {

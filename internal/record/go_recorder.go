@@ -258,7 +258,12 @@ func parseGoMod(raw []byte) (string, string) {
 	return path, version
 }
 
-var errNoGoModule = errors.New("no go.mod above the package")
+// errorString keeps errNoGoModule a static value, so record gains no init task.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+var errNoGoModule error = errorString("no go.mod above the package")
 
 // findGoModule reads the nearest go.mod. A go.mod without a usable module line is
 // an error, not permission to climb to an enclosing module, as upstream
@@ -794,12 +799,19 @@ func goRecorderSlice(t string) bool {
 }
 
 // goRecorderMap reports the bounded string-keyed scalar-map spellings the recorder can build.
-var goRecorderMapTypes = map[string]bool{
-	"map[string]int": true, "map[string]int64": true, "map[string]uint8": true,
-	"map[string]byte": true, "map[string]string": true, "map[string]bool": true,
+var goRecorderMapTypes = [...]string{
+	"map[string]int", "map[string]int64", "map[string]uint8",
+	"map[string]byte", "map[string]string", "map[string]bool",
 }
 
-func goRecorderMap(t string) bool { return goRecorderMapTypes[t] }
+func goRecorderMap(t string) bool {
+	switch t {
+	case "map[string]int", "map[string]int64", "map[string]uint8",
+		"map[string]byte", "map[string]string", "map[string]bool":
+		return true
+	}
+	return false
+}
 
 // goRecorderArray reports the bounded fixed-array spellings the recorder can build and record. The
 // length and element set come from gotypes so analyze, record, scaffold and synth share one grammar.

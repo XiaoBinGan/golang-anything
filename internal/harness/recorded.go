@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/XiaoBinGan/golang-anything/internal/recording"
@@ -230,13 +231,20 @@ func columnAt(line string, offset int) int {
 	return utf8.RuneCountInString(line[:prefixEnd]) + 1
 }
 
-var recordedOwnerPattern = regexp.MustCompile(`"(fn|class)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+var recordedOwnerPatternOnce sync.Once
+var recordedOwnerPatternRE *regexp.Regexp
+
+// recordedOwnerPattern compiles once on first use; zero-value vars keep this package init-task free.
+func recordedOwnerPattern() *regexp.Regexp {
+	recordedOwnerPatternOnce.Do(func() { recordedOwnerPatternRE = regexp.MustCompile(`"(fn|class)"\s*:\s*"((?:[^"\\]|\\.)*)"`) })
+	return recordedOwnerPatternRE
+}
 
 // recordedOwner reads the first fn or class name from a line, even when the
 // rest of the JSON is malformed. It returns "fn" or "class", the unescaped name
 // when possible, and whether either was present.
 func recordedOwner(line string) (kind, name string, ok bool) {
-	found := recordedOwnerPattern.FindStringSubmatch(line)
+	found := recordedOwnerPattern().FindStringSubmatch(line)
 	if found == nil {
 		return "", "", false
 	}

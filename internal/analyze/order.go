@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Action is the recommended next step for an analysis unit.
@@ -244,13 +245,13 @@ var orderCheckList = []Check{
 	CheckCaution,
 }
 
-var orderCheckRank = func() map[Check]int {
+var orderCheckRank = sync.OnceValue(func() map[Check]int {
 	rank := make(map[Check]int, len(orderCheckList))
 	for i, check := range orderCheckList {
 		rank[check] = i
 	}
 	return rank
-}()
+})
 
 func orderSortedChecks(checks map[Check]orderWitness) []Check {
 	out := make([]Check, 0, len(checks))
@@ -258,8 +259,8 @@ func orderSortedChecks(checks map[Check]orderWitness) []Check {
 		out = append(out, kind)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		ri, iok := orderCheckRank[out[i]]
-		rj, jok := orderCheckRank[out[j]]
+		ri, iok := orderCheckRank()[out[i]]
+		rj, jok := orderCheckRank()[out[j]]
 		if !iok {
 			ri = len(orderCheckList)
 		}

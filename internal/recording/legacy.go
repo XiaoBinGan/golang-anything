@@ -111,7 +111,7 @@ func legacyPathLess(left, right string) bool {
 	return len(a) < len(b)
 }
 
-var legacyTSTries = []string{
+var legacyTSTries = [...]string{
 	"", ".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs",
 	"/index.ts", "/index.tsx", "/index.js", "/index.mjs",
 }

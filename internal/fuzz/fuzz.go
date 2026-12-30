@@ -326,7 +326,12 @@ type rustExport struct {
 // errEmptyRound means a later round had no call the recording or an earlier round did not
 // already hold. With a time budget that ends the run cleanly; without one, runRound reports
 // the more specific "no fresh calls" error instead.
-var errEmptyRound = fmt.Errorf("fuzz: no fresh calls this round")
+// errorString keeps errEmptyRound a static value, so the fuzz package needs no init task.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+var errEmptyRound error = errorString("fuzz: no fresh calls this round")
 
 // roundOptions is the per-round half of a run: the public options plus the call identities
 // already seen and whether an empty round may end the loop instead of failing it.

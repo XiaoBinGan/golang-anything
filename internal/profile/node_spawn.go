@@ -130,7 +130,7 @@ func nodeSpawnCallsIn(root, file string) []nodeSpawnCall {
 	scopes := nodeJSScopes(tokens, openClose)
 	calls := make([]nodeSpawnCall, 0)
 	for i, token := range tokens {
-		if token.kind != 'i' || !nodeSpawns[token.text] || i+1 >= len(tokens) || tokens[i+1].text != "(" {
+		if token.kind != 'i' || !isNodeSpawn(token.text) || i+1 >= len(tokens) || tokens[i+1].text != "(" {
 			continue
 		}
 		if i > 0 && (tokens[i-1].text == "function" || tokens[i-1].text == "new") {

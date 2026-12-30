@@ -13,7 +13,7 @@ import (
 // state created on the goroutine that called the builder.
 var (
 	ignoreRulesScopesMu sync.Mutex
-	ignoreRulesScopes   = map[uint64]int{}
+	ignoreRulesScopes   map[uint64]int
 	activeIgnoreScopes  atomic.Int32
 )
 
@@ -31,6 +31,9 @@ func WithoutIgnoreRules[T any](f func() T) T {
 	goroutine := currentGoroutine()
 	activeIgnoreScopes.Add(1)
 	ignoreRulesScopesMu.Lock()
+	if ignoreRulesScopes == nil {
+		ignoreRulesScopes = map[uint64]int{}
+	}
 	ignoreRulesScopes[goroutine]++
 	ignoreRulesScopesMu.Unlock()
 	defer func() {

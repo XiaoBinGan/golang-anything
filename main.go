@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -212,32 +213,33 @@ func reportFailure(err error, code string) {
 
 // commandUsage lists the flags of the commands aligned with rust-anything v6.3.0. Top-level help
 // keeps one line per command; these fuller pages answer `golang-anything <cmd> --help`.
-var commandUsage = map[string]string{
-	"analyze": analyzecli.Usage,
-	"bridge": `Usage:
+var commandUsage = sync.OnceValue(func() map[string]string {
+	return map[string]string{
+		"analyze": analyzecli.Usage,
+		"bridge": `Usage:
   golang-anything bridge <crate>
   golang-anything bridge <root> <unit> [--kind napi|wasm] [--out DIR|-o DIR] [--name NAME]
                               [--force] [--keep NAME[: REASON]]... [--batch FUNC:PARAM]...
                               [--as-json TYPE]... [--allocator mimalloc|rusty_alloc]
                               [--end-state replace|bindings|scaffold]
 `,
-	"build": `Usage:
+		"build": `Usage:
   golang-anything build [crate] [--profile host|android]
       [--abi ABI]... [--api API] [--ndk DIR] [--jni-libs DIR]
   golang-anything build --fast [crate] [--node-include DIR]
 `,
-	"profile": `Usage:
+		"profile": `Usage:
   golang-anything profile <repo> [--command CMD] [--node-arg ARG] [--json]
       [--lang LANG] [--hotpath] [--pprof FILE] [--strip-prefix DIR]
       [--top N] [--timeout D] [-- <COMMAND>...]
 `,
-	"enable": `Usage:
+		"enable": `Usage:
   golang-anything enable [crate] [--only NAME]... [--async] [--json]
 `,
-	"disable": `Usage:
+		"disable": `Usage:
   golang-anything disable [crate] [--json]
 `,
-	"record": `Usage:
+		"record": `Usage:
   golang-anything record [crate] [--unit ID] [--only NAMES]
       [--count N] [--inputs FILE] [--module FILE] [--resolve-from DIR] [--node-arg ARG]...
       [--float-tolerance N] [--allow-large-tolerance]
@@ -247,7 +249,7 @@ var commandUsage = map[string]string{
       [--pin-clock | --no-pin-clock] [--sandbox] [--allow-dropped N]
       [--explore-states N] [--explore-depth N] [--again]
 `,
-	"diff": `Usage:
+		"diff": `Usage:
   golang-anything diff [crate] [--json] [--all] [--redact]
       [--tolerance N] [--float-tolerance N] [--allow-large-tolerance]
       [--ignore-key-order] [--messages] [--module FILE] [--node-arg ARG]...
@@ -256,7 +258,7 @@ var commandUsage = map[string]string{
       [--profile host|android] [--device SERIAL] [--jni-libs DIR]
       [--android-driver JAR] [--android-targets FILE]
 `,
-	"gate": `Usage:
+		"gate": `Usage:
   golang-anything gate [crate] [--json | --json-events]
       [--heldout N] [--heldout-seed S] [--held-out-cases N] [--held-out-seed S]
       [--node-arg ARG]... [--accept-known-diffs N] [--accept-known-failures N]
@@ -265,37 +267,37 @@ var commandUsage = map[string]string{
   golang-anything gate --junit-from FILE
   golang-anything gate --history [--json]
 `,
-	"fuzz": `Usage:
+		"fuzz": `Usage:
   golang-anything fuzz [crate] [--cases N] [--count N] [--seed S] [--time SECS]
       [--keep | --keep=all] [--resolve-from DIR] [--sandbox] [--generator COMMAND]
       [--explore-states N] [--explore-depth N] [--journal FILE] [--json]
       [--node-arg ARG]... [--tolerance N]
 `,
-	"bench": `Usage:
+		"bench": `Usage:
   golang-anything bench [crate] [--min-ms N] [--repeat N] [--json]
       [--resolve-from DIR] [--node-arg ARG]... [--explain] [--counts] [--instructions]
       [--baseline] [--batch-sweep FUNCTION] [--batch-sizes 1,2,5]
   golang-anything bench --compare BEFORE AFTER [--json]
 `,
-	"package": `Usage:
+		"package": `Usage:
   golang-anything package [crate] [--name NAME] [--version VERSION]
       [--out DIR|-o DIR] [--fallback MODULE] [--bin COMMAND]... [--original NAME@VERSION]
       [--dry-run] [--json] [--shape library|cli|service]
 `,
-	"explore": `Usage:
+		"explore": `Usage:
   golang-anything explore [crate] [--class CLASS] [--states N] [--depth N]
       [--classes] [--dot FILE] [--json] [--resolve-from DIR] [--sandbox]
       [--node-arg ARG]...
 `,
-	"shadow": `Usage:
+		"shadow": `Usage:
   golang-anything shadow [crate] [--out FILE|-o FILE] [--sample SHARE]
       [--until YYYY-MM-DD] [--side-effects NAME]...
 `,
-	"app replay": `Usage:
+		"app replay": `Usage:
   golang-anything app replay [repo] [--build CMD] [--command CMD] [--args LIST]
       [--timeout SECS] [--port PORT] [--case CASE] [--redact] [--json]
 `,
-	"app record": `Usage:
+		"app record": `Usage:
   golang-anything app record [repo] -- COMMAND...
       [--inputs FILE] [--normalize NAME]... [--stderr exact|status-only]
       [--error-bodies exact|status-only] [--name NAME] [--no-traps] [--timeout SECS]
@@ -306,12 +308,13 @@ var commandUsage = map[string]string{
       [--db-reset COMMAND] [--db-dump COMMAND] [--sandbox] [--json]
       [--command CMD] [--args LIST] [--runs N] [--dumped PATH]... [--no-dumped]
 `,
-}
+	}
+})
 
 // commandHelp extracts the usage lines for one command from the single help constant. The CLI has
 // one help text, not a second set of per-command strings that could drift from it.
 func commandHelp(command string) string {
-	if text, ok := commandUsage[command]; ok {
+	if text, ok := commandUsage()[command]; ok {
 		return text
 	}
 	prefix := "  golang-anything " + command
@@ -331,22 +334,26 @@ func commandHelp(command string) string {
 
 // knownCommands are the entries the dispatcher below serves. Only these answer command help;
 // `nonsense --help` is still an unknown subcommand, as it is in clap.
-var knownCommands = map[string]bool{
-	"analyze": true, "record": true, "scaffold": true, "synth": true, "diff": true, "gate": true,
-	"build": true, "bridge": true, "bench": true, "cases": true, "projects": true, "coverage": true,
-	"log": true, "rules": true, "contract": true, "docs": true, "next": true, "confidence": true,
-	"new": true, "worth-it": true, "obligations": true, "spec": true, "selftest": true, "result": true,
-	"explore": true, "equiv": true, "mutate": true, "map": true, "clean": true, "doctor": true,
-	"fast": true, "wasm": true, "check": true, "promote": true, "enable": true, "disable": true,
-	"shadow": true, "shadow-report": true, "fuzz": true, "refresh": true, "report": true,
-	"package": true, "app": true, "front-door": true, "profile": true, "go": true, "mcp": true,
-	"setup": true,
-}
+var knownCommands = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"analyze": true, "record": true, "scaffold": true, "synth": true, "diff": true, "gate": true,
+		"build": true, "bridge": true, "bench": true, "cases": true, "projects": true, "coverage": true,
+		"log": true, "rules": true, "contract": true, "docs": true, "next": true, "confidence": true,
+		"new": true, "worth-it": true, "obligations": true, "spec": true, "selftest": true, "result": true,
+		"explore": true, "equiv": true, "mutate": true, "map": true, "clean": true, "doctor": true,
+		"fast": true, "wasm": true, "check": true, "promote": true, "enable": true, "disable": true,
+		"shadow": true, "shadow-report": true, "fuzz": true, "refresh": true, "report": true,
+		"package": true, "app": true, "front-door": true, "profile": true, "go": true, "mcp": true,
+		"setup": true,
+	}
+})
 
-var knownAppCommands = map[string]bool{
-	"record": true, "replay": true, "capture": true, "inspect": true, "shadow-replay": true,
-	"client-check": true, "shadow": true, "front-door": true, "wire": true, "lift": true, "drift": true,
-}
+var knownAppCommands = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"record": true, "replay": true, "capture": true, "inspect": true, "shadow-replay": true,
+		"client-check": true, "shadow": true, "front-door": true, "wire": true, "lift": true, "drift": true,
+	}
+})
 
 // requestedCommandHelp recognizes `cmd --help`, `cmd -h`, `help cmd`, and `app sub --help`.
 // A --help after the standalone -- separator belongs to a workload, not to this tool.
@@ -359,16 +366,16 @@ func requestedCommandHelp(args []string) (string, bool) {
 			return usage.Text, true
 		}
 		name := args[1]
-		if !knownCommands[name] {
+		if !knownCommands()[name] {
 			return "", false
 		}
-		if name == "app" && len(args) > 2 && knownAppCommands[args[2]] {
+		if name == "app" && len(args) > 2 && knownAppCommands()[args[2]] {
 			name += " " + args[2]
 		}
 		return commandHelp(name), true
 	}
 	name := args[0]
-	if !knownCommands[name] {
+	if !knownCommands()[name] {
 		return "", false
 	}
 	// These commands print their own, richer help (topic list, agent list, per-subcommand flags)
@@ -378,7 +385,7 @@ func requestedCommandHelp(args []string) (string, bool) {
 	}
 	start := 1
 	if name == "app" && len(args) > 1 && !strings.HasPrefix(args[1], "-") {
-		if !knownAppCommands[args[1]] {
+		if !knownAppCommands()[args[1]] {
 			return "", false
 		}
 		name += " " + args[1]
@@ -586,14 +593,16 @@ func newFlagSet(name string) *flag.FlagSet {
 
 // flagValueFlags are the flags in this file that take a value, so misplacedFlag can tell a flag's argument
 // from a path. Without this table `--unit src/a.ts --only f` looked misordered: src/a.ts is not a path.
-var flagValueFlags = map[string]bool{
-	"tolerance": true, "count": true, "heldout": true, "heldout-seed": true, "held-out-cases": true, "held-out-seed": true, "accept-dropped": true, "min-ms": true, "repeat": true,
-	"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
-	"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
-	"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
-	"unit": true, "version": true, "float-tolerance": true, "root": true, "o": true,
-	"profile": true, "api": true, "ndk": true, "jni-libs": true,
-}
+var flagValueFlags = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"tolerance": true, "count": true, "heldout": true, "heldout-seed": true, "held-out-cases": true, "held-out-seed": true, "accept-dropped": true, "min-ms": true, "repeat": true,
+		"runs": true, "shown": true, "top": true, "seed": true, "agent": true, "args": true, "call": true,
+		"command": true, "crate": true, "inputs": true, "name": true, "node-arg": true, "node-include": true,
+		"only": true, "original": true, "out": true, "port": true, "shape": true, "test-coverage": true,
+		"unit": true, "version": true, "float-tolerance": true, "root": true, "o": true,
+		"profile": true, "api": true, "ndk": true, "jni-libs": true,
+	}
+})
 
 // misplacedFlag answers the first flag-shaped argument that appears after a non-flag one, or "" when the order is fine.
 // A value-taking flag's value is skipped: it is the flag's argument, not a path.
@@ -613,7 +622,7 @@ func misplacedFlag(args []string) string {
 				return a
 			}
 			name := strings.TrimLeft(a, "-")
-			if !strings.Contains(name, "=") && flagValueFlags[name] {
+			if !strings.Contains(name, "=") && flagValueFlags()[name] {
 				expectValue = true
 			}
 			continue
@@ -4892,7 +4901,7 @@ func runPromote(args []string) error {
 			if err != nil {
 				continue
 			}
-			for _, match := range promoteMarker.FindAllStringSubmatch(string(raw), -1) {
+			for _, match := range promoteMarker().FindAllStringSubmatch(string(raw), -1) {
 				ok, err := promote.Revert(target, match[1])
 				if err != nil {
 					return err
@@ -4913,7 +4922,7 @@ func runPromote(args []string) error {
 				if err != nil {
 					continue
 				}
-				for _, m := range javaPromoteMarker.FindAllStringSubmatch(string(raw), -1) {
+				for _, m := range javaPromoteMarker().FindAllStringSubmatch(string(raw), -1) {
 					ok, err := promote.RevertJava(file, m[1])
 					if err != nil {
 						return err
@@ -5053,10 +5062,10 @@ func shimTarget(unitPath string) string {
 
 // promoteMarker finds the owners a revert can undo, in the file itself: the shim is already there, and the
 // manifest does not record it.
-var promoteMarker = regexp.MustCompile(`(?m)^# >>> go-anything promote: (.+)$`)
+var promoteMarker = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^# >>> go-anything promote: (.+)$`) })
 
 // javaPromoteMarker is the same marker with Java's comment prefix.
-var javaPromoteMarker = regexp.MustCompile(`(?m)^// >>> go-anything promote: (.+)$`)
+var javaPromoteMarker = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^// >>> go-anything promote: (.+)$`) })
 
 // unitRoot walks up from the crate folder until the unit file resolves, the way every other command finds it.
 func unitRoot(crateDir, unit string) (string, error) {
@@ -7196,16 +7205,18 @@ func newFrontDoorFlagSet(name string) *flag.FlagSet {
 
 // frontDoorFlagOwners names the subcommand that defines each front-door flag, so a flag given to
 // the wrong subcommand is refused by name and points at the subcommand that owns it.
-var frontDoorFlagOwners = map[string]string{
-	"original": "new", "name": "new", "out": "new", "library": "new",
-	"check": "new and wire", "target-dir": "build", "json": "build and replay", "case": "replay",
-	"command": "wire", "route": "wire", "port": "wire", "call": "wire",
-	"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire", "skip-gate": "wire",
-	"binary": "drift",
-	"listen": "serve", "workdir": "serve", "ready-request": "serve",
-	"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
-	"drain": "serve", "journal": "serve", "fallback-log": "serve", "max-body-bytes": "serve",
-}
+var frontDoorFlagOwners = sync.OnceValue(func() map[string]string {
+	return map[string]string{
+		"original": "new", "name": "new", "out": "new", "library": "new",
+		"check": "new and wire", "target-dir": "build", "json": "build and replay", "case": "replay",
+		"command": "wire", "route": "wire", "port": "wire", "call": "wire",
+		"unit": "wire", "crate": "wire", "shadow": "wire", "keep": "wire", "skip-gate": "wire",
+		"binary": "drift",
+		"listen": "serve", "workdir": "serve", "ready-request": "serve",
+		"ready-timeout": "serve", "probe-timeout": "serve", "poll-interval": "serve",
+		"drain": "serve", "journal": "serve", "fallback-log": "serve", "max-body-bytes": "serve",
+	}
+})
 
 // scanFrontDoorFlags rejects flags this subcommand does not define before the parser sees them.
 // The flag package alone would leave an unknown flag after a positional in the positional list,
@@ -7230,7 +7241,7 @@ func scanFrontDoorFlags(scope string, fs *flag.FlagSet, args []string) (bool, er
 		}
 		f := fs.Lookup(name)
 		if f == nil {
-			if owner, ok := frontDoorFlagOwners[name]; ok {
+			if owner, ok := frontDoorFlagOwners()[name]; ok {
 				return false, fmt.Errorf("%s does not accept --%s; --%s belongs to front-door %s", scope, name, name, owner)
 			}
 			return false, fmt.Errorf("%s does not accept --%s", scope, name)

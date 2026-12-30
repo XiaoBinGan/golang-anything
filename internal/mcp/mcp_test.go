@@ -255,8 +255,8 @@ func TestEveryToolCarriesBehaviorAnnotations(t *testing.T) {
 		"app_drift":      "Runs the original's code or commands",
 		"spec_check":     "Runs go build and the app against spec cases",
 	}
-	if len(toolMetas) != len(wantNames) {
-		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas), len(wantNames))
+	if len(toolMetas()) != len(wantNames) {
+		t.Errorf("toolMetas has %d entries, want %d", len(toolMetas()), len(wantNames))
 	}
 	list := tools()
 	if len(list) != len(wantNames) {

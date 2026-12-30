@@ -3,6 +3,7 @@ package errorpaths
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -326,11 +327,35 @@ func raiseBody(lang Language, lines []string, start int) (int, int) {
 }
 
 var (
-	raiseThrowWord = regexp.MustCompile(`\bthrow\b`)
-	raiseRaiseWord = regexp.MustCompile(`\braise\b`)
-	goReturnsError = regexp.MustCompile(`\)\s*(?:\([^)]*\berror\s*\)|error)\s*$`)
-	goErrorSite    = regexp.MustCompile(`errors\.New|fmt\.Errorf|return [^\n]*\berr\b`)
+	raiseThrowWordOnce  sync.Once
+	raiseThrowWordCache *regexp.Regexp
+	raiseRaiseWordOnce  sync.Once
+	raiseRaiseWordCache *regexp.Regexp
+	goReturnsErrorOnce  sync.Once
+	goReturnsErrorCache *regexp.Regexp
+	goErrorSiteOnce     sync.Once
+	goErrorSiteCache    *regexp.Regexp
 )
+
+func raiseThrowWord() *regexp.Regexp {
+	raiseThrowWordOnce.Do(func() { raiseThrowWordCache = regexp.MustCompile(`\bthrow\b`) })
+	return raiseThrowWordCache
+}
+
+func raiseRaiseWord() *regexp.Regexp {
+	raiseRaiseWordOnce.Do(func() { raiseRaiseWordCache = regexp.MustCompile(`\braise\b`) })
+	return raiseRaiseWordCache
+}
+
+func goReturnsError() *regexp.Regexp {
+	goReturnsErrorOnce.Do(func() { goReturnsErrorCache = regexp.MustCompile(`\)\s*(?:\([^)]*\berror\s*\)|error)\s*$`) })
+	return goReturnsErrorCache
+}
+
+func goErrorSite() *regexp.Regexp {
+	goErrorSiteOnce.Do(func() { goErrorSiteCache = regexp.MustCompile(`errors\.New|fmt\.Errorf|return [^\n]*\berr\b`) })
+	return goErrorSiteCache
+}
 
 // raiseLines finds the 0-based lines inside [start,end) where the function fails on purpose.
 // code is the file with its block comments removed.
@@ -356,9 +381,9 @@ func raiseLines(lang Language, code []string, start, end int) []int {
 	}
 	switch lang {
 	case TS, Java, Kotlin, PHP, CSharp, PowerShell, Swift:
-		return findAll(raiseThrowWord)
+		return findAll(raiseThrowWord())
 	case Python, Ruby:
-		return findAll(raiseRaiseWord)
+		return findAll(raiseRaiseWord())
 	case Go:
 		open := start
 		found := false
@@ -377,10 +402,10 @@ func raiseLines(lang Language, code []string, start, end int) []int {
 		if at := strings.IndexByte(head, '{'); at >= 0 {
 			head = head[:at]
 		}
-		if !goReturnsError.MatchString(strings.TrimRightFunc(head, unicode.IsSpace)) {
+		if !goReturnsError().MatchString(strings.TrimRightFunc(head, unicode.IsSpace)) {
 			return nil
 		}
-		if sites := findAll(goErrorSite); len(sites) > 0 {
+		if sites := findAll(goErrorSite()); len(sites) > 0 {
 			return sites
 		}
 		return []int{start}

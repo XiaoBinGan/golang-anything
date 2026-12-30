@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -191,7 +192,13 @@ func validJSDocName(s string) bool {
 	return true
 }
 
-var funcTypeRE = regexp.MustCompile(`function\s*\(|=>`)
+var funcTypeREOnce sync.Once
+var funcTypeRECache *regexp.Regexp
+
+func funcTypeRE() *regexp.Regexp {
+	funcTypeREOnce.Do(func() { funcTypeRECache = regexp.MustCompile(`function\s*\(|=>`) })
+	return funcTypeRECache
+}
 
 // JSDocToTS converts a JSDoc type expression to the TS subset.
 func JSDocToTS(jsdoc string) (string, bool, bool) {
@@ -200,7 +207,7 @@ func JSDocToTS(jsdoc string) (string, bool, bool) {
 	t = strings.TrimRight(strings.TrimSuffix(t, "="), " =")
 	rest := strings.HasPrefix(t, "...")
 	t = strings.TrimSpace(strings.TrimPrefix(t, "..."))
-	if funcTypeRE.MatchString(t) {
+	if funcTypeRE().MatchString(t) {
 		return "", false, false
 	}
 	ts := ""

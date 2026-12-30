@@ -121,7 +121,7 @@ func addAlreadyCompiledRisks(unit *Unit, rel, source string) {
 	for _, fn := range compiled {
 		lines = append(lines, fmt.Sprintf("%s:%d %s compiles `%s` to machine code", rel, fn.Line, fn.By, fn.Name))
 	}
-	weight, ok := riskWeights["already-compiled"]
+	weight, ok := riskWeights()["already-compiled"]
 	if !ok {
 		weight = 3
 	}

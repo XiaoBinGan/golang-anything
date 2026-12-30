@@ -9,7 +9,7 @@ func ptr(s string) *string { return &s }
 
 func TestTopicsAndDiagnosticsHaveOneRouteAndALocalProbe(t *testing.T) {
 	seen := map[string]bool{}
-	for _, r := range routes {
+	for _, r := range routes() {
 		guide, err := Explain(ptr(r.topic), nil)
 		if err != nil {
 			t.Fatalf("Explain(%q): %v", r.topic, err)
@@ -43,7 +43,7 @@ func TestTopicsAndDiagnosticsHaveOneRouteAndALocalProbe(t *testing.T) {
 }
 
 func TestEveryDomainAddsItsCallerProbeAndSkill(t *testing.T) {
-	for _, d := range domains {
+	for _, d := range domains() {
 		guide, err := Explain(ptr("E0382"), ptr(d.name))
 		if err != nil {
 			t.Fatalf("Explain(domain %q): %v", d.name, err)

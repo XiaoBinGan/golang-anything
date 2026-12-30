@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 const upstream = "https://github.com/actionbook/rust-skills/blob/5c40d3ad785193231b7d0dbfb8e1eb447e5edd94/skills"
@@ -20,73 +21,81 @@ type route struct {
 }
 
 // A diagnostic suggests a question. It cannot decide the caller's contract.
-var routes = []route{
-	{
-		topic: "ownership",
-		codes: []string{"E0382", "E0505", "E0507", "E0509"},
-		skill: "m01-ownership",
-		probe: "Should two handles share writes or hold snapshots? Before adding clone(), write through one handle and read through the other. Repeat in reverse and keep an independent equal value as a control. Check intermediate reads even when the final values match.",
-	},
-	{
-		topic: "lifetime",
-		codes: []string{"E0106", "E0515", "E0597", "E0716"},
-		skill: "m01-ownership",
-		probe: "Who owns the result after the call? Keep a result, reuse or drop the input buffer, then read the result again where the original API allows it. Check whether the caller expects a view or an owned snapshot.",
-	},
-	{
-		topic: "mutability",
-		codes: []string{"E0499", "E0502", "E0503", "E0506", "E0594", "E0596"},
-		skill: "m03-mutability",
-		probe: "Which writes escape the call? Shorten the borrow if possible. Check returned values and caller-visible arguments after success, an early error and a second call on the same object.",
-	},
-	{
-		topic: "traits",
-		codes: []string{"E0277", "E0599"},
-		skill: "m04-zero-cost",
-		probe: "Read the required bound and the concrete receiver. For Send or Sync, also review concurrency. Before substituting a type, compare the same calls through the public interface, including a rejected input.",
-	},
-	{
-		topic: "types",
-		codes: []string{"E0308", "E0282", "E0283"},
-		skill: "m05-type-driven",
-		probe: "Which distinctions survive the conversion? Test the smallest and largest valid values and one invalid value. Compare missing, null and zero separately when callers can distinguish them.",
-	},
-	{
-		topic: "errors",
-		codes: []string{"E0004"},
-		skill: "m06-error-handling",
-		probe: "Which failures do callers distinguish? Trigger each one and compare error type, observable message and side effects. Test recovery with a valid call on the same instance. Avoid silent defaults.",
-	},
-	{
-		topic: "concurrency",
-		codes: []string{"E0373"},
-		skill: "m07-concurrency",
-		probe: "Which operation wins? Pause the first call, finish a second, then release the first. Repeat with cancellation and check intermediate events, final state and duplicate effects.",
-	},
-	{
-		topic: "performance",
-		codes: []string{},
-		skill: "m10-performance",
-		probe: "Confirm which backend ran. Compare the same outputs first, then time the caller and the Rust work separately with bench --explain. Include small and batched inputs and report fallback.",
-	},
-	{
-		topic: "dependencies",
-		codes: []string{"E0432", "E0433"},
-		skill: "m11-ecosystem",
-		probe: "Check the imported path, locked crate version, enabled features and target. Compare one success and one failure on each supported target, including the installed package with optional features off.",
-	},
-	{
-		topic: "lifecycle",
-		codes: []string{},
-		skill: "m12-lifecycle",
-		probe: "Who closes the resource? Trace open, failed use, retry and close. Check that the next caller can acquire it and that cleanup ran exactly once on each exit path.",
-	},
-	{
-		topic: "ffi",
-		codes: []string{"E0133"},
-		skill: "unsafe-checker",
-		probe: "Document ownership, length, encoding and release at the boundary. Prefer a safe wrapper. Test empty and non-ASCII data and repeated calls with valid buffers. Passing examples cannot establish memory safety.",
-	},
+var routesOnce sync.Once
+var routesValue []route
+
+func routes() []route {
+	routesOnce.Do(func() {
+		routesValue = []route{
+			{
+				topic: "ownership",
+				codes: []string{"E0382", "E0505", "E0507", "E0509"},
+				skill: "m01-ownership",
+				probe: "Should two handles share writes or hold snapshots? Before adding clone(), write through one handle and read through the other. Repeat in reverse and keep an independent equal value as a control. Check intermediate reads even when the final values match.",
+			},
+			{
+				topic: "lifetime",
+				codes: []string{"E0106", "E0515", "E0597", "E0716"},
+				skill: "m01-ownership",
+				probe: "Who owns the result after the call? Keep a result, reuse or drop the input buffer, then read the result again where the original API allows it. Check whether the caller expects a view or an owned snapshot.",
+			},
+			{
+				topic: "mutability",
+				codes: []string{"E0499", "E0502", "E0503", "E0506", "E0594", "E0596"},
+				skill: "m03-mutability",
+				probe: "Which writes escape the call? Shorten the borrow if possible. Check returned values and caller-visible arguments after success, an early error and a second call on the same object.",
+			},
+			{
+				topic: "traits",
+				codes: []string{"E0277", "E0599"},
+				skill: "m04-zero-cost",
+				probe: "Read the required bound and the concrete receiver. For Send or Sync, also review concurrency. Before substituting a type, compare the same calls through the public interface, including a rejected input.",
+			},
+			{
+				topic: "types",
+				codes: []string{"E0308", "E0282", "E0283"},
+				skill: "m05-type-driven",
+				probe: "Which distinctions survive the conversion? Test the smallest and largest valid values and one invalid value. Compare missing, null and zero separately when callers can distinguish them.",
+			},
+			{
+				topic: "errors",
+				codes: []string{"E0004"},
+				skill: "m06-error-handling",
+				probe: "Which failures do callers distinguish? Trigger each one and compare error type, observable message and side effects. Test recovery with a valid call on the same instance. Avoid silent defaults.",
+			},
+			{
+				topic: "concurrency",
+				codes: []string{"E0373"},
+				skill: "m07-concurrency",
+				probe: "Which operation wins? Pause the first call, finish a second, then release the first. Repeat with cancellation and check intermediate events, final state and duplicate effects.",
+			},
+			{
+				topic: "performance",
+				codes: []string{},
+				skill: "m10-performance",
+				probe: "Confirm which backend ran. Compare the same outputs first, then time the caller and the Rust work separately with bench --explain. Include small and batched inputs and report fallback.",
+			},
+			{
+				topic: "dependencies",
+				codes: []string{"E0432", "E0433"},
+				skill: "m11-ecosystem",
+				probe: "Check the imported path, locked crate version, enabled features and target. Compare one success and one failure on each supported target, including the installed package with optional features off.",
+			},
+			{
+				topic: "lifecycle",
+				codes: []string{},
+				skill: "m12-lifecycle",
+				probe: "Who closes the resource? Trace open, failed use, retry and close. Check that the next caller can acquire it and that cleanup ran exactly once on each exit path.",
+			},
+			{
+				topic: "ffi",
+				codes: []string{"E0133"},
+				skill: "unsafe-checker",
+				probe: "Document ownership, length, encoding and release at the boundary. Prefer a safe wrapper. Test empty and non-ASCII data and repeated calls with valid buffers. Passing examples cannot establish memory safety.",
+			},
+		}
+	})
+	return routesValue
 }
 
 type domain struct {
@@ -94,14 +103,22 @@ type domain struct {
 	probe string
 }
 
-var domains = []domain{
-	{name: "cli", probe: "Compare exit status, stdout and stderr separately, including empty input and a malformed flag."},
-	{name: "web", probe: "Compare status, headers and body for a successful request, a redirect and a rejected request."},
-	{name: "fintech", probe: "Compare exact totals, currency units and rounding at ties. Replay a repeated operation and count durable entries."},
-	{name: "cloud-native", probe: "Interrupt a request after commit but before acknowledgment. Retry it and count downstream effects."},
-	{name: "embedded", probe: "Check target limits with an empty buffer, a full buffer and a rejected over-capacity write."},
-	{name: "iot", probe: "Replay duplicate and out-of-order messages across a simulated reconnect. Compare device state and emitted events."},
-	{name: "ml", probe: "Keep the fixture, preprocessing and seed fixed. Compare output shape, ordering and values within an agreed tolerance."},
+var domainsOnce sync.Once
+var domainsValue []domain
+
+func domains() []domain {
+	domainsOnce.Do(func() {
+		domainsValue = []domain{
+			{name: "cli", probe: "Compare exit status, stdout and stderr separately, including empty input and a malformed flag."},
+			{name: "web", probe: "Compare status, headers and body for a successful request, a redirect and a rejected request."},
+			{name: "fintech", probe: "Compare exact totals, currency units and rounding at ties. Replay a repeated operation and count durable entries."},
+			{name: "cloud-native", probe: "Interrupt a request after commit but before acknowledgment. Retry it and count downstream effects."},
+			{name: "embedded", probe: "Check target limits with an empty buffer, a full buffer and a rejected over-capacity write."},
+			{name: "iot", probe: "Replay duplicate and out-of-order messages across a simulated reconnect. Compare device state and emitted events."},
+			{name: "ml", probe: "Keep the fixture, preprocessing and seed fixed. Compare output shape, ordering and values within an agreed tolerance."},
+		}
+	})
+	return domainsValue
 }
 
 // asciiEqualFold mirrors str::eq_ignore_ascii_case: Unicode confusables do not
@@ -126,7 +143,7 @@ func asciiEqualFold(a, b string) bool {
 }
 
 func routeFor(issue string) (route, bool) {
-	for _, r := range routes {
+	for _, r := range routes() {
 		if asciiEqualFold(r.topic, issue) {
 			return r, true
 		}
@@ -140,7 +157,7 @@ func routeFor(issue string) (route, bool) {
 }
 
 func domainFor(name string) (domain, bool) {
-	for _, d := range domains {
+	for _, d := range domains() {
 		if d.name == name {
 			return d, true
 		}
@@ -150,8 +167,8 @@ func domainFor(name string) (domain, bool) {
 
 // Topics lists the Rust issues accepted by Explain, in table order.
 func Topics() string {
-	names := make([]string, 0, len(routes))
-	for _, r := range routes {
+	names := make([]string, 0, len(routes()))
+	for _, r := range routes() {
 		names = append(names, r.topic)
 	}
 	return strings.Join(names, ", ")
@@ -159,8 +176,8 @@ func Topics() string {
 
 // Domains lists the caller checks accepted by Explain, in table order.
 func Domains() string {
-	names := make([]string, 0, len(domains))
-	for _, d := range domains {
+	names := make([]string, 0, len(domains()))
+	for _, d := range domains() {
 		names = append(names, d.name)
 	}
 	return strings.Join(names, ", ")
@@ -176,7 +193,7 @@ func Explain(issue, domainName *string) (string, error) {
 		}
 		var b strings.Builder
 		b.WriteString("golang-anything docs explain rust <code-or-topic> [--domain <domain>]\n\n")
-		for _, r := range routes {
+		for _, r := range routes() {
 			fmt.Fprintf(&b, "%-13s %-20s %s\n", r.topic, r.skill, strings.Join(r.codes, " "))
 		}
 		fmt.Fprintf(&b, "\nDomains: %s\nExample: golang-anything docs explain rust E0382 --domain web\n", Domains())
@@ -207,7 +224,14 @@ func Explain(issue, domainName *string) (string, error) {
 
 // sgrPattern strips the SGR color sequences Cargo may put around fragments of a
 // diagnostic header.
-var sgrPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
+var sgrPatternOnce sync.Once
+var sgrPatternCache *regexp.Regexp
+
+// sgrPattern compiles once on first use; zero-value vars keep this package init-task free.
+func sgrPattern() *regexp.Regexp {
+	sgrPatternOnce.Do(func() { sgrPatternCache = regexp.MustCompile("\x1b\\[[0-9;]*m") })
+	return sgrPatternCache
+}
 
 // diagnostic accepts only a complete, recognized rustc header at column zero
 // after stripping colors. It returns names from the route table, never input.
@@ -215,7 +239,7 @@ func diagnostic(line string) (code, skill string, ok bool) {
 	if !strings.HasPrefix(line, "error[") && !strings.HasPrefix(line, "\x1b") {
 		return "", "", false
 	}
-	plain := sgrPattern.ReplaceAllString(line, "")
+	plain := sgrPattern().ReplaceAllString(line, "")
 	rest, found := strings.CutPrefix(plain, "error[")
 	if !found {
 		return "", "", false
@@ -224,7 +248,7 @@ func diagnostic(line string) (code, skill string, ok bool) {
 	if !found {
 		return "", "", false
 	}
-	for _, r := range routes {
+	for _, r := range routes() {
 		for _, candidate := range r.codes {
 			if candidate == code {
 				return candidate, r.skill, true

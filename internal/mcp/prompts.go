@@ -24,7 +24,7 @@ type languageGuide struct {
 // resource catalog does not ship.
 func languageGuides() []languageGuide {
 	guides := make([]languageGuide, 0)
-	for _, file := range skillCatalog {
+	for _, file := range skillCatalog() {
 		rest, ok := strings.CutPrefix(file.Name, "languages/")
 		if !ok {
 			continue
@@ -124,7 +124,7 @@ func promptGet(name string, arguments map[string]any) (map[string]any, error) {
 		return nil, fmt.Errorf("prompt `%s` needs the `path` argument", name)
 	}
 
-	skill := markdownBody(skillCatalog[0].Text)
+	skill := markdownBody(skillCatalog()[0].Text)
 	wholeApp := markdownBody(skillByName("whole-app.md"))
 	var description, text string
 	switch name {
@@ -224,7 +224,7 @@ func promptOptionalString(prompt string, arguments map[string]any, key string) (
 }
 
 func skillByName(name string) string {
-	for _, file := range skillCatalog {
+	for _, file := range skillCatalog() {
 		if file.Name == name {
 			return file.Text
 		}

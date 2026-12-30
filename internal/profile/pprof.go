@@ -541,9 +541,12 @@ func safePprofLabel(label string) bool {
 	return true
 }
 
-var pprofDependencyDirs = map[string]bool{
-	"node_modules": true, "site-packages": true, "dist-packages": true,
-	".venv": true, "venv": true, "vendor": true, "gems": true,
+func isPprofDependencyDir(name string) bool {
+	switch name {
+	case "node_modules", "site-packages", "dist-packages", ".venv", "venv", "vendor", "gems":
+		return true
+	}
+	return false
 }
 
 // localPprofFile resolves a producer path only when it names a real source file inside root.
@@ -637,7 +640,7 @@ func localPprofFile(root, filename, prefix string, exts map[string]bool) (string
 		return "", false
 	}
 	for _, part := range strings.Split(key, "/") {
-		if pprofDependencyDirs[part] {
+		if isPprofDependencyDir(part) {
 			return "", false
 		}
 	}

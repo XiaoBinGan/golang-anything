@@ -11,9 +11,12 @@ import (
 
 // scriptExtensions are the files with_repo_scripts treats as repository scripts, matching
 // upstream's SCRIPTS table.
-var scriptExtensions = map[string]bool{
-	"py": true, "sh": true, "bash": true, "js": true, "mjs": true, "cjs": true, "ts": true,
-	"rb": true, "php": true, "pl": true, "ps1": true, "bat": true, "cmd": true, "sql": true,
+func isScriptExtension(ext string) bool {
+	switch ext {
+	case "py", "sh", "bash", "js", "mjs", "cjs", "ts", "rb", "php", "pl", "ps1", "bat", "cmd", "sql":
+		return true
+	}
+	return false
 }
 
 type shellWord struct {
@@ -49,7 +52,7 @@ func withRepoScripts(command, repo string) string {
 		extension := strings.ToLower(filepath.Ext(path))
 		inRepo := filepath.Join(repo, path)
 		info, err := os.Stat(inRepo)
-		if scriptExtensions[strings.TrimPrefix(extension, ".")] && !filepath.IsAbs(path) &&
+		if isScriptExtension(strings.TrimPrefix(extension, ".")) && !filepath.IsAbs(path) &&
 			err == nil && info.Mode().IsRegular() {
 			out.WriteString(command[kept:word.start])
 			out.WriteString(quoteScriptPath(inRepo))

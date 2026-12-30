@@ -21,7 +21,7 @@ import (
 // Ext is the file extension of a recorded effects stream.
 const Ext = "effects"
 
-var envKinds = []string{"http-url", "smtp-host", "smtp-port", "smtp-url"}
+var envKinds = [...]string{"http-url", "smtp-host", "smtp-port", "smtp-url"}
 
 // EffectsConfig is the saved `effects` object of golang-anything.json. The
 // flags that only describe the current command line are not serialized.
@@ -264,7 +264,7 @@ func FromArgsWithResponses(kinds, env, responses []string, repo string, dbReset,
 			valid = valid || kind == candidate
 		}
 		if !valid {
-			return nil, fmt.Errorf("--effect-env `%s`: KIND is one of %s", pair, strings.Join(envKinds, ", "))
+			return nil, fmt.Errorf("--effect-env `%s`: KIND is one of %s", pair, strings.Join(envKinds[:], ", "))
 		}
 		if strings.HasPrefix(kind, "http") {
 			config.HTTP = true

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 )
@@ -16,7 +17,14 @@ import (
 // name: ASCII letters, digits, '.', '_' and '-', starting with a letter or
 // digit. Slashes, backslashes, whitespace, newlines and control characters
 // are rejected.
-var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var validNameOnce sync.Once
+var validNameRE *regexp.Regexp
+
+// validName compiles once on first use; zero-value vars keep this package init-task free.
+func validName() *regexp.Regexp {
+	validNameOnce.Do(func() { validNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`) })
+	return validNameRE
+}
 
 // Outcome is the created app.
 type Outcome struct {
@@ -29,7 +37,7 @@ func validateName(name string) error {
 	if name == "" {
 		return fmt.Errorf("new: name must not be empty")
 	}
-	if !validName.MatchString(name) || strings.HasSuffix(name, ".") {
+	if !validName().MatchString(name) || strings.HasSuffix(name, ".") {
 		return fmt.Errorf("new: invalid name %q: use ASCII letters, digits, '.', '_' or '-', starting with a letter or digit; no path separators, whitespace or control characters", name)
 	}
 	return nil

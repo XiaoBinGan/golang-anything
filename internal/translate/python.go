@@ -203,9 +203,6 @@ func (t *pyTranslator) fn(n *sitter.Node, name string) (Func, string) {
 	}, ""
 }
 
-// retTypes collects what `return` statements answer, so the Go signature can name the type.
-var _ = fmt.Sprintf
-
 func (t *pyTranslator) inferParamTypes(body *sitter.Node, names []string) map[string]string {
 	out := map[string]string{}
 	set := func(name, ty string) {

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -42,7 +43,14 @@ type literalFinding struct {
 	at   string
 }
 
-var literalNumberPattern = regexp.MustCompile(`-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?`)
+var literalNumberPatternOnce sync.Once
+var literalNumberPatternRE *regexp.Regexp
+
+// literalNumberPattern compiles once on first use; zero-value vars keep this package init-task free.
+func literalNumberPattern() *regexp.Regexp {
+	literalNumberPatternOnce.Do(func() { literalNumberPatternRE = regexp.MustCompile(`-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?`) })
+	return literalNumberPatternRE
+}
 
 // RecordedLiterals is the Go form of upstream gate.rs's literals check. It looks for recorded
 // values written into the port as literals although the original never spells them out, and
@@ -66,7 +74,7 @@ func RecordedLiterals(crateDir string) LiteralsResult {
 	original := strings.Join(originals, "\n")
 	originalNumbers := map[uint64]bool{}
 	for _, text := range originals {
-		for _, n := range literalNumberPattern.FindAllString(text, -1) {
+		for _, n := range literalNumberPattern().FindAllString(text, -1) {
 			if bits, _, ok := literalNumber(n); ok {
 				originalNumbers[bits] = true
 			}

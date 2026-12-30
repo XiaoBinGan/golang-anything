@@ -25,9 +25,14 @@ const (
 	MaxSMTPEnvelope   = 1 << 20
 )
 
+// errorString keeps these errors static values; the effects package gains no init task.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
 var (
-	errSMTPLineTooLong = errors.New("effects: SMTP line too long")
-	errSMTPDataTooLong = errors.New("effects: SMTP DATA too long")
+	errSMTPLineTooLong error = errorString("effects: SMTP line too long")
+	errSMTPDataTooLong error = errorString("effects: SMTP DATA too long")
 )
 
 type smtpSink struct {

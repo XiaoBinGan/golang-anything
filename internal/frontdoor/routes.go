@@ -7,7 +7,7 @@ import (
 
 // httpMethods are the methods a wired HTTP route may name. A route without a
 // method answers every method, the same way a router's bare path does.
-var httpMethods = []string{"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
+var httpMethods = [...]string{"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
 
 // Route is a wired HTTP route: `METHOD /path/{param}`, `/path` for any method,
 // or `*` for everything no other route answers. An empty Method means any
@@ -40,7 +40,7 @@ func ParseRoute(text string) (Route, error) {
 			}
 		}
 		if !known {
-			return Route{}, fmt.Errorf("route `%s`: the method must be one of %s", text, strings.Join(httpMethods, ", "))
+			return Route{}, fmt.Errorf("route `%s`: the method must be one of %s", text, strings.Join(httpMethods[:], ", "))
 		}
 	}
 	if !strings.HasPrefix(path, "/") || strings.Contains(path, " ") || strings.ContainsAny(path, "?#") {

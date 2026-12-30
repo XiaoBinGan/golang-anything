@@ -15,7 +15,7 @@ func TestTopicIndexListsEveryTopicWithHelpAndLanguages(t *testing.T) {
 	if !strings.Contains(text, "Topics (golang-anything docs explain <topic>):") {
 		t.Fatalf("topic index = %q", text)
 	}
-	for _, topic := range topicList {
+	for _, topic := range topicList() {
 		if !strings.Contains(text, topic.Name) || !strings.Contains(text, topic.Help) {
 			t.Errorf("topic index lacks %q with its help:\n%s", topic.Name, text)
 		}
@@ -66,7 +66,7 @@ func TestAnswerAppliesTopicAndSubjectRules(t *testing.T) {
 }
 
 func TestEveryLanguageHasATypeTable(t *testing.T) {
-	for _, lang := range languages {
+	for _, lang := range languages() {
 		for _, name := range append([]string{lang.Name}, lang.Aliases...) {
 			text, err := Answer("types", name, "")
 			if err != nil {
@@ -115,7 +115,7 @@ func TestStatusListsAllLanguagesAndFiltersToOne(t *testing.T) {
 	if !strings.Contains(all, "| Language | record / gate | fuzz | bench | coverage | profile | enable |") {
 		t.Fatalf("status header missing:\n%s", all)
 	}
-	for _, lang := range languages {
+	for _, lang := range languages() {
 		if !strings.Contains(all, "| "+lang.Name+" | ") {
 			t.Errorf("status lacks language %q:\n%s", lang.Name, all)
 		}

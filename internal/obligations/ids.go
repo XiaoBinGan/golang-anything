@@ -3,6 +3,7 @@ package obligations
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Found is a surface item as the detector reports it. It is only the input to SurfaceID here;
@@ -39,7 +40,13 @@ func SurfaceID(found Found, file string) string {
 	return ""
 }
 
-var raising = regexp.MustCompile(`\b(?:throw|raise)\b`)
+var raisingOnce sync.Once
+var raisingCache *regexp.Regexp
+
+func raising() *regexp.Regexp {
+	raisingOnce.Do(func() { raisingCache = regexp.MustCompile(`\b(?:throw|raise)\b`) })
+	return raisingCache
+}
 
 // collapse joins whitespace-separated fields with one space, as upstream facts::collapse.
 func collapse(text string) string { return strings.Join(strings.Fields(text), " ") }
@@ -48,7 +55,7 @@ func collapse(text string) string { return strings.Join(strings.Fields(text), " 
 // keyword on, whitespace collapsed to one space; the whole line when no keyword is present.
 func Statement(line string) string {
 	from := 0
-	if loc := raising.FindStringIndex(line); loc != nil {
+	if loc := raising().FindStringIndex(line); loc != nil {
 		from = loc[0]
 	}
 	return collapse(line[from:])

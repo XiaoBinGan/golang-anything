@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // hotpathCopySources mirrors upstream copy_sources: copy src/ without lib.rs, main.rs and bin/,
@@ -144,14 +145,27 @@ func hotpathManifestScalar(lines []string, key string) (string, bool) {
 	return "", false
 }
 
-var hotpathTomlPath = regexp.MustCompile(`(\bpath\s*=\s*")([^"]*)(")`)
-var hotpathTomlSimpleKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var hotpathTomlPathOnce sync.Once
+var hotpathTomlPathCache *regexp.Regexp
+
+func hotpathTomlPath() *regexp.Regexp {
+	hotpathTomlPathOnce.Do(func() { hotpathTomlPathCache = regexp.MustCompile(`(\bpath\s*=\s*")([^"]*)(")`) })
+	return hotpathTomlPathCache
+}
+
+var hotpathTomlSimpleKeyOnce sync.Once
+var hotpathTomlSimpleKeyCache *regexp.Regexp
+
+func hotpathTomlSimpleKey() *regexp.Regexp {
+	hotpathTomlSimpleKeyOnce.Do(func() { hotpathTomlSimpleKeyCache = regexp.MustCompile(`^[A-Za-z0-9_-]+$`) })
+	return hotpathTomlSimpleKeyCache
+}
 
 // hotpathAbsolutePaths rewrites every path dependency value to an absolute path. The shadow
 // crate lives under target/hotpath, so a relative path copied verbatim would point elsewhere.
 func hotpathAbsolutePaths(text, crateDir string) string {
-	return hotpathTomlPath.ReplaceAllStringFunc(text, func(match string) string {
-		parts := hotpathTomlPath.FindStringSubmatch(match)
+	return hotpathTomlPath().ReplaceAllStringFunc(text, func(match string) string {
+		parts := hotpathTomlPath().FindStringSubmatch(match)
 		rel := parts[2]
 		if rel == "" || filepath.IsAbs(rel) {
 			return match
@@ -172,7 +186,7 @@ func hotpathTomlEntryKey(line string) (string, bool) {
 		return "", false
 	}
 	key = strings.TrimSpace(key)
-	if !hotpathTomlSimpleKey.MatchString(key) {
+	if !hotpathTomlSimpleKey().MatchString(key) {
 		return "", false
 	}
 	return key, true

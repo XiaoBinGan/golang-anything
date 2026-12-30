@@ -526,7 +526,8 @@ func directMap(exports []Export) string {
 // fast path calls, or only the registry entry every scaffold produces. It was declared and never filled
 // for a while: every wrapper went through the registry, and the typed path that measured 53 ns a call was
 // dead code, which is why the wasm bridge measured 0.23 µs instead of 0.05.
-var portStyle = map[string]portFn{}
+// A nil map reads as empty; detectPortStyle installs the map before it records a typed port.
+var portStyle map[string]portFn
 
 // portFn is what a typed port declares: the Go spelling of the name, and how many values it returns.
 //

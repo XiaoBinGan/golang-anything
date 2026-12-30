@@ -2,7 +2,6 @@ package wire
 
 import (
 	"encoding/binary"
-	"errors"
 	"math"
 	"strings"
 	"unicode/utf16"
@@ -11,12 +10,17 @@ import (
 
 // Errors with the same text as the generated Rust wire runtime. Errors.Is works on the fixed ones.
 var (
-	ErrShort          = errors.New("TypeError: wire data ended early")
-	ErrNullString     = errors.New("NullPointerException: null string")
-	ErrNullValue      = errors.New("NullPointerException: null value")
-	ErrExpectedString = errors.New("TypeError: expected a string")
-	ErrExpectedValue  = errors.New("TypeError: expected a value, got undefined or null")
+	ErrShort          error = wireError("TypeError: wire data ended early")
+	ErrNullString     error = wireError("NullPointerException: null string")
+	ErrNullValue      error = wireError("NullPointerException: null value")
+	ErrExpectedString error = wireError("TypeError: expected a string")
+	ErrExpectedValue  error = wireError("TypeError: expected a value, got undefined or null")
 )
+
+// wireError is a static error value, so the wire package needs no init task.
+type wireError string
+
+func (e wireError) Error() string { return string(e) }
 
 const maxPrealloc = 1 << 16
 

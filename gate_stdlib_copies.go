@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/langblank"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
@@ -18,54 +19,66 @@ import (
 // original calls, a hand-written version in the port, and inputs where the two usually differ.
 type stdlibCopyRoutine struct {
 	what     string
-	original *regexp.Regexp
-	port     *regexp.Regexp
+	original lazyPattern
+	port     lazyPattern
 	edges    string
 }
+
+// lazyPattern compiles a regular expression on first use. The stdlib-copy table is only
+// read by gate, so analyze should not compile its twenty patterns at startup.
+type lazyPattern struct {
+	compile func() *regexp.Regexp
+}
+
+func lazyPatternOf(expr string) lazyPattern {
+	return lazyPattern{compile: sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })}
+}
+
+func (p lazyPattern) re() *regexp.Regexp { return p.compile() }
 
 // stdlibCopyRoutines is the Go form of upstream's ROUTINES. The original patterns cover the
 // languages a unit may come from; the port patterns match hand-written Go instead of Rust.
 var stdlibCopyRoutines = []stdlibCopyRoutine{
 	{
 		what:     "file extension split",
-		original: regexp.MustCompile(`\b(?:path\.extname|os\.path\.splitext|File\.extname|filepath\.Ext|path\.Ext|Path\.GetExtension|pathinfo)\s*\(`),
-		port:     regexp.MustCompile(`strings\.(?:LastIndex(?:Byte)?|SplitN?)\(\s*[^,()]+,\s*(?:"\."|'\.')(?:\s*,\s*[^)]+)?\)`),
+		original: lazyPatternOf(`\b(?:path\.extname|os\.path\.splitext|File\.extname|filepath\.Ext|path\.Ext|Path\.GetExtension|pathinfo)\s*\(`),
+		port:     lazyPatternOf(`strings\.(?:LastIndex(?:Byte)?|SplitN?)\(\s*[^,()]+,\s*(?:"\."|'\.')(?:\s*,\s*[^)]+)?\)`),
 		edges:    `"..png", ".bashrc", "a.b/c", "file.", "archive.tar.gz"`,
 	},
 	{
 		what:     "file basename split",
-		original: regexp.MustCompile(`\bbasename\s*\(|\b(?:filepath|path)\.Base\(|\bPath\.GetFileName\(`),
-		port:     regexp.MustCompile(`strings\.(?:LastIndex(?:Byte)?|SplitN?)\(\s*[^,()]+,\s*(?:"/"|'/')(?:\s*,\s*[^)]+)?\)`),
+		original: lazyPatternOf(`\bbasename\s*\(|\b(?:filepath|path)\.Base\(|\bPath\.GetFileName\(`),
+		port:     lazyPatternOf(`strings\.(?:LastIndex(?:Byte)?|SplitN?)\(\s*[^,()]+,\s*(?:"/"|'/')(?:\s*,\s*[^)]+)?\)`),
 		edges:    `"dir/", "/", "", "a//b", "C:\\x"`,
 	},
 	{
 		what:     "path join",
-		original: regexp.MustCompile(`\b(?:path\.join|os\.path\.join|File\.join|filepath\.Join|path\.Join|Path\.Combine|Paths\.get)\s*\(`),
-		port:     regexp.MustCompile(`fmt\.Sprintf\(\s*"[^"]*%(?:s|v|q)[^"]*/[^"]*%(?:s|v|q)|\+\s*"/"\s*\+|strings\.Join\(\s*[^,()]+,\s*"/"\s*\)`),
+		original: lazyPatternOf(`\b(?:path\.join|os\.path\.join|File\.join|filepath\.Join|path\.Join|Path\.Combine|Paths\.get)\s*\(`),
+		port:     lazyPatternOf(`fmt\.Sprintf\(\s*"[^"]*%(?:s|v|q)[^"]*/[^"]*%(?:s|v|q)|\+\s*"/"\s*\+|strings\.Join\(\s*[^,()]+,\s*"/"\s*\)`),
 		edges:    `("a/", "b"), ("a", "/b"), ("", "b"), ("a", "..")`,
 	},
 	{
 		what:     "whitespace trim",
-		original: regexp.MustCompile(`\.trim\(\)|\.strip\(\)|\.strip(?:[^\w(?!]|$)|\bstrings\.TrimSpace\(|\.Trim\(\)|\btrim\(\s*\$`),
-		port:     regexp.MustCompile(`strings\.Trim(?:Left|Right)?\(\s*[^,()]+,\s*"[ \t\r\n\\trnfv]+"\s*\)|strings\.TrimFunc\(\s*[^,()]+,\s*unicode\.IsSpace\s*\)`),
+		original: lazyPatternOf(`\.trim\(\)|\.strip\(\)|\.strip(?:[^\w(?!]|$)|\bstrings\.TrimSpace\(|\.Trim\(\)|\btrim\(\s*\$`),
+		port:     lazyPatternOf(`strings\.Trim(?:Left|Right)?\(\s*[^,()]+,\s*"[ \t\r\n\\trnfv]+"\s*\)|strings\.TrimFunc\(\s*[^,()]+,\s*unicode\.IsSpace\s*\)`),
 		edges:    `"\u{a0}x" (no-break space), "\u{feff}x" (BOM), "\u{2028}x", "\r\n\tx\u{b}"`,
 	},
 	{
 		what:     "case-insensitive compare",
-		original: regexp.MustCompile(`\bstrings\.EqualFold\(|\bcasecmp\??\s*\(|\bequalsIgnoreCase\(|\bstrn?casecmp\(|\b(?:Ordinal|InvariantCulture|CurrentCulture)IgnoreCase\b|\bignoreCase\s*=\s*true|\.casefold\(\)`),
-		port:     regexp.MustCompile(`strings\.To(?:Lower|Upper)\(\s*[^()]+\)\s*==|==\s*strings\.To(?:Lower|Upper)\(\s*[^()]+\)`),
+		original: lazyPatternOf(`\bstrings\.EqualFold\(|\bcasecmp\??\s*\(|\bequalsIgnoreCase\(|\bstrn?casecmp\(|\b(?:Ordinal|InvariantCulture|CurrentCulture)IgnoreCase\b|\bignoreCase\s*=\s*true|\.casefold\(\)`),
+		port:     lazyPatternOf(`strings\.To(?:Lower|Upper)\(\s*[^()]+\)\s*==|==\s*strings\.To(?:Lower|Upper)\(\s*[^()]+\)`),
 		edges:    `"ß" and "SS", "İ" and "i", "K" (Kelvin sign) and "k", "ﬀ" and "FF"`,
 	},
 	{
 		what:     "URL encoding",
-		original: regexp.MustCompile(`\b(?:encodeURIComponent|encodeURI|quote_plus|quote|urlencode|rawurlencode|CGI\.escape|URI\.encode_www_form_component|ERB::Util\.url_encode|URLEncoder\.encode|url\.QueryEscape|url\.PathEscape|Uri\.EscapeDataString|WebUtility\.UrlEncode)\s*\(`),
-		port:     regexp.MustCompile(`%%%0?2[xX]`),
+		original: lazyPatternOf(`\b(?:encodeURIComponent|encodeURI|quote_plus|quote|urlencode|rawurlencode|CGI\.escape|URI\.encode_www_form_component|ERB::Util\.url_encode|URLEncoder\.encode|url\.QueryEscape|url\.PathEscape|Uri\.EscapeDataString|WebUtility\.UrlEncode)\s*\(`),
+		port:     lazyPatternOf(`%%%0?2[xX]`),
 		edges:    `" " (%20 or +), "~", "!*'()", "é" (two UTF-8 bytes), "/"`,
 	},
 	{
 		what:     "integer parsing with a radix",
-		original: regexp.MustCompile(`\bparseInt\s*\([^,()]*,|\bint\s*\([^,()]*,\s*\w+\s*\)|\.to_i\(\s*\d+\s*\)|\bInteger\s*\([^,()]*,\s*\d+|\bstrconv\.Parse(?:Int|Uint)\(|\b(?:Integer\.parseInt|Long\.parseLong|Integer\.valueOf)\s*\([^,()]*,|\bstrtou?ll?\s*\(|\bConvert\.ToU?Int(?:16|32|64)\s*\([^,()]*,|\b(?:hexdec|bindec|octdec)\s*\(|\bintval\s*\([^,()]*,|\.to(?:Int|Long)\(\s*\d+\s*\)`),
-		port:     regexp.MustCompile(`strings\.(?:IndexAny|IndexByte|IndexRune|ContainsRune|Contains)\(\s*"[0-9a-fA-F]{2,}"`),
+		original: lazyPatternOf(`\bparseInt\s*\([^,()]*,|\bint\s*\([^,()]*,\s*\w+\s*\)|\.to_i\(\s*\d+\s*\)|\bInteger\s*\([^,()]*,\s*\d+|\bstrconv\.Parse(?:Int|Uint)\(|\b(?:Integer\.parseInt|Long\.parseLong|Integer\.valueOf)\s*\([^,()]*,|\bstrtou?ll?\s*\(|\bConvert\.ToU?Int(?:16|32|64)\s*\([^,()]*,|\b(?:hexdec|bindec|octdec)\s*\(|\bintval\s*\([^,()]*,|\.to(?:Int|Long)\(\s*\d+\s*\)`),
+		port:     lazyPatternOf(`strings\.(?:IndexAny|IndexByte|IndexRune|ContainsRune|Contains)\(\s*"[0-9a-fA-F]{2,}"`),
 		edges:    `" 12", "12px", "0x1f" (radix 16), "+5", "-0", "", "1_000"`,
 	},
 }
@@ -462,7 +475,7 @@ func findStdlibCopies(crateDir string) []stdlibCopyFinding {
 				if calls[i] != nil {
 					continue
 				}
-				loc := routine.original.FindStringIndex(blankLine)
+				loc := routine.original.re().FindStringIndex(blankLine)
 				var call string
 				if loc != nil {
 					start, end := loc[0], loc[1]
@@ -511,7 +524,7 @@ func findStdlibCopies(crateDir string) []stdlibCopyFinding {
 				if calls[i] == nil {
 					continue
 				}
-				m := routine.port.FindString(line)
+				m := routine.port.re().FindString(line)
 				if m == "" {
 					continue
 				}

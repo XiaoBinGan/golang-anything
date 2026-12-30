@@ -527,7 +527,7 @@ func scaffoldNamedTypes(file *ast.File) map[string]string {
 		}
 		for _, item := range gen.Specs {
 			spec, ok := item.(*ast.TypeSpec)
-			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) || goPortReserved[spec.Name.Name] {
+			if !ok || spec.Assign.IsValid() || !ast.IsExported(spec.Name.Name) || isGoPortReserved(spec.Name.Name) {
 				continue
 			}
 			if spec.TypeParams != nil && len(spec.TypeParams.List) > 0 {
@@ -548,8 +548,12 @@ func scaffoldNamedTypes(file *ast.File) map[string]string {
 
 // goPortReserved are identifiers the scaffolded port always defines or imports. A source type with
 // one of these names cannot be declared beside them, so its typed stub stays out.
-var goPortReserved = map[string]bool{
-	"Fn": true, "Registry": true, "DecodeArgs": true, "UTF16": true, "AbortSignal": true, "Text": true,
+func isGoPortReserved(name string) bool {
+	switch name {
+	case "Fn", "Registry", "DecodeArgs", "UTF16", "AbortSignal", "Text":
+		return true
+	}
+	return false
 }
 
 // findGoSourceRoot climbs from the crate until every unit file exists at the same level. The crate
@@ -594,7 +598,7 @@ func goWrapperNames(exports []analyze.Export) []string {
 	names := make([]string, len(exports))
 	for i, e := range exports {
 		base := "port" + goName(e.Name)
-		if !isGoIdent(base) || goKeywords[base] {
+		if !isGoIdent(base) || isGoKeyword(base) {
 			base = "portFn"
 		}
 		name := base
@@ -714,7 +718,7 @@ func goStructTypeDecls(goSigs map[string]goSignature) []gotypes.Struct {
 	seen := map[string]gotypes.Struct{}
 	for _, sig := range goSigs {
 		for name, st := range sig.Structs.Structs {
-			if goPortReserved[name] {
+			if isGoPortReserved(name) {
 				continue
 			}
 			seen[name] = st
@@ -848,15 +852,16 @@ func goNativeZero(t string) string {
 
 // goKeywords are the words a Go function cannot be called. `symfony/console`'s `TreeStyle::default()` produced
 // `func default(args []any)` and the generated port did not parse at all.
-var goKeywords = map[string]bool{
-	"break": true, "case": true, "chan": true, "const": true, "continue": true, "default": true,
-	"defer": true, "else": true, "fallthrough": true, "for": true, "func": true, "go": true, "goto": true,
-	"if": true, "import": true, "interface": true, "map": true, "package": true, "range": true,
-	"return": true, "select": true, "struct": true, "switch": true, "type": true, "var": true,
+func isGoKeyword(name string) bool {
+	switch name {
+	case "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct", "switch", "type", "var":
+		return true
+	}
+	return false
 }
 
 func goName(name string) string {
-	if goKeywords[name] {
+	if isGoKeyword(name) {
 		return name + "_"
 	}
 	// A name that is already a Go identifier stays as it is: `count` is called by that name from every

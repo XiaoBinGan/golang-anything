@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Severity is a risk's weight class. The values match rust-anything's serialized
@@ -286,7 +287,7 @@ func RiskCatalog() []RiskSpec {
 	return out
 }
 
-var riskIndex = func() map[string]int {
+var riskIndex = sync.OnceValue(func() map[string]int {
 	index := make(map[string]int, len(riskCatalog)*4)
 	for i, entry := range riskCatalog {
 		keys := append([]string{entry.spec.ID, entry.spec.Title}, entry.aliases...)
@@ -296,24 +297,24 @@ var riskIndex = func() map[string]int {
 		}
 	}
 	return index
-}()
+})
 
-var riskOrder = func() map[string]int {
+var riskOrder = sync.OnceValue(func() map[string]int {
 	order := make(map[string]int, len(riskCatalog))
 	for i, entry := range riskCatalog {
 		order[entry.spec.ID] = i
 	}
 	return order
-}()
+})
 
 // LookupRisk finds a risk by catalog id, title or legacy title, ignoring surrounding
 // whitespace and ASCII case.
 func LookupRisk(kind string) (RiskSpec, bool) {
 	kind = strings.TrimSpace(kind)
-	if i, ok := riskIndex[kind]; ok {
+	if i, ok := riskIndex()[kind]; ok {
 		return riskCatalog[i].spec, true
 	}
-	if i, ok := riskIndex[strings.ToLower(kind)]; ok {
+	if i, ok := riskIndex()[strings.ToLower(kind)]; ok {
 		return riskCatalog[i].spec, true
 	}
 	return RiskSpec{}, false
@@ -421,8 +422,8 @@ func (r *Report) RiskGuide() []RiskGuideEntry {
 		out = append(out, entry)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		oi, iKnown := riskOrder[out[i].ID]
-		oj, jKnown := riskOrder[out[j].ID]
+		oi, iKnown := riskOrder()[out[i].ID]
+		oj, jKnown := riskOrder()[out[j].ID]
 		switch {
 		case iKnown && jKnown:
 			return oi < oj

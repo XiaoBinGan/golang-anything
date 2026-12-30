@@ -1,14 +1,12 @@
 package frontdoor
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/text/encoding/unicode"
-	"golang.org/x/text/transform"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
@@ -129,17 +127,129 @@ func libraryExports(root, language string, unit analyze.Unit) []string {
 
 // decodeLibrarySource reads a library source the way analyze does: a UTF-16
 // byte-order mark selects that encoding and invalid UTF-8 becomes U+FFFD.
+// It uses the standard library instead of x/text so the front door adds no
+// text encoding packages to startup.
 func decodeLibrarySource(raw []byte) string {
-	if bytes.HasPrefix(raw, []byte{0xff, 0xfe}) || bytes.HasPrefix(raw, []byte{0xfe, 0xff}) {
-		if text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw); err == nil {
-			return string(text)
+	if len(raw) >= 2 {
+		switch {
+		case raw[0] == 0xff && raw[1] == 0xfe:
+			return decodeUTF16Source(raw[2:], true)
+		case raw[0] == 0xfe && raw[1] == 0xff:
+			return decodeUTF16Source(raw[2:], false)
 		}
 	}
-	text, _, err := transform.Bytes(unicode.BOMOverride(unicode.UTF8.NewDecoder()), raw)
-	if err == nil {
-		return string(text)
+	if len(raw) >= 3 && raw[0] == 0xef && raw[1] == 0xbb && raw[2] == 0xbf {
+		// A UTF-8 byte-order mark is stripped and the rest is passed through.
+		return string(raw[3:])
 	}
-	return strings.ToValidUTF8(string(raw), "\uFFFD")
+	return decodeUTF8Source(raw)
+}
+
+// decodeUTF16Source encodes UTF-16 code units as UTF-8, replacing unpaired
+// surrogates and an odd trailing byte with U+FFFD like the x/text decoder.
+func decodeUTF16Source(raw []byte, littleEndian bool) string {
+	units := make([]uint16, 0, len(raw)/2+1)
+	for i := 0; i+1 < len(raw); i += 2 {
+		if littleEndian {
+			units = append(units, uint16(raw[i])|uint16(raw[i+1])<<8)
+		} else {
+			units = append(units, uint16(raw[i])<<8|uint16(raw[i+1]))
+		}
+	}
+	runes := utf16.Decode(units)
+	if len(raw)%2 == 1 {
+		runes = append(runes, utf8.RuneError)
+	}
+	return string(runes)
+}
+
+// decodeUTF8Source is the WHATWG UTF-8 decoder x/text uses: each ill-formed
+// sequence becomes U+FFFD, and the claimed length shrinks to its maximal
+// subpart before the next byte is read.
+func decodeUTF8Source(raw []byte) string {
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	var out strings.Builder
+	out.Grow(len(raw) + 8)
+	n := len(raw)
+	for i := 0; i < n; {
+		c := raw[i]
+		if c < 0x80 {
+			out.WriteByte(c)
+			i++
+			continue
+		}
+		lo, hi, size := utf8Accept(c)
+		if size == 1 {
+			out.WriteRune(utf8.RuneError)
+			i++
+			continue
+		}
+		if i+size > n {
+			switch {
+			case i+1 >= n || raw[i+1] < lo || hi < raw[i+1]:
+				size = 1
+			case i+2 >= n || raw[i+2] < 0x80 || 0xbf < raw[i+2]:
+				size = 2
+			default:
+				size = 3
+			}
+			out.WriteRune(utf8.RuneError)
+			i += size
+			continue
+		}
+		invalid := false
+		if raw[i+1] < lo || hi < raw[i+1] {
+			size = 1
+			invalid = true
+		} else if size > 2 {
+			if size == 3 {
+				if raw[i+2] < 0x80 || 0xbf < raw[i+2] {
+					size = 2
+					invalid = true
+				}
+			} else if raw[i+2] < 0x80 || 0xbf < raw[i+2] {
+				size = 2
+				invalid = true
+			} else if raw[i+3] < 0x80 || 0xbf < raw[i+3] {
+				size = 3
+				invalid = true
+			}
+		}
+		if invalid {
+			out.WriteRune(utf8.RuneError)
+			i += size
+			continue
+		}
+		out.Write(raw[i : i+size])
+		i += size
+	}
+	return out.String()
+}
+
+// utf8Accept returns the accepted range of a UTF-8 sequence's second byte and
+// its length. A length of 1 means the lead byte is invalid.
+func utf8Accept(c byte) (lo, hi byte, size int) {
+	switch {
+	case c >= 0xc2 && c <= 0xdf:
+		return 0x80, 0xbf, 2
+	case c == 0xe0:
+		return 0xa0, 0xbf, 3
+	case c >= 0xe1 && c <= 0xec:
+		return 0x80, 0xbf, 3
+	case c == 0xed:
+		return 0x80, 0x9f, 3
+	case c >= 0xee && c <= 0xef:
+		return 0x80, 0xbf, 3
+	case c == 0xf0:
+		return 0x90, 0xbf, 4
+	case c >= 0xf1 && c <= 0xf3:
+		return 0x80, 0xbf, 4
+	case c == 0xf4:
+		return 0x80, 0x8f, 4
+	}
+	return 0x80, 0xbf, 1
 }
 
 func allScriptFiles(files []string) bool {

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
@@ -273,7 +274,15 @@ func tsSourceCandidates(path string) []string {
 	return out
 }
 
-var pythonImport = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([\w, \t]+)|import[ \t]+([\w., \t]+))`)
+var pythonImportOnce sync.Once
+var pythonImportCache *regexp.Regexp
+
+func pythonImport() *regexp.Regexp {
+	pythonImportOnce.Do(func() {
+		pythonImportCache = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+\(?([\w, \t]+)|import[ \t]+([\w., \t]+))`)
+	})
+	return pythonImportCache
+}
 
 func pythonImportClosure(root string, files []string) []string {
 	blocked := map[string]bool{"node_modules": true, ".git": true, "site-packages": true, "__pycache__": true}
@@ -283,7 +292,7 @@ func pythonImportClosure(root string, files []string) []string {
 		}
 		here := filepath.Dir(file)
 		var found []string
-		for _, match := range pythonImport.FindAllStringSubmatch(string(source), -1) {
+		for _, match := range pythonImport().FindAllStringSubmatch(string(source), -1) {
 			if modules := match[4]; modules != "" {
 				for _, raw := range strings.Split(modules, ",") {
 					module := strings.Fields(raw)
@@ -352,7 +361,15 @@ func pythonModuleFiles(base, dotted string) []string {
 	return found
 }
 
-var rubyRequireRelative = regexp.MustCompile(`(?m)^[ \t]*require_relative[ \t(]+['"]([^'"]+)['"]`)
+var rubyRequireRelativeOnce sync.Once
+var rubyRequireRelativeCache *regexp.Regexp
+
+func rubyRequireRelative() *regexp.Regexp {
+	rubyRequireRelativeOnce.Do(func() {
+		rubyRequireRelativeCache = regexp.MustCompile(`(?m)^[ \t]*require_relative[ \t(]+['"]([^'"]+)['"]`)
+	})
+	return rubyRequireRelativeCache
+}
 
 func rubyImportClosure(root string, files []string) []string {
 	blocked := map[string]bool{"node_modules": true, ".git": true, "site-packages": true, "__pycache__": true}
@@ -362,7 +379,7 @@ func rubyImportClosure(root string, files []string) []string {
 		}
 		here := filepath.Dir(file)
 		var found []string
-		for _, match := range rubyRequireRelative.FindAllStringSubmatch(string(source), -1) {
+		for _, match := range rubyRequireRelative().FindAllStringSubmatch(string(source), -1) {
 			target := filepath.Join(here, filepath.FromSlash(match[1]))
 			if filepath.Ext(target) == "" {
 				target += ".rb"

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // isElixirWorkload recognizes `elixir script.exs args...`.
@@ -41,7 +42,15 @@ Code.require_file(script)
 `
 }
 
-var elixirProfileLine = regexp.MustCompile(`^'?([^':]+)'?:([^/]+)/[0-9]+\s+([0-9]+)\s+([0-9.]+)\s+([0-9]+)\s+\[`)
+var elixirProfileLineOnce sync.Once
+var elixirProfileLineCache *regexp.Regexp
+
+func elixirProfileLine() *regexp.Regexp {
+	elixirProfileLineOnce.Do(func() {
+		elixirProfileLineCache = regexp.MustCompile(`^'?([^':]+)'?:([^/]+)/[0-9]+\s+([0-9]+)\s+([0-9.]+)\s+([0-9]+)\s+\[`)
+	})
+	return elixirProfileLineCache
+}
 
 // summariseElixir parses eprof's total table: calls, percent and microseconds per function.
 func summariseElixir(path string) ([]Hot, int) {
@@ -52,7 +61,7 @@ func summariseElixir(path string) ([]Hot, int) {
 	var out []Hot
 	totalCalls := 0
 	for _, line := range strings.Split(string(raw), "\n") {
-		m := elixirProfileLine.FindStringSubmatch(strings.TrimSpace(line))
+		m := elixirProfileLine().FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
 			continue
 		}

@@ -14,15 +14,12 @@ import (
 
 // revivedMarkers are the one-key objects that go as JSON text (tag 8) when the writer speaks the
 // JS side of the wire. They are the markers the JS JSON path revives.
-var revivedMarkers = map[string]bool{
-	"$bigint": true,
-	"$date":   true,
-	"$regexp": true,
-	"$bytes":  true,
-	"$buffer": true,
-	"$map":    true,
-	"$set":    true,
-	"$object": true,
+func isRevivedMarker(name string) bool {
+	switch name {
+	case "$bigint", "$date", "$regexp", "$bytes", "$buffer", "$map", "$set", "$object":
+		return true
+	}
+	return false
 }
 
 // ReadDyn reads one tagged JS value: 0 undefined, 1 null, 2 false, 3 true, 4 number, 5 string,
@@ -262,7 +259,7 @@ func writeDyn(w *Writer, v any) error {
 			}
 			if len(x) == 1 {
 				for key := range x {
-					if revivedMarkers[key] {
+					if isRevivedMarker(key) {
 						w.Tag(8)
 						w.String16(jsonText(x))
 						return nil

@@ -1194,7 +1194,7 @@ func TestGoRecorderMapLiteralsAndInputs(t *testing.T) {
 			t.Errorf("goInputLiteral(%v, %q) accepted a bad map as %q", c.in, c.typ, got)
 		}
 	}
-	for typ := range goRecorderMapTypes {
+	for _, typ := range goRecorderMapTypes {
 		for _, value := range goValues(typ) {
 			if _, ok := goLiteral(value, typ); !ok {
 				t.Errorf("goLiteral(%#v, %q) rejected a generated map sample", value, typ)

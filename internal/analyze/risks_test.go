@@ -38,7 +38,7 @@ func TestRiskCatalogMatchesUpstreamSetAndOrder(t *testing.T) {
 		if found, ok := LookupRisk(spec.Title); !ok || found != spec {
 			t.Errorf("%s: lookup by title = %+v, %v", spec.ID, found, ok)
 		}
-		if weight, ok := riskWeights[spec.ID]; !ok || weight != spec.Weight {
+		if weight, ok := riskWeights()[spec.ID]; !ok || weight != spec.Weight {
 			t.Errorf("%s: riskWeights = %g, %v", spec.ID, weight, ok)
 		}
 	}
@@ -76,11 +76,11 @@ func TestRiskLookupKeepsLegacyTitlesAndAliases(t *testing.T) {
 		if spec.ID != c.id {
 			t.Errorf("LookupRisk(%q) = %q, want %q", c.kind, spec.ID, c.id)
 		}
-		if riskWeights[spec.ID] != spec.Weight || riskWeights[spec.Title] != spec.Weight {
-			t.Errorf("riskWeights for %q = id:%g title:%g, want %g", c.kind, riskWeights[spec.ID], riskWeights[spec.Title], spec.Weight)
+		if riskWeights()[spec.ID] != spec.Weight || riskWeights()[spec.Title] != spec.Weight {
+			t.Errorf("riskWeights for %q = id:%g title:%g, want %g", c.kind, riskWeights()[spec.ID], riskWeights()[spec.Title], spec.Weight)
 		}
-		if strings.TrimSpace(c.kind) == c.kind && riskWeights[c.kind] != spec.Weight {
-			t.Errorf("riskWeights[%q] = %g, want %g", c.kind, riskWeights[c.kind], spec.Weight)
+		if strings.TrimSpace(c.kind) == c.kind && riskWeights()[c.kind] != spec.Weight {
+			t.Errorf("riskWeights()[%q] = %g, want %g", c.kind, riskWeights()[c.kind], spec.Weight)
 		}
 	}
 	if _, ok := LookupRisk("not-a-risk"); ok {

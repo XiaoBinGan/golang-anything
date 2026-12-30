@@ -333,10 +333,12 @@ func hotpathWire(ty string) hotpathWireKind {
 	}
 }
 
-var hotpathDirectTypes = map[string]bool{
-	"Vec": true, "Option": true, "HashMap": true, "std": true, "collections": true,
-	"String": true, "f64": true, "i64": true, "bool": true, "serde_json": true,
-	"Value": true, "Num": true, "crate": true, "pynum": true, "path": true, "PathBuf": true,
+func isHotpathDirectType(name string) bool {
+	switch name {
+	case "Vec", "Option", "HashMap", "std", "collections", "String", "f64", "i64", "bool", "serde_json", "Value", "Num", "crate", "pynum", "path", "PathBuf":
+		return true
+	}
+	return false
 }
 
 // hotpathPythonDirect mirrors codegen_py::direct: the pyconv serializer converts these types
@@ -348,7 +350,7 @@ func hotpathPythonDirect(ty string) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
 	})
 	for _, word := range words {
-		if !hotpathDirectTypes[word] {
+		if !isHotpathDirectType(word) {
 			return false
 		}
 	}

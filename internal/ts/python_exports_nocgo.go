@@ -5,12 +5,25 @@ package ts
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 var (
-	pythonFunctionLine = regexp.MustCompile(`^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	pythonClassLine    = regexp.MustCompile(`^class\s+([A-Za-z_][A-Za-z0-9_]*)`)
+	pythonFunctionLineOnce  sync.Once
+	pythonFunctionLineCache *regexp.Regexp
+	pythonClassLineOnce     sync.Once
+	pythonClassLineCache    *regexp.Regexp
 )
+
+func pythonFunctionLine() *regexp.Regexp {
+	pythonFunctionLineOnce.Do(func() { pythonFunctionLineCache = regexp.MustCompile(`^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)`) })
+	return pythonFunctionLineCache
+}
+
+func pythonClassLine() *regexp.Regexp {
+	pythonClassLineOnce.Do(func() { pythonClassLineCache = regexp.MustCompile(`^class\s+([A-Za-z_][A-Za-z0-9_]*)`) })
+	return pythonClassLineCache
+}
 
 // pythonExportNamesImpl is the source-only fallback for builds without cgo. It
 // reads top-level definitions and literal __all__ assignments; the cgo reader
@@ -33,11 +46,11 @@ func pythonExportNamesImpl(_ string, source string) []string {
 			}
 			continue
 		}
-		if match := pythonFunctionLine.FindStringSubmatch(trimmed); match != nil {
+		if match := pythonFunctionLine().FindStringSubmatch(trimmed); match != nil {
 			functions = append(functions, match[1])
 			continue
 		}
-		if match := pythonClassLine.FindStringSubmatch(trimmed); match != nil {
+		if match := pythonClassLine().FindStringSubmatch(trimmed); match != nil {
 			classes = append(classes, match[1])
 			continue
 		}

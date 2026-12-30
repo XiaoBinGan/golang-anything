@@ -5,6 +5,7 @@ package ts
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // scanSource without cgo keeps the facts ParseSource can report. Type-only imports, re-exports,
@@ -65,9 +66,25 @@ func countLoops(source string) int {
 	return len(re.FindAllStringIndex(source, -1))
 }
 
-var decodeAliasRE = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:JSON\.parse|atob|decodeURIComponent|Buffer\.from)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
+var decodeAliasREOnce sync.Once
+var decodeAliasRECache *regexp.Regexp
 
-var decodeCallRE = regexp.MustCompile(`(?:JSON\.parse|atob|decodeURIComponent|new\s+URLSearchParams)\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)|Buffer\.from\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*['"](?:base64|base64url|hex)['"]`)
+func decodeAliasRE() *regexp.Regexp {
+	decodeAliasREOnce.Do(func() {
+		decodeAliasRECache = regexp.MustCompile(`(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:JSON\.parse|atob|decodeURIComponent|Buffer\.from)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)`)
+	})
+	return decodeAliasRECache
+}
+
+var decodeCallREOnce sync.Once
+var decodeCallRECache *regexp.Regexp
+
+func decodeCallRE() *regexp.Regexp {
+	decodeCallREOnce.Do(func() {
+		decodeCallRECache = regexp.MustCompile(`(?:JSON\.parse|atob|decodeURIComponent|new\s+URLSearchParams)\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)|Buffer\.from\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*['"](?:base64|base64url|hex)['"]`)
+	})
+	return decodeCallRECache
+}
 
 func decodedParams(source string, fns []Fn) []Decoded {
 	lines := strings.Split(source, "\n")
@@ -85,7 +102,7 @@ func decodedParams(source string, fns []Fn) []Decoded {
 			end = len(lines)
 		}
 		for i := start; i < end; i++ {
-			for _, m := range decodeAliasRE.FindAllStringSubmatch(lines[i], -1) {
+			for _, m := range decodeAliasRE().FindAllStringSubmatch(lines[i], -1) {
 				if params[m[2]] {
 					params[m[1]] = true
 				}
@@ -95,7 +112,7 @@ func decodedParams(source string, fns []Fn) []Decoded {
 			start = 0
 		}
 		for i := start; i < end; i++ {
-			for _, m := range decodeCallRE.FindAllStringSubmatch(lines[i], -1) {
+			for _, m := range decodeCallRE().FindAllStringSubmatch(lines[i], -1) {
 				name := m[1]
 				if name == "" {
 					name = m[2]

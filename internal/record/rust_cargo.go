@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // The cargo harness exists because a Rust unit usually is not a file on its own: it says `use serde_json::Value;`
@@ -123,7 +124,14 @@ func workspaceRoot(crateRoot string) string {
 	}
 }
 
-var pathInSpec = regexp.MustCompile(`path\s*=\s*"([^"]+)"`)
+var pathInSpecOnce sync.Once
+var pathInSpecCache *regexp.Regexp
+
+// pathInSpec compiles once on first use; zero-value vars keep record init-task free.
+func pathInSpec() *regexp.Regexp {
+	pathInSpecOnce.Do(func() { pathInSpecCache = regexp.MustCompile(`path\s*=\s*"([^"]+)"`) })
+	return pathInSpecCache
+}
 
 // rustHarnessManifest answers the generated package's Cargo.toml.
 //
@@ -159,8 +167,8 @@ func rustHarnessManifest(crateRoot, unitPath, binary string) (string, error) {
 			}
 			spec = inherited
 		}
-		spec = pathInSpec.ReplaceAllStringFunc(spec, func(m string) string {
-			rel := pathInSpec.FindStringSubmatch(m)[1]
+		spec = pathInSpec().ReplaceAllStringFunc(spec, func(m string) string {
+			rel := pathInSpec().FindStringSubmatch(m)[1]
 			base := crateRoot
 			if strings.Contains(d.Spec, "workspace = true") {
 				base = ws

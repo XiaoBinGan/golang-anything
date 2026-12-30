@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // isSwiftWorkload recognises a compiled Swift executable: a Mach-O binary that links libswiftCore.
@@ -32,11 +33,27 @@ func isSwiftWorkload(command []string) bool {
 	return strings.Contains(string(out), "libswiftCore")
 }
 
-var (
-	swiftCallFrame = regexp.MustCompile(`^[\s+!:|]*(\d+)\s+(.*?)  \(in ([^)]+)\)`)
-	// Native C/C++/Rust binaries sampled by macOS `sample` carry source locations the same way Swift does.
-	swiftLocation = regexp.MustCompile(`([^\s]+\.(?:swift|c|cc|cpp|cxx|rs|h|hpp)):(\d+)`)
-)
+var swiftCallFrameOnce sync.Once
+var swiftCallFrameCache *regexp.Regexp
+
+// swiftCallFrame compiles once on first use; zero-value vars keep this package init-task free.
+func swiftCallFrame() *regexp.Regexp {
+	swiftCallFrameOnce.Do(func() {
+		swiftCallFrameCache = regexp.MustCompile(`^[\s+!:|]*(\d+)\s+(.*?)  \(in ([^)]+)\)`)
+	})
+	return swiftCallFrameCache
+}
+
+var swiftLocationOnce sync.Once
+var swiftLocationCache *regexp.Regexp
+
+// swiftLocation is the native C/C++/Rust source location macOS `sample` records the same way Swift does.
+func swiftLocation() *regexp.Regexp {
+	swiftLocationOnce.Do(func() {
+		swiftLocationCache = regexp.MustCompile(`([^\s]+\.(?:swift|c|cc|cpp|cxx|rs|h|hpp)):(\d+)`)
+	})
+	return swiftLocationCache
+}
 
 // summariseSwiftSample reads macOS `sample` output: call-graph frames give a Swift symbol's source
 // location, and the "Sort by top of stack" section gives self sample counts (the leaf frame of each
@@ -76,12 +93,12 @@ func summariseSample(raw []byte, repo string, includeUnknown bool) ([]Hot, int, 
 			inCallGraph = false
 			continue
 		}
-		m := swiftCallFrame.FindStringSubmatch(line)
+		m := swiftCallFrame().FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
 		symbol := strings.TrimSpace(m[2])
-		lm := swiftLocation.FindStringSubmatch(line)
+		lm := swiftLocation().FindStringSubmatch(line)
 		if lm == nil {
 			continue
 		}

@@ -11,7 +11,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -19,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -46,11 +46,11 @@ const (
 )
 
 // supportedProtocolVersions lists the initialize revisions, newest first.
-var supportedProtocolVersions = []string{protocolVersion, "2025-03-26", "2024-11-05"}
+var supportedProtocolVersions = [...]string{protocolVersion, "2025-03-26", "2024-11-05"}
 
 // supportedVersions is every revision the server speaks, the stateless one first.
 func supportedVersions() []string {
-	return append([]string{statelessProtocolVersion}, supportedProtocolVersions...)
+	return append([]string{statelessProtocolVersion}, supportedProtocolVersions[:]...)
 }
 
 func serverInfo() map[string]any {
@@ -120,49 +120,57 @@ type toolMeta struct {
 // toolMetas describes what each exposed tool does to files and programs. Hints describe this
 // Go implementation, not upstream: clean removes generated build output, map writes
 // PORT-MAP.md, and enable only edits the original source without building it.
-var toolMetas = map[string]toolMeta{
-	"analyze":               {title: "Analyze repository", readOnly: true, idempotent: true},
-	"obligations":           {title: "List obligations of the original", readOnly: true, idempotent: true},
-	"map":                   {title: "Map the port", idempotent: true},
-	"diff":                  {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
-	"gate":                  {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
-	"record":                {title: "Record original behavior", openWorld: true},
-	"fuzz":                  {title: "Fuzz port against original", openWorld: true},
-	"doctor":                {title: "Check installed toolchains", readOnly: true, idempotent: true, openWorld: true, openWorldNote: "Runs installed toolchains to check them"},
-	"check":                 {title: "Check through the real wrapper", idempotent: true, openWorld: true, openWorldNote: "Runs the built port through its wrapper"},
-	"bench":                 {title: "Benchmark port", idempotent: true, openWorld: true, openWorldNote: "Times the original and the built port"},
-	"shadow-report":         {title: "Read the shadow report", readOnly: true, idempotent: true},
-	"enable":                {title: "Switch a unit on", destructive: true, idempotent: true},
-	"disable":               {title: "Switch a unit off", destructive: true, idempotent: true},
-	"clean":                 {title: "Clean generated build output", destructive: true, idempotent: true},
-	"refresh":               {title: "Regenerate bindings", idempotent: true},
-	"profile":               {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
-	"result":                {title: "Read a kept result", readOnly: true, idempotent: true},
-	"cases":                 {title: "Summarize the recording", readOnly: true, idempotent: true},
-	"coverage":              {title: "Find recorded input gaps", idempotent: true},
-	"confidence":            {title: "Inspect migration evidence", idempotent: true},
-	"next":                  {title: "Diagnose the next migration step", idempotent: true},
-	"rules":                 {title: "Port rules", idempotent: true},
-	"log":                   {title: "Read the audit log", readOnly: true, idempotent: true},
-	"report":                {title: "Write a report card", idempotent: true, openWorld: true, openWorldNote: "Runs the built port and benchmark"},
-	"package":               {title: "Lay out packages", idempotent: true},
-	"mutate":                {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
-	"new":                   {title: "Start a new Go app"},
-	"explore":               {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
-	"bridge":                {title: "Scaffold unit crate", openWorld: true, openWorldNote: "Runs gofmt on the generated code"},
-	"build":                 {title: "Build crate", idempotent: true, openWorld: true, openWorldNote: "Runs go build"},
-	"go":                    {title: "Port the hot path end to end", destructive: true, openWorld: true},
-	"shadow":                {title: "Generate shadow module", openWorld: true, openWorldNote: "Runs gofmt for generated Go modules"},
-	"selftest":              {title: "Check that diff and gate catch planted bugs", idempotent: true, openWorld: true},
-	"app_record":            {title: "Record whole app", openWorld: true},
-	"app_replay":            {title: "Replay app cases", idempotent: true, openWorld: true},
-	"app_front_door":        {title: "Scaffold Go front door", openWorld: true},
-	"app_wire":              {title: "Wire unit into app", idempotent: true, openWorld: true},
-	"obligations_check":     {title: "Check what blocks the lift", readOnly: true, idempotent: true},
-	"obligations_fallbacks": {title: "Sort the front door's fallbacks"},
-	"app_lift":              {title: "Lift to pure Go app", destructive: true, openWorld: true},
-	"app_drift":             {title: "Check app drift", idempotent: true, openWorld: true},
-	"spec_check":            {title: "Check app against spec", idempotent: true, openWorld: true, openWorldNote: "Runs go build and the app against spec cases"},
+var toolMetasOnce sync.Once
+var toolMetasValue map[string]toolMeta
+
+func toolMetas() map[string]toolMeta {
+	toolMetasOnce.Do(func() {
+		toolMetasValue = map[string]toolMeta{
+			"analyze":               {title: "Analyze repository", readOnly: true, idempotent: true},
+			"obligations":           {title: "List obligations of the original", readOnly: true, idempotent: true},
+			"map":                   {title: "Map the port", idempotent: true},
+			"diff":                  {title: "Diff port against recording", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+			"gate":                  {title: "Check definition of done", idempotent: true, openWorld: true, openWorldNote: "Runs the built port against recorded cases"},
+			"record":                {title: "Record original behavior", openWorld: true},
+			"fuzz":                  {title: "Fuzz port against original", openWorld: true},
+			"doctor":                {title: "Check installed toolchains", readOnly: true, idempotent: true, openWorld: true, openWorldNote: "Runs installed toolchains to check them"},
+			"check":                 {title: "Check through the real wrapper", idempotent: true, openWorld: true, openWorldNote: "Runs the built port through its wrapper"},
+			"bench":                 {title: "Benchmark port", idempotent: true, openWorld: true, openWorldNote: "Times the original and the built port"},
+			"shadow-report":         {title: "Read the shadow report", readOnly: true, idempotent: true},
+			"enable":                {title: "Switch a unit on", destructive: true, idempotent: true},
+			"disable":               {title: "Switch a unit off", destructive: true, idempotent: true},
+			"clean":                 {title: "Clean generated build output", destructive: true, idempotent: true},
+			"refresh":               {title: "Regenerate bindings", idempotent: true},
+			"profile":               {title: "Profile workload", idempotent: true, openWorld: true, openWorldNote: "Runs the workload command"},
+			"result":                {title: "Read a kept result", readOnly: true, idempotent: true},
+			"cases":                 {title: "Summarize the recording", readOnly: true, idempotent: true},
+			"coverage":              {title: "Find recorded input gaps", idempotent: true},
+			"confidence":            {title: "Inspect migration evidence", idempotent: true},
+			"next":                  {title: "Diagnose the next migration step", idempotent: true},
+			"rules":                 {title: "Port rules", idempotent: true},
+			"log":                   {title: "Read the audit log", readOnly: true, idempotent: true},
+			"report":                {title: "Write a report card", idempotent: true, openWorld: true, openWorldNote: "Runs the built port and benchmark"},
+			"package":               {title: "Lay out packages", idempotent: true},
+			"mutate":                {title: "Test mutations in private builds", openWorld: true, openWorldNote: "Builds and runs the port against private mutations"},
+			"new":                   {title: "Start a new Go app"},
+			"explore":               {title: "Explore a class's states", idempotent: true, openWorld: true, openWorldNote: "Runs the original's code or commands"},
+			"bridge":                {title: "Scaffold unit crate", openWorld: true, openWorldNote: "Runs gofmt on the generated code"},
+			"build":                 {title: "Build crate", idempotent: true, openWorld: true, openWorldNote: "Runs go build"},
+			"go":                    {title: "Port the hot path end to end", destructive: true, openWorld: true},
+			"shadow":                {title: "Generate shadow module", openWorld: true, openWorldNote: "Runs gofmt for generated Go modules"},
+			"selftest":              {title: "Check that diff and gate catch planted bugs", idempotent: true, openWorld: true},
+			"app_record":            {title: "Record whole app", openWorld: true},
+			"app_replay":            {title: "Replay app cases", idempotent: true, openWorld: true},
+			"app_front_door":        {title: "Scaffold Go front door", openWorld: true},
+			"app_wire":              {title: "Wire unit into app", idempotent: true, openWorld: true},
+			"obligations_check":     {title: "Check what blocks the lift", readOnly: true, idempotent: true},
+			"obligations_fallbacks": {title: "Sort the front door's fallbacks"},
+			"app_lift":              {title: "Lift to pure Go app", destructive: true, openWorld: true},
+			"app_drift":             {title: "Check app drift", idempotent: true, openWorld: true},
+			"spec_check":            {title: "Check app against spec", idempotent: true, openWorld: true, openWorldNote: "Runs go build and the app against spec cases"},
+		}
+	})
+	return toolMetasValue
 }
 
 // annotateTools adds the title and behavior hints to the tool list in place. A tool missing
@@ -170,7 +178,7 @@ var toolMetas = map[string]toolMeta{
 // client silently receiving the spec defaults for destructive and open-world tools.
 func annotateTools(list []tool) []tool {
 	for i := range list {
-		meta, ok := toolMetas[list[i].Name]
+		meta, ok := toolMetas()[list[i].Name]
 		if !ok {
 			continue
 		}
@@ -702,7 +710,12 @@ func Serve(in io.Reader, out io.Writer, log io.Writer) error {
 	return serve(in, out, log)
 }
 
-var errTooLong = errors.New("line too long")
+// errorString keeps errTooLong a static value, so the mcp package needs no init task.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+var errTooLong error = errorString("line too long")
 
 // readLine reads up to a newline, and reports errTooLong after dropping the rest of an oversized line so
 // the next request still arrives.
@@ -806,7 +819,7 @@ func handle(req request, log io.Writer) (response, bool) {
 	switch req.Method {
 	case "initialize":
 		version := protocolVersion
-		if asked, ok := params["protocolVersion"].(string); ok && hasString(supportedProtocolVersions, asked) {
+		if asked, ok := params["protocolVersion"].(string); ok && hasString(supportedProtocolVersions[:], asked) {
 			version = asked
 		}
 		reply.Result = map[string]any{
@@ -1591,7 +1604,7 @@ const maxExactInteger = float64(1<<53 - 1)
 // callTool runs one tool and answers text: JSON for a plan, a verdict sentence for the gate.
 // commands holds the tools the CLI implements. main fills it, so the tool and the command are the same
 // code: `golang-anything check` and tools/call "check" cannot drift apart.
-var commands = map[string]func(map[string]any) (string, error){}
+var commands map[string]func(map[string]any) (string, error)
 
 // SetCommands installs the delegated tools.
 func SetCommands(m map[string]func(map[string]any) (string, error)) { commands = m }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,8 +57,25 @@ type OutputNormalizer struct {
 	steps []func(string) string
 }
 
-var timestampNormalizer = regexp.MustCompile(`\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4}(?: \([^)\n]*\))?|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b`)
-var uuidNormalizer = regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
+var timestampNormalizerOnce sync.Once
+var timestampNormalizerCache *regexp.Regexp
+
+func timestampNormalizer() *regexp.Regexp {
+	timestampNormalizerOnce.Do(func() {
+		timestampNormalizerCache = regexp.MustCompile(`\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4}(?: \([^)\n]*\))?|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b`)
+	})
+	return timestampNormalizerCache
+}
+
+var uuidNormalizerOnce sync.Once
+var uuidNormalizerCache *regexp.Regexp
+
+func uuidNormalizer() *regexp.Regexp {
+	uuidNormalizerOnce.Do(func() {
+		uuidNormalizerCache = regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
+	})
+	return uuidNormalizerCache
+}
 
 // NewOutputNormalizer compiles the named normalization steps listed in the
 // configuration. Built-in steps are "timestamps", "uuids", "key-order" and
@@ -72,11 +90,11 @@ func NewOutputNormalizer(config *Config) (*OutputNormalizer, error) {
 		switch name {
 		case "timestamps":
 			normalizer.steps = append(normalizer.steps, func(text string) string {
-				return timestampNormalizer.ReplaceAllString(text, "<timestamp>")
+				return timestampNormalizer().ReplaceAllString(text, "<timestamp>")
 			})
 		case "uuids":
 			normalizer.steps = append(normalizer.steps, func(text string) string {
-				return uuidNormalizer.ReplaceAllString(text, "<uuids>")
+				return uuidNormalizer().ReplaceAllString(text, "<uuids>")
 			})
 		case "key-order", "json":
 			// encoding/json orders object keys, recursively, with arrays kept in

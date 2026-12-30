@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/app"
 )
@@ -24,10 +25,28 @@ var evidenceRoutesAllMethods = []string{"ALL", "ANY", "USE", "*"}
 const evidenceRouteRelative = "relative to a mount prefix"
 
 var (
-	evidenceRouteParamColon = regexp.MustCompile(`:([A-Za-z_]\w*)\??`)
-	evidenceRouteParamAngle = regexp.MustCompile(`<(?:[A-Za-z_]\w*:)?([A-Za-z_]\w*)>`)
-	evidenceRouteParamBrace = regexp.MustCompile(`\{([A-Za-z_]\w*)(?::[^}]*)?\}`)
+	evidenceRouteParamColonOnce  sync.Once
+	evidenceRouteParamColonCache *regexp.Regexp
+	evidenceRouteParamAngleOnce  sync.Once
+	evidenceRouteParamAngleCache *regexp.Regexp
+	evidenceRouteParamBraceOnce  sync.Once
+	evidenceRouteParamBraceCache *regexp.Regexp
 )
+
+func evidenceRouteParamColon() *regexp.Regexp {
+	evidenceRouteParamColonOnce.Do(func() { evidenceRouteParamColonCache = regexp.MustCompile(`:([A-Za-z_]\w*)\??`) })
+	return evidenceRouteParamColonCache
+}
+
+func evidenceRouteParamAngle() *regexp.Regexp {
+	evidenceRouteParamAngleOnce.Do(func() { evidenceRouteParamAngleCache = regexp.MustCompile(`<(?:[A-Za-z_]\w*:)?([A-Za-z_]\w*)>`) })
+	return evidenceRouteParamAngleCache
+}
+
+func evidenceRouteParamBrace() *regexp.Regexp {
+	evidenceRouteParamBraceOnce.Do(func() { evidenceRouteParamBraceCache = regexp.MustCompile(`\{([A-Za-z_]\w*)(?::[^}]*)?\}`) })
+	return evidenceRouteParamBraceCache
+}
 
 // evidenceHTTPCase is the part of an upstream RecordedRequest that route binding reads.
 type evidenceHTTPCase struct {
@@ -707,9 +726,9 @@ func evidenceRouteCandidate(o Obligation) string {
 	if isAll || method == "WEBSOCKET" {
 		method = "GET"
 	}
-	routePath = evidenceRouteParamBrace.ReplaceAllString(routePath, "<$1>")
-	routePath = evidenceRouteParamAngle.ReplaceAllString(routePath, "<$1>")
-	routePath = evidenceRouteParamColon.ReplaceAllString(routePath, "<$1>")
+	routePath = evidenceRouteParamBrace().ReplaceAllString(routePath, "<$1>")
+	routePath = evidenceRouteParamAngle().ReplaceAllString(routePath, "<$1>")
+	routePath = evidenceRouteParamColon().ReplaceAllString(routePath, "<$1>")
 	var out strings.Builder
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // isPowerShellWorkload recognises `pwsh -File script.ps1 args` and `powershell -File ...`.
@@ -31,7 +32,15 @@ func isPowerShellWorkload(command []string) (script string, args []string, ok bo
 	return "", nil, false
 }
 
-var psFunctionLine = regexp.MustCompile(`(?mi)^\s*(?:function|filter)\s+(?:global:)?([A-Za-z_][A-Za-z0-9_-]*)`)
+var psFunctionLineOnce sync.Once
+var psFunctionLineCache *regexp.Regexp
+
+func psFunctionLine() *regexp.Regexp {
+	psFunctionLineOnce.Do(func() {
+		psFunctionLineCache = regexp.MustCompile(`(?mi)^\s*(?:function|filter)\s+(?:global:)?([A-Za-z_][A-Za-z0-9_-]*)`)
+	})
+	return psFunctionLineCache
+}
 
 func powershellFunctions(path string) []string {
 	raw, err := os.ReadFile(path)
@@ -40,7 +49,7 @@ func powershellFunctions(path string) []string {
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, m := range psFunctionLine.FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range psFunctionLine().FindAllStringSubmatch(string(raw), -1) {
 		if !seen[m[1]] {
 			seen[m[1]] = true
 			out = append(out, m[1])

@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 const (
@@ -20,7 +21,7 @@ const instructions = "Port existing code to Go one verified unit at a time: anal
 
 // The skill files this build ships. Keeping the list explicit makes the resource and prompt
 // catalogs deterministic instead of dependent on filesystem walk order.
-var skillNames = []string{
+var skillNames = [...]string{
 	"SKILL.md",
 	"whole-app.md",
 	"new-app.md",
@@ -60,15 +61,22 @@ type SkillFile struct {
 
 // SkillFiles returns a copy of the embedded workflow skill files in catalog order.
 func SkillFiles() []SkillFile {
-	files := make([]SkillFile, 0, len(skillCatalog))
-	for _, file := range skillCatalog {
+	files := make([]SkillFile, 0, len(skillCatalog()))
+	for _, file := range skillCatalog() {
 		files = append(files, SkillFile{Name: file.Name, Text: file.Text})
 	}
 	return files
 }
 
-// skillCatalog is read from the embedded workflow skill once, in the order resources are listed.
-var skillCatalog = mustSkillCatalog()
+var skillCatalogOnce sync.Once
+var skillCatalogValue []skillFile
+
+// skillCatalog reads the embedded workflow skill once, in the order resources are listed.
+// Zero-value once state keeps analyze, which never serves skills, from running an init task.
+func skillCatalog() []skillFile {
+	skillCatalogOnce.Do(func() { skillCatalogValue = mustSkillCatalog() })
+	return skillCatalogValue
+}
 
 func mustSkillCatalog() []skillFile {
 	files := make([]skillFile, 0, len(skillNames))
@@ -156,8 +164,8 @@ func skillDigest(text string) string {
 // skillEntry is the one skill exposed by the MCP skills extension, with each file's digest and
 // byte size so a client can cache or verify the resources it reads.
 func skillEntry() map[string]any {
-	files := make([]map[string]any, 0, len(skillCatalog))
-	for _, file := range skillCatalog {
+	files := make([]map[string]any, 0, len(skillCatalog()))
+	for _, file := range skillCatalog() {
 		files = append(files, map[string]any{
 			"uri":    skillRoot + file.Name,
 			"digest": skillDigest(file.Text),
@@ -165,7 +173,7 @@ func skillEntry() map[string]any {
 		})
 	}
 	frontmatter := map[string]any{}
-	for key, value := range skillFrontmatter(skillCatalog[0].Text) {
+	for key, value := range skillFrontmatter(skillCatalog()[0].Text) {
 		frontmatter[key] = value
 	}
 	return map[string]any{
@@ -176,8 +184,8 @@ func skillEntry() map[string]any {
 }
 
 func resourceList() []map[string]any {
-	resources := make([]map[string]any, 0, len(skillCatalog))
-	for _, file := range skillCatalog {
+	resources := make([]map[string]any, 0, len(skillCatalog()))
+	for _, file := range skillCatalog() {
 		resources = append(resources, map[string]any{
 			"uri":      skillRoot + file.Name,
 			"name":     "golang-anything/" + file.Name,
@@ -194,7 +202,7 @@ func resourceText(uri string) (string, bool) {
 	if !found || name == "" {
 		return "", false
 	}
-	for _, file := range skillCatalog {
+	for _, file := range skillCatalog() {
 		if file.Name == name {
 			return file.Text, true
 		}

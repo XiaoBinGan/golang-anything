@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,7 +27,12 @@ const (
 	HTTPProxyReadTimeout = 60 * time.Second
 )
 
-var errHTTPBodyTooLarge = errors.New("front door: request body too large")
+// errorString keeps these errors static values; the front door package gains no init task.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+var errHTTPBodyTooLarge error = errorString("front door: request body too large")
 
 // HTTPProxy forwards every request to an original HTTP server and streams its
 // response back. It is the serving core of the HTTP front door: the original is
@@ -57,10 +63,16 @@ func NewHTTPProxy(upstream *url.URL) *HTTPProxy {
 	}
 }
 
+var fallbackHTTPProxyClientOnce sync.Once
+var fallbackHTTPProxyClientValue *http.Client
+
 // fallbackHTTPProxyClient serves literals constructed with a nil Client. It is
 // shared so those requests reuse connections rather than building a transport
 // (and leaking its idle pool) for every call.
-var fallbackHTTPProxyClient = defaultHTTPProxyClient()
+func fallbackHTTPProxyClient() *http.Client {
+	fallbackHTTPProxyClientOnce.Do(func() { fallbackHTTPProxyClientValue = defaultHTTPProxyClient() })
+	return fallbackHTTPProxyClientValue
+}
 
 func defaultHTTPProxyClient() *http.Client {
 	transport := &http.Transport{
@@ -123,7 +135,7 @@ func (p *HTTPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	client := p.Client
 	if client == nil {
-		client = fallbackHTTPProxyClient
+		client = fallbackHTTPProxyClient()
 	}
 	answer, err := client.Do(request)
 	if err != nil {

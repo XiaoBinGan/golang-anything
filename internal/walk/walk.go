@@ -132,7 +132,16 @@ func FileURLPath(raw, root string) (string, bool) {
 	return decoded, true
 }
 
-var neverDirs = map[string]bool{"node_modules": true, "target": true, "vendor": true, ".git": true, "dist": true, "build": true}
+const neverDirsList = "node_modules target vendor .git dist build"
+
+// NeverHoldsSource reports whether a directory name is never a source root. The
+// switch avoids a package-level map, so linking walk adds no init task.
+func NeverHoldsSource(name string) bool {
+	switch name {
+	case "node_modules", "target", "vendor", ".git", "dist", "build":
+		return true
+	}
+	return false
+}
 
 // NeverHoldsSource reports whether a folder name is a dependency, output or VCS folder.
-func NeverHoldsSource(name string) bool { return neverDirs[name] }

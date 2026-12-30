@@ -36,11 +36,11 @@ const (
 var (
 	// ErrOriginalReadyTimeout reports that a live original never answered its
 	// readiness probe within the configured budget.
-	ErrOriginalReadyTimeout = errors.New("front door: the original did not become ready")
+	ErrOriginalReadyTimeout error = errorString("front door: the original did not become ready")
 	// ErrOriginalExited reports that the original process ended before it
 	// answered a readiness probe. A start is retried only when that attempt's
 	// loopback port was taken by something else, up to three attempts.
-	ErrOriginalExited = errors.New("front door: the original exited before becoming ready")
+	ErrOriginalExited error = errorString("front door: the original exited before becoming ready")
 )
 
 var originalLoopbackHosts = [...]string{"127.0.0.1", "::1"}

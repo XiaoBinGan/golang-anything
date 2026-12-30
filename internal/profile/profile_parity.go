@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/XiaoBinGan/golang-anything/internal/analyze"
@@ -159,31 +160,75 @@ func profileCallArgs(text string) []string {
 }
 
 var (
-	profileArrowVar = regexp.MustCompile(`(?:^|[^A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)\s*=>`)
-	profileForItem  = regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+(?:of|in)\b`)
-	profilePyFor    = regexp.MustCompile(`\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b`)
-	profilePyEnum   = regexp.MustCompile(`\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s+in\s+enumerate\s*\(`)
-	profileGoRange  = regexp.MustCompile(`\bfor\s+(?:([A-Za-z_][A-Za-z0-9_]*)\s*,\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*range\b`)
-	profileRubyVar  = regexp.MustCompile(`(?:\{|\bdo)\s*\|([A-Za-z_][A-Za-z0-9_]*)`)
+	profileArrowVarOnce  sync.Once
+	profileArrowVarCache *regexp.Regexp
+	profileForItemOnce   sync.Once
+	profileForItemCache  *regexp.Regexp
+	profilePyForOnce     sync.Once
+	profilePyForCache    *regexp.Regexp
+	profilePyEnumOnce    sync.Once
+	profilePyEnumCache   *regexp.Regexp
+	profileGoRangeOnce   sync.Once
+	profileGoRangeCache  *regexp.Regexp
+	profileRubyVarOnce   sync.Once
+	profileRubyVarCache  *regexp.Regexp
 )
+
+func profileArrowVar() *regexp.Regexp {
+	profileArrowVarOnce.Do(func() {
+		profileArrowVarCache = regexp.MustCompile(`(?:^|[^A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)\s*=>`)
+	})
+	return profileArrowVarCache
+}
+
+func profileForItem() *regexp.Regexp {
+	profileForItemOnce.Do(func() {
+		profileForItemCache = regexp.MustCompile(`\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+(?:of|in)\b`)
+	})
+	return profileForItemCache
+}
+
+func profilePyFor() *regexp.Regexp {
+	profilePyForOnce.Do(func() { profilePyForCache = regexp.MustCompile(`\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b`) })
+	return profilePyForCache
+}
+
+func profilePyEnum() *regexp.Regexp {
+	profilePyEnumOnce.Do(func() {
+		profilePyEnumCache = regexp.MustCompile(`\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s+in\s+enumerate\s*\(`)
+	})
+	return profilePyEnumCache
+}
+
+func profileGoRange() *regexp.Regexp {
+	profileGoRangeOnce.Do(func() {
+		profileGoRangeCache = regexp.MustCompile(`\bfor\s+(?:([A-Za-z_][A-Za-z0-9_]*)\s*,\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*range\b`)
+	})
+	return profileGoRangeCache
+}
+
+func profileRubyVar() *regexp.Regexp {
+	profileRubyVarOnce.Do(func() { profileRubyVarCache = regexp.MustCompile(`(?:\{|\bdo)\s*\|([A-Za-z_][A-Za-z0-9_]*)`) })
+	return profileRubyVarCache
+}
 
 // profileLoopVars reads common loop forms in JavaScript, Python, Go, Java and Ruby. The item
 // variables are values passed once per element; indexes are names used inside item[i].
 func profileLoopVars(body string) (items, indexes []string) {
-	for _, m := range profileArrowVar.FindAllStringSubmatch(body, -1) {
+	for _, m := range profileArrowVar().FindAllStringSubmatch(body, -1) {
 		items = append(items, m[1])
 	}
-	for _, m := range profileForItem.FindAllStringSubmatch(body, -1) {
+	for _, m := range profileForItem().FindAllStringSubmatch(body, -1) {
 		items = append(items, m[1])
 	}
-	for _, m := range profilePyEnum.FindAllStringSubmatch(body, -1) {
+	for _, m := range profilePyEnum().FindAllStringSubmatch(body, -1) {
 		indexes = append(indexes, m[1])
 		items = append(items, m[2])
 	}
-	for _, m := range profilePyFor.FindAllStringSubmatch(body, -1) {
+	for _, m := range profilePyFor().FindAllStringSubmatch(body, -1) {
 		items = append(items, m[1])
 	}
-	for _, m := range profileGoRange.FindAllStringSubmatch(body, -1) {
+	for _, m := range profileGoRange().FindAllStringSubmatch(body, -1) {
 		if m[1] == "" {
 			indexes = append(indexes, m[2])
 			continue
@@ -191,7 +236,7 @@ func profileLoopVars(body string) (items, indexes []string) {
 		indexes = append(indexes, m[1])
 		items = append(items, m[2])
 	}
-	for _, m := range profileRubyVar.FindAllStringSubmatch(body, -1) {
+	for _, m := range profileRubyVar().FindAllStringSubmatch(body, -1) {
 		items = append(items, m[1])
 	}
 	return items, indexes

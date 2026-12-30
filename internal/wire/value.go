@@ -331,7 +331,8 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-var dynSchema = &Schema{Kind: SchemaKindDyn}
+// dynSchema returns the dynamic schema; a function keeps the package init-task free.
+func dynSchema() *Schema { return &Schema{Kind: SchemaKindDyn} }
 
 // ReadValue reads a value of schema as a JSON-shaped Go value. I64 is int64, ordinary F64/Num
 // values are numbers (with integral JS numbers becoming int64 or uint64), null is nil, strings are
@@ -339,7 +340,7 @@ var dynSchema = &Schema{Kind: SchemaKindDyn}
 // the generated Rust runtime uses.
 func ReadValue(r *Reader, schema *Schema) (any, error) {
 	if schema == nil {
-		schema = dynSchema
+		schema = dynSchema()
 	}
 	switch schema.Kind {
 	case SchemaKindI64:
@@ -536,7 +537,7 @@ func ReadValue(r *Reader, schema *Schema) (any, error) {
 // generated runtime so a JS bridge can fall back to JSON.
 func WriteValue(w *Writer, v any, schema *Schema) error {
 	if schema == nil {
-		schema = dynSchema
+		schema = dynSchema()
 	}
 	switch schema.Kind {
 	case SchemaKindI64:

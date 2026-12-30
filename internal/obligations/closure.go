@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/XiaoBinGan/golang-anything/internal/ts"
 )
@@ -33,7 +34,13 @@ var closureUI = map[string]bool{"tsx": true, "jsx": true, "vue": true, "svelte":
 
 var closureTSExtensions = []string{"ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"}
 
-var closureTSExtension = regexp.MustCompile(`\.([cm]?[jt]s|[jt]sx)$`)
+var closureTSExtensionOnce sync.Once
+var closureTSExtensionCache *regexp.Regexp
+
+func closureTSExtension() *regexp.Regexp {
+	closureTSExtensionOnce.Do(func() { closureTSExtensionCache = regexp.MustCompile(`\.([cm]?[jt]s|[jt]sx)$`) })
+	return closureTSExtensionCache
+}
 
 // FollowKind says what became of an import.
 type FollowKind uint8
@@ -596,7 +603,7 @@ func tsCandidates(file, specifier string) []string {
 
 // tsExpand returns the paths an extensionless root-relative path can stand for.
 func tsExpand(base string) []string {
-	bare := closureTSExtension.ReplaceAllString(base, "")
+	bare := closureTSExtension().ReplaceAllString(base, "")
 	out := []string{base}
 	for _, stem := range []string{base, bare} {
 		for _, ext := range closureTSExtensions {

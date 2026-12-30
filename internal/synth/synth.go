@@ -424,10 +424,10 @@ func literal(ok json.RawMessage, recordedErr, returns string, namedTypes map[str
 	trimmed := strings.TrimSpace(string(ok))
 	if trimmed == "" || trimmed == "null" {
 		// A Go map has no undefined: null is its nil map, which still marshals to the recorded null.
-		if elem, mapped := mapResultElems[returns]; mapped {
+		if elem, mapped := mapResultElem(returns); mapped {
 			return "map[string]" + elem + "(nil)", ""
 		}
-		if elem, mapped := sliceResultElems[returns]; mapped {
+		if elem, mapped := sliceResultElem(returns); mapped {
 			return "[]" + elem + "(nil)", ""
 		}
 		if _, _, nested := gotypes.SplitCollection(returns); nested {
@@ -474,30 +474,59 @@ func goNamedScalar(t string) bool {
 // emitted with its concrete Go type instead of map[string]any, so any Go caller that asserts the
 // recorded return type gets the value the original returned. A recorded null is a nil map, not
 // the ambiguous undefined the generic null rule rejects.
-var mapResultElems = map[string]string{
-	"map[string]int": "int", "map[string]int64": "int64", "map[string]uint8": "uint8",
-	"map[string]byte": "byte", "map[string]string": "string", "map[string]bool": "bool",
+func mapResultElem(returns string) (string, bool) {
+	switch returns {
+	case "map[string]int":
+		return "int", true
+	case "map[string]int64":
+		return "int64", true
+	case "map[string]uint8":
+		return "uint8", true
+	case "map[string]byte":
+		return "byte", true
+	case "map[string]string":
+		return "string", true
+	case "map[string]bool":
+		return "bool", true
+	}
+	return "", false
 }
 
 // sliceResultElems are the bounded scalar slice result spellings analyze/scaffold carry. The
 // recorder records a nil slice as JSON null; every other answer is a JSON array whose elements are
 // validated against the concrete Go element type before a typed composite literal is emitted.
-var sliceResultElems = map[string]string{
-	"[]int": "int", "[]int64": "int64", "[]uint8": "uint8",
-	"[]byte": "byte", "[]string": "string", "[]bool": "bool",
-	"[]float32": "float32", "[]float64": "float64",
+func sliceResultElem(returns string) (string, bool) {
+	switch returns {
+	case "[]int":
+		return "int", true
+	case "[]int64":
+		return "int64", true
+	case "[]uint8":
+		return "uint8", true
+	case "[]byte":
+		return "byte", true
+	case "[]string":
+		return "string", true
+	case "[]bool":
+		return "bool", true
+	case "[]float32":
+		return "float32", true
+	case "[]float64":
+		return "float64", true
+	}
+	return "", false
 }
 
 func goResultValue(v any, returns string) (string, string) {
 	if v == nil {
-		if _, ok := sliceResultElems[returns]; ok {
+		if _, ok := sliceResultElem(returns); ok {
 			return returns + "(nil)", ""
 		}
-		if _, ok := mapResultElems[returns]; ok {
+		if _, ok := mapResultElem(returns); ok {
 			return returns + "(nil)", ""
 		}
 	}
-	if elem, ok := sliceResultElems[returns]; ok {
+	if elem, ok := sliceResultElem(returns); ok {
 		if (returns == "[]uint8" || returns == "[]byte") && v != nil {
 			if encoded, ok := v.(string); ok {
 				// encoding/json writes a byte slice as base64 inside a struct object. Decode it back
@@ -545,7 +574,7 @@ func goResultValue(v any, returns string) (string, string) {
 		}
 		return returns + "{" + strings.Join(parts, ", ") + "}", ""
 	}
-	elem, ok := mapResultElems[returns]
+	elem, ok := mapResultElem(returns)
 	if !ok {
 		if _, _, nested := gotypes.SplitCollection(returns); nested {
 			return goNestedCollectionResultValue(v, returns)
@@ -626,10 +655,10 @@ func goCollectionElementResult(v any, typ string) (string, string) {
 		return "", fmt.Sprintf("its answer has a null scalar element for %s", typ)
 	}
 	if _, _, collection := gotypes.SplitCollection(typ); collection {
-		if _, direct := sliceResultElems[typ]; direct {
+		if _, direct := sliceResultElem(typ); direct {
 			return goResultValue(v, typ)
 		}
-		if _, direct := mapResultElems[typ]; direct {
+		if _, direct := mapResultElem(typ); direct {
 			return goResultValue(v, typ)
 		}
 		return goNestedCollectionResultValue(v, typ)

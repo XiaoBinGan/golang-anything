@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // pythonModule is the Python drop-in. It mirrors upstream shadow_python's shape: the original
@@ -263,7 +264,14 @@ def reset():
         stats["mismatches"] = 0
 `
 
-var pythonIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var pythonIdentifierOnce sync.Once
+var pythonIdentifierRE *regexp.Regexp
+
+// pythonIdentifier compiles once on first use; zero-value vars keep this package init-task free.
+func pythonIdentifier() *regexp.Regexp {
+	pythonIdentifierOnce.Do(func() { pythonIdentifierRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`) })
+	return pythonIdentifierRE
+}
 
 // runPython writes the Python shadow module. It is the Go port's counterpart of upstream's
 // shadow_python: function exports (the bridge manifest has no classes), keyword forwarding through
@@ -273,7 +281,7 @@ func runPython(opts Options, dir string, exclusive bool) (string, error) {
 		return "", err
 	}
 	for _, name := range opts.Exports {
-		if !pythonIdentifier.MatchString(name) {
+		if !pythonIdentifier().MatchString(name) {
 			return "", fmt.Errorf("shadow: %q is not a Python export name", name)
 		}
 	}

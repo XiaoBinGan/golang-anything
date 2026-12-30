@@ -11,10 +11,12 @@ import (
 
 // nodeSpawns are the node:child_process functions that block until the child exits. async
 // spawn()/fork() only start a child and are not waits this profile can attribute.
-var nodeSpawns = map[string]bool{
-	"execSync":     true,
-	"execFileSync": true,
-	"spawnSync":    true,
+func isNodeSpawn(name string) bool {
+	switch name {
+	case "execSync", "execFileSync", "spawnSync":
+		return true
+	}
+	return false
 }
 
 // nodeCPUNode is the part of a V8 .cpuprofile node the call graph needs. The older cpuProfile
@@ -110,7 +112,7 @@ func summariseMappedDetails(prof nodeCPUProfile, repo string) ([]Hot, int, []Scr
 		frame := &nodeFrame{
 			selfMS:   float64(n.HitCount) * perSample,
 			children: n.Children,
-			spawn:    url == "node:child_process" && nodeSpawns[name],
+			spawn:    url == "node:child_process" && isNodeSpawn(name),
 			callback: name == "",
 		}
 		for _, child := range n.Children {
