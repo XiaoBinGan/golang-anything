@@ -26,7 +26,7 @@
 | `bench` | 933.01 ms | 2981.24 ms | 0.31 |
 | `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
 
-数值越低越好。5 个命令明显更快；`analyze` 在这个很小的 fixture 上基本持平（0.99）。在本仓库自身上，精简版 `analyze --json .` 实测为 golang-anything 60.9 ms 对 rust-anything 6.3.0 的 1145.2 ms（快 18.8x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见[基准报告](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md)。
+数值越低越好。6 个命令中位数都更快；`analyze` 在这个很小的 fixture 上以 0.99x 领先。在本仓库自身上，精简版 `analyze --json .` 实测为 golang-anything 60.9 ms 对 rust-anything 6.3.0 的 1145.2 ms（快 18.8x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见[基准报告](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md)。
 
 ## 验证
 

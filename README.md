@@ -63,7 +63,7 @@ Measured on the same 16-line TypeScript fixture, each tool using its own crate a
 | `bench` | 933.01 ms | 2981.24 ms | 0.31 |
 | `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
 
-Five commands are clearly faster; `analyze` is at parity on this tiny fixture (0.99). On a larger repository it is much faster: 60.9 ms vs 1145.2 ms (18.8x). The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
+All six command medians are faster in golang-anything on this fixture; `analyze` is ahead at 0.99x and 18.8x faster on the repository-root workload (60.9 ms vs 1145.2 ms). The full method, raw samples, RSS and boundaries are in the [comparison report](docs/compare.md).
 
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>

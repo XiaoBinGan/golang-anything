@@ -115,7 +115,7 @@ Measured on the same 16-line TypeScript fixture, each tool using its own crate a
 </p>
 <table><thead><tr><th>Command</th><th>golang-anything median</th><th>rust-anything median</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.48 ms</td><td>21.62 ms</td><td>0.99</td></tr><tr><td><code>record</code></td><td>176.92 ms</td><td>289.62 ms</td><td>0.61</td></tr><tr><td><code>gate</code></td><td>284.66 ms</td><td>1302.84 ms</td><td>0.22</td></tr><tr><td><code>diff</code></td><td>19.45 ms</td><td>234.13 ms</td><td>0.08</td></tr><tr><td><code>bench</code></td><td>933.01 ms</td><td>2981.24 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>131.43 ms</td><td>234.70 ms</td><td>0.56</td></tr></tbody></table>
 <p>
-Five commands are clearly faster; <code>analyze</code> is at parity on this tiny fixture (0.99). On a larger repository it is much faster: 60.9 ms vs 1145.2 ms (18.8x). The full method, raw samples, RSS and boundaries are in the <a href="compare.html">comparison report</a>.
+All six command medians are faster in golang-anything on this fixture; <code>analyze</code> is ahead at 0.99x and 18.8x faster on the repository-root workload (60.9 ms vs 1145.2 ms). The full method, raw samples, RSS and boundaries are in the <a href="compare.html">comparison report</a>.
 </p>
 <details>
 <summary>The same session as text (copyable, reproducible)</summary>

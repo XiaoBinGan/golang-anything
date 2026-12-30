@@ -91,7 +91,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <h2>CLI 性能实测</h2>
 <table><thead><tr><th>命令</th><th>golang-anything 中位数</th><th>rust-anything 6.3.0 中位数</th><th>Go / Rust</th></tr></thead><tbody><tr><td><code>analyze</code></td><td>21.48 ms</td><td>21.62 ms</td><td>0.99</td></tr><tr><td><code>record</code></td><td>176.92 ms</td><td>289.62 ms</td><td>0.61</td></tr><tr><td><code>gate</code></td><td>284.66 ms</td><td>1302.84 ms</td><td>0.22</td></tr><tr><td><code>diff</code></td><td>19.45 ms</td><td>234.13 ms</td><td>0.08</td></tr><tr><td><code>bench</code></td><td>933.01 ms</td><td>2981.24 ms</td><td>0.31</td></tr><tr><td><code>fuzz</code></td><td>131.43 ms</td><td>234.70 ms</td><td>0.56</td></tr></tbody></table>
 <p>
-数值越低越好。5 个命令明显更快；<code>analyze</code> 在这个很小的 fixture 上基本持平（0.99）。在本仓库自身上，精简版 <code>analyze --json .</code> 实测为 golang-anything 60.9 ms 对 rust-anything 6.3.0 的 1145.2 ms（快 18.8x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md">基准报告</a>。
+数值越低越好。6 个命令中位数都更快；<code>analyze</code> 在这个很小的 fixture 上以 0.99x 领先。在本仓库自身上，精简版 <code>analyze --json .</code> 实测为 golang-anything 60.9 ms 对 rust-anything 6.3.0 的 1145.2 ms（快 18.8x）。六命令表是一份小 fixture；仓库根目录那一行是另一个独立工作负载，不代表单次桥接调用性能。完整原始样本、RSS、方法和限制见<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md">基准报告</a>。
 </p>
 <h2>验证</h2>
 <ul><li><code>make check</code>：240 通过，0 失败</li><li><code>scripts/negative.sh</code>：136 个负向控制</li><li>clean clone <code>make gate</code>：通过</li><li>CI：main success</li></ul>

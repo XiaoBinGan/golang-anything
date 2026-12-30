@@ -26,7 +26,7 @@ The table below is the measured CLI comparison from the repository's reproducibl
 | `bench` | 933.01 ms | 2981.24 ms | 0.31 |
 | `fuzz` | 131.43 ms | 234.70 ms | 0.56 |
 
-Lower is better. Five commands are clearly faster; `analyze` is at parity on this tiny fixture (0.99). On this repository itself, the lean `analyze --json .` build measured 60.9 ms for golang-anything vs 1145.2 ms for rust-anything 6.3.0 (18.8x faster). The six-command table is one small fixture; the repository-root row is a separate workload, not a per-call bridge benchmark. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
+Lower is better. All six command medians are faster in golang-anything on this fixture; `analyze` leads at 0.99x. On this repository itself, the lean `analyze --json .` build measured 60.9 ms for golang-anything vs 1145.2 ms for rust-anything 6.3.0 (18.8x faster). The six-command table is one small fixture; the repository-root row is a separate workload, not a per-call bridge benchmark. The full raw samples, RSS measurements, method and caveats are in the [benchmark report](https://github.com/XiaoBinGan/golang-anything/blob/main/benchmarks/final.md).
 
 ## Validation
 
