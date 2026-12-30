@@ -54,7 +54,7 @@ func TestAUnitThatImportsWithoutAnExtensionRecords(t *testing.T) {
 			ThrowLines: []int{4},
 		}},
 	}
-	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1000})
 	if err != nil {
 		t.Fatalf("record: %v", err)
 	}

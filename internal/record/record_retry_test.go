@@ -47,7 +47,7 @@ func runPythonSpin(t *testing.T, source string) (Summary, []cases.Case, time.Dur
 	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.3")
 	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
 	start := time.Now()
-	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1})
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("record: %v", err)
@@ -193,7 +193,7 @@ func TestRecordRetriesAfterALoopingInputInScriptRecorders(t *testing.T) {
 			t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.3")
 			t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
 			start := time.Now()
-			sum, err := Run(Options{CrateDir: crate, Unit: unit})
+			sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1})
 			if err != nil {
 				for _, name := range []string{"record-part.jsonl", "record-progress", "record-flags.json"} {
 					if raw, readErr := os.ReadFile(filepath.Join(crate, "work", name)); readErr == nil {
@@ -234,5 +234,72 @@ func TestRecordRetriesAfterALoopingInputInScriptRecorders(t *testing.T) {
 				t.Fatalf("expected lines before and after the looping input: early=%v late=%v cases=%d", early, late, len(list))
 			}
 		})
+	}
+}
+
+// A recording that loses inputs within its explicit allowance completes and keeps the count in
+// its summary and recorded-from.json. With the strict default, or an allowance below the loss,
+// the last good recording is left untouched.
+func TestHostRecordAllowDroppedAccountsForTimeouts(t *testing.T) {
+	requirePythonRecord(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "spin.py"), []byte(`def spin(n: int) -> int:
+    if n == 1000000 or n == -1000000:
+        while True:
+            pass
+    return n + 1
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crate := filepath.Join(root, "port")
+	if err := os.MkdirAll(crate, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := analyze.Unit{
+		ID: "src/spin.py", Files: []string{"src/spin.py"},
+		Exports: []analyze.Export{{Name: "spin", Params: []ts.Param{{Name: "n", Type: "int"}}, Returns: "int"}},
+	}
+	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.2")
+	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
+	old := []byte(`{"fn":"old","args":[7],"ok":8}` + "\n")
+	path := filepath.Join(crate, "cases.jsonl")
+	if err := os.WriteFile(path, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, allowed := range []int{0, 1} {
+		if _, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: allowed}); err == nil {
+			t.Fatalf("record with allowance %d accepted two dropped inputs", allowed)
+		} else if !strings.Contains(err.Error(), "2 of ") || !strings.Contains(err.Error(), "The previous cases.jsonl was kept.") {
+			t.Fatalf("refusal with allowance %d = %v", allowed, err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != string(old) {
+			t.Fatalf("failed record changed the old recording: %q, %v", got, err)
+		}
+	}
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 2})
+	if err != nil {
+		t.Fatalf("record with allowance 2: %v", err)
+	}
+	if sum.Dropped != 2 || sum.TimedOut != 2 || sum.Generated <= sum.Dropped || sum.Cases == 0 {
+		t.Fatalf("summary = %+v, want two dropped timeouts and the remaining cases", sum)
+	}
+	metaRaw, err := os.ReadFile(filepath.Join(crate, "recorded-from.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(metaRaw, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if int(meta["generated"].(float64)) != sum.Generated || int(meta["dropped"].(float64)) != 2 {
+		t.Fatalf("recorded-from counts = generated %v dropped %v, summary %+v", meta["generated"], meta["dropped"], sum)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) == string(old) || !strings.Contains(string(got), `"fn": "spin"`) {
+		t.Fatalf("accepted record did not install the new cases: %q, %v", got, err)
 	}
 }

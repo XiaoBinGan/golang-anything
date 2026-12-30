@@ -3017,7 +3017,7 @@ func Spin(n int) int {
 	t.Setenv("GOLANG_ANYTHING_CASE_TIMEOUT", "0.3")
 	t.Setenv("RUST_ANYTHING_CASE_TIMEOUT", "")
 	start := time.Now()
-	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1})
 	if err != nil {
 		t.Fatalf("record did not retry after the looping case: %v", err)
 	}

@@ -83,7 +83,7 @@ func TestOneOversizedAnswerDoesNotEndTheRecording(t *testing.T) {
 			Returns: "string",
 			Line:    1,
 		})
-	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,12 +161,18 @@ func TestAnAnswerThatIsAClassInstanceIsNotRecorded(t *testing.T) {
 			Returns: "Slots",
 			Line:    3,
 		})
-	sum, err := Run(Options{CrateDir: crate, Unit: unit})
+	if _, err := Run(Options{CrateDir: crate, Unit: unit}); err == nil {
+		t.Fatal("record accepted an unencodable answer without --allow-dropped")
+	}
+	sum, err := Run(Options{CrateDir: crate, Unit: unit, AllowDropped: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sum.Cases != 0 {
 		t.Errorf("%d cases recorded for an answer JSON cannot carry", sum.Cases)
+	}
+	if sum.Dropped == 0 || sum.Dropped != sum.Generated {
+		t.Fatalf("summary = %+v, want every generated input accounted as dropped", sum)
 	}
 }
 

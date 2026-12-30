@@ -1218,6 +1218,9 @@ func validateToolCombinations(name string, args map[string]any) error {
 		if count, ok := argInt(args, "count"); ok && count == 0 && argString(args, "inputs") == "" && len(argStrings(args, "test_command")) == 0 {
 			return fmt.Errorf("invalid arguments: `count` must be at least 1 unless `inputs` or `test_command` gives the cases, not 0")
 		}
+		if allowed, ok := argInt(args, "allow_dropped"); ok && allowed < 0 {
+			return fmt.Errorf("invalid arguments: `allow_dropped` must be 0 or more")
+		}
 	case "diff":
 		if argBool(args, "write_known_failures", false) && argBool(args, "prune_known_failures", false) {
 			return fmt.Errorf("invalid arguments: `write_known_failures` and `prune_known_failures`: pick one")
@@ -1950,6 +1953,13 @@ func recordCases(crateDir string, u analyze.Unit, count int, opts record.Options
 	if len(sum.Untested) > 0 {
 		result["untested"] = sum.Untested
 	}
+	if sum.Generated > 0 || sum.Dropped > 0 {
+		result["generated"] = sum.Generated
+		result["dropped"] = sum.Dropped
+	}
+	if sum.Inapplicable > 0 {
+		result["inapplicable"] = sum.Inapplicable
+	}
 	return result, nil
 }
 
@@ -1966,6 +1976,9 @@ func recordOptions(args map[string]any, crate string, u analyze.Unit) record.Opt
 	}
 	if count, ok := argInt(args, "count"); ok {
 		opts.Count = count
+	}
+	if allowed, ok := argInt(args, "allow_dropped"); ok {
+		opts.AllowDropped = allowed
 	}
 	if seconds, present := argInt(args, "timeout"); present && seconds > 0 {
 		opts.Timeout = time.Duration(seconds) * time.Second

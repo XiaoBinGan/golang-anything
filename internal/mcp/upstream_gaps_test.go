@@ -101,10 +101,13 @@ func TestRecordOptionsWireTheSupportedRecorderFields(t *testing.T) {
 	unit := analyze.Unit{ID: "src/math.ts"}
 	options := recordOptions(map[string]any{
 		"crate": "/c", "inputs": "/tmp/cases.jsonl", "test_command": []any{"pytest", "-q"},
-		"pin_clock": true, "timeout": float64(9), "sandbox": true,
+		"pin_clock": true, "timeout": float64(9), "sandbox": true, "allow_dropped": float64(3),
 	}, "/c", unit)
 	if options.Inputs != "/tmp/cases.jsonl" || options.PinClock != true || options.Timeout != 9*time.Second || !options.Sandbox {
 		t.Errorf("record options = %+v", options)
+	}
+	if options.AllowDropped != 3 {
+		t.Errorf("record allow_dropped = %d, want 3", options.AllowDropped)
 	}
 	if strings.Join(options.TestCommand, " ") != "pytest -q" || options.CrateDir != "/c" || options.Unit.ID != "src/math.ts" {
 		t.Errorf("record command/crate = %+v", options)

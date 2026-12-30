@@ -759,7 +759,7 @@ func runRecord(args []string) error {
 	sandbox := fs.Bool("sandbox", false, "run the original with no network and a read-only repository")
 	profile := fs.String("profile", "host", "record profile: host or android")
 	device := fs.String("device", "", "Android device serial (--profile android; default ANDROID_SERIAL or the only device)")
-	allowDropped := fs.Int("allow-dropped", 0, "Android only: accept this many generated inputs without a recorded outcome")
+	allowDropped := fs.Int("allow-dropped", 0, "accept this many generated inputs without a recorded outcome (default 0)")
 	count := fs.Int("count", 200, "generated cases per function")
 	module := fs.String("module", "", "import the original from this JS module instead of the TS source")
 	resolveFrom := fs.String("resolve-from", "", "resolve npm packages from this folder's node_modules")
@@ -819,6 +819,9 @@ func runRecord(args []string) error {
 	if *count < 0 {
 		return usageErrorf("record: --count must be 0 or more")
 	}
+	if *allowDropped < 0 {
+		return usageErrorf("record: --allow-dropped must be 0 or more")
+	}
 	if *exploreStates < 0 {
 		return usageErrorf("record: --explore-states must be 0 or more")
 	}
@@ -838,8 +841,8 @@ func runRecord(args []string) error {
 	if *count == 0 && *inputs == "" && !*fromTests {
 		return fmt.Errorf("`--count 0` records nothing: pass --count 1 or more, or give cases with --inputs or --from-tests")
 	}
-	if *profile == "host" && (*device != "" || *allowDropped != 0) {
-		return fmt.Errorf("record: --device and --allow-dropped need --profile android")
+	if *profile == "host" && *device != "" {
+		return fmt.Errorf("record: --device needs --profile android")
 	}
 	if *profile == "android" && *sandbox {
 		return fmt.Errorf("record: --sandbox runs the original on this host and does not apply to --profile android")
@@ -1001,6 +1004,7 @@ func runRecord(args []string) error {
 		sum, err = record.Run(record.Options{
 			CrateDir: crate, Unit: u, Only: names, Inputs: inputsPath, TestCommand: command, Timeout: *timeout, PinClock: *pinClock && !*noPinClock,
 			Count: *count, Module: *module, ResolveFrom: *resolveFrom, NodeArgs: []string(nodeArgs), Sandbox: *sandbox,
+			AllowDropped: *allowDropped,
 		})
 	}
 	if err != nil {
@@ -1057,6 +1061,22 @@ func runRecord(args []string) error {
 		fmt.Printf("Left out %d %s the original ran too long on (over the per-case limit, "+
 			"GOLANG_ANYTHING_CASE_TIMEOUT seconds, 10 by default). The original does this itself, "+
 			"so the port need not match it there.\n", sum.TimedOut, noun)
+	}
+	if sum.Dropped > 0 {
+		fmt.Printf("Left out %d of %d generated inputs the original could not be recorded on "+
+			"(allowed with --allow-dropped; `gate` needs --accept-dropped %d):\n",
+			sum.Dropped, sum.Generated, sum.Dropped)
+		for _, dropped := range sum.DroppedCases {
+			fmt.Printf("  %s: %s (input %s)\n", dropped.Function, dropped.Kind, dropped.Input)
+		}
+	}
+	if sum.Inapplicable > 0 {
+		noun, was := "inputs", "were"
+		if sum.Inapplicable == 1 {
+			noun, was = "input", "was"
+		}
+		fmt.Printf("%d generated %s did not fit the original's parameter types and %s not recorded; the original cannot be called with them.\n",
+			sum.Inapplicable, noun, was)
 	}
 	if len(sum.Untested) > 0 {
 		fmt.Printf("No test touches: %s\n", strings.Join(sum.Untested, ", "))

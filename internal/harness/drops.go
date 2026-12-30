@@ -461,6 +461,27 @@ func ClearTimedOut(workDir string) error {
 		path, err)
 }
 
+// ClearDropped removes the drop listing an earlier record left before this one
+// runs. A missing listing is not an error; one that cannot be removed is
+// reported so a stale listing cannot be read as this run's.
+func ClearDropped(workDir string) error {
+	path := filepath.Join(workDir, DroppedFile)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err == nil && info.IsDir() {
+		err = errors.New("is a directory")
+	}
+	if err == nil {
+		err = os.Remove(path)
+	}
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("the drop listing of the last record (%s) could not be cleared: %w", path, err)
+}
+
 // rustLines splits text the way Rust's str::lines does: on \n, dropping the
 // terminator and an optional \r before it, and with no trailing empty line.
 func rustLines(text string) []string {

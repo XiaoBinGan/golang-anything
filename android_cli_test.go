@@ -76,7 +76,7 @@ func TestAndroidCLIRejectsGateAndHostOnlyFlags(t *testing.T) {
 	if err := runRecord([]string{"--profile", "bogus"}); err == nil || !strings.Contains(err.Error(), "unknown --profile") {
 		t.Fatalf("record bad profile error = %v", err)
 	}
-	if err := runRecord([]string{"--device", "serial"}); err == nil || !strings.Contains(err.Error(), "need --profile android") {
+	if err := runRecord([]string{"--device", "serial"}); err == nil || !strings.Contains(err.Error(), "--device needs --profile android") {
 		t.Fatalf("record host --device error = %v", err)
 	}
 }

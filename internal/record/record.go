@@ -149,7 +149,22 @@ const withFrom = (item, from) => from && typeof from === 'object' ? { ...item, f
 // Calls are collected first and run after the resume flags are read, so an omitted
 // input can be skipped entirely and early inputs replayed without being recorded.
 const queue = []
-const call = (fn, args, from = null) => { queue.push([fn, args, from]) }
+const queued = new Map()
+const call = (fn, args, from = null) => {
+  // The paired walk and the cross product deliberately overlap. A repeated
+  // input is already in the queue (or recorded), not a separate lost input;
+  // keep one position so drop accounting measures only real losses. A source
+  // supplied with a repeat still lands on the call that will be recorded.
+  const key = fn + '|' + JSON.stringify(args)
+  if (queued.has(key)) {
+    const prior = queued.get(key)
+    if (from && !prior[2]) prior[2] = from
+    return
+  }
+  const item = [fn, args, from]
+  queued.set(key, item)
+  queue.push(item)
+}
 const execute = (caseIndex, fn, args, from, record) => {
   pinCase(caseIndex)
   if (slow.has(fn)) return
@@ -295,16 +310,23 @@ type Options struct {
 	NodeArgs []string
 	// Sandbox asks for the recorder to run the original without network or repository writes.
 	Sandbox bool
+	// AllowDropped is how many generated inputs the recording may leave out. Zero
+	// keeps upstream's strict default; RUST_ANYTHING_ALLOW_DROPPED can raise it.
+	AllowDropped int
 }
 
 // Summary is what `record` prints.
 type Summary struct {
-	Cases       int      `json:"cases"`
-	Functions   int      `json:"functions"`
-	Fingerprint string   `json:"fingerprint"`
-	Throws      int      `json:"throw_paths"`
-	TimedOut    int      `json:"timed_out,omitempty"`
-	Untested    []string `json:"untested,omitempty"`
+	Cases        int                   `json:"cases"`
+	Functions    int                   `json:"functions"`
+	Fingerprint  string                `json:"fingerprint"`
+	Throws       int                   `json:"throw_paths"`
+	TimedOut     int                   `json:"timed_out,omitempty"`
+	Generated    int                   `json:"generated,omitempty"`
+	Dropped      int                   `json:"dropped,omitempty"`
+	DroppedCases []harness.DroppedCase `json:"dropped_cases,omitempty"`
+	Inapplicable int                   `json:"inapplicable,omitempty"`
+	Untested     []string              `json:"untested,omitempty"`
 }
 
 // Run writes the driver, runs it, and stores cases.jsonl plus the source fingerprint.
@@ -324,6 +346,9 @@ func Run(opts Options) (Summary, error) {
 		}
 	}
 	if err := harness.ClearTimedOut(work); err != nil {
+		return Summary{}, err
+	}
+	if err := harness.ClearDropped(work); err != nil {
 		return Summary{}, err
 	}
 	script := filepath.Join(work, "record.mjs")
@@ -515,6 +540,10 @@ func Run(opts Options) (Summary, error) {
 		if err := writeTimedOut(work, omitted); err != nil {
 			return Summary{}, err
 		}
+		accounted, err := accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped)
+		if err != nil {
+			return Summary{}, err
+		}
 		if err := os.Rename(staged, out); err != nil {
 			return Summary{}, err
 		}
@@ -527,6 +556,9 @@ func Run(opts Options) (Summary, error) {
 		}
 		sum, err := summarise(list, unitPath, opts, work, throws)
 		if err != nil {
+			return Summary{}, err
+		}
+		if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
 			return Summary{}, err
 		}
 		sum.TimedOut = len(omitted)
@@ -1094,6 +1126,7 @@ func Run(opts Options) (Summary, error) {
 		cmd.Env = pin.ApplyEnviron(env, pinCfg)
 	}
 	var omitted []int
+	var accounted *dropAccounting
 	if retryOutArg >= 0 {
 		perCase := process.CaseTimeout(10 * time.Second)
 		newCmd := func(part string) (*exec.Cmd, error) {
@@ -1114,6 +1147,10 @@ func Run(opts Options) (Summary, error) {
 		if err := writeTimedOut(work, omitted); err != nil {
 			return Summary{}, err
 		}
+		accounted, err = accountStaged(opts.CrateDir, staged, work, generatedInputs(work, omitted), true, opts.AllowDropped)
+		if err != nil {
+			return Summary{}, err
+		}
 	} else {
 		if err := prepareRecordCommand(cmd, opts, work); err != nil {
 			return Summary{}, err
@@ -1124,6 +1161,10 @@ func Run(opts Options) (Summary, error) {
 					"so add real inputs with --inputs instead", limit)
 			}
 			return Summary{}, fmt.Errorf("recording failed: %w", err)
+		}
+		accounted, err = accountStaged(opts.CrateDir, staged, work, 0, false, opts.AllowDropped)
+		if err != nil {
+			return Summary{}, err
 		}
 	}
 	if err := os.Rename(staged, out); err != nil {
@@ -1166,6 +1207,9 @@ func Run(opts Options) (Summary, error) {
 
 	sum, err := summarise(list, unitPath, opts, work, throws)
 	if err != nil {
+		return Summary{}, err
+	}
+	if err := applyDropAccounting(opts.CrateDir, &sum, accounted); err != nil {
 		return Summary{}, err
 	}
 	sum.TimedOut = len(omitted)
