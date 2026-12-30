@@ -101,7 +101,7 @@ internal/pkg/*-linux-*/
 internal/pkg/*-win32-*/
 # generated test/benchmark artifacts observed untracked in shared checkouts
 # (checked against `git ls-files`: none of these patterns match a tracked path)
-golang-anything.test
+*.test
 benchmarks/**/__pycache__/
 testdata/**/Port.scala
 testdata/**/port.exs
