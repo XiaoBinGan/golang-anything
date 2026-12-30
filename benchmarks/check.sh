@@ -9,7 +9,8 @@ while IFS= read -r -d '' file; do
 done < <(find benchmarks -type f -name '*.sh' -print0)
 
 # Python byte-compile and unit tests (standard library only).
-python3 -m py_compile benchmarks/bench.py benchmarks/tests/test_bench.py
+python3 -m py_compile benchmarks/bench.py benchmarks/analyze_ab.py \
+  benchmarks/tests/test_bench.py benchmarks/tests/test_analyze_ab.py
 python3 -m unittest discover -s benchmarks/tests -p 'test_*.py'
 
 # Human-maintained Go fixtures must be gofmt-clean. The two generated drivers below are

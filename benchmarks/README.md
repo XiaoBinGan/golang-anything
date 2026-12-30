@@ -125,6 +125,113 @@ run. A quick smoke run is not the committed baseline. Re-running overwrites the 
 Markdown; keep a distinct `--label` and file names for a new comparison. Do not edit measured
 numbers by hand.
 
+## Analyze A/B regression check
+
+`benchmarks/analyze_ab.py` is the repeatable regression gate for `analyze`; it does not
+replace the six-command table. It runs two executable images on two workloads,
+`benchmarks/fixtures/ts-calc` and the repository root, with `analyze --json <root>`.
+Baseline/candidate order alternates on every pair, so a load spike hits both sides. The JSON
+report contains every wall sample (ms), median/min/max/mean/stdev, load average before and
+after each workload, the current git SHA and dirty flag, and the path, size and SHA-256 of
+each measured binary. It also records whether the two binaries produced the same analyze
+JSON; that is reported, not used as a timing gate.
+
+Keep the known-good binary from an earlier build outside `bin/` or with a distinct name,
+then compare the current lean analyze build directly:
+
+```sh
+./scripts/build.sh bin
+python3 benchmarks/analyze_ab.py \
+  --baseline /tmp/golang-anything-analyze-before \
+  --candidate bin/golang-anything-analyze \
+  --pairs 9 --warmups 2 \
+  --out /tmp/analyze-ab.json
+```
+
+The same run through Make, with the report path and extra flags in `ANALYZE_ARGS`:
+
+```sh
+make perf-analyze \
+  ANALYZE_BASELINE=/tmp/golang-anything-analyze-before \
+  ANALYZE_CANDIDATE=bin/golang-anything-analyze \
+  ANALYZE_ARGS="--pairs 9 --out /tmp/analyze-ab.json"
+```
+
+`perf-analyze` is opt-in and is not a prerequisite of `make gate`: it needs a known-good
+binary from before the change, and its conservative statistics are meant to avoid failing on
+a busy machine.
+
+A quick smoke/dry run can compare the same binary against itself on the small fixture; it
+checks the harness and reports zero-delta noise without producing a result file:
+
+```sh
+python3 benchmarks/analyze_ab.py \
+  --baseline bin/golang-anything-analyze \
+  --candidate bin/golang-anything-analyze \
+  --workloads fixture --pairs 3 --warmups 1 --min-pairs 3
+```
+
+### Which binary to measure
+
+`./scripts/build.sh bin` produces four different images, and they are not interchangeable:
+
+- `bin/golang-anything-analyze`: the cgo analyze-only build (`./cmd/analyze`). It links the
+  same parser and report but not the other command packages. Measure this directly for
+  analyze performance regressions.
+- `bin/golang-anything-engine`: the full no-cgo engine. It is the normal engine behind the
+  front binary but pays initialization for every command package.
+- `bin/golang-anything-cgo`: the full cgo engine (`__parse`, `map`, `profile`, and the parser
+  helper for the no-cgo build). It is not the lean analyze image.
+- `bin/golang-anything`: the no-cgo front. It answers `--help`/`--version` itself and
+  `exec`s a sibling for real commands; `analyze` prefers `golang-anything-analyze`. Measuring
+  it includes that extra exec, and hashing it alone does not identify its sibling binaries.
+  For a user-visible front-door check, treat the sibling bundle as the candidate under test.
+
+`analyze_ab.py` hashes the exact executable paths passed to it. Do not compare a lean build
+against a full engine and read the difference as a regression; that measures the binary
+layout. Do not rebuild only one side between A and B.
+
+### Regression decision
+
+A workload fails only when all of these hold:
+
+- at least `--min-pairs` pairs (default 7) and at least that many non-tied pairs exist;
+- the candidate's median delta is at least both `--regression-pct` (default 20%) and
+  `--min-regression-ms` (default 1.0 ms); and
+- the one-sided exact sign test on the paired deltas has `p <= --alpha` (default 0.05).
+
+The defaults are deliberately conservative: a small, noisy or under-sampled difference
+reports `pass` or `insufficient` and exits 0. A clear regression exits 1; command failures,
+timeouts, missing binaries and non-JSON analyze output are harness errors and exit 2. Load
+is reported for diagnosis but is not a fixed pass/fail threshold. Use `--json` for the whole
+report on stdout and `--out FILE` to retain it. `--label` is stored for provenance.
+
+## Cold and warm `nodeflags` cache
+
+`record` and `bench` call `nodeflags.ArgsCached(<crate>/work)`. On a **cold** cache (no
+`work/nodeflags.json`, a malformed file, or a node executable whose path, size or mtime
+changed) the tool runs `node --help` to choose between `--experimental-transform-types` and
+`--experimental-strip-types`, then writes `work/nodeflags.json`. On a **warm** cache it reads
+that entry and skips the extra node process. The cache is keyed to the node executable, not
+the crate or the tool build.
+
+This affects the two harnesses differently:
+
+- `benchmarks/bench.py` gives every timed `record` invocation a fresh fixture copy with
+  `work/` and `cases.jsonl` excluded. Every measured `record` run is therefore cold and
+  includes one `node --help`. Its `bench` and `fuzz` runs use the persistent fixture crate;
+  their preflight invocation establishes `work/nodeflags.json`, so the timed invocations are
+  warm. Do not compare the `record` row with the `bench` row as if both had the same cache
+  state.
+- `scripts/perf.sh` runs `record` repeatedly on the existing crate, keeping its `work/`
+  directory. The first repeat after a node change can pay the cold probe; later repeats are
+  warm, so a three-run median normally reflects the warm path. A fresh crate or deleting
+  `<crate>/work/nodeflags.json` forces the cold path again.
+
+For a controlled comparison, keep the cache state identical on both sides: either retain
+`work/` after a warmup, or remove `work/nodeflags.json` before each measured invocation.
+`analyze` never uses this cache, so the analyze A/B check above is unaffected.
+
 ## Checks
 
 ```sh

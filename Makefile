@@ -4,9 +4,10 @@
 # goenv GOROOT disagree, `make GOROOT=... check` is the way to say which one to use.
 GO ?= go
 BIN ?= bin
+ANALYZE_CANDIDATE ?= $(BIN)/golang-anything-analyze
 SHELL := /bin/bash
 
-.PHONY: all build test vet check contract evidence matrix smoke perf negative clean hooks gate perf-gate
+.PHONY: all build test vet check contract evidence matrix smoke perf perf-analyze negative clean hooks gate perf-gate
 
 all: build
 
@@ -54,6 +55,15 @@ smoke:
 
 perf:
 	GO=$(BIN)/golang-anything GOLANG_ANYTHING_PARSE=$(BIN)/golang-anything-cgo ./scripts/perf.sh
+
+# Paired analyze A/B regression check (fixture + repository root). ANALYZE_BASELINE is the
+# known-good binary from an earlier build; ANALYZE_ARGS adds e.g. --pairs 9 --out FILE.
+perf-analyze:
+	@test -n "$(ANALYZE_BASELINE)" || { \
+	  echo "perf-analyze: set ANALYZE_BASELINE to the known-good analyze binary" >&2; \
+	  exit 2; \
+	}
+	python3 benchmarks/analyze_ab.py --baseline "$(ANALYZE_BASELINE)" --candidate "$(ANALYZE_CANDIDATE)" $(ANALYZE_ARGS)
 
 # The merge decision, in one command: the three gates CONTRIBUTING asks for, in the order it asks for them. Running two of the three is the mistake
 # this target exists to make impossible.
