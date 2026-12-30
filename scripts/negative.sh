@@ -2113,7 +2113,7 @@ cp "$NEG/qa-enable-none/src/text.ts" "$NEG/qa-enable-none/before-text.ts"
 "$GO" enable --partial "$NEG/qa-enable-none/port-rs" >"$NEG/qa-enable-none.err" 2>&1
 expect_fail "enable --partial refuses when no recorded case matches" $?
 grep -q 'no functions in' "$NEG/qa-enable-none.err" &&
-  grep -q 'not match all recorded cases' "$NEG/qa-enable-none.err" ||
+  grep -q 'have all recorded cases matching' "$NEG/qa-enable-none.err" ||
   { printf 'FAIL  enable --partial did not name the functions without a match: %s\n' "$(tail -1 "$NEG/qa-enable-none.err")"; failures=$((failures + 1)); }
 cmp -s "$NEG/qa-enable-none/before-text.ts" "$NEG/qa-enable-none/src/text.ts" ||
   { printf 'FAIL  a refused enable --partial modified the original source\n'; failures=$((failures + 1)); }
