@@ -54,7 +54,7 @@ func TestCompareHTTPReplayResponseAppliesWildcardsAndLiterals(t *testing.T) {
 			"x-at":         "2024-01-02T03:04:05Z",
 			"x-fixed":      "a[..]b",
 			"x-literal":    "literal[..]",
-			"content-type": "text/plain",
+			"content-type": "text/plain; charset=utf-8",
 		},
 		literals:     map[string]bool{"header x-literal": true},
 		responseBody: []byte("hello [..]!\n...\nbye"),
@@ -79,14 +79,14 @@ func TestCompareHTTPReplayResponseAppliesWildcardsAndLiterals(t *testing.T) {
 
 	badHeader := http.Header{
 		"X-At": {"2024-01-02T03:04:05Z"}, "X-Fixed": {"nope"},
-		"X-Literal": {"literal[..]"}, "Content-Type": {"text/plain"},
+		"X-Literal": {"literal[..]"}, "Content-Type": {"text/plain; charset=utf-8"},
 	}
 	if why := compareHTTPReplayResponse(fixture, 200, badHeader, []byte("hello [..]!\n...\nbye")); !strings.Contains(why, `header "x-fixed" differs`) {
 		t.Fatalf("nonmatching wildcard header reported %q", why)
 	}
 	badLiteral := http.Header{
 		"X-At": {"2024-01-02T03:04:05Z"}, "X-Fixed": {"axb"},
-		"X-Literal": {"literal-value"}, "Content-Type": {"text/plain"},
+		"X-Literal": {"literal-value"}, "Content-Type": {"text/plain; charset=utf-8"},
 	}
 	if why := compareHTTPReplayResponse(fixture, 200, badLiteral, []byte("hello [..]!\n...\nbye")); !strings.Contains(why, `header "x-literal" differs`) {
 		t.Fatalf("literal wildcard-shaped header reported %q", why)

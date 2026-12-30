@@ -285,6 +285,10 @@ func TestAppInspectHumanOutputAndShowCaseContracts(t *testing.T) {
 		!strings.Contains(err.Error(), "no matching saved exchange") {
 		t.Errorf("inspect --show-case 0 = %v, want no matching saved exchange", err)
 	}
+	if err := runApp([]string{"inspect", traceRoot, "--method", ""}); err == nil ||
+		!strings.Contains(err.Error(), "unknown method category") {
+		t.Errorf("inspect --method empty = %v, want unknown method category", err)
+	}
 }
 
 func TestAppShadowReplayBackendJSONAndExitStatus(t *testing.T) {

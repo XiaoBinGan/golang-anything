@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -613,6 +614,237 @@ func TestCaptureRejectsBadOptionsAndStopsOnCancel(t *testing.T) {
 	}
 	if outcome.Requests != 0 || outcome.Trace != filepath.Join(out, "trace.jsonl") {
 		t.Fatalf("outcome: %+v", outcome)
+	}
+}
+
+// startRawCaptureUpstream serves fixed raw HTTP responses on a loopback
+// listener and returns every request it received, head and body together.
+func startRawCaptureUpstream(t *testing.T, responses []string) (string, <-chan []string) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	calls := make(chan []string, 1)
+	go func() {
+		var got []string
+		defer func() { calls <- got }()
+		for _, response := range responses {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
+			reader := bufio.NewReader(conn)
+			var head strings.Builder
+			for {
+				line, readErr := reader.ReadString('\n')
+				if readErr != nil {
+					_ = conn.Close()
+					return
+				}
+				head.WriteString(line)
+				if line == "\r\n" {
+					break
+				}
+			}
+			text := head.String()
+			length := 0
+			for _, line := range strings.Split(text, "\r\n") {
+				if name, value, ok := strings.Cut(line, ":"); ok && strings.EqualFold(name, "content-length") {
+					length, _ = strconv.Atoi(strings.TrimSpace(value))
+				}
+			}
+			if length > 0 {
+				body := make([]byte, length)
+				if _, err := io.ReadFull(reader, body); err != nil {
+					_ = conn.Close()
+					return
+				}
+				text += string(body)
+			}
+			got = append(got, text)
+			_, _ = io.WriteString(conn, response)
+			_ = conn.Close()
+		}
+	}()
+	return listener.Addr().String(), calls
+}
+
+func captureRawRequest(t *testing.T, addr, raw string) string {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
+	if _, err := io.WriteString(conn, raw); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
+}
+
+func TestCaptureRelaysRawResponseAndKeepsDefaultMetadata(t *testing.T) {
+	const reply = "HTTP/1.1 200 OK\r\nSet-Cookie: private-cookie\r\nTransfer-Encoding: chunked\r\n\r\n7\r\nprivate\r\n0\r\n\r\n"
+	upstream, calls := startRawCaptureUpstream(t, []string{reply})
+	session := startCaptureSession(t, upstream, func(opts *CaptureOptions) {
+		opts.SaveCases = false
+	})
+	raw := "POST /private?url=https://private.example/ HTTP/1.1\r\nHost: private\r\nAuthorization: Bearer private\r\nContent-Length: 7\r\n\r\nprivate"
+	if got := captureRawRequest(t, session.addr, raw); got != reply {
+		t.Fatalf("client got %q, want the upstream bytes %q", got, reply)
+	}
+	outcome := session.finish(t)
+	if outcome.Requests != 1 || outcome.Responses != 1 || outcome.Saved != 0 ||
+		outcome.Skipped != 0 || outcome.UpstreamErrors != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+	received := <-calls
+	if len(received) != 1 || !strings.HasPrefix(received[0], "POST /private?url=https://private.example/ ") ||
+		!strings.Contains(received[0], "Authorization: Bearer private\r\n") ||
+		!strings.HasSuffix(received[0], "private") {
+		t.Fatalf("forwarded request: %q", received)
+	}
+	traceRaw, err := os.ReadFile(outcome.Trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(traceRaw), "private") || strings.Contains(string(traceRaw), "cookie") {
+		t.Fatalf("trace leaked payload data:\n%s", traceRaw)
+	}
+	rows := readCaptureTrace(t, outcome.Trace)
+	if len(rows) != 1 || rows[0].RequestBytes != 7 || rows[0].ResponseBytes == nil ||
+		*rows[0].ResponseBytes != 7 || rows[0].Status == nil || *rows[0].Status != 200 ||
+		rows[0].Result != "metadata" || rows[0].Case != "" {
+		t.Fatalf("rows: %+v", rows)
+	}
+	if _, err := os.Stat(filepath.Join(session.out, Dir)); !os.IsNotExist(err) {
+		t.Fatalf("metadata capture created a cases directory: %v", err)
+	}
+}
+
+func TestCapturePreservesTargetsAndCombinesOrderedHeaders(t *testing.T) {
+	const ok = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+	upstream, calls := startRawCaptureUpstream(t, []string{ok, ok})
+	session := startCaptureSession(t, upstream, func(opts *CaptureOptions) {
+		opts.Requests = 2
+	})
+	raw := "GET http://127.0.0.1:3000?x=1&url=https://example.test/a HTTP/1.1\r\n" +
+		"X-Before: discard\r\nConnection: keep-alive, x-before\r\n" +
+		"Accept: text/plain\r\nAccept: application/json\r\n" +
+		"cOnNeCtIoN: X-After\r\nACCEPT: text/html\r\nx-after: discard\r\n\r\n"
+	if got := captureRawRequest(t, session.addr, raw); got != ok {
+		t.Fatalf("first response %q", got)
+	}
+	if got := captureRawRequest(t, session.addr, "GET * HTTP/1.1\r\n\r\n"); !strings.HasPrefix(got, "HTTP/1.1 400") {
+		t.Fatalf("GET * response %q", got)
+	}
+	if got := captureRawRequest(t, session.addr, "OPTIONS * HTTP/1.1\r\n\r\n"); got != ok {
+		t.Fatalf("OPTIONS * response %q", got)
+	}
+	outcome := session.finish(t)
+	if outcome.Requests != 2 || outcome.Responses != 2 || outcome.Saved != 2 || outcome.Skipped != 0 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+	received := <-calls
+	if len(received) != 2 {
+		t.Fatalf("upstream calls: %q", received)
+	}
+	if !strings.HasPrefix(received[0], "GET /?x=1&url=https://example.test/a HTTP/1.1\r\n") {
+		t.Fatalf("target was not preserved: %q", received[0])
+	}
+	if !strings.Contains(received[0], "Accept: text/plain, application/json, text/html\r\n") {
+		t.Fatalf("duplicate Accept fields were not combined in order: %q", received[0])
+	}
+	if strings.Contains(received[0], "discard") {
+		t.Fatalf("connection-nominated fields were forwarded: %q", received[0])
+	}
+	if !strings.HasPrefix(received[1], "OPTIONS * HTTP/1.1\r\n") {
+		t.Fatalf("OPTIONS target: %q", received[1])
+	}
+	httpDir := filepath.Join(session.out, Dir, HTTPDir)
+	first, err := os.ReadFile(filepath.Join(httpDir, "capture-0000000001.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstText := string(first)
+	for _, want := range []string{
+		`path = "/?x=1&url=https://example.test/a"`,
+		`"accept" = "text/plain, application/json, text/html"`,
+	} {
+		if !strings.Contains(firstText, want) {
+			t.Errorf("first fixture missing %q:\n%s", want, firstText)
+		}
+	}
+	if strings.Contains(firstText, "discard") || strings.Contains(firstText, "Connection") || strings.Contains(firstText, "Host") {
+		t.Errorf("first fixture kept a removed header:\n%s", firstText)
+	}
+	second, err := os.ReadFile(filepath.Join(httpDir, "capture-0000000002.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondText := string(second)
+	if !strings.Contains(secondText, `method = "OPTIONS"`) || !strings.Contains(secondText, `path = "*"`) {
+		t.Errorf("second fixture did not preserve OPTIONS *:\n%s", secondText)
+	}
+}
+
+func TestCaptureSkipRulesIgnoreFramingAndRedactVolatileResponseHeaders(t *testing.T) {
+	const ok = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+	const redacted = "HTTP/1.1 200 OK\r\nETag: \"real-tag\"\r\nLast-Modified: Wed, 01 Jan 2025 00:00:00 GMT\r\nX-Stable: yes\r\nContent-Length: 2\r\n\r\nok"
+	upstream, calls := startRawCaptureUpstream(t, []string{ok, redacted, ok})
+	session := startCaptureSession(t, upstream, func(opts *CaptureOptions) {
+		opts.Requests = 3
+	})
+	// Connection field values are not saved fixture content. Upstream still
+	// checks Connection-nominated fields, which the next exchange exercises.
+	if got := captureRawRequest(t, session.addr, "GET /connection HTTP/1.1\r\nConnection: X-Token\r\n\r\n"); got != ok {
+		t.Fatalf("connection exchange response %q", got)
+	}
+	if got := captureRawRequest(t, session.addr, "GET /redact HTTP/1.1\r\n\r\n"); !strings.HasSuffix(got, "ok") {
+		t.Fatalf("redaction exchange response %q", got)
+	}
+	if got := captureRawRequest(t, session.addr, "GET /header HTTP/1.1\r\nConnection: X-Api-Key\r\nX-API-Key: value\r\n\r\n"); got != ok {
+		t.Fatalf("sensitive exchange response %q", got)
+	}
+	outcome := session.finish(t)
+	if outcome.Requests != 3 || outcome.Responses != 3 || outcome.Saved != 2 || outcome.Skipped != 1 {
+		t.Fatalf("outcome: %+v", outcome)
+	}
+	received := <-calls
+	if len(received) != 3 || strings.Contains(received[2], "value") || strings.Contains(received[0], "X-Token") {
+		t.Fatalf("upstream calls: %q", received)
+	}
+	rows := readCaptureTrace(t, outcome.Trace)
+	if len(rows) != 3 || rows[0].Result != "saved" || rows[1].Result != "saved" || rows[2].Result != "sensitive" {
+		t.Fatalf("rows: %+v", rows)
+	}
+	httpDir := filepath.Join(session.out, Dir, HTTPDir)
+	first, err := os.ReadFile(filepath.Join(httpDir, "capture-0000000001.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(first), "X-Token") || strings.Contains(string(first), "Connection") {
+		t.Fatalf("first fixture kept a framing header:\n%s", first)
+	}
+	second, err := os.ReadFile(filepath.Join(httpDir, "capture-0000000002.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondText := string(second)
+	for _, want := range []string{`"etag" = "[..]"`, `"last-modified" = "[..]"`, `"x-stable" = "yes"`} {
+		if !strings.Contains(secondText, want) {
+			t.Errorf("second fixture missing %q:\n%s", want, secondText)
+		}
+	}
+	if strings.Contains(secondText, "real-tag") || strings.Contains(secondText, "2025") {
+		t.Errorf("second fixture kept volatile header values:\n%s", secondText)
 	}
 }
 

@@ -175,6 +175,17 @@ func hasHeader(headers []httpHeader, name string) bool {
 	return false
 }
 
+// captureSkippedRequestHeader reports request fields that never enter a saved
+// fixture: Host is replaced on replay, and framing/connection fields are
+// regenerated or dropped. Upstream removes these before its skip checks.
+func captureSkippedRequestHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "host", "connection", "keep-alive", "content-length", "transfer-encoding", "expect":
+		return true
+	}
+	return false
+}
+
 // captureSkipReason applies the deliberately conservative opt-in plaintext filters. These are a
 // guard for synthetic fixtures, not a proof that a saved byte is free of personal data.
 func captureSkipReason(req *wireRequest, resp *wireResponse) string {
@@ -184,8 +195,10 @@ func captureSkipReason(req *wireRequest, resp *wireResponse) string {
 	for _, h := range req.Headers {
 		// The saved fixture drops Host before the skip checks, as upstream does:
 		// replay sets its own Host, so a hostname that happens to contain a
-		// credential marker is not a reason to withhold the case.
-		if strings.EqualFold(h.Name, "host") {
+		// credential marker is not a reason to withhold the case. Connection and
+		// framing fields are not fixture content either; Connection-nominated
+		// fields still reach this check, as upstream keeps them in removed_headers.
+		if captureSkippedRequestHeader(h.Name) {
 			continue
 		}
 		if strings.EqualFold(h.Name, "content-encoding") || strings.EqualFold(h.Name, "upgrade") {
@@ -201,7 +214,7 @@ func captureSkipReason(req *wireRequest, resp *wireResponse) string {
 		return "opaque_payload"
 	}
 	for _, h := range req.Headers {
-		if strings.EqualFold(h.Name, "host") {
+		if captureSkippedRequestHeader(h.Name) {
 			continue
 		}
 		if sensitiveText(h.Name) || sensitiveText(h.Value) {
@@ -538,7 +551,7 @@ func (r *captureRun) forward(client net.Conn, index int) (*CaptureExchange, bool
 		RequestBytes: len(req.Body),
 		Result:       "upstream_error",
 	}
-	resp, exchangeErr := exchangeUpstream(r.upstream, req, r.timeout)
+	resp, raw, exchangeErr := exchangeUpstreamRaw(r.upstream, req, r.timeout)
 	row.ElapsedMS = time.Since(started).Milliseconds()
 	if exchangeErr != nil {
 		_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
@@ -551,7 +564,9 @@ func (r *captureRun) forward(client net.Conn, index int) (*CaptureExchange, bool
 	row.Status = &status
 	row.ResponseBytes = &responseBytes
 	_ = client.SetWriteDeadline(time.Now().Add(r.timeout))
-	_, _ = client.Write(encodedResponse(resp, req.Method))
+	// Relay the upstream bytes exactly as received, including chunked framing,
+	// like upstream capture. Re-encoding would change what the client observes.
+	_, _ = client.Write(raw)
 
 	if !r.opts.SaveCases {
 		row.Result = "metadata"

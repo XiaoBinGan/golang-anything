@@ -6280,6 +6280,9 @@ func runAppInspect(args []string) error {
 		if appFlagWasSet(fs, "show-case") && *showCase == 0 {
 			return fmt.Errorf("app inspect: no matching saved exchange")
 		}
+		if appFlagWasSet(fs, "method") && *method == "" {
+			return errors.New("unknown method category")
+		}
 		filter := app.CaptureFilter{Method: *method, MinMS: *minMS, Limit: *limit, ShowCase: *showCase}
 		if appFlagWasSet(fs, "status") {
 			value := *status

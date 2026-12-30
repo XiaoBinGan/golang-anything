@@ -456,7 +456,10 @@ func (req *wireRequest) encodedRequest(upstream string) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n", req.Method, req.Target, host)
-	for _, h := range req.forwardHeaders() {
+	// Repeated field lines become one comma-joined field (semicolon-joined for
+	// Cookie), retaining the first spelling and sorting by lower-case name, as
+	// upstream's request parser does before forwarding.
+	for _, h := range combineHeaders(req.forwardHeaders(), nil) {
 		lower := strings.ToLower(h.Name)
 		if lower == "host" || lower == "connection" || lower == "content-length" || lower == "transfer-encoding" {
 			continue
@@ -562,24 +565,45 @@ func readWireResponse(br *bufio.Reader, headOnly bool) (*wireResponse, error) {
 
 // exchangeUpstream sends one buffered request and reads one complete response.
 func exchangeUpstream(upstream string, req *wireRequest, timeout time.Duration) (*wireResponse, error) {
+	resp, _, err := exchangeUpstreamMessage(upstream, req, timeout, false)
+	return resp, err
+}
+
+// exchangeUpstreamRaw is the capture path: it also returns the response bytes
+// exactly as read, so the client answer can be relayed without rewriting
+// chunked framing or headers.
+func exchangeUpstreamRaw(upstream string, req *wireRequest, timeout time.Duration) (*wireResponse, []byte, error) {
+	return exchangeUpstreamMessage(upstream, req, timeout, true)
+}
+
+func exchangeUpstreamMessage(upstream string, req *wireRequest, timeout time.Duration, keepRaw bool) (*wireResponse, []byte, error) {
 	raw, err := req.encodedRequest(upstream)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	conn, err := net.DialTimeout("tcp", upstream, timeout)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := conn.Write(raw); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	lim := &httpLimitReader{r: conn, remaining: httpCaptureLimit}
+	var observed bytes.Buffer
+	var source io.Reader = conn
+	if keepRaw {
+		source = io.TeeReader(conn, &observed)
+	}
+	lim := &httpLimitReader{r: source, remaining: httpCaptureLimit}
 	br := bufio.NewReaderSize(lim, 32*1024)
-	return readWireResponse(br, req.Method == "HEAD")
+	resp, err := readWireResponse(br, req.Method == "HEAD")
+	if err != nil {
+		return nil, nil, err
+	}
+	return resp, observed.Bytes(), nil
 }
 
 // encodedResponse relays the buffered answer to the client. Hop-by-hop framing is rewritten so a

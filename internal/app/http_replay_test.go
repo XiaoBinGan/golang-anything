@@ -314,7 +314,7 @@ func TestHTTPReplayHTTPHeaderEquivalence(t *testing.T) {
 		path:   "/equiv",
 		status: http.StatusOK,
 		responseHeaders: map[string]string{
-			"content-type":  "Text/Plain",
+			"content-type":  "Text/Plain; Charset=UTF-8",
 			"etag":          "[..]",
 			"last-modified": "[..]",
 			"x-stable":      "yes",
@@ -402,6 +402,68 @@ func TestHTTPReplayHTTPDifferences(t *testing.T) {
 				t.Fatalf("failure %q does not contain %q", outcome.Failed[0], test.want)
 			}
 		})
+	}
+}
+
+func TestHTTPReplayContentTypeMediaTypeEquivalence(t *testing.T) {
+	same := []struct {
+		expected string
+		actual   string
+	}{
+		{"application/json; charset=utf-8", "application/json"},
+		{"application/json", "application/json;charset=UTF-8"},
+		{"Text/HTML;Charset=UTF-8", "text/html; charset=utf-8"},
+		{`text/plain; charset="utf-8"`, "text/plain;charset=utf-8"},
+		{"multipart/form-data; boundary=x; charset=utf-8", "multipart/form-data; charset=utf-8; boundary=x"},
+		{"application/problem+json; charset=utf-8", "application/problem+json"},
+		{`text/plain; profile="a\"b"; charset=utf-8`, `text/plain;charset=UTF-8;profile="a\"b"`},
+		{`text/plain; profile="a\\b"`, `text/plain; profile="a\\b" `},
+		{`text/plain; profile="a\b"`, `text/plain; profile=ab`},
+		{`text/plain; profile="a\\b"`, `text/plain; profile=a\b`},
+	}
+	for _, tc := range same {
+		if got := equivalentHTTPContentType(tc.expected, tc.actual); !got {
+			t.Errorf("equivalentHTTPContentType(%q, %q) = false, want true", tc.expected, tc.actual)
+		}
+	}
+	different := []struct {
+		expected string
+		actual   string
+	}{
+		{"text/html; charset=utf-8", "text/plain; charset=utf-8"},
+		{"text/plain; charset=utf-8", "text/plain"},
+		{"text/plain; charset=utf-8", "text/plain; charset=latin1"},
+		{"multipart/form-data; boundary=X", "multipart/form-data; boundary=x"},
+		{"application/json; charset=latin1", "application/json"},
+		{`text/plain; profile="a; charset=utf-8"`, `text/plain; profile="a"; charset=utf-8`},
+		{`text/plain; profile="a\"; charset=utf-8"`, `text/plain; profile="a\\"; charset=utf-8`},
+		{`text/plain; profile="a\b"`, `text/plain; profile="a\\b"`},
+	}
+	for _, tc := range different {
+		if got := equivalentHTTPContentType(tc.expected, tc.actual); got {
+			t.Errorf("equivalentHTTPContentType(%q, %q) = true, want false", tc.expected, tc.actual)
+		}
+	}
+}
+
+func TestHTTPReplayPreservesAsteriskFormOptionsTarget(t *testing.T) {
+	repo := t.TempDir()
+	writeHTTPReplayTestManifest(t, repo, []string{"http/capture-0000000001.toml"})
+	writeHTTPReplayTestFixture(t, repo, "capture-0000000001", httpReplayTestFixture{
+		method: "OPTIONS",
+		path:   "*",
+		status: http.StatusOK,
+	})
+	outcome, err := ReplayHTTP(repo, HTTPReplayOptions{
+		Build:        httpReplayTestBuild(t, ""),
+		Timeout:      5 * time.Second,
+		ReadyTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ReplayHTTP: %v", err)
+	}
+	if outcome.Cases != 1 || outcome.Passed != 1 || len(outcome.Failed) != 0 {
+		t.Fatalf("outcome: %+v", outcome)
 	}
 }
 

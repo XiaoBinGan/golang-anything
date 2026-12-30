@@ -27,7 +27,7 @@ func formatHTTPReplayFixture(fixture *httpReplayFixture) (string, error) {
 	if !isHTTPToken(fixture.method) {
 		return "", fmt.Errorf("invalid fixture method %q", fixture.method)
 	}
-	if !lastHTTPPathValid(fixture.path) {
+	if !validHTTPRecordTarget(fixture.method, fixture.path) {
 		return "", fmt.Errorf("invalid fixture path %q", fixture.path)
 	}
 	if fixture.status < 100 || fixture.status > 999 {

@@ -16,7 +16,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -1055,7 +1054,7 @@ func parseHTTPReplayFixture(name, doc string) (*httpReplayFixture, error) {
 		fixture.method = method
 	}
 	path, ok := request["path"].(string)
-	if !ok || !lastHTTPPathValid(path) {
+	if !ok || !validHTTPRecordTarget(fixture.method, path) {
 		return nil, errors.New("missing or invalid request.path")
 	}
 	fixture.path = path
@@ -1528,9 +1527,21 @@ func performHTTPReplayRequest(ctx context.Context, client *http.Client, baseURL,
 	if fixture.hasBody {
 		body = bytes.NewReader(fixture.requestBody)
 	}
-	req, err := http.NewRequestWithContext(requestCtx, fixture.method, baseURL+path, body)
+	requestURL := baseURL + path
+	if fixture.method == "OPTIONS" && path == "*" {
+		// net/http would turn a path of "*" into baseURL+"*" and reject it as
+		// a host. Build the origin URL, then state the asterisk-form target so
+		// the wire request is `OPTIONS *` as recorded.
+		requestURL = baseURL + "/"
+	}
+	req, err := http.NewRequestWithContext(requestCtx, fixture.method, requestURL, body)
 	if err != nil {
 		return nil, "invalid request: " + err.Error()
+	}
+	if fixture.method == "OPTIONS" && path == "*" {
+		req.URL.Path = "*"
+		req.URL.RawPath = ""
+		req.URL.RawQuery = ""
 	}
 	for name, value := range fixture.requestHeaders {
 		switch name {
@@ -1765,25 +1776,44 @@ func compareHTTPReplayResponseNormalized(fixture *httpReplayFixture, status int,
 }
 
 func equivalentHTTPContentType(want, got string) bool {
-	wantType, wantParams, wantErr := mime.ParseMediaType(strings.TrimSpace(want))
-	gotType, gotParams, gotErr := mime.ParseMediaType(strings.TrimSpace(got))
-	if wantErr != nil || gotErr != nil {
-		return strings.EqualFold(strings.TrimSpace(want), strings.TrimSpace(got))
+	if want == got {
+		return true
 	}
-	if !strings.EqualFold(wantType, gotType) {
-		return false
+	// Match upstream same_media_type: media type and parameter names ignore
+	// case, parameter order is irrelevant, charset values ignore case, and
+	// charset=utf-8 is optional only for JSON. Other parameter values stay
+	// case-sensitive, so text/plain charset=latin1 is not charset=utf-8.
+	parse := func(value string) (string, map[string]string) {
+		parts := splitShadowMediaSegments(value)
+		essence := strings.ToLower(strings.TrimSpace(parts[0]))
+		params := map[string]string{}
+		for _, part := range parts[1:] {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			name, paramValue, _ := strings.Cut(part, "=")
+			name = strings.ToLower(strings.TrimSpace(name))
+			paramValue = unquoteShadowMediaValue(strings.TrimSpace(paramValue))
+			if name == "charset" {
+				paramValue = strings.ToLower(paramValue)
+			}
+			params[name] = paramValue
+		}
+		if essence == "application/json" || strings.HasSuffix(essence, "+json") {
+			if params["charset"] == "utf-8" {
+				delete(params, "charset")
+			}
+		}
+		return essence, params
 	}
-	// Charset declarations can be omitted or spelled with different case while
-	// representing the same content type. Other parameters, such as multipart
-	// boundaries, remain significant. Body bytes are still compared exactly.
-	delete(wantParams, "charset")
-	delete(gotParams, "charset")
-	if len(wantParams) != len(gotParams) {
+	wantType, wantParams := parse(want)
+	gotType, gotParams := parse(got)
+	if wantType != gotType || len(wantParams) != len(gotParams) {
 		return false
 	}
 	for key, wantValue := range wantParams {
-		gotValue, ok := gotParams[strings.ToLower(key)]
-		if !ok || wantValue != gotValue {
+		if gotValue, ok := gotParams[key]; !ok || wantValue != gotValue {
 			return false
 		}
 	}
