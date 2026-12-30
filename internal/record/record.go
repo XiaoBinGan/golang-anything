@@ -693,6 +693,7 @@ func Run(opts Options) (Summary, error) {
 		args = append(args, recorder, unitPath, "--", staged)
 		cmd = exec.CommandContext(ctx, "scala-cli", args...)
 		cmd.Env = append(os.Environ(), ScalaEnv()...)
+		retryOutArg = len(cmd.Args) - 1
 	case "bash":
 		var bashExtras []inputCall
 		if extra != "" {
@@ -707,6 +708,7 @@ func Run(opts Options) (Summary, error) {
 		}
 		bashCovPath = filepath.Join(work, "bash-trace.log")
 		cmd = exec.CommandContext(ctx, "bash", recorder, staged, bashCovPath)
+		retryOutArg = 2
 	case "elixir":
 		var elixirExtras []inputCall
 		if extra != "" {
@@ -729,6 +731,7 @@ func Run(opts Options) (Summary, error) {
 			return Summary{}, err
 		}
 		cmd = exec.CommandContext(ctx, "elixir", recorder, staged, elixirCovPath)
+		retryOutArg = 2
 	case "lua":
 		var luaExtras []inputCall
 		if extra != "" {
@@ -747,6 +750,7 @@ func Run(opts Options) (Summary, error) {
 		}
 		luaCovPath = filepath.Join(work, "lua-lines.json")
 		cmd = exec.CommandContext(ctx, interp, recorder, staged, luaCovPath)
+		retryOutArg = 2
 	case "c", "cpp":
 		// A C or C++ unit cannot be handed JSON either: the program that calls it is generated and compiled
 		// together with it, so the compiler checks every literal.

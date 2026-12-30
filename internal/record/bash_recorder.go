@@ -66,13 +66,30 @@ func bashRecorderSource(plan map[string]planEntry, unitPath string, only map[str
 	b.WriteString("}\n")
 	b.WriteString("emit() { printf '{\"fn\":\"%s\",\"args\":%s,\"ok\":\"%s\"}\\n' \"$(jesc \"$1\")\" \"$2\" \"$(jesc \"$3\")\"; }\n")
 	b.WriteString("fail() { printf '{\"fn\":\"%s\",\"args\":%s,\"error\":\"%s\"}\\n' \"$(jesc \"$1\")\" \"$2\" \"$(jesc \"Error: $3\")\"; }\n")
+	b.WriteString("ga_from=0\n")
+	b.WriteString("ga_omit=' '\n")
+	b.WriteString("ga_flags=${GOLANG_ANYTHING_RECORD_FLAGS:-}\n")
+	b.WriteString("if [ -n \"$ga_flags\" ] && [ -r \"$ga_flags\" ]; then\n")
+	b.WriteString("  ga_text=$(cat \"$ga_flags\")\n")
+	b.WriteString("  if [[ $ga_text =~ \\\"from\\\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then ga_from=${BASH_REMATCH[1]}; fi\n")
+	b.WriteString("  if [[ $ga_text =~ \\\"omit\\\"[[:space:]]*:[[:space:]]*\\[([^]]*)\\] ]]; then\n")
+	b.WriteString("    for ga_i in ${BASH_REMATCH[1]//,/ }; do ga_omit=\"$ga_omit$ga_i \"; done\n")
+	b.WriteString("  fi\n")
+	b.WriteString("fi\n")
+	b.WriteString("ga_progress=${GOLANG_ANYTHING_PROGRESS:-${RUST_ANYTHING_PROGRESS:-}}\n")
 	b.WriteString("source " + bashLiteral(unitPath) + " || exit 1\n")
-	b.WriteString("call() {\n")
-	b.WriteString("  local fn=$1 argsjson=$2; shift 2\n")
-	b.WriteString("  if ! declare -F \"$fn\" >/dev/null 2>&1; then fail \"$fn\" \"$argsjson\" 'not a function'; return; fi\n")
+	b.WriteString("ga_call() {\n")
+	b.WriteString("  local index=$1\n")
+	b.WriteString("  case \"$ga_omit\" in *\" $index \"*) return 0;; esac\n")
+	b.WriteString("  local record=1\n")
+	b.WriteString("  if [ \"$index\" -lt \"$ga_from\" ]; then record=0; fi\n")
+	b.WriteString("  if [ \"$record\" -eq 1 ] && [ -n \"$ga_progress\" ]; then printf '%s\\n' \"$index\" >> \"$ga_progress\"; fi\n")
+	b.WriteString("  local fn=$2 argsjson=$3; shift 3\n")
+	b.WriteString("  if ! declare -F \"$fn\" >/dev/null 2>&1; then if [ \"$record\" -eq 1 ]; then fail \"$fn\" \"$argsjson\" 'not a function'; fi; return; fi\n")
 	b.WriteString("  local out\n")
-	b.WriteString("  if out=$(\"$fn\" \"$@\" 2>&1); then emit \"$fn\" \"$argsjson\" \"$out\"; else fail \"$fn\" \"$argsjson\" \"$out\"; fi\n")
+	b.WriteString("  if out=$(\"$fn\" \"$@\" 2>&1); then if [ \"$record\" -eq 1 ]; then emit \"$fn\" \"$argsjson\" \"$out\"; fi; else if [ \"$record\" -eq 1 ]; then fail \"$fn\" \"$argsjson\" \"$out\"; fi; fi\n")
 	b.WriteString("}\n")
+	callIndex := 0
 	addCall := func(name string, args []any, types []string) {
 		lits := make([]string, len(args))
 		parts := make([]string, len(args))
@@ -81,7 +98,8 @@ func bashRecorderSource(plan map[string]planEntry, unitPath string, only map[str
 			parts[i] = wireJSON(v, types[i])
 		}
 		argsJSON := "[" + strings.Join(parts, ",") + "]"
-		b.WriteString("call " + bashLiteral(name) + " " + bashLiteral(argsJSON))
+		b.WriteString("ga_call " + strconv.Itoa(callIndex) + " " + bashLiteral(name) + " " + bashLiteral(argsJSON))
+		callIndex++
 		if len(lits) > 0 {
 			b.WriteString(" " + strings.Join(lits, " "))
 		}

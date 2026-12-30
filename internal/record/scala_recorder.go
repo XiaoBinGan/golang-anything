@@ -78,15 +78,35 @@ object Recorder {
   }
   def main(args: Array[String]): Unit = {
     val out = new java.io.PrintWriter(new java.io.File(args(0)), "UTF-8")
+    val gaFlagsPath = System.getenv("GOLANG_ANYTHING_RECORD_FLAGS")
+    val gaFlags = if (gaFlagsPath != null && gaFlagsPath.nonEmpty) scala.io.Source.fromFile(gaFlagsPath).mkString else ""
+    val gaFrom = """(?s).*"from"\s*:\s*(\d+).*""".r.findFirstMatchIn(gaFlags).map(_.group(1).toInt).getOrElse(0)
+    val gaOmit = """(?s).*"omit"\s*:\s*\[([^\]]*)\].*""".r.findFirstMatchIn(gaFlags).map(_.group(1)).getOrElse("").split(",").map(_.trim).filter(_.nonEmpty).map(_.toInt).toSet
+    val gaProgressPath = Option(System.getenv("GOLANG_ANYTHING_PROGRESS")).filter(_.nonEmpty).orElse(Option(System.getenv("RUST_ANYTHING_PROGRESS")).filter(_.nonEmpty))
+    val gaProgress = gaProgressPath.map(p => new java.io.PrintWriter(new java.io.FileWriter(new java.io.File(p), true), true))
+    def gaEmit(index: Int, fn: String, argsJson: String, value: () => Any): Unit = {
+      if (!gaOmit.contains(index)) {
+        val record = index >= gaFrom
+        if (record) gaProgress.foreach(p => { p.println(index); p.flush() })
+        try {
+          val r = value()
+          if (record) { out.println("{\"fn\":\"" + esc(fn) + "\",\"args\":" + argsJson + ",\"ok\":" + json(r) + "}"); out.flush() }
+        } catch {
+          case NonFatal(e) => if (record) { out.println("{\"fn\":\"" + esc(fn) + "\",\"args\":" + argsJson + ",\"error\":\"" + esc(e.toString) + "\"}"); out.flush() }
+        }
+      }
+    }
     try {
 `)
+	callIndex := 0
 	writeCall := func(name, path string, lits []string, wire []any, types []string) {
 		parts := make([]string, len(wire))
 		for i, v := range wire {
 			parts[i] = wireJSON(v, types[i])
 		}
-		argsJSON := scalaEscape("[" + strings.Join(parts, ",") + "]")
-		line := `      try { val r = ` + path + `(` + strings.Join(lits, ", ") + `); out.println("{\"fn\":\"` + name + `\",\"args\":` + argsJSON + `,\"ok\":" + json(r) + "}") } catch { case NonFatal(e) => out.println("{\"fn\":\"` + name + `\",\"args\":` + argsJSON + `,\"error\":\"" + esc(e.toString) + "\"}") }` + "\n"
+		argsJSON := "[" + strings.Join(parts, ",") + "]"
+		line := `      gaEmit(` + strconv.Itoa(callIndex) + `, ` + scalaStringLiteral(name) + `, ` + scalaStringLiteral(argsJSON) + `, () => ` + path + `(` + strings.Join(lits, ", ") + `))` + "\n"
+		callIndex++
 		b.WriteString(line)
 	}
 	addCall := func(name string, args []any, types []string) {
@@ -160,7 +180,7 @@ object Recorder {
 			writeCall(c.Fn, path, lits, wire, entry.Types)
 		}
 	}
-	b.WriteString("    } finally { out.close() }\n  }\n}\n")
+	b.WriteString("    } finally { gaProgress.foreach(_.close()); out.close() }\n  }\n}\n")
 	return b.String()
 }
 

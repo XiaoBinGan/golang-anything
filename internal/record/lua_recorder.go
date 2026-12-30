@@ -89,6 +89,7 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 	b.WriteString("local function emit(fn, argsjson, ok, value)\n")
 	b.WriteString("  if ok then out:write('{\"fn\":\"' .. esc(fn) .. '\",\"args\":' .. argsjson .. ',\"ok\":' .. json(value) .. '}\\n')\n")
 	b.WriteString("  else out:write('{\"fn\":\"' .. esc(fn) .. '\",\"args\":' .. argsjson .. ',\"error\":\"' .. esc('Error: ' .. tostring(value)) .. '\"}\\n') end\n")
+	b.WriteString("  out:flush()\n")
 	b.WriteString("end\n")
 	b.WriteString("local fh = assert(io.open(" + luaString(unitPath) + ", 'rb'))\n")
 	b.WriteString("local src = fh:read('*a'); fh:close()\n")
@@ -119,13 +120,35 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 	b.WriteString("  end\n")
 	b.WriteString("end, 'l') end\n")
 	b.WriteString("local unpack = unpack or table.unpack\n")
-	b.WriteString("local function call(name, args, argsjson)\n")
+	b.WriteString("local function readfile(path)\n")
+	b.WriteString("  local f = io.open(path, 'rb')\n")
+	b.WriteString("  if not f then return '' end\n")
+	b.WriteString("  local text = f:read('*a'); f:close()\n")
+	b.WriteString("  return text\n")
+	b.WriteString("end\n")
+	b.WriteString("local gaFrom, gaOmit = 0, {}\n")
+	b.WriteString("local gaFlagsPath = os.getenv('GOLANG_ANYTHING_RECORD_FLAGS')\n")
+	b.WriteString("if gaFlagsPath and gaFlagsPath ~= '' then\n")
+	b.WriteString("  local text = readfile(gaFlagsPath)\n")
+	b.WriteString("  local from = text:match('\"from\"%s*:%s*(%d+)')\n")
+	b.WriteString("  if from then gaFrom = tonumber(from) end\n")
+	b.WriteString("  local list = text:match('\"omit\"%s*:%s*%[([^%]]*)%]')\n")
+	b.WriteString("  if list then for n in list:gmatch('%d+') do gaOmit[tonumber(n)] = true end end\n")
+	b.WriteString("end\n")
+	b.WriteString("local gaProgressPath = os.getenv('GOLANG_ANYTHING_PROGRESS') or os.getenv('RUST_ANYTHING_PROGRESS') or ''\n")
+	b.WriteString("local gaProgress = nil\n")
+	b.WriteString("if gaProgressPath ~= '' then gaProgress = assert(io.open(gaProgressPath, 'a')) end\n")
+	b.WriteString("local function call(index, name, args, argsjson)\n")
+	b.WriteString("  if gaOmit[index] then return end\n")
+	b.WriteString("  local record = index >= gaFrom\n")
+	b.WriteString("  if record and gaProgress then gaProgress:write(index, '\\n'); gaProgress:flush() end\n")
 	b.WriteString("  local f = fns[name]\n")
-	b.WriteString("  if type(f) ~= 'function' then emit(name, argsjson, false, 'not a function'); return end\n")
+	b.WriteString("  if type(f) ~= 'function' then if record then emit(name, argsjson, false, 'not a function') end; return end\n")
 	b.WriteString("  local r = {pcall(f, unpack(args))}\n")
-	b.WriteString("  emit(name, argsjson, r[1], r[2])\n")
+	b.WriteString("  if record then emit(name, argsjson, r[1], r[2]) end\n")
 	b.WriteString("end\n")
 
+	callIndex := 0
 	addCall := func(name string, args []any, types []string) {
 		lits := make([]string, len(args))
 		for i, v := range args {
@@ -136,7 +159,8 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 			parts[i] = wireJSON(v, types[i])
 		}
 		argsJSON := "[" + strings.Join(parts, ",") + "]"
-		b.WriteString("call(" + luaString(name) + ", {" + strings.Join(lits, ", ") + "}, " + luaString(argsJSON) + ")\n")
+		b.WriteString("call(" + strconv.Itoa(callIndex) + ", " + luaString(name) + ", {" + strings.Join(lits, ", ") + "}, " + luaString(argsJSON) + ")\n")
+		callIndex++
 	}
 	if includePlan {
 		for _, name := range names {
@@ -161,6 +185,7 @@ func luaRecorderSource(plan map[string]planEntry, unitPath string, only map[stri
 	b.WriteString("  local parts = {}; for i, l in ipairs(keys) do parts[i] = tostring(l) end\n")
 	b.WriteString("  local cf = assert(io.open(covPath, 'wb')); cf:write('{\"lines\":[' .. table.concat(parts, ',') .. ']}'); cf:close()\n")
 	b.WriteString("end\n")
+	b.WriteString("if gaProgress then gaProgress:close() end\n")
 	b.WriteString("out:close()\n")
 	return b.String()
 }

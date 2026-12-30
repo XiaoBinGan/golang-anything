@@ -69,18 +69,47 @@ func elixirRecorderSource(plan map[string]planEntry, unitPath string, only map[s
 end
 
 defmodule GACall do
-  def invoke(path, args, argsjson, out) do
+  def target(path) do
     parts = String.split(path, ".")
     {modparts, [fun]} = Enum.split(parts, length(parts) - 1)
-    module = Module.concat(modparts)
-    try do
-      value = apply(module, String.to_atom(fun), args)
-      IO.write(out, "{\"fn\":\"#{GAJson.esc(fun)}\",\"args\":#{argsjson},\"ok\":#{GAJson.json(value)}}\n")
-    rescue
-      e -> IO.write(out, "{\"fn\":\"#{GAJson.esc(fun)}\",\"args\":#{argsjson},\"error\":\"#{GAJson.esc(Exception.message(e))}\"}\n")
+    {Module.concat(modparts), String.to_atom(fun), fun}
+  end
+
+  def invoke(index, path, args, argsjson, out, from, omit, progress) do
+    cond do
+      MapSet.member?(omit, index) -> :ok
+      index < from ->
+        try do
+          {module, fun, _} = target(path)
+          apply(module, fun, args)
+        rescue
+          _ -> :ok
+        end
+      true ->
+        if progress not in [nil, ""], do: File.write!(progress, "#{index}\n", [:append])
+        {module, fun, name} = target(path)
+        try do
+          value = apply(module, fun, args)
+          IO.write(out, "{\"fn\":\"#{GAJson.esc(name)}\",\"args\":#{argsjson},\"ok\":#{GAJson.json(value)}}\n")
+        rescue
+          e -> IO.write(out, "{\"fn\":\"#{GAJson.esc(name)}\",\"args\":#{argsjson},\"error\":\"#{GAJson.esc(Exception.message(e))}\"}\n")
+        end
     end
   end
 end
+
+gaFlagsPath = System.get_env("GOLANG_ANYTHING_RECORD_FLAGS") || ""
+gaFlags = if gaFlagsPath == "", do: "", else: (try do File.read!(gaFlagsPath) rescue _ -> "" end)
+gaFrom = case Regex.run(~r/"from"\s*:\s*(\d+)/, gaFlags) do
+  [_, n] -> String.to_integer(n)
+  _ -> 0
+end
+gaOmit = case Regex.run(~r/"omit"\s*:\s*\[([^\]]*)\]/, gaFlags) do
+  [_, list] ->
+    list |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> Enum.map(&String.to_integer/1) |> MapSet.new()
+  _ -> MapSet.new()
+end
+gaProgress = System.get_env("GOLANG_ANYTHING_PROGRESS") || System.get_env("RUST_ANYTHING_PROGRESS") || ""
 
 out = File.open!(System.argv() |> hd(), [:write, :utf8])
 `)
@@ -110,6 +139,7 @@ out = File.open!(System.argv() |> hd(), [:write, :utf8])
 			b.WriteString(":cover.compile_beam(Module.concat([" + strings.Join(quoted, ", ") + "]))\n")
 		}
 	}
+	callIndex := 0
 	addCall := func(name string, args []any, types []string) {
 		lits := make([]string, len(args))
 		for i, v := range args {
@@ -124,7 +154,8 @@ out = File.open!(System.argv() |> hd(), [:write, :utf8])
 		if path == "" {
 			path = name
 		}
-		b.WriteString("GACall.invoke(" + elixirString(path) + ", [" + strings.Join(lits, ", ") + "], " + elixirString(argsJSON) + ", out)\n")
+		b.WriteString("GACall.invoke(" + strconv.Itoa(callIndex) + ", " + elixirString(path) + ", [" + strings.Join(lits, ", ") + "], " + elixirString(argsJSON) + ", out, gaFrom, gaOmit, gaProgress)\n")
+		callIndex++
 	}
 	if includePlan {
 		for _, name := range names {
