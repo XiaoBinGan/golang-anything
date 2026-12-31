@@ -229,10 +229,10 @@ fi
 #     is how `fast` stayed invisible for months: the help did not mention it, so there was nothing to check.
 dispatch_bad=$(python3 - <<'PYD'
 import re
-src = open('main.go', encoding='utf-8').read().splitlines()
+src = open('app/main.go', encoding='utf-8').read().splitlines()
 starts = [i for i, l in enumerate(src) if l.strip() == 'switch os.Args[1] {']
 if len(starts) < 2:
-    print('main.go has no command dispatch switch')
+    print('app/main.go has no command dispatch switch')
     raise SystemExit
 start = starts[1]
 end = start + 1

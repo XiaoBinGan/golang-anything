@@ -1986,8 +1986,8 @@ cp ${NEG}/negative-roadmap-lang.md ROADMAP.md
 # 107. the Go unit tests are checks too: breaking sizeText must make its named test fail. Without this,
 #      `go test ./...` could stop running an assertion (or a test could stop asserting) and every gate here
 #      would stay green. One fast test is the canary for the target; the guard proves it passes when whole.
-cp main.go "$NEG/negative-main.go"
-python3 - main.go <<'PYGOFMT'
+cp app/main.go "$NEG/negative-main.go"
+python3 - app/main.go <<'PYGOFMT'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -1998,12 +1998,12 @@ if old not in s:
 open(p, "w").write(s.replace(old, new, 1))
 PYGOFMT
 [ $? -eq 0 ] || { printf 'FAIL  negative control 106 did not apply its break to sizeText\n'; failures=$((failures + 1)); }
-CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' . >"$NEG/negative-gotest.out" 2>&1
+CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' ./app >"$NEG/negative-gotest.out" 2>&1
 expect_fail "go test notices a broken sizeText" $?
 grep -q 'TestSizeTextKeepsTwoSignificantDigits' "$NEG/negative-gotest.out" ||
   { printf 'FAIL  go test failed without naming its test: %s\n' "$(tail -1 "$NEG/negative-gotest.out")"; failures=$((failures + 1)); }
-cp "$NEG/negative-main.go" main.go
-CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' . >/dev/null 2>&1 ||
+cp "$NEG/negative-main.go" app/main.go
+CGO_ENABLED=1 go test -run '^TestSizeTextKeepsTwoSignificantDigits$' ./app >/dev/null 2>&1 ||
   { printf 'FAIL  go test does not pass again after restoring sizeText\n'; failures=$((failures + 1)); }
 
 # 108. the formatting gate in `make vet` is a check with no other control: an unformatted Go file must be
