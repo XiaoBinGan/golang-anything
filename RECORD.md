@@ -507,7 +507,12 @@
 - **bench, map, clean, doctor, check, and the in-process bridge**
   - bench times both sides the same way; map writes PORT-MAP.md; clean and doctor round out the day-to-day commands. The fast bridge is a c-shared library plus a hand-written N-API addon: 0.73 us per call against rust-anything's ~1 us, and 16x faster than the stdio process.
 
-## 四、让检查本身可信（902 条）
+## 四、让检查本身可信（904 条）
+
+- **docs: record final negative wording fix**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
+- **refactor: move application source under app**
+  - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
 
 - **docs: record replay argument fix**
   - 代码、测试与验证见对应提交；本轮子代理完成并已集成。
