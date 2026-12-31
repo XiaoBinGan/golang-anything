@@ -9,7 +9,7 @@
 //     written straight into a Float64Array. The fixed cost of a crossing is paid once, and nothing
 //     is marshalled per call, which is the only shape that gets under rust-anything's napi latency.
 //
-// PERF.md in the repository root has the numbers and how they were taken.
+// docs/project/PERF.md has the numbers and how they were taken.
 package fastbridge
 
 //

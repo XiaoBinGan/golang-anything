@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` menulis port Go bila bisa menerjemahkan fungsi murni dari sumber (subset Rust dan Python) atau membuat tabel keputusan dari panggilan yang direkam; selebihnya ditulis agen koding Anda. golang-anything merekam apa yang dilakukan kode asli, memutar ulang setiap kasus terekam terhadap port, dan baru menyebutnya selesai ketika semuanya cocok. [Dokumentasi](../install.md)
 >
-> Ini adalah **proyek kedua** dari [rust-anything](https://github.com/erkamyaman/rust-anything): metode yang sama — rekam perilaku, buktikan port — dengan Go sebagai target. Di tempat Go tidak punya padanan, jawabannya sendiri. [PARITY.md](../../PARITY.md)
+> Ini adalah **proyek kedua** dari [rust-anything](https://github.com/erkamyaman/rust-anything): metode yang sama — rekam perilaku, buktikan port — dengan Go sebagai target. Di tempat Go tidak punya padanan, jawabannya sendiri. [PARITY.md](../project/PARITY.md)
 
 **Daftar isi:** [Mengapa](#why) · [Instalasi](#install) · [Coba](#try-it) · [Hasil](#results) · [Cara kerjanya](#how-it-works) · [Bahasa](#languages) · [Yang bisa dilakukan port ini dan port Rust tidak](#this-port-does-what-the-rust-one-cannot) · [Perintah](#commands) · [Keamanan dan privasi](#security-and-privacy) · [Lainnya](#more) · [Lisensi](#license) · [Komunitas](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | fixture sama; setelah `enable` `Get-Twice 3` menjawab 7 |
 | C | Tested | fixture sama; sweep menjalankannya setiap putaran |
 | C++ | Tested | fixture sama; sweep menjalankannya setiap putaran |
-| Swift | Planned | tata bahasa ada di dependensi; tiga langkahnya di [ROADMAP](../../ROADMAP.md) §6 |
+| Swift | Planned | tata bahasa ada di dependensi; tiga langkahnya di [ROADMAP](../project/ROADMAP.md) §6 |
 | Scala | Planned | sama |
 | Lua | Planned | sama |
 | Bash | Planned | sama |
@@ -140,13 +140,13 @@ Metode sama, enam hal di sisi Go yang tidak dimiliki [rust-anything](https://git
 | Yang kami tambahkan | Mengapa perlu | Bukti |
 | --- | --- | --- |
 | **Tiga jembatan**: stdio / `c-shared` / wasm | Rust masuk ke proses dengan napi-rs; Go tidak punya padanan, jadi jembatannya sendiri menjadi objek desain | `bridge` menulis proses berumur panjang, `fast` hanya jembatan dalam proses, `wasm` artefak ketiga |
-| **Panggilan bertipe berkelompok 0,051 µs** | panggilan tunggal ~3x lebih lambat (0,215 versus 0,073); hanya kelompok yang turun di bawahnya | empat tahap terukur: 1,4–2,0 → 0,73 → 0,21–0,23 → **0,051** ([PERF.md](../../PERF.md)) |
+| **Panggilan bertipe berkelompok 0,051 µs** | panggilan tunggal ~3x lebih lambat (0,215 versus 0,073); hanya kelompok yang turun di bawahnya | empat tahap terukur: 1,4–2,0 → 0,73 → 0,21–0,23 → **0,051** ([PERF.md](../project/PERF.md)) |
 | **`jswire` menjaga yang tidak bisa dibawa JSON** | `-0`, pasangan surrogate UTF-16 dan `undefined` menjadi `0`, teks rusak dan `null` | format kawat membawa `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: metode instans tanpa status pun bisa diporting** | metode pustaka sering metode instans, sedangkan jembatan memindahkan fungsi | Ruby membuka ulang kelas; PHP/Java/Kotlin/C# membuat proksi yang lolos kompilernya; `--revert` identik byte demi byte |
 | **`check`: memutar ulang lewat pembungkus sungguhan** | `diff` memakai pengganti; pengganti cocok bukan berarti rantai panggilan nyata cocok | saat port masih kerangka, setiap kasus melaporkan `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`: jalankan kedua sisi sebelum beralih** | `enable` adalah meter terakhir yang berisiko | kedua sisi berjalan, jawaban **kode asli** dikembalikan, perbedaan diringkas per fungsi |
 
-Tiga lagi perbedaan bentuk gate: `scaffold` menulis kerangka Go **dengan titik masuk bertipe**, `--test-coverage` memakai tes kode asli untuk menemukan ekspor yang tak tersentuh, dan `analyze` **menolak** closure/Promise/Map/Set/iterator dengan alasan. Enam perintah milik kami (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); status terhadap 26 perintah hulu ada di [PARITY.md](../../PARITY.md).
+Tiga lagi perbedaan bentuk gate: `scaffold` menulis kerangka Go **dengan titik masuk bertipe**, `--test-coverage` memakai tes kode asli untuk menemukan ekspor yang tak tersentuh, dan `analyze` **menolak** closure/Promise/Map/Set/iterator dengan alasan. Enam perintah milik kami (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); status terhadap 26 perintah hulu ada di [PARITY.md](../project/PARITY.md).
 
 ## Commands
 
@@ -170,7 +170,7 @@ Tiga lagi perbedaan bentuk gate: `scaffold` menulis kerangka Go **dengan titik m
 
 Kolom `Last diff` dan `Built` pada `map` membaca apa yang **mesin ini** tinggalkan: menjalankan `map` lagi setelah `diff`/`build` membuat dua berkas ter-commit jadi kotor, sedangkan klon bersih membaca `not run` dan `no`.
 
-Argumen lengkap: `golang-anything --help`. Perbandingan dengan [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../../PARITY.md) — **26 perintah hulu semuanya selaras**, ditambah **6 milik kami**.
+Argumen lengkap: `golang-anything --help`. Perbandingan dengan [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../project/PARITY.md) — **26 perintah hulu semuanya selaras**, ditambah **6 milik kami**.
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything berjalan di mesin Anda: CLI dan server MCP tidak mengirim kode, 
 
 - [docs/manual.md](../manual.md): buku panduan — siklus hidup satu unit, pengambilalihan, aplikasi utuh, kinerja, pengiriman, agen, dan jebakan.
 - [docs/rounds.md](../rounds.md): catatan pengembangan, dari terlama ke terbaru.
-- [RECORD.md](../../RECORD.md): apa yang diperbaiki dan bagaimana ditemukan.
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md) (angka kinerja hanya di sana).
+- [RECORD.md](../project/RECORD.md): apa yang diperbaiki dan bagaimana ditemukan.
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md) (angka kinerja hanya di sana).
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md).
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md).
 
 ## License
 

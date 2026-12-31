@@ -182,13 +182,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 **桥有三种，快的那个不带 cgo。** 长驻 stdio 进程（任何 runtime 都能 spawn，每次调用几十微秒）、`c-shared`
 进程内桥（`fast`）与 `wasm`。在 4.0.0 历史基线上四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs →
 单字符串入口 0.21–0.23 µs → **批量类型化直调 0.051 µs/次**。同样在该基线上，**单次调用落后 napi 约 3 倍**
-（0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../../PERF.md)。
+（0.215 µs 对 0.073 µs，结构性的），只有**批量**这条形态能压到它以下（0.051 对 0.073）；6.3.0 对比尚未重测，数字见 [PERF.md](../project/PERF.md)。
 
 **整程序今天覆盖：CLI argv、HTTP 抓包、HTTP 路由与 shadow。** `app record` 用 argv/stdin/env 跑 CLI，并保存退出码、stdout 与 stderr；`--sandbox` 只约束原式进程；它不记录写了哪些文件，也不记录 HTTP 应答。其余 `app` 子命令是真实后端，不是别名：`capture` 是环回 HTTP/1.x 代理，写 trace 元数据，`--save-cases` 只为通过跳过规则的交换写可回放的明文 fixture；`inspect` 读取 CLI cases 或 capture 的 `trace.jsonl`（可按 method/status/耗时过滤并查看 payload）；`shadow-replay` 通过 `--build` 回放录到的依赖调用 trace；`client-check` 跑 7 个离线 suite（`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`）或 `--local` 传输检查；`shadow` 在同一批实时 HTTP 请求上并行跑构建与原式，并记录脱敏后的差异（`--keep` 保存去除凭据头的可回放请求）。`app replay` 现在可回放 CLI cases、capture 录下的 HTTP fixtures 与 library front-door 的 units。11 个 `app` 子命令包含 `front-door`/`wire`/`lift`/`drift`，它们与顶层 `front-door` 委派到同一实现；顶层入口现有 `new`（CLI/HTTP/library）、`wire`（命令/路由/library unit）、library 的 `build`/`replay`、`lift`/`drift`，以及 `serve`（仅代理，不接 unit 的回环原式）；未接管的命令或路由仍回落到原式。它仍有未覆盖的边界。
 
 **原式还在改？** `fuzz` 用新种子找录不到的分歧；`refresh` 重新生成绑定并明说字节有没有变；`map` 给出「每个单元、它的 crate、用例数、上次 diff」。
 
-**你把关。** 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都在 [RECORD.md](../../RECORD.md) 与
+**你把关。** 端口行为你改对了，就写进提交；每一步都有可复现的证据，RED 与 GREEN 都在 [RECORD.md](../project/RECORD.md) 与
 [docs/rounds.md](../rounds.md) 里。
 
 ## 语言
@@ -250,7 +250,7 @@ Go 有自己的构建、桥接与验证模型。以下六项能力围绕这个�
 | 我们多做的 | 为什么需要 | 证据 |
 | --- | --- | --- |
 | **三套桥**：stdio / `c-shared` / wasm | Go 没有 napi-rs 式附加模块边界，桥本身成为设计的一部分 | `bridge` 写长驻进程，`fast` 只编进程内桥，`wasm` 出第三种产物 |
-| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用要付出 cgo 与字符串拷贝成本；批量调用消掉逐次开销 | 仓库内实测批量直调 **0.051 µs/次**（口径见 [PERF.md](../../PERF.md)） |
+| **`wasm` 的批量类型化直调 0.051 µs/次** | 单次调用要付出 cgo 与字符串拷贝成本；批量调用消掉逐次开销 | 仓库内实测批量直调 **0.051 µs/次**（口径见 [PERF.md](../project/PERF.md)） |
 | **`jswire` 保住 JSON 装不下的语义** | `-0`、UTF-16 代理对、`undefined` 在 JSON 里会变成 `0`、乱码、`null` | 线上格式带 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
 | **`promote`：不碰状态的实例方法也能进端口** | 库里的方法常常是实例方法，而桥只搬函数 | Ruby 重开类、PHP/Java/Kotlin/C# 生成代理并各自过编译器；`--revert` 字节一致 |
 | **`check`：从真 wrapper 复核** | `diff` 走的是替身；替身对了不等于真调用链对了 | 端口还是脚手架时逐例报 `want <nil>, got not implemented`；wrapper 自己退出才退化成「still the scaffold」 |
@@ -339,14 +339,14 @@ golang-anything 跑在你的机器上：CLI 与 MCP 服务器不把代码、录�
 - **官网**：[xiaobingan.github.io/golang-anything](https://xiaobingan.github.io/golang-anything/) —— 同一份产品页，做成了网页。
 
 - [docs/rounds.md](../rounds.md)：从新到旧的开发日志——每一轮改了什么、拿什么命令验的、哪一步判断错了。
-- [RECORD.md](../../RECORD.md)：修过什么、怎么发现的，每一条都见过红。
-- [docs/compare.md](../compare.md) / [中文对比](../compare-zh.md)：专门对比报告；[PERF.md](../../PERF.md)：性能口径与数字。
+- [RECORD.md](../project/RECORD.md)：修过什么、怎么发现的，每一条都见过红。
+- [docs/compare.md](../compare.md) / [中文对比](../compare-zh.md)：专门对比报告；[PERF.md](../project/PERF.md)：性能口径与数字。
 - [docs/manual.md](../manual.md)：操作手册——一个单元的完整生命周期、接管调用方、整程序、性能、交付、给 agent 用、常见坑。
 - [docs/real-projects.md](../real-projects.md)：真实仓库的逐语言结果；[docs/enable.md](../enable.md)：接管机制；
   [docs/install.md](../install.md)：安装与卸载；[docs/python.md](../python.md)：动态语言的端口。
-- [ROADMAP.md](../../ROADMAP.md)：还没做的与为什么；[CONTRACT.md](../../CONTRACT.md)：对外承诺；
-  [CHANGELOG.md](../../CHANGELOG.md)：改了哪些用户看得见的东西；[EVAL.md](../../EVAL.md) 与 [FINAL.md](../../FINAL.md)：评测与结项材料。
-- [CONTRIBUTING.md](../../CONTRIBUTING.md)：怎么跑门禁；[RELEASE.md](../../RELEASE.md)：怎么发版。
+- [ROADMAP.md](../project/ROADMAP.md)：还没做的与为什么；[CONTRACT.md](../project/CONTRACT.md)：对外承诺；
+  [CHANGELOG.md](../../CHANGELOG.md)：改了哪些用户看得见的东西；[EVAL.md](../project/EVAL.md) 与 [FINAL.md](../project/FINAL.md)：评测与结项材料。
+- [CONTRIBUTING.md](../../CONTRIBUTING.md)：怎么跑门禁；[RELEASE.md](../project/RELEASE.md)：怎么发版。
 
 ## 许可证
 

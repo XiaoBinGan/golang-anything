@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` 會在能從原式原始碼翻譯純函式（Rust/Python 子集）時寫 Go 埠，或依錄到的呼叫生成決定表；其餘部分由你的編碼助手來寫。golang-anything 記錄原式做什麼，把每條錄下來的用例重放到埠上，全對上才算完成。[文件](../install.md)
 >
-> 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二號專案**：同一套方法——錄行為、證明埠——目標語言換成 Go；Go 與 Rust 不能一一對應的地方給了自己的答案，見 [我們比一號任務多做的](#我們比一號任務多做的)。[PARITY.md](../../PARITY.md)
+> 它是 [rust-anything](https://github.com/erkamyaman/rust-anything) 的**二號專案**：同一套方法——錄行為、證明埠——目標語言換成 Go；Go 與 Rust 不能一一對應的地方給了自己的答案，見 [我們比一號任務多做的](#我們比一號任務多做的)。[PARITY.md](../project/PARITY.md)
 
 **目錄：** [為什麼](#為什麼) · [安裝](#安裝) · [上手](#上手) · [結果](#結果) · [它怎麼運作](#它怎麼運作) · [語言](#語言) · [我們比一號任務多做的](#我們比一號任務多做的) · [命令](#命令) · [安全與隱私](#安全與隱私) · [更多](#更多) · [授權](#授權) · [社群](#社群)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | 本倉 fixture；`enable` 後 `Get-Twice 3` 答 7 |
 | C | Tested | 本倉 fixture；sweep 每輪跑一次 |
 | C++ | Tested | 本倉 fixture；sweep 每輪跑一次 |
-| Swift | Planned | grammar 在相依裡；接線三步見 [ROADMAP](../../ROADMAP.md) 第六節 |
+| Swift | Planned | grammar 在相依裡；接線三步見 [ROADMAP](../project/ROADMAP.md) 第六節 |
 | Scala | Planned | 同上 |
 | Lua | Planned | 同上 |
 | Bash | Planned | 同上 |
@@ -140,13 +140,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | 我們多做的 | 為什麼需要 | 證據 |
 | --- | --- | --- |
 | **三套橋**：stdio / `c-shared` / wasm | Rust 用 napi-rs 直接進行程；Go 沒有對等物，所以橋本身成了設計對象 | `bridge` 寫長駐程序，`fast` 只編行程內橋，`wasm` 出第三種產物 |
-| **`wasm` 批次型別化直呼 0.051 µs/次** | 單次呼叫落後約 3 倍；批次是唯一能壓下去的形態 | 四步實測：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**（[PERF.md](../../PERF.md)） |
+| **`wasm` 批次型別化直呼 0.051 µs/次** | 單次呼叫落後約 3 倍；批次是唯一能壓下去的形態 | 四步實測：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**（[PERF.md](../project/PERF.md)） |
 | **`jswire` 保住 JSON 裝不下的語義** | `-0`、UTF-16 代理對、`undefined` 在 JSON 裡會變成 `0`、亂碼、`null` | 線上格式帶 `{"$number":"-0"}`、`{"$utf16":[…]}`、`{"$undefined":true}` |
 | **`promote`：不碰狀態的實例方法也能進埠** | 函式庫裡的方法常常是實例方法，而橋只搬函式 | Ruby 重開類別；PHP/Java/Kotlin/C# 生成代理並各自過編譯器；`--revert` 位元組一致 |
 | **`check`：從真 wrapper 複核** | `diff` 走的是替身；替身對了不等於真呼叫鏈對了 | 腳手架期間逐例報 `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`：切之前先並行跑** | `enable` 是最後一米的風險 | 兩邊並行、回傳**原式**答案並記錄差異 |
 
-另有門禁形狀上的差別：`scaffold` 直接生成**帶型別化入口**的 Go 樁，`--test-coverage` 用原式的測試找出沒人碰的匯出，`analyze` 對閉包/Promise/Map/Set/迭代器**直接拒絕**並說明理由。自創命令六條（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`），與上游 26 條命令的逐項狀態在 [PARITY.md](../../PARITY.md)。
+另有門禁形狀上的差別：`scaffold` 直接生成**帶型別化入口**的 Go 樁，`--test-coverage` 用原式的測試找出沒人碰的匯出，`analyze` 對閉包/Promise/Map/Set/迭代器**直接拒絕**並說明理由。自創命令六條（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`），與上游 26 條命令的逐項狀態在 [PARITY.md](../project/PARITY.md)。
 
 ## 命令
 
@@ -170,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 `map` 的 `Last diff` 與 `Built` 兩列讀的是**本機**留下的報告，跑過 `diff`/`build` 之後重跑 `map` 會讓這兩個提交過的檔案變髒；乾淨的 clone 讀到 `not run` 與 `no`。
 
-完整參數見 `golang-anything --help`；與 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐項對照見 [PARITY.md](../../PARITY.md)——**上游 26 條命令全部對齊**，另有 **6 條自創**。
+完整參數見 `golang-anything --help`；與 [rust-anything](https://github.com/erkamyaman/rust-anything) 的逐項對照見 [PARITY.md](../project/PARITY.md)——**上游 26 條命令全部對齊**，另有 **6 條自創**。
 
 ## 安全與隱私
 
@@ -182,10 +182,10 @@ golang-anything 跑在你的機器上：CLI 與 MCP 伺服器不把程式碼、�
 
 - [docs/manual.md](../manual.md)：操作手冊——單元的完整生命週期、接管呼叫方、整程式、效能、交付、給 agent 用、常見坑。
 - [docs/rounds.md](../rounds.md)：開發日誌，由舊到新——每一輪改了什麼、用什麼命令驗的。
-- [RECORD.md](../../RECORD.md)：修過什麼、怎麼發現的，每條都先見過紅。
-- [PARITY.md](../../PARITY.md)：與 rust-anything 的逐項對照；[PERF.md](../../PERF.md)：效能口徑，數字只寫在那裡。
+- [RECORD.md](../project/RECORD.md)：修過什麼、怎麼發現的，每條都先見過紅。
+- [PARITY.md](../project/PARITY.md)：與 rust-anything 的逐項對照；[PERF.md](../project/PERF.md)：效能口徑，數字只寫在那裡。
 - [docs/real-projects.md](../real-projects.md)、[docs/enable.md](../enable.md)、[docs/install.md](../install.md)、[docs/python.md](../python.md)。
-- [ROADMAP.md](../../ROADMAP.md)、[CONTRACT.md](../../CONTRACT.md)、[CHANGELOG.md](../../CHANGELOG.md)、[CONTRIBUTING.md](../../CONTRIBUTING.md)、[RELEASE.md](../../RELEASE.md)。
+- [ROADMAP.md](../project/ROADMAP.md)、[CONTRACT.md](../project/CONTRACT.md)、[CHANGELOG.md](../../CHANGELOG.md)、[CONTRIBUTING.md](../../CONTRIBUTING.md)、[RELEASE.md](../project/RELEASE.md)。
 
 ## 授權
 

@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` は、元のソースから純粋関数を翻訳できる場合（Rust と Python のサブセット）、または記録した呼び出しからの決定表として Go のポートを書きます。それ以外はコーディングエージェントが書きます。golang-anything は元のコードの振る舞いを記録し、記録した全ケースをポートに対して再生し、すべて一致したときだけ「完了」と言います。[ドキュメント](../install.md)
 >
-> これは [rust-anything](https://github.com/erkamyaman/rust-anything) の**第二プロジェクト**です。同じ方法（振る舞いを記録し、ポートを証明する）で、対象言語が Go。Go に対応物がない部分は独自の答えを持っています（[このポートが Rust 版にできないこと](#this-port-does-what-the-rust-one-cannot)）。[PARITY.md](../../PARITY.md)
+> これは [rust-anything](https://github.com/erkamyaman/rust-anything) の**第二プロジェクト**です。同じ方法（振る舞いを記録し、ポートを証明する）で、対象言語が Go。Go に対応物がない部分は独自の答えを持っています（[このポートが Rust 版にできないこと](#this-port-does-what-the-rust-one-cannot)）。[PARITY.md](../project/PARITY.md)
 
 **目次：** [なぜ](#why) · [インストール](#install) · [はじめかた](#try-it) · [結果](#results) · [仕組み](#how-it-works) · [言語](#languages) · [このポートが Rust 版にできないこと](#this-port-does-what-the-rust-one-cannot) · [コマンド](#commands) · [安全性とプライバシー](#security-and-privacy) · [さらに](#more) · [ライセンス](#license) · [コミュニティ](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | 同 fixture；`enable` 後 `Get-Twice 3` は 7 |
 | C | Tested | 同 fixture；sweep が毎回通す |
 | C++ | Tested | 同 fixture；sweep が毎回通す |
-| Swift | Planned | 文法は依存内；配線の 3 手順は [ROADMAP](../../ROADMAP.md) 第 6 節 |
+| Swift | Planned | 文法は依存内；配線の 3 手順は [ROADMAP](../project/ROADMAP.md) 第 6 節 |
 | Scala | Planned | 同上 |
 | Lua | Planned | 同上 |
 | Bash | Planned | 同上 |
@@ -140,13 +140,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | 追加したもの | なぜ必要か | 根拠 |
 | --- | --- | --- |
 | **三つのブリッジ**：stdio / `c-shared` / wasm | Rust は napi-rs でプロセスに入る。Go に対応物がないので、ブリッジ自体が設計対象になった | `bridge` は常駐プロセス、`fast` はプロセス内のみ、`wasm` は第三の成果物 |
-| **バッチ型付き直呼び 0.051 µs** | 単発は約 3 倍遅い（0.215 対 0.073）。下回れるのはバッチだけ | 実測四段階：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**（[PERF.md](../../PERF.md)） |
+| **バッチ型付き直呼び 0.051 µs** | 単発は約 3 倍遅い（0.215 対 0.073）。下回れるのはバッチだけ | 実測四段階：1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**（[PERF.md](../project/PERF.md)） |
 | **`jswire` が JSON で表せない意味を保つ** | `-0`、UTF-16 サロゲート対、`undefined` は JSON で `0`・文字化け・`null` になる | ワイヤ形式は `{"$number":"-0"}`、`{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`：状態を持たないインスタンスメソッドも移植できる** | ライブラリのメソッドは多くがインスタンスメソッドで、ブリッジは関数しか運べない | Ruby はクラスを開き直し、PHP/Java/Kotlin/C# は代理を生成して各コンパイラを通す。`--revert` はバイト一致 |
 | **`check`：本物のラッパーで再生** | `diff` は代役を使う。代役の一致は実呼び出しの一致ではない | 足場の間は 1 ケースごとに `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`：切り替える前に両方を走らせる** | `enable` は最後の一メートルの危険 | 両方を走らせ、**元のコード**の答えを返し、差分を関数ごとに要約 |
 
-さらに三つはゲートの形の違い：`scaffold` は**型付き入口**を持つ Go の雛形を書き、`--test-coverage` は元のテストで誰も触らないエクスポートを見つけ、`analyze` はクロージャ/Promise/Map/Set/イテレータを**理由付きで断ります**。自前のコマンドは六つ（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`）。上流 26 コマンドとの対応は [PARITY.md](../../PARITY.md)。
+さらに三つはゲートの形の違い：`scaffold` は**型付き入口**を持つ Go の雛形を書き、`--test-coverage` は元のテストで誰も触らないエクスポートを見つけ、`analyze` はクロージャ/Promise/Map/Set/イテレータを**理由付きで断ります**。自前のコマンドは六つ（`check` `fast` `scaffold` `shadow-report` `wasm` `promote`）。上流 26 コマンドとの対応は [PARITY.md](../project/PARITY.md)。
 
 ## Commands
 
@@ -170,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 `map` の `Last diff` と `Built` の列は**このマシン**が残した報告を読むので、`diff`/`build` の後に `map` を再実行するとコミット済みの 2 ファイルが汚れます。きれいな clone では `not run` と `no` になります。
 
-引数の全体は `golang-anything --help`。rust-anything との対応は [PARITY.md](../../PARITY.md)——**上流 26 コマンドはすべて整合**、加えて**自前 6 コマンド**。
+引数の全体は `golang-anything --help`。rust-anything との対応は [PARITY.md](../project/PARITY.md)——**上流 26 コマンドはすべて整合**、加えて**自前 6 コマンド**。
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything はあなたのマシンで動きます。CLI と MCP サーバ�
 
 - [docs/manual.md](../manual.md)：操作マニュアル（ユニットの一生、引き継ぎ、アプリ全体、性能、配布、エージェント、落とし穴）。
 - [docs/rounds.md](../rounds.md)：開発ログ（古い順）。
-- [RECORD.md](../../RECORD.md)：何を直し、どう見つけたか。各項目はまず赤くなるのを確認しています。
-- [PARITY.md](../../PARITY.md) と [PERF.md](../../PERF.md)（性能の数字はここだけ）。
+- [RECORD.md](../project/RECORD.md)：何を直し、どう見つけたか。各項目はまず赤くなるのを確認しています。
+- [PARITY.md](../project/PARITY.md) と [PERF.md](../project/PERF.md)（性能の数字はここだけ）。
 - [docs/real-projects.md](../real-projects.md)、[docs/enable.md](../enable.md)、[docs/install.md](../install.md)、[docs/python.md](../python.md)。
-- [ROADMAP.md](../../ROADMAP.md)、[CONTRACT.md](../../CONTRACT.md)、[CHANGELOG.md](../../CHANGELOG.md)、[CONTRIBUTING.md](../../CONTRIBUTING.md)、[RELEASE.md](../../RELEASE.md)。
+- [ROADMAP.md](../project/ROADMAP.md)、[CONTRACT.md](../project/CONTRACT.md)、[CHANGELOG.md](../../CHANGELOG.md)、[CONTRIBUTING.md](../../CONTRIBUTING.md)、[RELEASE.md](../project/RELEASE.md)。
 
 ## License
 

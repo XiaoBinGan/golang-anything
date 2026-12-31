@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` ghi một cổng Go khi dịch được hàm thuần từ mã nguồn (tập con Rust và Python) hoặc dựng bảng quyết định từ các lời gọi đã ghi; phần còn lại do agent lập trình của bạn viết. golang-anything ghi lại mã gốc làm gì, phát lại từng ca đã ghi lên cổng, và chỉ gọi là xong khi mọi ca khớp. [Tài liệu](../install.md)
 >
-> Đây là **dự án thứ hai** của [rust-anything](https://github.com/erkamyaman/rust-anything): cùng phương pháp — ghi hành vi, chứng minh cổng — với Go là đích. Chỗ Go không có tương đương, nó tự trả lời. [PARITY.md](../../PARITY.md)
+> Đây là **dự án thứ hai** của [rust-anything](https://github.com/erkamyaman/rust-anything): cùng phương pháp — ghi hành vi, chứng minh cổng — với Go là đích. Chỗ Go không có tương đương, nó tự trả lời. [PARITY.md](../project/PARITY.md)
 
 **Mục lục:** [Vì sao](#why) · [Cài đặt](#install) · [Thử](#try-it) · [Kết quả](#results) · [Cách hoạt động](#how-it-works) · [Ngôn ngữ](#languages) · [Điều bản Go làm được mà bản Rust không](#this-port-does-what-the-rust-one-cannot) · [Lệnh](#commands) · [An toàn và riêng tư](#security-and-privacy) · [Thêm](#more) · [Giấy phép](#license) · [Cộng đồng](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | cùng fixture; sau `enable`, `Get-Twice 3` trả 7 |
 | C | Tested | cùng fixture; sweep chạy mỗi vòng |
 | C++ | Tested | cùng fixture; sweep chạy mỗi vòng |
-| Swift | Planned | ngữ pháp có trong phụ thuộc; ba bước ở [ROADMAP](../../ROADMAP.md) §6 |
+| Swift | Planned | ngữ pháp có trong phụ thuộc; ba bước ở [ROADMAP](../project/ROADMAP.md) §6 |
 | Scala | Planned | như trên |
 | Lua | Planned | như trên |
 | Bash | Planned | như trên |
@@ -140,13 +140,13 @@ Cùng phương pháp, sáu thứ ở phía Go mà [rust-anything](https://github
 | Đã thêm | Vì sao cần | Bằng chứng |
 | --- | --- | --- |
 | **Ba cầu**: stdio / `c-shared` / wasm | Rust vào tiến trình bằng napi-rs; Go không có tương đương, nên bản thân cầu thành đối tượng thiết kế | `bridge` viết tiến trình thường trú, `fast` chỉ cầu trong tiến trình, `wasm` sản phẩm thứ ba |
-| **Gọi có kiểu theo lô 0.051 µs** | gọi đơn chậm ~3 lần (0.215 so với 0.073); chỉ lô mới xuống dưới | bốn mốc đo: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../../PERF.md)) |
+| **Gọi có kiểu theo lô 0.051 µs** | gọi đơn chậm ~3 lần (0.215 so với 0.073); chỉ lô mới xuống dưới | bốn mốc đo: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../project/PERF.md)) |
 | **`jswire` giữ điều JSON không mang được** | `-0`, cặp thay thế UTF-16 và `undefined` thành `0`, chữ hỏng và `null` trong JSON | định dạng có `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: phương thức thực thể không giữ trạng thái cũng chuyển được** | phương thức thư viện thường là thực thể, cầu chỉ chuyển hàm | Ruby mở lại lớp; PHP/Java/Kotlin/C# sinh uỷ nhiệm qua trình biên dịch; `--revert` giống từng byte |
 | **`check`: phát lại qua wrapper thật** | `diff` dùng bản thay thế; bản thay thế khớp không có nghĩa chuỗi gọi thật khớp | khi cổng còn là bộ khung, mỗi ca báo `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`: chạy cả hai bên trước khi chuyển** | `enable` là mét cuối có rủi ro | hai bên cùng chạy, trả lời của **mã gốc**, khác biệt được tổng hợp theo hàm |
 
-Ba khác biệt nữa về hình dạng gate: `scaffold` viết khung Go **có điểm vào có kiểu**, `--test-coverage` dùng test của mã gốc để tìm export không ai chạm, và `analyze` **từ chối** closure/Promise/Map/Set/iterator kèm lý do. Sáu lệnh là của chúng tôi (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); trạng thái so với 26 lệnh thượng nguồn ở [PARITY.md](../../PARITY.md).
+Ba khác biệt nữa về hình dạng gate: `scaffold` viết khung Go **có điểm vào có kiểu**, `--test-coverage` dùng test của mã gốc để tìm export không ai chạm, và `analyze` **từ chối** closure/Promise/Map/Set/iterator kèm lý do. Sáu lệnh là của chúng tôi (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); trạng thái so với 26 lệnh thượng nguồn ở [PARITY.md](../project/PARITY.md).
 
 ## Commands
 
@@ -170,7 +170,7 @@ Ba khác biệt nữa về hình dạng gate: `scaffold` viết khung Go **có �
 
 Cột `Last diff` và `Built` của `map` đọc thứ **máy này** để lại: chạy lại `map` sau `diff`/`build` làm bẩn hai tệp đã commit; bản clone sạch đọc `not run` và `no`.
 
-Đầy đủ tham số: `golang-anything --help`. So với [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../../PARITY.md) — **26 lệnh thượng nguồn đều khớp**, thêm **6 lệnh của chúng tôi**.
+Đầy đủ tham số: `golang-anything --help`. So với [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../project/PARITY.md) — **26 lệnh thượng nguồn đều khớp**, thêm **6 lệnh của chúng tôi**.
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything chạy trên máy bạn: CLI và máy chủ MCP không gửi mã
 
 - [docs/manual.md](../manual.md): sổ tay — vòng đời một đơn vị, tiếp quản, cả ứng dụng, hiệu năng, giao hàng, agent, cạm bẫy.
 - [docs/rounds.md](../rounds.md): nhật ký phát triển, cũ đến mới.
-- [RECORD.md](../../RECORD.md): đã sửa gì và tìm ra thế nào.
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md) (số hiệu năng chỉ ở đó).
+- [RECORD.md](../project/RECORD.md): đã sửa gì và tìm ra thế nào.
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md) (số hiệu năng chỉ ở đó).
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md).
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md).
 
 ## License
 

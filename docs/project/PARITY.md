@@ -65,7 +65,7 @@
 
 ## 性能（历史基线：rust-anything 4.0.0；6.3.0 CLI 基线另见 benchmarks）
 
-> **以下是 4.0.0 的历史实测，不是对 6.3.0 的当前对比结论。** 当时环境是本机 macOS arm64、Node 22.22、Go 1.26，rust-anything 4.0.0 本地编出。6.3.0 的六命令 CLI 基线另见 [benchmarks/baseline.md](benchmarks/baseline.md)（基线提交 `2ce2fe6`，2026-12-27 测得），它不替换下面的历史数字；本轮只补启动/缓存优化与可重复 A/B 回归工具，尚未把新的 head-to-head 结果写回本页。复现方法与更早测量见 [PERF.md](PERF.md)，它也记录的是 4.0.0。
+> **以下是 4.0.0 的历史实测，不是对 6.3.0 的当前对比结论。** 当时环境是本机 macOS arm64、Node 22.22、Go 1.26，rust-anything 4.0.0 本地编出。6.3.0 的六命令 CLI 基线另见 [benchmarks/baseline.md](../../benchmarks/baseline.md)（基线提交 `2ce2fe6`，2026-12-27 测得），它不替换下面的历史数字；本轮只补启动/缓存优化与可重复 A/B 回归工具，尚未把新的 head-to-head 结果写回本页。复现方法与更早测量见 [PERF.md](PERF.md)，它也记录的是 4.0.0。
 
 | 指标（4.0.0 历史） | rust-anything | golang-anything | 历史结果 |
 | --- | ---: | ---: | --- |
@@ -78,7 +78,7 @@
 
 逐项方法与负向对照在 [PERF.md](PERF.md)。一条命令复现：`GOLANG_ANYTHING_PARSE=bin/golang-anything-cgo ./scripts/perf.sh`。
 
-本轮性能改动（`b35898a`、`34f7893`、`480ad27`）：命令/目录表与标准库解码改为按需初始化，减少大仓 `analyze` 的重复工作，`record`/`bench` 复用缓存的 node flag 探测而不是每次运行 `node --help`。可重复的 `analyze` A/B 回归工具见 [benchmarks/analyze_ab.py](benchmarks/analyze_ab.py) 与 [benchmarks/README.md](benchmarks/README.md)；这些改动不改变上表的 4.0.0 历史数字。
+本轮性能改动（`b35898a`、`34f7893`、`480ad27`）：命令/目录表与标准库解码改为按需初始化，减少大仓 `analyze` 的重复工作，`record`/`bench` 复用缓存的 node flag 探测而不是每次运行 `node --help`。可重复的 `analyze` A/B 回归工具见 [benchmarks/analyze_ab.py](../../benchmarks/analyze_ab.py) 与 [benchmarks/README.md](../../benchmarks/README.md)；这些改动不改变上表的 4.0.0 历史数字。
 
 ### 启动这一轴（4.0.0 历史）：测量上打平，点估计略慢
 
@@ -88,7 +88,7 @@ Go 程序启动 1.93 ms，比 rust-anything 还快——所以差距不在语言
 
 ## 语言：十七种已全部在 analyze 接线，Go 仍在 P1（analyze/record/scaffold）
 
-十七种路线图语言都已在 `analyze` 接线：十六种能端到端 `record → gate → check`；Go 仍未进入完整闭环，现有 analyze 与 P1 record/scaffold（包级类型/trailing error、`--inputs`/`--only`、多文件指纹、cgo 与模块路径），gate/check 完整闭环与 takeover 尚未接上。Scala 有 record/fuzz/bench/profile 与 takeover；Elixir 有 record/fuzz/bench/profile 与 takeover；`C`、`C++` 与 Go 没有 takeover（C/C++ 的原因见 [docs/enable.md](docs/enable.md#为什么-cc-没有)，Go 见同一页的 P1 状态说明）。当前 `enable` 覆盖十四种，`fuzz` 覆盖十六种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。`record` 的逐例超时重放已覆盖 Go、JS/TS、Python、Ruby、PHP、PowerShell、JVM、Rust、C/C++ 与 Swift；Scala、Elixir、Bash、Lua 仍只有整轮超时。`explore` 的实时类探索仅 TS/JS，Python 仍缺。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
+十七种路线图语言都已在 `analyze` 接线：十六种能端到端 `record → gate → check`；Go 仍未进入完整闭环，现有 analyze 与 P1 record/scaffold（包级类型/trailing error、`--inputs`/`--only`、多文件指纹、cgo 与模块路径），gate/check 完整闭环与 takeover 尚未接上。Scala 有 record/fuzz/bench/profile 与 takeover；Elixir 有 record/fuzz/bench/profile 与 takeover；`C`、`C++` 与 Go 没有 takeover（C/C++ 的原因见 [docs/enable.md](../enable.md#为什么-cc-没有)，Go 见同一页的 P1 状态说明）。当前 `enable` 覆盖十四种，`fuzz` 覆盖十六种（TS/JS 共用 node），`shadow` 仍只有 TypeScript/JavaScript 的驱动。`record` 的逐例超时重放已覆盖 Go、JS/TS、Python、Ruby、PHP、PowerShell、JVM、Rust、C/C++ 与 Swift；Scala、Elixir、Bash、Lua 仍只有整轮超时。`explore` 的实时类探索仅 TS/JS，Python 仍缺。表格按「分析 / 录制 / 比对 / 接管 / 覆盖率 / profile / fuzz」分开写。
 
 | 语言 | rust-anything | golang-anything |
 | --- | --- | --- |

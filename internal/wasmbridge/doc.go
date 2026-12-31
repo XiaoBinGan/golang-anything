@@ -1,7 +1,7 @@
 // Package wasmbridge builds the port as a WebAssembly reactor, which is the only in-process path that
 // can beat a native binding: a wasm call crosses nothing at all.
 //
-// The measured ladder, on this machine (see PERF.md in the repository root):
+// The measured ladder, on this machine (see docs/project/PERF.md):
 //
 //	leaf port (byte loop, no alloc)      18.2 ns
 //	port that allocates (utf16.Encode)   121 ns

@@ -184,7 +184,7 @@ $ golang-anything profile --command workload.mjs --top 5 testdata/sample
 ```
 
 三种桥：默认 stdio 长驻进程；`build --fast` 额外编 c-shared 与 addon（进程内）；`wasm` 出第三种产物。
-口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 [PERF](../PERF.md)。
+口径与四步优化（1.4–2.0 µs → 0.73 → 0.21–0.23 → 批量 0.051）只写在 [PERF](project/PERF.md)。
 
 已量到的启动与缓存改善（方法、样本和注意事项在 [benchmarks/README](../benchmarks/README.md)）：在这台机器的仓库根工作负载上，精简 `golang-anything-analyze` 的 `analyze --json .` 中位数是 60.9 ms（13 次交替测量，56.8–76.8 ms），rust-anything 6.3.0 是 1145.2 ms（1023.8–1145.2 ms）；当时主机负载约 8。同一精简二进制把 GOGC 从 400 改回 100 测得 88.8 ms，说明该工作负载上 GOGC=400 约省 31% 墙钟时间。小夹具上精简 analyze 启动 7.32 ms，对完整引擎 8.53 ms，但用户入口会多一次 exec（9.16 ms），所以已发布的六命令表仍采用完整引擎的保守数字。`record`、`bench`、`fuzz` 共用 `<crate>/work/nodeflags.json`：冷缓存或 node 可执行文件路径/大小/mtime 变化时才跑一次 `node --help` 选 TypeScript flag，热缓存直接读；benchmark 的 `record` 每次都换新夹具（冷），`bench`/`fuzz` 沿用同一 crate（热），不要把它们当成同一缓存状态对比。`analyze` 不用这个缓存。
 

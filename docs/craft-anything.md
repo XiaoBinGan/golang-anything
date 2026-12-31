@@ -127,7 +127,7 @@ stand-in, so "34/34" is not a statement about the harness alone.
 ## What wiring Rust would take
 
 The grammar is already in the parser dependency (`smacker/go-tree-sitter/rust`), so this is the same four steps
-[ROADMAP](../ROADMAP.md) 第六节 lists for Swift, plus one that is Rust-specific:
+[ROADMAP](project/ROADMAP.md) 第六节 lists for Swift, plus one that is Rust-specific:
 
 | Step | What it means for Rust |
 | --- | --- |

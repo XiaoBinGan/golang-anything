@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth`는 원본 소스에서 순수 함수를 번역할 수 있으면(Rust와 Python 부분 집합), 또는 기록된 호출의 결정 표로 Go 포트를 씁니다. 그 밖은 코딩 에이전트가 씁니다. golang-anything은 원본의 동작을 기록하고, 기록한 모든 케이스를 포트에 재생하며, 전부 일치할 때만 완료라고 말합니다. [문서](../install.md)
 >
-> [rust-anything](https://github.com/erkamyaman/rust-anything)의 **두 번째 프로젝트**입니다. 같은 방법 — 동작을 기록하고 포트를 증명 — 에 대상 언어만 Go. Go에 대응물이 없는 부분은 자체 답을 갖습니다. [PARITY.md](../../PARITY.md)
+> [rust-anything](https://github.com/erkamyaman/rust-anything)의 **두 번째 프로젝트**입니다. 같은 방법 — 동작을 기록하고 포트를 증명 — 에 대상 언어만 Go. Go에 대응물이 없는 부분은 자체 답을 갖습니다. [PARITY.md](../project/PARITY.md)
 
 **목차:** [왜](#why) · [설치](#install) · [시작하기](#try-it) · [결과](#results) · [동작 방식](#how-it-works) · [언어](#languages) · [Rust판에 없는 것](#this-port-does-what-the-rust-one-cannot) · [명령](#commands) · [보안과 개인정보](#security-and-privacy) · [더 보기](#more) · [라이선스](#license) · [커뮤니티](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | 같은 fixture; `enable` 후 `Get-Twice 3`은 7 |
 | C | Tested | 같은 fixture; sweep이 매번 실행 |
 | C++ | Tested | 같은 fixture; sweep이 매번 실행 |
-| Swift | Planned | 문법은 의존성에 있음; 배선 3단계는 [ROADMAP](../../ROADMAP.md) 6절 |
+| Swift | Planned | 문법은 의존성에 있음; 배선 3단계는 [ROADMAP](../project/ROADMAP.md) 6절 |
 | Scala | Planned | 위와 같음 |
 | Lua | Planned | 위와 같음 |
 | Bash | Planned | 위와 같음 |
@@ -140,13 +140,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | 추가한 것 | 왜 필요한가 | 근거 |
 | --- | --- | --- |
 | **세 가지 브리지**: stdio / `c-shared` / wasm | Rust는 napi-rs로 프로세스에 들어갑니다. Go에는 대응물이 없어 브리지 자체가 설계 대상이 됩니다 | `bridge`는 상주 프로세스, `fast`는 인프로세스만, `wasm`은 세 번째 산출물 |
-| **배치 타입 호출 0.051 µs** | 단일 호출은 약 3배 느립니다(0.215 대 0.073). 배치만이 그 아래로 갑니다 | 실측 네 단계: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**([PERF.md](../../PERF.md)) |
+| **배치 타입 호출 0.051 µs** | 단일 호출은 약 3배 느립니다(0.215 대 0.073). 배치만이 그 아래로 갑니다 | 실측 네 단계: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**([PERF.md](../project/PERF.md)) |
 | **`jswire`가 JSON이 담지 못하는 의미를 보존** | `-0`, UTF-16 서로게이트 쌍, `undefined`는 JSON에서 `0`·깨진 문자·`null`이 됩니다 | 와이어 형식은 `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: 상태를 건드리지 않는 인스턴스 메서드도 이식** | 라이브러리 메서드는 대개 인스턴스 메서드이고 브리지는 함수만 옮깁니다 | Ruby는 클래스를 다시 열고, PHP/Java/Kotlin/C#은 프록시를 만들어 각 컴파일러를 통과시킵니다. `--revert`는 바이트 동일 |
 | **`check`: 실제 래퍼로 재생** | `diff`는 대역을 씁니다. 대역의 일치는 실제 호출의 일치가 아닙니다 | 스캐폴드 상태에서는 케이스마다 `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`: 전환 전에 양쪽 실행** | `enable`은 마지막 1미터의 위험 | 양쪽을 실행해 **원본**의 답을 돌려주고 차이를 함수별로 요약 |
 
-게이트 모양의 차이 세 가지: `scaffold`는 **타입 있는 진입점**을 가진 Go 스텁을 쓰고, `--test-coverage`는 원본 테스트로 아무도 안 건드리는 익스포트를 찾고, `analyze`는 클로저/Promise/Map/Set/이터레이터를 **이유와 함께 거절**합니다. 자체 명령은 여섯 개(`check` `fast` `scaffold` `shadow-report` `wasm` `promote`), 업스트림 26개와의 대조는 [PARITY.md](../../PARITY.md).
+게이트 모양의 차이 세 가지: `scaffold`는 **타입 있는 진입점**을 가진 Go 스텁을 쓰고, `--test-coverage`는 원본 테스트로 아무도 안 건드리는 익스포트를 찾고, `analyze`는 클로저/Promise/Map/Set/이터레이터를 **이유와 함께 거절**합니다. 자체 명령은 여섯 개(`check` `fast` `scaffold` `shadow-report` `wasm` `promote`), 업스트림 26개와의 대조는 [PARITY.md](../project/PARITY.md).
 
 ## Commands
 
@@ -170,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 `map`의 `Last diff`·`Built` 열은 **이 컴퓨터**가 남긴 보고를 읽으므로 `diff`/`build` 후 `map`을 다시 돌리면 커밋된 두 파일이 지저분해집니다. 깨끗한 클론은 `not run`과 `no`를 읽습니다.
 
-전체 인자는 `golang-anything --help`. rust-anything과의 대조는 [PARITY.md](../../PARITY.md) — **업스트림 26개 명령 모두 정합**, 그리고 **자체 6개**.
+전체 인자는 `golang-anything --help`. rust-anything과의 대조는 [PARITY.md](../project/PARITY.md) — **업스트림 26개 명령 모두 정합**, 그리고 **자체 6개**.
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything은 당신의 컴퓨터에서 실행됩니다. CLI와 MCP 서버�
 
 - [docs/manual.md](../manual.md): 조작 매뉴얼(유닛의 일생, 인계, 앱 전체, 성능, 배포, 에이전트, 함정).
 - [docs/rounds.md](../rounds.md): 개발 로그(오래된 것부터).
-- [RECORD.md](../../RECORD.md): 무엇을 고쳤고 어떻게 찾았는지. 각 항목은 먼저 빨개지는 것을 확인했습니다.
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md)(성능 수치는 여기에만).
+- [RECORD.md](../project/RECORD.md): 무엇을 고쳤고 어떻게 찾았는지. 각 항목은 먼저 빨개지는 것을 확인했습니다.
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md)(성능 수치는 여기에만).
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md).
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md).
 
 ## License
 

@@ -87,8 +87,8 @@ footer nav{display:flex;flex-wrap:wrap;gap:14px}
 <p>
 <strong>从旧到新排列</strong>：带编号的最早是第 31 轮，最后是第 63 轮；文件末尾几节（四条负向对照、六条命令的实现要点、
 与上游的差异表、目录、测试、下一步）不是按轮记的，是当时写下的说明。每条都写清楚：改了什么、为什么、
-用什么命令验的。想按「怎么用」读，回 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/README.md">README</a>；与上游的逐项对照看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY</a>，
-性能口径看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF</a>。
+用什么命令验的。想按「怎么用」读，回 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/README.md">README</a>；与上游的逐项对照看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/PARITY.md">PARITY</a>，
+性能口径看 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/PERF.md">PERF</a>。
 </p>
 <h2>真实代码：两个来自 <code>rea</code> 仓库的单元</h2>
 <p>
@@ -528,7 +528,7 @@ canon(NaN) == &#x27;&quot;$NaN&quot;&#x27;  而不是 &#x27;null&#x27;</code></p
 <h2>契约是可执行的（第 46 轮）</h2>
 <p>
 前三轮（43/44/45）都在做同一件事：<strong>把「同一逻辑两处实现」收敛成一处</strong>。这轮把它写成
-<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a> —— 每条规则写清楚「曾经出过什么事」，然后变成可跑的检查：
+<a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/CONTRACT.md">CONTRACT.md</a> —— 每条规则写清楚「曾经出过什么事」，然后变成可跑的检查：
 </p>
 <pre><code>$ ./scripts/contract.sh
 == one implementation per rule ==
@@ -720,7 +720,7 @@ the documents match the tool</code></pre>
 </p>
 <h3><code>make negative</code> 现在 14 条</h3>
 <p>
-见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/CONTRACT.md">CONTRACT.md</a> 第五节：每条结论都有对应的「弄坏它，谁必须抓到」。
+见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/CONTRACT.md">CONTRACT.md</a> 第五节：每条结论都有对应的「弄坏它，谁必须抓到」。
 </p>
 <h2>性能轴现在会自己报警（第 56 轮）</h2>
 <p>
@@ -890,7 +890,7 @@ README 重写成产品页时，这 343 行是原「下半部分」里仍然有�
 </p>
 <h2>与 rust-anything 的能力对齐</h2>
 <p>
-见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PARITY.md">PARITY.md</a>：26 条上游命令的逐项状态，<strong>26 条全部对齐</strong>（<code>analyze</code> <code>bridge</code> <code>record</code> <code>build</code> <code>diff</code> <code>bench</code> <code>clean</code> <code>gate</code> <code>map</code> <code>doctor</code> <code>enable</code> <code>disable</code> <code>shadow</code> <code>fuzz</code> <code>refresh</code> <code>report</code> <code>package</code> <code>app record</code> <code>app replay</code> <code>front-door</code> <code>app wire</code> <code>app lift</code> <code>profile</code> <code>go</code> <code>setup</code> <code>mcp</code>），另有 <strong>6 条自创</strong>：<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，<code>--revert</code> 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
+见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/PARITY.md">PARITY.md</a>：26 条上游命令的逐项状态，<strong>26 条全部对齐</strong>（<code>analyze</code> <code>bridge</code> <code>record</code> <code>build</code> <code>diff</code> <code>bench</code> <code>clean</code> <code>gate</code> <code>map</code> <code>doctor</code> <code>enable</code> <code>disable</code> <code>shadow</code> <code>fuzz</code> <code>refresh</code> <code>report</code> <code>package</code> <code>app record</code> <code>app replay</code> <code>front-door</code> <code>app wire</code> <code>app lift</code> <code>profile</code> <code>go</code> <code>setup</code> <code>mcp</code>），另有 <strong>6 条自创</strong>：<code>check</code> <code>fast</code> <code>scaffold</code> <code>shadow-report</code> <code>wasm</code> <code>promote</code>（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，<code>--revert</code> 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
 </p>
 <h2>性能：一句话与出处</h2>
 <p>
@@ -900,7 +900,7 @@ Go 每次要付 40–60 ns 再加两次 napi 取串。<strong>批处理</strong>
 <strong>真实仓库快 5.0 倍</strong>。
 </p>
 <p>
-数字、区间与复测规则只写在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（<code>record</code> "快 65%" vs "每例慢 3 倍"；
+数字、区间与复测规则只写在 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/PERF.md">PERF.md</a>——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（<code>record</code> "快 65%" vs "每例慢 3 倍"；
 启动 "慢 0.1 ms" vs "分辨不出"）。一份数字一个出处。
 </p>
 <p>
@@ -940,7 +940,7 @@ port.callNumbers(&#x27;count&#x27;, [&#x27;a b  c&#x27;, &#x27;pad  &#x27;, &#x2
 | `ratio`   | 196 | 595 ns |   8 ns | 78.09x faster |
 | `words`   |  20 | 71 ns |  40 ns | 1.76x faster |
 Geometric mean: 1.52x faster</code></pre>
-<blockquote><p>这张表是<strong>旧 harness</strong> 的读数：那时计时循环里每次都做一次参数转换（<code>toInt(args[0])</code>），写完的端口并不付这笔钱。</p><p>2026-11-29 把转换提到循环外之后，同一批九语言玩具 crate 上 C/C++ 从「慢 1.7–2.1x」变成 1.03–1.17x（打平），</p><p>kt/java/php 也明显变快（细节与前后对照见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/PERF.md">PERF.md</a>）。上面这张逐函数表的<strong>方向</strong>（谁快谁慢）不变，</p><p>但偏慢的那几行会读得比现在的 bench 更慢。</p></blockquote>
+<blockquote><p>这张表是<strong>旧 harness</strong> 的读数：那时计时循环里每次都做一次参数转换（<code>toInt(args[0])</code>），写完的端口并不付这笔钱。</p><p>2026-11-29 把转换提到循环外之后，同一批九语言玩具 crate 上 C/C++ 从「慢 1.7–2.1x」变成 1.03–1.17x（打平），</p><p>kt/java/php 也明显变快（细节与前后对照见 <a href="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/PERF.md">PERF.md</a>）。上面这张逐函数表的<strong>方向</strong>（谁快谁慢）不变，</p><p>但偏慢的那几行会读得比现在的 bench 更慢。</p></blockquote>
 <p>
 微函数（<code>count</code>/<code>rangeOf</code>）原式更快——V8 把它们内联成几条指令，而每次跨语言调用都要分配几个值；带异常路径的 <code>ratio</code> 端口快 78 倍。平均值领先，短板也照实写。
 </p>

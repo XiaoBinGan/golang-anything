@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CONTRACT.md as a check instead of a promise: one row per rule, and the command that proves it still
+# docs/project/CONTRACT.md as a check instead of a promise: one row per rule, and the command that proves it still
 # holds. A rule whose proof no longer exists is a rule that quietly stopped being true.
 set -uo pipefail
 
@@ -21,7 +21,7 @@ check() {
 }
 
 echo "== one implementation per rule =="
-check "the generator pool is the only list of characters" grep -q 'internal/pool' "$ROOT/CONTRACT.md"
+check "the generator pool is the only list of characters" grep -q 'internal/pool' "$ROOT/docs/project/CONTRACT.md"
 check "pool: every structural character is reachable in both generators" \
   go test ./internal/pool/ -run Structural
 check "jswire: decode, encode and canon are the only copies" \
@@ -72,7 +72,7 @@ fi
 
 echo
 if [ "$failures" -eq 0 ]; then
-  echo "every rule in CONTRACT.md still has something holding it"
+  echo "every rule in docs/project/CONTRACT.md still has something holding it"
 else
   echo "$failures rule(s) lost their proof"
 fi

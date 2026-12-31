@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The documents are claims too. Every command the tool prints in --help has to be in PARITY.md and in
+# The documents are claims too. Every command the tool prints in --help has to be in docs/project/PARITY.md and in
 # README.md, and the invented-command list has to be the difference between the two tools rather than
 # something someone remembered to update.
 set -uo pipefail
@@ -22,11 +22,11 @@ undocumented=""
 while read -r cmd; do
   [ -z "$cmd" ] && continue
   # A subcommand is documented as part of a compound name (`app record`), so the bare name is not enough.
-  grep -q "\`$cmd\`\|\`$cmd [a-z-]*\`" PARITY.md || undocumented="$undocumented $cmd"
+  grep -q "\`$cmd\`\|\`$cmd [a-z-]*\`" docs/project/PARITY.md || undocumented="$undocumented $cmd"
   grep -q "\`$cmd\`" README.md || undocumented="$undocumented $cmd(readme)"
 done < <(printf '%s\n' "$help_text" | sed -n 's/^  golang-anything \([a-z][a-z-]*\).*/\1/p' | sort -u)
 if [ -z "$undocumented" ]; then
-  pass "every command in --help is in PARITY.md and README.md"
+  pass "every command in --help is in docs/project/PARITY.md and README.md"
 else
   fail "undocumented commands:$undocumented"
 fi
@@ -38,7 +38,7 @@ help_text = subprocess.run([sys.argv[1], '--help'], capture_output=True, text=Tr
 mine = sorted({m.group(1) for line in help_text.splitlines()
                if (m := re.match(r'\s+golang-anything ([a-z][a-z-]*)', line))})
 theirs = set()
-for row in open('PARITY.md'):
+for row in open('docs/project/PARITY.md'):
     if not row.startswith('|'):
         continue
     cells = [c.strip() for c in row.split('|')]
@@ -51,28 +51,28 @@ PY
 )
 echo "      invented (not in rust-anything): $invented"
 for cmd in $invented; do
-  grep -qi "自创\|invented\|not in rust-anything" PARITY.md || true
+  grep -qi "自创\|invented\|not in rust-anything" docs/project/PARITY.md || true
 done
 
 # 3. the table is the claim: every command in --help has a row, and the row count matches what the header says.
 #    "26/26" was echoed for rounds and compared with nothing; three commands were documented inside other rows
 #    (`scaffold` in bridge's, `shadow-report` in shadow's, `wasm` in neither), so no count could have been right.
-rows=$(grep -c '^| [0-9]' PARITY.md)
+rows=$(grep -c '^| [0-9]' docs/project/PARITY.md)
 missing_row=""
 for cmd in $(printf '%s\n' "$help_text" | sed -n 's/^  golang-anything \([a-z][a-z-]*\).*/\1/p' | sort -u); do
   # the third cell is our command name; the second is the upstream one, and every invented row has `—` there,
   # so matching the second cell made the check pass for all six of them.
   # the third cell starts with the command's own name: `app record` covers `app`, `setup` + `mcp` covers both.
-  grep -qE "^\| [0-9]+ \| [^|]*\| [^|]*\`$cmd" PARITY.md || missing_row="$missing_row $cmd"
+  grep -qE "^\| [0-9]+ \| [^|]*\| [^|]*\`$cmd" docs/project/PARITY.md || missing_row="$missing_row $cmd"
 done
-stated_rows=$(grep -o '当前：[0-9]* 行' PARITY.md | head -1 | grep -o '[0-9]*')
+stated_rows=$(grep -o '当前：[0-9]* 行' docs/project/PARITY.md | head -1 | grep -o '[0-9]*')
 echo "      commands: --help says $(printf '%s\n' "$help_text" | sed -n 's/^  golang-anything \([a-z][a-z-]*\).*/\1/p' | sort -u | wc -l | tr -d ' '), PARITY rows: $rows, header says $stated_rows"
 if [ -n "$missing_row" ]; then
   fail "commands with no row of their own:$missing_row"
 elif [ "$rows" != "$stated_rows" ]; then
   fail "PARITY has $rows rows; its header says $stated_rows"
 else
-  pass "PARITY.md has $rows rows and every command has one"
+  pass "docs/project/PARITY.md has $rows rows and every command has one"
 fi
 
 # 4. every MCP tool is named in README.md
@@ -89,32 +89,32 @@ fi
 # 5. the counts PARITY states have to be the counts the code has: the tool list grew from seven to
 #    fifteen in round 48 and the document said seven for nine rounds.
 tools=$(sed -n 's/.*Name: *"\([a-z_-]*\)".*/\1/p' internal/mcp/mcp.go | sort -u | wc -l | tr -d ' ')
-stated_tools=$(grep -o '\*\*[0-9]* 个工具\*\*' PARITY.md | grep -o '[0-9]*' | head -1)
+stated_tools=$(grep -o '\*\*[0-9]* 个工具\*\*' docs/project/PARITY.md | grep -o '[0-9]*' | head -1)
 if [ -z "$stated_tools" ]; then
-  fail "PARITY.md does not state how many MCP tools there are"
+  fail "docs/project/PARITY.md does not state how many MCP tools there are"
 elif [ "$stated_tools" != "$tools" ]; then
-  fail "PARITY.md says $stated_tools MCP tools, the code has $tools"
+  fail "docs/project/PARITY.md says $stated_tools MCP tools, the code has $tools"
 else
-  pass "PARITY.md states the $tools MCP tools the code has"
+  pass "docs/project/PARITY.md states the $tools MCP tools the code has"
 fi
 
 # 6. the doctor checks it lists have to be the checks doctor runs
 doctor_checks=$(GOLANG_ANYTHING_PARSE=$PWD/bin/golang-anything-cgo "$GO" doctor 2>&1 | grep -cE '^(ok|MISS)')
-stated_doctor=$(grep -o '24 项' PARITY.md | head -1)
+stated_doctor=$(grep -o '24 项' docs/project/PARITY.md | head -1)
 if [ "$doctor_checks" -ne 24 ]; then
-  fail "doctor runs $doctor_checks checks; PARITY.md and this script both say 24"
+  fail "doctor runs $doctor_checks checks; docs/project/PARITY.md and this script both say 24"
 elif [ -z "$stated_doctor" ]; then
-  fail "PARITY.md does not say how many checks doctor runs"
+  fail "docs/project/PARITY.md does not say how many checks doctor runs"
 else
-  pass "doctor runs the 24 checks PARITY.md lists"
+  pass "doctor runs the 24 checks docs/project/PARITY.md lists"
 fi
 
-# 7. RECORD.md states how many items each section holds, and the number has to be the number of items. 一
+# 7. docs/project/RECORD.md states how many items each section holds, and the number has to be the number of items. 一
 #    (32) and 三 (29) agree; 二 said 19 and held 11, and nothing could have noticed — a document that counts
 #    itself is the one place where the count is checkable without trusting the writer.
 record_bad=$(python3 - <<'PYD'
 import re
-text = open('RECORD.md', encoding='utf-8').read()
+text = open('docs/project/RECORD.md', encoding='utf-8').read()
 bad = []
 for m in re.finditer(r'^## (.+?)（(\d+) 条）\n(.*?)(?=^## |\Z)', text, flags=re.M | re.S):
     head, stated, body = m.group(1), int(m.group(2)), m.group(3)
@@ -125,31 +125,31 @@ print('; '.join(bad))
 PYD
 )
 if [ -z "$record_bad" ]; then
-  pass "RECORD.md states the number of entries each section holds"
+  pass "docs/project/RECORD.md states the number of entries each section holds"
 else
-  fail "RECORD.md counts:$record_bad"
+  fail "docs/project/RECORD.md counts:$record_bad"
 fi
 
-# 8. every entry in RECORD.md names a commit that exists. The entries are subjects without their
+# 8. every entry in docs/project/RECORD.md names a commit that exists. The entries are subjects without their
 #    `type:` prefix, so the rule is a suffix match. A record that can invent a commit reads exactly like
 #    one that cannot, and this is the only part of the history a reader is asked to trust without reading
 #    git log themselves.
 record_ghosts=$(python3 - <<'PYD'
 import re, subprocess
-text = open('RECORD.md', encoding='utf-8').read()
+text = open('docs/project/RECORD.md', encoding='utf-8').read()
 subjects = [s for s in subprocess.run(['git', 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines() if s]
 ghosts = [b for b in re.findall(r'^- \*\*(.+?)\*\*$', text, flags=re.M) if not any(s.endswith(b) for s in subjects)]
 print('; '.join(ghosts))
 PYD
 )
 if [ -z "$record_ghosts" ]; then
-  pass "every RECORD.md entry names a commit that exists"
+  pass "every docs/project/RECORD.md entry names a commit that exists"
 elif [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
   # A shallow clone has one commit, so every entry looks like a ghost. Saying that is the difference between "your history is
   # truncated" and a wall of 200 names.
-  fail "RECORD.md cannot be checked in a shallow clone: run: git fetch --unshallow"
+  fail "docs/project/RECORD.md cannot be checked in a shallow clone: run: git fetch --unshallow"
 else
-  fail "RECORD.md names commits git log does not have:$record_ghosts"
+  fail "docs/project/RECORD.md names commits git log does not have:$record_ghosts"
 fi
 
 # A control that greps a sentence the tool no longer says is a control that cannot fail — and that is exactly what
@@ -253,22 +253,22 @@ else
   fail "dispatched but not in --help: $dispatch_bad"
 fi
 
-# 13. The sweep's band lives twice — as thresholds in the script and as numbers in PERF.md — and the two drifted once already
+# 13. The sweep's band lives twice — as thresholds in the script and as numbers in docs/project/PERF.md — and the two drifted once already
 #     (the script was widened to 1.58 while the document still said 1.61). Every threshold the script carries has to appear in
 #     the document.
 band_bad=$(python3 - <<'PYB'
 import re
 script = open('scripts/bench-all-languages.sh', encoding='utf-8').read()
-perf = open('PERF.md', encoding='utf-8').read()
+perf = open('docs/project/PERF.md', encoding='utf-8').read()
 nums = re.findall(r'BENCH_RERUN_(?:ABOVE|BELOW):-([0-9.]+)', script)
 missing = [n for n in sorted(set(nums)) if n != '0' and n not in perf]
 print(', '.join(missing))
 PYB
 )
 if [ -z "$band_bad" ]; then
-  pass "every sweep threshold appears in PERF.md"
+  pass "every sweep threshold appears in docs/project/PERF.md"
 else
-  fail "PERF.md does not mention the sweep threshold(s): $band_bad"
+  fail "docs/project/PERF.md does not mention the sweep threshold(s): $band_bad"
 fi
 
 # 14. A link to a local file that does not exist is the same class of claim as a number nobody can reproduce. Fenced code is
@@ -276,7 +276,7 @@ fi
 dead_links=$(python3 - <<'PYL'
 import glob, os, re
 bad = []
-for path in sorted(glob.glob('*.md') + glob.glob('docs/*.md')):
+for path in sorted(set(glob.glob('*.md') + glob.glob('docs/*.md') + glob.glob('docs/project/*.md'))):
     text = open(path, encoding='utf-8').read()
     text = re.sub(r'```.*?```', '', text, flags=re.S)
     text = re.sub(r'`[^`\n]*`', '', text)
@@ -302,7 +302,7 @@ unrecorded=$(python3 - <<'PYU'
 import re, subprocess
 subjects = [s for s in subprocess.run(['git', 'log', '--format=%s'], capture_output=True, text=True).stdout.splitlines()
             if s.startswith(('fix:', 'feat:', 'test:'))]
-titles = re.findall(r'^- \*\*(.+?)\*\*$', open('RECORD.md', encoding='utf-8').read(), flags=re.M)
+titles = re.findall(r'^- \*\*(.+?)\*\*$', open('docs/project/RECORD.md', encoding='utf-8').read(), flags=re.M)
 print('; '.join(s for s in subjects if not any(s.endswith(t) for t in titles)))
 PYU
 )
@@ -312,11 +312,11 @@ else
   fail "commits with no RECORD entry:$unrecorded"
 fi
 
-# 16. RECORD.md counts itself in every section header, and those numbers were incremented by hand for a hundred rounds.
+# 16. docs/project/RECORD.md counts itself in every section header, and those numbers were incremented by hand for a hundred rounds.
 count_bad=$(python3 - <<'PYC'
 import re
 out = []
-text = open('RECORD.md', encoding='utf-8').read()
+text = open('docs/project/RECORD.md', encoding='utf-8').read()
 for part in re.split(r'^## ', text, flags=re.M)[1:]:
     head = part.splitlines()[0]
     m = re.match(r'^(\S+?)（(\d+) 条）$', head)
@@ -355,7 +355,7 @@ def zh_number(s):
         return (digits[left] if left else 1) * 10 + (digits[right] if right else 0)
     return digits.get(s)
 bad = []
-for path in ['README.md', 'ROADMAP.md', 'CHANGELOG.md'] + glob.glob('docs/*.md'):
+for path in sorted(set(['README.md', 'docs/project/ROADMAP.md', 'CHANGELOG.md'] + glob.glob('docs/*.md') + glob.glob('docs/project/*.md'))):
     text = open(path, encoding='utf-8').read()
     # Only "N 种语言都有块" / "N 种语言有块" — a wider window matched "九种语言的端到端支持 … 其中七种有块" and a historical table row.
     for m in re.finditer(r'(?<![每某这那下])([一二三四五六七八九十]+)种语言(都)?有(块|\\s*`enable`\\s*块)', text):
@@ -388,7 +388,7 @@ else
   fail "gofmt is also written in: $fmt_copies (call make vet)"
 fi
 
-# 19. The two tables of takeover mechanisms (docs/enable.md and ROADMAP.md) have a row per language, and the row count has to be the number of kinds
+# 19. The two tables of takeover mechanisms (docs/enable.md and docs/project/ROADMAP.md) have a row per language, and the row count has to be the number of kinds
 #     `takeover` accepts. Rule 17 watches the prose; a table can lag behind without any sentence saying a number.
 table_bad=$(python3 - <<'PYT'
 import re
@@ -407,7 +407,7 @@ def rows(path, header):
         out.append(line)
     return out
 bad = []
-for path, header in (('docs/enable.md', '| 语言 | 动作 | 谁在帮忙 |'), ('ROADMAP.md', '| 语言 | 机制 | 谁来帮忙 |')):
+for path, header in (('docs/enable.md', '| 语言 | 动作 | 谁在帮忙 |'), ('docs/project/ROADMAP.md', '| 语言 | 机制 | 谁来帮忙 |')):
     r = rows(path, header)
     if r is None:
         bad.append('%s: the table was not found' % path)
@@ -499,7 +499,7 @@ import os, re
 src = open('internal/switched/switched.go', encoding='utf-8').read()
 body = src[src.index('func takeover('):]
 kinds = len(re.findall(r'return "([a-z]+)", true', body[:body.index('\n}')]))
-lines = open('PARITY.md', encoding='utf-8').read().splitlines()
+lines = open('docs/project/PARITY.md', encoding='utf-8').read().splitlines()
 try:
     i = lines.index('| 语言 | rust-anything | golang-anything |')
 except ValueError:
@@ -531,8 +531,8 @@ fi
 fence_bad=$(python3 - <<'PYF'
 import glob
 bad = []
-for path in ['README.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'RECORD.md', 'PARITY.md', 'PERF.md', 'RELEASE.md',
-             'CHANGELOG.md', 'CONTRACT.md', 'FINAL.md', 'EVAL.md'] + sorted(glob.glob('docs/*.md')):
+for path in ['README.md', 'CONTRIBUTING.md', 'docs/project/ROADMAP.md', 'docs/project/RECORD.md', 'docs/project/PARITY.md', 'docs/project/PERF.md', 'docs/project/RELEASE.md',
+             'CHANGELOG.md', 'docs/project/CONTRACT.md', 'docs/project/FINAL.md', 'docs/project/EVAL.md'] + sorted(glob.glob('docs/*.md') + glob.glob('docs/project/*.md')):
     try:
         n = open(path, encoding='utf-8').read().count('```')
     except FileNotFoundError:
@@ -629,7 +629,7 @@ else
   fail "a workflow runs doccheck without what it needs: $ci_bad"
 fi
 
-# 28. Numbers about performance live in PERF.md only. README used to keep a copy of the same table and the two drifted apart — one said "record 快 65%", the other "每例慢 3
+# 28. Numbers about performance live in docs/project/PERF.md only. README used to keep a copy of the same table and the two drifted apart — one said "record 快 65%", the other "每例慢 3
 #    倍" — so a second comparison table in README is now a failure.
 perf_dup=$(python3 - <<'PYU'
 text = open('README.md', encoding='utf-8').read()
@@ -638,9 +638,9 @@ print('README has a second performance table' if needle in text else '')
 PYU
 )
 if [ -z "$perf_dup" ]; then
-  pass "performance numbers live in PERF.md only"
+  pass "performance numbers live in docs/project/PERF.md only"
 else
-  fail "$perf_dup — link to PERF.md instead of copying it"
+  fail "$perf_dup — link to docs/project/PERF.md instead of copying it"
 fi
 
 # 29. No line of `.gitignore` appears twice. Six rounds of chasing a dirty tree added patterns one crisis at a time; four exact duplicates survived (the root binary twice,
@@ -760,7 +760,7 @@ crates = [l for l in matrix.splitlines() if l.startswith('testdata/')]
 want = len(crates)
 bad = []
 # ROADMAP is a log: it says "九个 crate" about rounds that really had nine, and that stays true. Only the two live claims are compared.
-for name in ('CONTRACT.md', 'docs/python.md'):
+for name in ('docs/project/CONTRACT.md', 'docs/python.md'):
     text = open(name, encoding='utf-8').read()
     for m in re.finditer(r'([一二三四五六七八九十]+)个 crate|([0-9]+) 个 crate', text):
         word = m.group(1) or m.group(2)
@@ -832,10 +832,10 @@ else:
         body = body[:end]
     code = sorted({name for name in re.findall(r'"[^"]+"\s*:\s*"([^"]+)"', body)})
     if code:
-        road = open('ROADMAP.md', encoding='utf-8').read()
+        road = open('docs/project/ROADMAP.md', encoding='utf-8').read()
         m = re.search(r'候选是([^。]+)。', road[road.index('## 六、'):])
         if not m:
-            bad.append('ROADMAP.md: section 六 does not name the candidate languages')
+            bad.append('docs/project/ROADMAP.md: section 六 does not name the candidate languages')
         else:
             road_names = sorted({n.strip() for n in m.group(1).split('、') if n.strip()})
             if code != road_names:

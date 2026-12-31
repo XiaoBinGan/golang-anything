@@ -4,7 +4,7 @@
 // process per run, request and reply as JSON lines.
 //
 // Why bother: cgo costs a fixed 1.2 ms at startup, before any of this tool's own code runs (measured
-// against a minimal cgo program, PERF.md). A CLI that only reads cases and compares answers never needs
+// against a minimal cgo program, docs/project/PERF.md). A CLI that only reads cases and compares answers never needs
 // a parser, and this build starts in the time a Go binary takes plus its own init.
 package ts
 

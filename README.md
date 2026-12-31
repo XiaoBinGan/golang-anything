@@ -175,7 +175,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 **One unit at a time.** `analyze` only reports; when `--unit` is omitted `go` profiles and picks a unit, then runs scaffold → record → synth → bridge → gate → build → check → report. The generated port is limited to what `synth` can prove; `go` stops if `gate` fails, so you still fix the port and only run `enable` after every case matches. `disable` rolls back byte for byte.
 
-**Three bridges; the fast one has no cgo.** A long-lived stdio process (any runtime can spawn it, tens of microseconds per call), a `c-shared` in-process bridge (`fast`), and `wasm`. On the historical 4.0.0 baseline, four measured steps: JSON both ways 1.4–2.0 µs → separate arguments 0.73 µs → single-string entry 0.21–0.23 µs → **batched typed call 0.051 µs**. Also on that baseline, a single call was about 3x slower than napi (0.215 µs vs 0.073 µs, structural), and only the batched form got below it (0.051 vs 0.073). The 6.3.0 comparison has not been remeasured; measurements are in [PERF.md](PERF.md).
+**Three bridges; the fast one has no cgo.** A long-lived stdio process (any runtime can spawn it, tens of microseconds per call), a `c-shared` in-process bridge (`fast`), and `wasm`. On the historical 4.0.0 baseline, four measured steps: JSON both ways 1.4–2.0 µs → separate arguments 0.73 µs → single-string entry 0.21–0.23 µs → **batched typed call 0.051 µs**. Also on that baseline, a single call was about 3x slower than napi (0.215 µs vs 0.073 µs, structural), and only the batched form got below it (0.051 vs 0.073). The 6.3.0 comparison has not been remeasured; measurements are in [PERF.md](docs/project/PERF.md).
 
 **Whole apps today: CLI argv, captured HTTP, HTTP routes and shadow.** `app record` runs a CLI with argv/stdin/env and stores exit code, stdout and stderr; `--sandbox` applies the host sandbox to the original only; it does not record files written or HTTP responses. The other `app` subcommands are real backends, not aliases: `capture` is a loopback HTTP/1.x proxy that writes trace metadata and, with `--save-cases`, plaintext replay fixtures only for exchanges that pass the skip rules; `inspect` reads either CLI cases or a capture `trace.jsonl` (method/status/latency filters, optional payload); `shadow-replay` replays recorded dependency-call traces through `--build`; `client-check` runs the seven offline suites (`sse` `retry` `cancel` `schema` `credentials` `memory` `transport`) or `--local` transport checks; `shadow` runs a build and the original side by side on live HTTP and logs redacted mismatches (`--keep` saves replayable requests without credential headers). `app replay` now replays CLI cases, captured HTTP fixtures and library front-door units. The eleven `app` subcommands include `front-door`/`wire`/`lift`/`drift`, which delegate to the same implementations as the top-level `front-door`. That entry now has `new` (CLI, HTTP or library), `wire` (command, route or library unit), `build`/`replay` for library front doors, `lift`/`drift`, and `serve` (a loopback proxy with no wired units); unwired commands or routes still fall back to the original. It is not full upstream parity.
 
@@ -214,7 +214,7 @@ Go has its own build, bridge and verification model. Six capabilities are built 
 | What we added | Why it is needed | Evidence |
 | --- | --- | --- |
 | **Three bridges**: stdio / `c-shared` / wasm | Go has no napi-rs-style addon boundary, so the bridge itself is a first-class part of the design | `bridge` writes the long-lived process, `fast` builds only the in-process bridge, `wasm` a third artifact |
-| **Batched typed call at 0.051 µs** | a single call pays cgo and string-copy cost; batching removes that per-call overhead | four measured steps on the 4.0.0 baseline: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073; 6.3.0 not remeasured ([PERF.md](PERF.md)) |
+| **Batched typed call at 0.051 µs** | a single call pays cgo and string-copy cost; batching removes that per-call overhead | four measured steps on the 4.0.0 baseline: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051**; batch 0.051 vs napi 0.073; 6.3.0 not remeasured ([PERF.md](docs/project/PERF.md)) |
 | **`jswire` keeps what JSON cannot carry** | `-0`, UTF-16 surrogate pairs and `undefined` become `0`, mojibake and `null` in JSON | the wire format carries `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: a state-free instance method can be ported** | library methods are often instance methods; a bridge moves functions | Ruby reopens the class; PHP/Java/Kotlin/C# generate a proxy that passes its compiler; `--revert` is byte-identical |
 | **`check`: replay through the real wrapper** | `diff` uses a stand-in; a stand-in matching does not mean the real call chain does | a scaffolded port reports `want <nil>, got not implemented` per case; only a wrapper that exits without speaking degrades to “still the scaffold” |
@@ -300,15 +300,17 @@ database.
 
 ## More
 
+Project records live under `docs/project/`: [CONTRACT.md](docs/project/CONTRACT.md), [PARITY.md](docs/project/PARITY.md), [PARITY-LEDGER.md](docs/project/PARITY-LEDGER.md), [PARITY-AUDIT.md](docs/project/PARITY-AUDIT.md), [PERF.md](docs/project/PERF.md), [RECORD.md](docs/project/RECORD.md), [ROADMAP.md](docs/project/ROADMAP.md), [EVAL.md](docs/project/EVAL.md), [FINAL.md](docs/project/FINAL.md) and [RELEASE.md](docs/project/RELEASE.md).
+
 - **The site**: [xiaobingan.github.io/golang-anything](https://xiaobingan.github.io/golang-anything/) — the same product page, as a page.
 
 - [docs/craft-anything.md](docs/craft-anything.md): a 405,000-line Rust project, what the tool could read of it, and the `fullmatch` trap `gate` caught.
 - [docs/manual.md](docs/manual.md): the manual — a unit's whole lifecycle, taking over callers, whole apps, performance, delivery, agents, and the traps.
 - [docs/rounds.md](docs/rounds.md): the development log, oldest first — what each round changed and the command that checked it.
-- [RECORD.md](RECORD.md): what was fixed and how it was found, every entry seen to fail first.
-- [docs/compare.md](docs/compare.md) / [中文对比](docs/compare-zh.md): the dedicated comparison report; [PERF.md](PERF.md) for performance numbers.
+- [RECORD.md](docs/project/RECORD.md): what was fixed and how it was found, every entry seen to fail first.
+- [docs/compare.md](docs/compare.md) / [中文对比](docs/compare-zh.md): the dedicated comparison report; [PERF.md](docs/project/PERF.md) for performance numbers.
 - [docs/real-projects.md](docs/real-projects.md) for real repositories; [docs/enable.md](docs/enable.md) for takeover; [docs/install.md](docs/install.md); [docs/python.md](docs/python.md).
-- [ROADMAP.md](ROADMAP.md) (what is not done and why), [CONTRACT.md](CONTRACT.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE.md](RELEASE.md).
+- [ROADMAP.md](docs/project/ROADMAP.md) (what is not done and why), [CONTRACT.md](docs/project/CONTRACT.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE.md](docs/project/RELEASE.md).
 
 ## License
 

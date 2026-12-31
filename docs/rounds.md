@@ -5,8 +5,8 @@
 
 **从旧到新排列**：带编号的最早是第 31 轮，最后是第 63 轮；文件末尾几节（四条负向对照、六条命令的实现要点、
 与上游的差异表、目录、测试、下一步）不是按轮记的，是当时写下的说明。每条都写清楚：改了什么、为什么、
-用什么命令验的。想按「怎么用」读，回 [README](../README.md)；与上游的逐项对照看 [PARITY](../PARITY.md)，
-性能口径看 [PERF](../PERF.md)。
+用什么命令验的。想按「怎么用」读，回 [README](../README.md)；与上游的逐项对照看 [PARITY](project/PARITY.md)，
+性能口径看 [PERF](project/PERF.md)。
 
 ## 真实代码：两个来自 `rea` 仓库的单元
 
@@ -614,7 +614,7 @@ const want = ORIGINAL[fn](...args)   // 原式抛错 → 整个包装炸掉，�
 ## 契约是可执行的（第 46 轮）
 
 前三轮（43/44/45）都在做同一件事：**把「同一逻辑两处实现」收敛成一处**。这轮把它写成
-[CONTRACT.md](../CONTRACT.md) —— 每条规则写清楚「曾经出过什么事」，然后变成可跑的检查：
+[CONTRACT.md](project/CONTRACT.md) —— 每条规则写清楚「曾经出过什么事」，然后变成可跑的检查：
 
 ```sh
 $ ./scripts/contract.sh
@@ -872,7 +872,7 @@ the documents match the tool
 
 ### `make negative` 现在 14 条
 
-见 [CONTRACT.md](../CONTRACT.md) 第五节：每条结论都有对应的「弄坏它，谁必须抓到」。
+见 [CONTRACT.md](project/CONTRACT.md) 第五节：每条结论都有对应的「弄坏它，谁必须抓到」。
 
 ## 性能轴现在会自己报警（第 56 轮）
 
@@ -1105,7 +1105,7 @@ README 重写成产品页时，这 343 行是原「下半部分」里仍然有�
 
 ## 与 rust-anything 的能力对齐
 
-见 [PARITY.md](../PARITY.md)：26 条上游命令的逐项状态，**26 条全部对齐**（`analyze` `bridge` `record` `build` `diff` `bench` `clean` `gate` `map` `doctor` `enable` `disable` `shadow` `fuzz` `refresh` `report` `package` `app record` `app replay` `front-door` `app wire` `app lift` `profile` `go` `setup` `mcp`），另有 **6 条自创**：`check` `fast` `scaffold` `shadow-report` `wasm` `promote`（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，`--revert` 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
+见 [PARITY.md](project/PARITY.md)：26 条上游命令的逐项状态，**26 条全部对齐**（`analyze` `bridge` `record` `build` `diff` `bench` `clean` `gate` `map` `doctor` `enable` `disable` `shadow` `fuzz` `refresh` `report` `package` `app record` `app replay` `front-door` `app wire` `app lift` `profile` `go` `setup` `mcp`），另有 **6 条自创**：`check` `fast` `scaffold` `shadow-report` `wasm` `promote`（最后这条给不碰状态的实例方法写入口：Ruby 重开类，PHP/Java/Kotlin/C# 生成代理并各自过编译器，`--revert` 字节一致）。PARITY 的 31 行由 doccheck 逐条核过。
 
 ## 性能：一句话与出处
 
@@ -1114,7 +1114,7 @@ Go 每次要付 40–60 ns 再加两次 napi 取串。**批处理**（`record`/`
 而 `cases/s` 会因为生成更多用例而偏向一方。**启动** `--help` 两边的 95% 区间跨零，分辨不出；`analyze` 小样本慢 1.7 倍（要起解析子进程），
 **真实仓库快 5.0 倍**。
 
-数字、区间与复测规则只写在 [PERF.md](../PERF.md)——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（`record` "快 65%" vs "每例慢 3 倍"；
+数字、区间与复测规则只写在 [PERF.md](project/PERF.md)——上一版这里有一张同样内容的表，结果两边对同一次测量给出了相反的结论（`record` "快 65%" vs "每例慢 3 倍"；
 启动 "慢 0.1 ms" vs "分辨不出"）。一份数字一个出处。
 
 四步优化都实测过：JSON 双向 1.4–2.0 µs → 分开传参 0.73 µs → 单字符串入口 0.21–0.23 µs →
@@ -1176,7 +1176,7 @@ Geometric mean: 1.52x faster
 
 > 这张表是**旧 harness** 的读数：那时计时循环里每次都做一次参数转换（`toInt(args[0])`），写完的端口并不付这笔钱。
 > 2026-11-29 把转换提到循环外之后，同一批九语言玩具 crate 上 C/C++ 从「慢 1.7–2.1x」变成 1.03–1.17x（打平），
-> kt/java/php 也明显变快（细节与前后对照见 [PERF.md](../PERF.md)）。上面这张逐函数表的**方向**（谁快谁慢）不变，
+> kt/java/php 也明显变快（细节与前后对照见 [PERF.md](project/PERF.md)）。上面这张逐函数表的**方向**（谁快谁慢）不变，
 > 但偏慢的那几行会读得比现在的 bench 更慢。
 
 微函数（`count`/`rangeOf`）原式更快——V8 把它们内联成几条指令，而每次跨语言调用都要分配几个值；带异常路径的 `ratio` 端口快 78 倍。平均值领先，短板也照实写。

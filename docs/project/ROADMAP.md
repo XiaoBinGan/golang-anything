@@ -276,7 +276,7 @@ C++ 第三个单元：f3d-app/f3d 的 `f3d::detail::levenshtein`（2,421 例，�
 语言与单元（手写的那一版就写成过「TS/Java/JS」，而实际全是 `.ts`）。
 
 **2026-12-03 补记：六门语言都已有真实单元跑到了 `gate` 绿**，但它们**留在 `/tmp`，没有入库**（入库要连带源文件与许可，是另一个决定）。
-仓库、单元与用例数见 [docs/real-projects.md](docs/real-projects.md)：PowerShell（Pester）、Python（click，两个）、Java（commons-lang，两个）、
+仓库、单元与用例数见 [docs/real-projects.md](../real-projects.md)：PowerShell（Pester）、Python（click，两个）、Java（commons-lang，两个）、
 C#（Newtonsoft.Json，两个）、Ruby（rack 2.2.8，两个）、JavaScript（escape-string-regexp）、**PHP（`symfony/console`）**。
 
 PHP 一度被判「找不到能搬的单元」，其中两个判断后来被推翻：`OutputFormatter::escapeTrailingBackslash` 有参数、有返回值、不读环境，
@@ -292,7 +292,7 @@ Rust 从「不读」变成「读 + 能录标量函数」：`LangOf` 认 `.rs`，
 现在能录的：`&[u8]` 参数，`Option`/`Result`/`Vec` 返回，以及真实 cargo 包里的单元（harness 用 `record.RustHarnessManifest`
 走 cargo 路径，单文件 `#[path]` 不支持的多 crate 引用在包内可以录）。仍然没做的：`&self` 方法（要先有接收者）、
 结构体返回值、无字面量的参数（`&dyn Fn` 等）——这些导出现在由 `rustBlockUnsupported` 标 Blocked 并写明原因，不再留在计划里当 0 例。
-见 [docs/manual.md](docs/manual.md) 的 Rust 一节。
+见 [docs/manual.md](../manual.md) 的 Rust 一节。
 
 ## 六、十七种语言都已在 analyze 接线：grammar 已经在依赖里
 
@@ -363,5 +363,5 @@ Swift、Rust 已接线，Lua 已接 analyze+record+fuzz+bench+enable，Scala 已
 | 7 | `scripts/smoke.sh` | 沙箱加一个 `.swift`，断言路线图那句不再列 Swift | 冒烟绿；把 5 步回退会红 |
 | 8 | `docs/real-projects.md` | 找一个真实 Swift 库跑一个单元到 `gate` | 只有这一步做完才能叫 `Verified` |
 
-**没接线之前不写进 [README](README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
+**没接线之前不写进 [README](../../README.md) 的语言表**：那张表的 9 行由 doccheck 规则 20 对着 `internal/switched` 核，
 多写一行就整条门禁红；这也是它该红的原因。

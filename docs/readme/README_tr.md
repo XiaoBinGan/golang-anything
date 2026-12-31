@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth`, saf bir işlevi kaynaktan çevirebiliyorsa (Rust ve Python alt kümeleri) veya kaydedilen çağrılardan karar tablosu olarak Go portunu yazar; gerisini kod ajanınız yazar. golang-anything özgün kodun ne yaptığını kaydeder, kaydedilen her durumu porta karşı yeniden oynatır ve ancak hepsi tutunca bitmiş sayar. [Belgeler](../install.md)
 >
-> [rust-anything](https://github.com/erkamyaman/rust-anything) projesinin **ikinci görevi**: aynı yöntem — davranışı kaydet, portu kanıtla — hedef dil Go. Go'nun karşılığı olmayan yerlerde kendi cevabını verir. [PARITY.md](../../PARITY.md)
+> [rust-anything](https://github.com/erkamyaman/rust-anything) projesinin **ikinci görevi**: aynı yöntem — davranışı kaydet, portu kanıtla — hedef dil Go. Go'nun karşılığı olmayan yerlerde kendi cevabını verir. [PARITY.md](../project/PARITY.md)
 
 **İçindekiler:** [Neden](#why) · [Kurulum](#install) · [Deneyin](#try-it) · [Sonuçlar](#results) · [Nasıl çalışır](#how-it-works) · [Diller](#languages) · [Bu portun Rust'ta olmayan yanı](#this-port-does-what-the-rust-one-cannot) · [Komutlar](#commands) · [Güvenlik ve gizlilik](#security-and-privacy) · [Daha fazla](#more) · [Lisans](#license) · [Topluluk](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | aynı fixture; `enable` sonrası `Get-Twice 3` 7 döner |
 | C | Tested | aynı fixture; sweep her turda çalıştırır |
 | C++ | Tested | aynı fixture; sweep her turda çalıştırır |
-| Swift | Planned | dilbilgisi bağımlılıkta; üç adım [ROADMAP](../../ROADMAP.md) §6'da |
+| Swift | Planned | dilbilgisi bağımlılıkta; üç adım [ROADMAP](../project/ROADMAP.md) §6'da |
 | Scala | Planned | aynı |
 | Lua | Planned | aynı |
 | Bash | Planned | aynı |
@@ -140,13 +140,13 @@ Aynı yöntem, Go tarafında [rust-anything](https://github.com/erkamyaman/rust-
 | Eklediğimiz | Neden gerekli | Kanıt |
 | --- | --- | --- |
 | **Üç köprü**: stdio / `c-shared` / wasm | Rust napi-rs ile sürece girer; Go'nun karşılığı yok, bu yüzden köprünün kendisi tasarım nesnesi oldu | `bridge` uzun ömürlü süreci yazar, `fast` yalnızca süreç içi köprüyü, `wasm` üçüncü ürünü |
-| **Toplu tipli çağrı 0.051 µs** | tek çağrı ~3 kat yavaş (0.215'a karşı 0.073); aşağı inen tek biçim toplu olan | ölçülen dört adım: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../../PERF.md)) |
+| **Toplu tipli çağrı 0.051 µs** | tek çağrı ~3 kat yavaş (0.215'a karşı 0.073); aşağı inen tek biçim toplu olan | ölçülen dört adım: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../project/PERF.md)) |
 | **`jswire` JSON'un taşıyamadığını korur** | `-0`, UTF-16 vekil çiftleri ve `undefined` JSON'da `0`, bozuk metin ve `null` olur | tel biçiminde `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` var |
 | **`promote`: durum tutmayan örnek yöntemi de taşınır** | kütüphane yöntemleri çoğunlukla örnek yöntemi, köprü ise işlev taşır | Ruby sınıfı yeniden açar; PHP/Java/Kotlin/C# vekil üretip kendi derleyicisinden geçirir; `--revert` bayt bayt aynı |
 | **`check`: gerçek sarmalayıcıdan yeniden oynatma** | `diff` vekil kullanır; vekilin tutması gerçek çağrı zincirinin tutması değildir | port iskeletken her durum `want <nil>, got not implemented` der |
 | **`shadow` / `shadow-report`: geçişten önce iki tarafı çalıştır** | `enable` son metrenin riski | iki taraf çalışır, **özgün kodun** cevabı döner, farklar işlev bazında özetlenir |
 
-Üç fark daha gate biçiminde: `scaffold` **tipli girişi olan** Go iskeleti yazar, `--test-coverage` özgün testlerle kimsenin dokunmadığı dışa aktarımları bulur, `analyze` closure/Promise/Map/Set/yineleyicileri **gerekçesiyle reddeder**. Altı komut bizim (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); yukarı akıştaki 26 komutla durum [PARITY.md](../../PARITY.md).
+Üç fark daha gate biçiminde: `scaffold` **tipli girişi olan** Go iskeleti yazar, `--test-coverage` özgün testlerle kimsenin dokunmadığı dışa aktarımları bulur, `analyze` closure/Promise/Map/Set/yineleyicileri **gerekçesiyle reddeder**. Altı komut bizim (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); yukarı akıştaki 26 komutla durum [PARITY.md](../project/PARITY.md).
 
 ## Commands
 
@@ -170,7 +170,7 @@ Aynı yöntem, Go tarafında [rust-anything](https://github.com/erkamyaman/rust-
 
 `map`'in `Last diff` ve `Built` sütunları **bu makinenin** bıraktığını okur: `diff`/`build` sonrası `map`'i yeniden çalıştırmak sürümdeki iki dosyayı kirletir; temiz bir klon `not run` ve `no` okur.
 
-Tüm argümanlar: `golang-anything --help`. [rust-anything](https://github.com/erkamyaman/rust-anything) ile karşılaştırma: [PARITY.md](../../PARITY.md) — **yukarı akıştaki 26 komutun tamamı hizalı**, artı **6 kendi komutumuz**.
+Tüm argümanlar: `golang-anything --help`. [rust-anything](https://github.com/erkamyaman/rust-anything) ile karşılaştırma: [PARITY.md](../project/PARITY.md) — **yukarı akıştaki 26 komutun tamamı hizalı**, artı **6 kendi komutumuz**.
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything kendi makinenizde çalışır: CLI ve MCP sunucusu kodu, kaydı 
 
 - [docs/manual.md](../manual.md): kılavuz — bir birimin yaşam döngüsü, devralma, bütün uygulamalar, başarım, teslim, ajanlar, tuzaklar.
 - [docs/rounds.md](../rounds.md): geliştirme günlüğü, eskiden yeniye.
-- [RECORD.md](../../RECORD.md): ne düzeltildi, nasıl bulundu.
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md) (başarım sayıları yalnızca orada).
+- [RECORD.md](../project/RECORD.md): ne düzeltildi, nasıl bulundu.
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md) (başarım sayıları yalnızca orada).
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md).
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md).
 
 ## License
 

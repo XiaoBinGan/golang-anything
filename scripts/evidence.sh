@@ -112,10 +112,10 @@ elif contract=$("$(dirname "$0")/contract.sh" 2>&1); then
   :
 fi
 if printf '%s\n' "$contract" | grep -q 'lost their proof'; then
-  fail "a rule in CONTRACT.md lost its proof"
+  fail "a rule in docs/project/CONTRACT.md lost its proof"
   printf '%s\n' "$contract" | grep FAIL | head -3
 else
-  pass "every shared rule from CONTRACT.md is still held"
+  pass "every shared rule from docs/project/CONTRACT.md is still held"
 fi
 
 section "plan: the tool's own output is not a unit"

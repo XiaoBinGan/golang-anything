@@ -314,8 +314,8 @@ grep -q "LangOf accepts" ${NEG}/negative-wired.txt ||
 cp ${NEG}/negative-readme-wired.md README.md
 
 # 8e. Rule 22 compares PARITY's enable marks with the code; the control takes one mark off and expects the refusal to say how many the code has.
-cp PARITY.md ${NEG}/negative-parity.md
-python3 - PARITY.md <<'PYV'
+cp docs/project/PARITY.md ${NEG}/negative-parity.md
+python3 - docs/project/PARITY.md <<'PYV'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -326,16 +326,16 @@ PYV
 expect_fail "doccheck notices an enable mark removed from PARITY" $?
 grep -q "the code has" ${NEG}/negative-parity.txt ||
   { printf 'FAIL  the refusal does not say what the code has: %s\n' "$(grep -m1 FAIL ${NEG}/negative-parity.txt)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-parity.md PARITY.md
+cp ${NEG}/negative-parity.md docs/project/PARITY.md
 
 # 8f. Rule 23 counts fences per document; the control opens a fence and never closes it, which is the shape that swallowed the tail of CONTRIBUTING.
-cp ROADMAP.md ${NEG}/negative-roadmap-fence.md
-printf '\n```sh\nmake gate\n' >> ROADMAP.md
+cp docs/project/ROADMAP.md ${NEG}/negative-roadmap-fence.md
+printf '\n```sh\nmake gate\n' >> docs/project/ROADMAP.md
 ./scripts/doccheck.sh >${NEG}/negative-fence.txt 2>&1
 expect_fail "doccheck notices an unclosed code fence" $?
 grep -q "unclosed code fence" ${NEG}/negative-fence.txt ||
   { printf 'FAIL  the refusal does not name the fence: %s\n' "$(grep -m1 FAIL ${NEG}/negative-fence.txt)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-roadmap-fence.md ROADMAP.md
+cp ${NEG}/negative-roadmap-fence.md docs/project/ROADMAP.md
 
 # 8g. Rule 24 compares the changelog's feature list with `--help`; the control drops one command from that list.
 cp CHANGELOG.md ${NEG}/negative-changelog.md
@@ -375,7 +375,7 @@ grep -q "README does not link" ${NEG}/negative-docs.txt ||
   { printf 'FAIL  the refusal does not name the page: %s\n' "$(grep -m1 FAIL ${NEG}/negative-docs.txt)"; failures=$((failures + 1)); }
 rm -f docs/orphan-probe.md
 
-# 8j. Rule 28 keeps performance numbers in PERF.md; the control puts a second comparison table back into README.
+# 8j. Rule 28 keeps performance numbers in docs/project/PERF.md; the control puts a second comparison table back into README.
 cp README.md ${NEG}/negative-readme-perf.md
 printf '\n| 指标 | rust-anything | golang-anything | 结果 |\n| --- | ---: | ---: | --- |\n' >> README.md
 ./scripts/doccheck.sh >${NEG}/negative-perf.txt 2>&1
@@ -454,8 +454,8 @@ grep -q "stale port map" /tmp/negative-map.txt ||
 cp /tmp/negative-map.md testdata/sample/PORT-MAP.md
 
 # 8p. Rule 34 compares the live crate counts with matrix.sh; the control puts the old number back.
-cp CONTRACT.md /tmp/negative-contract.md
-python3 - CONTRACT.md <<'PYV'
+cp docs/project/CONTRACT.md /tmp/negative-contract.md
+python3 - docs/project/CONTRACT.md <<'PYV'
 import sys
 p = sys.argv[1]
 import re
@@ -471,7 +471,7 @@ PYV
 expect_fail "doccheck notices a crate count that lags the list" $?
 grep -q "crate counts are stale" /tmp/negative-count.txt ||
   { printf 'FAIL  the refusal does not show both numbers: %s\n' "$(grep -m1 FAIL /tmp/negative-count.txt)"; failures=$((failures + 1)); }
-cp /tmp/negative-contract.md CONTRACT.md
+cp /tmp/negative-contract.md docs/project/CONTRACT.md
 
 # 9. the bridge axis: a generated wrapper that goes through the registry instead of the typed call is
 #    the regression that hid for nine rounds. Regenerate the wasm module with a tool whose fast path is
@@ -499,8 +499,8 @@ fi
 
 # 10. the counts in PARITY: a document that states a number the code no longer has. The tool list grew
 #     from seven to fifteen and the line said seven for nine rounds.
-cp PARITY.md ${NEG}/negative-parity.md
-python3 - PARITY.md <<'PY'
+cp docs/project/PARITY.md ${NEG}/negative-parity.md
+python3 - docs/project/PARITY.md <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -509,7 +509,7 @@ open(p, 'w').write(s)
 PY
 ./scripts/doccheck.sh >/dev/null 2>&1
 expect_fail "doccheck notices a stated count that the code no longer has" $?
-cp ${NEG}/negative-parity.md PARITY.md
+cp ${NEG}/negative-parity.md docs/project/PARITY.md
 
 # 11. the startup axis only means something when it measures the fast build. A cgo binary in its place adds
 #     ~0.15 ms and reads as a regression in the tool; that happened twice, so the guard has a control.
@@ -1458,7 +1458,7 @@ rm -rf "$tmp"
 # refusal or failure. Flags stay before paths. Where a command still reports a
 # problem with exit 0 (the audit's BLIND / exit-code findings), the control is
 # a content assertion and says so; the `N controls` count below stays the count
-# of checks that require a non-zero exit, matching CONTRACT.md section 5.
+# of checks that require a non-zero exit, matching docs/project/CONTRACT.md section 5.
 # ---------------------------------------------------------------------------
 
 # expect_text is the content-only assertion used where the command's exit code is not a
@@ -1969,8 +1969,8 @@ grep -q 'cannot be used with --local' "$NEG/qa-client-local.err" ||
 # 106. Rule 17's numeral reader used to stop at 十二: with fourteen languages in the docs, doccheck crashed with
 #      KeyError and the rule never compared the claim. This control mutates a live 十四 claim to 十三 and requires
 #      the check to name the disagreeing file, not to traceback.
-cp ROADMAP.md ${NEG}/negative-roadmap-lang.md
-python3 - ROADMAP.md <<'PYLANG'
+cp docs/project/ROADMAP.md ${NEG}/negative-roadmap-lang.md
+python3 - docs/project/ROADMAP.md <<'PYLANG'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -1980,9 +1980,9 @@ open(p, 'w').write(s.replace(old, '十三种语言都有块', 1))
 PYLANG
 ./scripts/doccheck.sh >${NEG}/negative-lang.txt 2>&1
 expect_fail "doccheck notices a fourteen-language claim changed to thirteen" $?
-grep -q 'ROADMAP.md: 十三种 language(s) with a block, the code has 14' ${NEG}/negative-lang.txt ||
+grep -q 'docs/project/ROADMAP.md: 十三种 language(s) with a block, the code has 14' ${NEG}/negative-lang.txt ||
   { printf 'FAIL  doccheck did not report the changed takeover count: %s\n' "$(grep -m1 FAIL ${NEG}/negative-lang.txt)"; failures=$((failures + 1)); }
-cp ${NEG}/negative-roadmap-lang.md ROADMAP.md
+cp ${NEG}/negative-roadmap-lang.md docs/project/ROADMAP.md
 # 107. the Go unit tests are checks too: breaking sizeText must make its named test fail. Without this,
 #      `go test ./...` could stop running an assertion (or a test could stop asserting) and every gate here
 #      would stay green. One fast test is the canary for the target; the guard proves it passes when whole.
@@ -2207,7 +2207,7 @@ else
 fi
 
 echo
-# CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
+# docs/project/CONTRACT.md said this suite prints its own counts, and it did not: the document claimed "当前 33 条" while the suite
 # had 50 controls. The control count is printed here because this file is what knows it; the ok-line count is what
 # the output shows (every line that starts with ok), so it is read from the output rather than guessed at.
 printf '%d controls\n' "$controls"

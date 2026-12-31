@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` schreibt einen Go-Port, wo es eine reine Funktion aus dem Quelltext (Rust- und Python-Teilmengen) übersetzen oder eine Entscheidungstabelle aus den aufgezeichneten Aufrufen erzeugen kann; alles Weitere schreibt dein Coding-Agent. golang-anything zeichnet auf, was das Original tut, spielt jeden aufgezeichneten Fall gegen den Port ab und nennt ihn erst fertig, wenn alles übereinstimmt. [Doku](../install.md)
 >
-> Es ist das **zweite Projekt** von [rust-anything](https://github.com/erkamyaman/rust-anything): dieselbe Methode – Verhalten aufzeichnen, den Port beweisen – mit Go als Ziel. Wo Go kein Gegenstück hat, antwortet es anders. [PARITY.md](../../PARITY.md)
+> Es ist das **zweite Projekt** von [rust-anything](https://github.com/erkamyaman/rust-anything): dieselbe Methode – Verhalten aufzeichnen, den Port beweisen – mit Go als Ziel. Wo Go kein Gegenstück hat, antwortet es anders. [PARITY.md](../project/PARITY.md)
 
 **Inhalt:** [Warum](#why) · [Installation](#install) · [Ausprobieren](#try-it) · [Ergebnisse](#results) · [Wie es funktioniert](#how-it-works) · [Sprachen](#languages) · [Was dieser Port kann und der Rust-Port nicht](#this-port-does-what-the-rust-one-cannot) · [Befehle](#commands) · [Sicherheit und Datenschutz](#security-and-privacy) · [Mehr](#more) · [Lizenz](#license) · [Community](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | dieselbe Fixture; `Get-Twice 3` antwortet 7 nach `enable` |
 | C | Tested | dieselbe Fixture; der Sweep läuft jede Runde |
 | C++ | Tested | dieselbe Fixture; der Sweep läuft jede Runde |
-| Swift | Planned | Grammatik in der Abhängigkeit; die drei Schritte stehen in [ROADMAP](../../ROADMAP.md) §6 |
+| Swift | Planned | Grammatik in der Abhängigkeit; die drei Schritte stehen in [ROADMAP](../project/ROADMAP.md) §6 |
 | Scala | Planned | ebenso |
 | Lua | Planned | ebenso |
 | Bash | Planned | ebenso |
@@ -140,13 +140,13 @@ Gleiche Methode, sechs Dinge auf der Go-Seite, die [rust-anything](https://githu
 | Was wir ergänzt haben | Warum nötig | Beleg |
 | --- | --- | --- |
 | **Drei Bridges**: stdio / `c-shared` / wasm | Rust geht mit napi-rs in den Prozess; Go hat kein Gegenstück, also wurde die Bridge selbst zum Entwurfsobjekt | `bridge` schreibt den dauerhaften Prozess, `fast` nur die Bridge im Prozess, `wasm` ein drittes Artefakt |
-| **Gebündelter typisierter Aufruf 0.051 µs** | ein Einzelaufruf ist ~3x langsamer (0.215 vs. 0.073); nur Bündelung kommt darunter | vier Messstufen: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../../PERF.md)) |
+| **Gebündelter typisierter Aufruf 0.051 µs** | ein Einzelaufruf ist ~3x langsamer (0.215 vs. 0.073); nur Bündelung kommt darunter | vier Messstufen: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../project/PERF.md)) |
 | **`jswire` erhält, was JSON nicht trägt** | `-0`, UTF-16-Surrogatpaare und `undefined` werden in JSON zu `0`, Mojibake und `null` | Drahtformat mit `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: zustandslose Instanzmethoden sind portierbar** | Bibliotheksmethoden sind oft Instanzmethoden, Bridges bewegen Funktionen | Ruby öffnet die Klasse neu; PHP/Java/Kotlin/C# erzeugen einen Proxy, der den Compiler besteht; `--revert` byteidentisch |
 | **`check`: Wiedergabe durch den echten Wrapper** | `diff` nutzt einen Stellvertreter; dessen Übereinstimmung ist nicht die des echten Aufrufs | im Gerüst meldet jeder Fall `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`: vor dem Umschalten beide Seiten laufen lassen** | `enable` ist der riskante letzte Meter | beide Seiten laufen, die Antwort des **Originals** kommt zurück, Unterschiede werden je Funktion zusammengefasst |
 
-Drei weitere Unterschiede in der Form des Gates: `scaffold` schreibt Go-Stubs **mit typisiertem Einstieg**, `--test-coverage` findet mit den Tests des Originals Exporte, die niemand berührt, und `analyze` **lehnt** Closures/Promises/Map/Set/Iteratoren mit Begründung ab. Sechs Befehle sind unsere (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); der Vergleich mit den 26 Upstream-Befehlen steht in [PARITY.md](../../PARITY.md).
+Drei weitere Unterschiede in der Form des Gates: `scaffold` schreibt Go-Stubs **mit typisiertem Einstieg**, `--test-coverage` findet mit den Tests des Originals Exporte, die niemand berührt, und `analyze` **lehnt** Closures/Promises/Map/Set/Iteratoren mit Begründung ab. Sechs Befehle sind unsere (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`); der Vergleich mit den 26 Upstream-Befehlen steht in [PARITY.md](../project/PARITY.md).
 
 ## Commands
 
@@ -170,7 +170,7 @@ Drei weitere Unterschiede in der Form des Gates: `scaffold` schreibt Go-Stubs **
 
 Die Spalten `Last diff` und `Built` von `map` lesen, was **diese Maschine** hinterlassen hat; ein erneutes `map` nach `diff`/`build` macht zwei committete Dateien schmutzig, ein sauberer Klon liest `not run` und `no`.
 
-Alle Argumente: `golang-anything --help`. Vergleich mit [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../../PARITY.md) — **alle 26 Upstream-Befehle abgedeckt**, plus **6 eigene**.
+Alle Argumente: `golang-anything --help`. Vergleich mit [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../project/PARITY.md) — **alle 26 Upstream-Befehle abgedeckt**, plus **6 eigene**.
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything läuft auf deiner Maschine: CLI und MCP-Server senden weder Code
 
 - [docs/manual.md](../manual.md): Handbuch – Lebenszyklus eines Units, Übernahme, ganze Apps, Performance, Auslieferung, Agents, Fallstricke.
 - [docs/rounds.md](../rounds.md): Entwicklungslog, älteste zuerst.
-- [RECORD.md](../../RECORD.md): was repariert wurde und wie es gefunden wurde.
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md) (Leistungszahlen nur dort).
+- [RECORD.md](../project/RECORD.md): was repariert wurde und wie es gefunden wurde.
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md) (Leistungszahlen nur dort).
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md).
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md).
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md).
 
 ## License
 

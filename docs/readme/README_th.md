@@ -6,7 +6,7 @@
 <a href="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml"><img src="https://github.com/XiaoBinGan/golang-anything/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
 <a href="https://pkg.go.dev/github.com/XiaoBinGan/golang-anything"><img src="https://img.shields.io/badge/go-1.24%2B-00ADD8?style=flat&colorA=111111&colorB=b34a1a" alt="go version"></a>
 <a href="https://github.com/XiaoBinGan/golang-anything/stargazers"><img src="https://img.shields.io/github/stars/XiaoBinGan/golang-anything?style=flat&colorA=111111&colorB=b34a1a&label=stars" alt="GitHub stars"></a>
-<a href="../../PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
+<a href="../project/PARITY.md"><img src="https://img.shields.io/badge/rust--anything-parity%2026%2F26-111111?style=flat&colorA=111111&colorB=b34a1a" alt="parity"></a>
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT-111111?style=flat&colorA=111111&colorB=b34a1a" alt="MIT license"></a>
 </p>
 
@@ -25,7 +25,7 @@
 
 > `synth` เขียนพอร์ต Go เมื่อแปลฟังก์ชันบริสุทธิ์จากซอร์สได้ (ชุดย่อย Rust และ Python) หรือสร้างตารางตัดสินใจจากรายการเรียกที่บันทึกไว้ ส่วนที่เหลือเอเจนต์เขียนโค้ดของคุณเขียน golang-anything บันทึกว่าโค้ดต้นฉบับทำอะไร เล่นเคสที่บันทึกไว้ทั้งหมดซ้ำกับพอร์ต และบอกว่าเสร็จก็ต่อเมื่อทุกเคสตรงกัน [เอกสาร](../install.md)
 >
-> นี่คือ **โครงการที่สอง** ของ [rust-anything](https://github.com/erkamyaman/rust-anything): วิธีเดียวกัน — บันทึกพฤติกรรม พิสูจน์พอร์ต — โดยมี Go เป็นเป้าหมาย ส่วนที่ Go ไม่มีของเทียบเท่า ก็ตอบด้วยวิธีของตัวเอง [PARITY.md](../../PARITY.md)
+> นี่คือ **โครงการที่สอง** ของ [rust-anything](https://github.com/erkamyaman/rust-anything): วิธีเดียวกัน — บันทึกพฤติกรรม พิสูจน์พอร์ต — โดยมี Go เป็นเป้าหมาย ส่วนที่ Go ไม่มีของเทียบเท่า ก็ตอบด้วยวิธีของตัวเอง [PARITY.md](../project/PARITY.md)
 
 **สารบัญ:** [ทำไม](#why) · [ติดตั้ง](#install) · [ลองใช้](#try-it) · [ผลลัพธ์](#results) · [ทำงานอย่างไร](#how-it-works) · [ภาษา](#languages) · [สิ่งที่พอร์ตนี้ทำได้และพอร์ต Rust ทำไม่ได้](#this-port-does-what-the-rust-one-cannot) · [คำสั่ง](#commands) · [ความปลอดภัยและความเป็นส่วนตัว](#security-and-privacy) · [เพิ่มเติม](#more) · [สัญญาอนุญาต](#license) · [ชุมชน](#community)
 
@@ -125,7 +125,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | PowerShell | Tested | fixture เดียวกัน; หลัง `enable` `Get-Twice 3` ตอบ 7 |
 | C | Tested | fixture เดียวกัน; sweep รันทุกรอบ |
 | C++ | Tested | fixture เดียวกัน; sweep รันทุกรอบ |
-| Swift | Planned | ไวยากรณ์อยู่ในดีเพนเดนซี; สามขั้นอยู่ที่ [ROADMAP](../../ROADMAP.md) §6 |
+| Swift | Planned | ไวยากรณ์อยู่ในดีเพนเดนซี; สามขั้นอยู่ที่ [ROADMAP](../project/ROADMAP.md) §6 |
 | Scala | Planned | เช่นเดียวกัน |
 | Lua | Planned | เช่นเดียวกัน |
 | Bash | Planned | เช่นเดียวกัน |
@@ -140,13 +140,13 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 | สิ่งที่เพิ่ม | ทำไมต้องมี | หลักฐาน |
 | --- | --- | --- |
 | **สามบริดจ์**: stdio / `c-shared` / wasm | Rust เข้าโปรเซสด้วย napi-rs; Go ไม่มีของเทียบเท่า บริดจ์จึงกลายเป็นสิ่งที่ต้องออกแบบเอง | `bridge` เขียนโปรเซสที่อยู่ยาว, `fast` บิลด์เฉพาะบริดจ์ในโปรเซส, `wasm` ผลผลิตที่สาม |
-| **เรียกแบบมีชนิดเป็นชุด 0.051 µs** | เรียกเดี่ยวช้ากว่า ~3 เท่า (0.215 เทียบ 0.073); มีแต่แบบชุดที่ลงไปต่ำกว่า | สี่ขั้นที่วัดได้: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../../PERF.md)) |
+| **เรียกแบบมีชนิดเป็นชุด 0.051 µs** | เรียกเดี่ยวช้ากว่า ~3 เท่า (0.215 เทียบ 0.073); มีแต่แบบชุดที่ลงไปต่ำกว่า | สี่ขั้นที่วัดได้: 1.4–2.0 → 0.73 → 0.21–0.23 → **0.051** ([PERF.md](../project/PERF.md)) |
 | **`jswire` เก็บสิ่งที่ JSON พาไม่ได้** | `-0`, คู่ surrogate UTF-16 และ `undefined` กลายเป็น `0`, ตัวอักษรเพี้ยน และ `null` ใน JSON | รูปแบบส่งมี `{"$number":"-0"}`, `{"$utf16":[…]}`, `{"$undefined":true}` |
 | **`promote`: เมธอดอินสแตนซ์ที่ไม่ถือสถานะก็ย้ายได้** | เมธอดของไลบรารีมักเป็นอินสแตนซ์ แต่บริดจ์ย้ายได้แต่ฟังก์ชัน | Ruby เปิดคลาสใหม่; PHP/Java/Kotlin/C# สร้างตัวแทนที่ผ่านคอมไพเลอร์ของตัวเอง; `--revert` เหมือนทุกไบต์ |
 | **`check`: เล่นซ้ำผ่าน wrapper จริง** | `diff` ใช้ตัวแทน; ตัวแทนตรงไม่เท่ากับสายเรียกจริงตรง | ตอนพอร์ตยังเป็นโครง ทุกเคสจะบอก `want <nil>, got not implemented` |
 | **`shadow` / `shadow-report`: รันทั้งสองข้างก่อนสลับ** | `enable` คือเมตรสุดท้ายที่มีความเสี่ยง | ทั้งสองข้างรัน คำตอบของ **ต้นฉบับ** ถูกคืนกลับ และความต่างถูกรวบตามฟังก์ชัน |
 
-อีกสามข้อเป็นเรื่องรูปร่างของ gate: `scaffold` เขียนโครง Go **ที่มีจุดเข้าแบบมีชนิด**, `--test-coverage` ใช้ชุดทดสอบของต้นฉบับหา export ที่ไม่มีใครแตะ และ `analyze` **ปฏิเสธ** closure/Promise/Map/Set/iterator พร้อมเหตุผล หกคำสั่งเป็นของเรา (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`) สถานะเทียบกับ 26 คำสั่งต้นน้ำอยู่ที่ [PARITY.md](../../PARITY.md)
+อีกสามข้อเป็นเรื่องรูปร่างของ gate: `scaffold` เขียนโครง Go **ที่มีจุดเข้าแบบมีชนิด**, `--test-coverage` ใช้ชุดทดสอบของต้นฉบับหา export ที่ไม่มีใครแตะ และ `analyze` **ปฏิเสธ** closure/Promise/Map/Set/iterator พร้อมเหตุผล หกคำสั่งเป็นของเรา (`check` `fast` `scaffold` `shadow-report` `wasm` `promote`) สถานะเทียบกับ 26 คำสั่งต้นน้ำอยู่ที่ [PARITY.md](../project/PARITY.md)
 
 ## Commands
 
@@ -170,7 +170,7 @@ $ python3 -c 'import sys; sys.path.insert(0,"testdata/sample/port-rs"); import p
 
 คอลัมน์ `Last diff` และ `Built` ของ `map` อ่านสิ่งที่ **เครื่องนี้** ทิ้งไว้ การรัน `map` ซ้ำหลัง `diff`/`build` จะทำให้สองไฟล์ที่คอมมิตไว้สกปรก ส่วนโคลนสะอาดจะอ่าน `not run` และ `no`
 
-อาร์กิวเมนต์ทั้งหมด: `golang-anything --help` เทียบกับ [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../../PARITY.md) — **คำสั่งต้นน้ำทั้ง 26 ตรงกันทั้งหมด** บวก **6 คำสั่งของเรา**
+อาร์กิวเมนต์ทั้งหมด: `golang-anything --help` เทียบกับ [rust-anything](https://github.com/erkamyaman/rust-anything): [PARITY.md](../project/PARITY.md) — **คำสั่งต้นน้ำทั้ง 26 ตรงกันทั้งหมด** บวก **6 คำสั่งของเรา**
 
 ## Security and privacy
 
@@ -182,10 +182,10 @@ golang-anything รันบนเครื่องคุณ: CLI และเ�
 
 - [docs/manual.md](../manual.md): คู่มือ — วงจรชีวิตของหนึ่งหน่วย การรับช่วง ทั้งแอป ประสิทธิภาพ การส่งมอบ เอเจนต์ และกับดัก
 - [docs/rounds.md](../rounds.md): บันทึกการพัฒนา จากเก่าไปใหม่
-- [RECORD.md](../../RECORD.md): แก้อะไรและพบได้อย่างไร
-- [PARITY.md](../../PARITY.md), [PERF.md](../../PERF.md) (ตัวเลขประสิทธิภาพอยู่ที่นั่นเท่านั้น)
+- [RECORD.md](../project/RECORD.md): แก้อะไรและพบได้อย่างไร
+- [PARITY.md](../project/PARITY.md), [PERF.md](../project/PERF.md) (ตัวเลขประสิทธิภาพอยู่ที่นั่นเท่านั้น)
 - [docs/real-projects.md](../real-projects.md), [docs/enable.md](../enable.md), [docs/install.md](../install.md), [docs/python.md](../python.md)
-- [ROADMAP.md](../../ROADMAP.md), [CONTRACT.md](../../CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../../RELEASE.md)
+- [ROADMAP.md](../project/ROADMAP.md), [CONTRACT.md](../project/CONTRACT.md), [CHANGELOG.md](../../CHANGELOG.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [RELEASE.md](../project/RELEASE.md)
 
 ## License
 

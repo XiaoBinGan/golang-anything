@@ -189,8 +189,7 @@ DOC_PAGES = {'install.md', 'manual.md', 'enable.md', 'python.md', 'real-projects
 # Every docs page is published twice: the Markdown GitHub renders, and an HTML page the site serves.
 DOC_HTML = {name: name[:-3] + '.html' for name in DOC_PAGES}
 # Files that live in the repository root: the site publishes `docs/` only, so links to these go to GitHub.
-ROOT_FILES = ('PARITY.md', 'PERF.md', 'LICENSE', 'RECORD.md', 'ROADMAP.md', 'CONTRACT.md',
-              'CHANGELOG.md', 'CONTRIBUTING.md', 'RELEASE.md', 'README.md')
+ROOT_FILES = ('LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'README.md')
 
 
 def page_name(code):
@@ -241,17 +240,26 @@ def link(target):
         return target[len('docs/readme/'):] + anchor
     if target.startswith('docs/assets/'):
         return target[len('docs/'):] + anchor
-    # The translated READMEs live one level down: `../install.md` is a docs/ page, `../../PARITY.md` a repository file.
+    # The site serves everything under docs/, including docs/project and docs/readme.
     if target.startswith('../../'):
-        return GH + target[6:] + anchor
+        rest = target[6:]
+        if os.path.basename(rest) in ROOT_FILES:
+            return GH + os.path.basename(rest) + anchor
+        return GH + 'docs/' + rest + anchor
     if target.startswith('../'):
         rest = target[3:]
         if os.path.basename(rest) in ROOT_FILES:
             return GH + os.path.basename(rest) + anchor
+        if rest.startswith('project/'):
+            return GH + 'docs/' + rest + anchor
         return rest + anchor
     name = os.path.basename(target)
     if name in DOC_PAGES:
         return DOC_HTML[name] + anchor
+    if target.startswith('docs/project/'):
+        return GH + target + anchor
+    if target.startswith('project/'):
+        return GH + 'docs/' + target + anchor
     if target.startswith('docs/'):
         return target[len('docs/'):] + anchor
     # A repository-root file: README.md is this site, everything else lives in the repo.
@@ -445,10 +453,13 @@ def site_links(raw):
     `../../PARITY.md`). On the site every page lives at the top of `docs/`, so the climb has to be undone — the first
     version only stripped a `docs/` prefix, and the Chinese page's hero picture stayed at a path that does not exist.
     """
+    raw = re.sub(r'(href|src)="docs/project/([^"]+)"', r'\1="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/\2"', raw)
+    raw = re.sub(r'(href|src)="project/([^"]+)"', r'\1="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/project/\2"', raw)
     raw = re.sub(r'(href|src)="docs/([^"]+)"', r'\1="\2"', raw)
     for md, html_name in DOC_HTML.items():
         raw = re.sub(r'(href)="%s"' % re.escape(md), r'\1="%s"' % html_name, raw)
     raw = re.sub(r'(href|src)="\.\./\.\./([A-Za-z0-9_.-]+)"', r'\1="https://github.com/XiaoBinGan/golang-anything/blob/main/\2"', raw)
+    raw = re.sub(r'(href|src)="\.\./(project/[^"]+)"', r'\1="https://github.com/XiaoBinGan/golang-anything/blob/main/docs/\2"', raw)
     raw = re.sub(r'(href|src)="\.\./([^"]+)"', r'\1="\2"', raw)
     # Only `docs/` is published, so a link to a repository-root file has to leave the site.
     for name in ROOT_FILES:
